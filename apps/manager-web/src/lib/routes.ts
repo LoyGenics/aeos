@@ -1,0 +1,34 @@
+import type { OrgUnitKind, SearchResult } from '../api/types';
+
+/** Central route builders so links and the router agree on URL shapes. */
+export const paths = {
+  overview: () => '/',
+  organization: () => '/organization',
+  company: (companyKey: string) => `/organization/${encodeURIComponent(companyKey)}`,
+  unit: (unitKey: string) => `/organization/units/${encodeURIComponent(unitKey)}`,
+  agents: () => '/agents',
+  agent: (handle: string) => `/agents/${encodeURIComponent(handle)}`,
+  roles: () => '/roles',
+  role: (roleKey: string) => `/roles?role=${encodeURIComponent(roleKey)}`,
+  capabilities: () => '/capabilities',
+  capabilitiesSearch: (q: string) => `/capabilities?q=${encodeURIComponent(q)}`,
+  audit: () => '/audit',
+};
+
+/** A company root unit is presented as the company page itself. */
+export function unitHref(unit: { key: string; kind: OrgUnitKind }, companyKey: string): string {
+  return unit.kind === 'company_root' ? paths.company(companyKey) : paths.unit(unit.key);
+}
+
+export function searchResultHref(result: SearchResult): string {
+  switch (result.type) {
+    case 'company':
+      return paths.company(result.key);
+    case 'org_unit':
+      return paths.unit(result.key);
+    case 'agent':
+      return paths.agent(result.key);
+    case 'role':
+      return paths.role(result.key);
+  }
+}

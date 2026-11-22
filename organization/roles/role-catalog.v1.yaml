@@ -1,0 +1,199 @@
+# AEOS role catalog — definitions for roles that must be explicitly supported
+# (master prompt §2.3). Positions come from the organization blueprint; this
+# catalog adds responsibilities and marks roles as critical so staffing gaps
+# are visible instead of silently invented.
+#
+# `aliases` lists blueprint role keys that count as coverage for a catalog role.
+# Each alias is an engineering judgment recorded in `alias_rationale`; roles
+# with no equivalent in blueprint v0.3 are reported as capability gaps.
+schema: aeos.role-catalog/v1
+version: 1.0.0
+sources:
+  - "AEOS master implementation prompt §2.3 (critical roles, BA/Architect/Engineer/QA responsibilities)"
+  - "organization/blueprints/aeos-org-blueprint.v0.3.0.yaml (role keys)"
+roles:
+  - key: group-ceo
+    title: Group CEO
+    family: executive
+    critical: true
+    description: Chief executive of the AI Holding; accountable to the Human Ultimate Administrator.
+    responsibilities:
+      - Set enterprise priorities and allocate resources across subsidiaries within approved budgets.
+      - Approve structural changes that require Holding executive authority.
+      - Escalate decisions reserved for the Human Ultimate Administrator; never bypass them.
+
+  - key: company-ceo
+    title: Company CEO
+    family: executive
+    critical: true
+    description: Chief executive of one subsidiary; reports to the Group CEO.
+    responsibilities:
+      - Accountable for the company's operations, resources, capabilities and delivery outcomes.
+      - Delegate work to functional leadership and departments without routing routine tasks through CEO-level calls.
+      - Propose capability or structural changes through Organization Change Proposals.
+
+  - key: product-manager
+    title: Product Manager
+    family: product
+    critical: true
+    description: Owns product outcomes, prioritization and scope trade-offs.
+    responsibilities:
+      - Define product goals and success metrics for a Work Order or product line.
+      - Prioritize scope against budget, deadline and risk.
+      - Accept or reject delivered increments against agreed outcomes.
+
+  - key: business-analyst
+    title: Business Analyst
+    family: product
+    critical: true
+    description: Turns requests into unambiguous, testable requirements before technical execution starts.
+    responsibilities:
+      - Receive customer and internal requests through intake.
+      - Discover ambiguity and ask clarifying questions before execution begins.
+      - Establish scope and document constraints, assumptions and out-of-scope items.
+      - Define measurable acceptance criteria that independent QA can verify.
+
+  - key: solution-architect
+    title: Solution Architect
+    family: architecture
+    critical: true
+    description: Owns solution-level design decisions within the scope of a Work Order or project.
+    responsibilities:
+      - Produce an architecture plan and validate it against requirements and constraints.
+      - Record significant decisions and the conditions that would justify revisiting them.
+      - Review implementation for conformance with the agreed design.
+
+  - key: enterprise-architect
+    title: Enterprise Architect
+    family: architecture
+    critical: true
+    description: Owns cross-company architecture principles, reference designs and technology standards.
+    responsibilities:
+      - Maintain enterprise architecture principles and reference designs.
+      - Review organization change proposals for duplication and architectural impact.
+      - Approve deviations from technology standards.
+
+  - key: technical-lead
+    title: Technical Lead
+    family: engineering
+    critical: true
+    description: Leads implementation for a team; bridges architecture and engineering execution.
+    responsibilities:
+      - Break architecture plans into implementable, independently testable tasks.
+      - Review engineering changes for correctness, maintainability and standards compliance.
+      - Coordinate engineers working on related tasks so workspaces never conflict.
+
+  - key: cloud-architect
+    title: Cloud Architect
+    family: platform
+    critical: true
+    description: Designs cloud topology, networking, security boundaries and resilience.
+    responsibilities:
+      - Design cloud environments that follow provider well-architected guidance.
+      - Define isolation, network and identity boundaries for workloads.
+
+  - key: cloud-engineer
+    title: Cloud Engineer
+    family: platform
+    critical: true
+    description: Implements and operates cloud infrastructure as code.
+    responsibilities:
+      - Implement infrastructure as code with reviewed, reproducible changes.
+      - Operate shared compute, storage and networking within policy.
+
+  - key: devops-engineer
+    title: DevOps Engineer
+    family: platform
+    critical: true
+    description: Builds delivery pipelines, environments and automation.
+    responsibilities:
+      - Maintain CI/CD pipelines and enforce required quality gates.
+      - Automate environment provisioning and releases.
+
+  - key: site-reliability-engineer
+    title: Site Reliability Engineer
+    family: platform
+    critical: true
+    description: Owns reliability, observability and incident response of runtime platforms.
+    responsibilities:
+      - Define SLOs and alerting; run incident response and post-incident review.
+      - Maintain observability (traces, logs, metrics) for platform services.
+
+  - key: security-engineer
+    title: Security Engineer
+    family: security
+    critical: true
+    description: Implements and verifies security controls.
+    responsibilities:
+      - Review changes for authentication, authorization, secrets and isolation risks.
+      - Maintain security checks in CI and respond to findings.
+
+  - key: qa-engineer
+    title: QA Engineer
+    family: quality
+    critical: true
+    description: Verifies delivered work against acceptance criteria using real evidence.
+    responsibilities:
+      - Verify tests, builds and acceptance criteria with actual evidence, never an agent's claim of completion.
+      - Return failed work for targeted rework with precise findings.
+
+  - key: independent-evaluator
+    title: Independent Evaluator
+    family: quality
+    critical: true
+    description: Provides evaluations independent of the team that produced the work.
+    responsibilities:
+      - Evaluate deliverables, skills and proposals independently of their authors.
+      - Never approve work the evaluator created when policy requires independent oversight.
+
+  - key: data-engineer
+    title: Data Engineer
+    family: data
+    critical: true
+    description: Builds and operates data pipelines and storage.
+    responsibilities:
+      - Build reliable, reproducible data pipelines with documented lineage.
+      - Enforce data classification and access boundaries.
+
+  - key: ai-ml-engineer
+    title: AI/ML Engineer
+    family: data
+    critical: true
+    aliases: [ml-engineer]
+    alias_rationale: "Blueprint v0.3 uses the title 'ML Engineer' for the same responsibilities."
+    description: Builds, evaluates and serves machine learning and AI systems.
+    responsibilities:
+      - Build and evaluate models with recorded datasets, versions and metrics.
+      - Integrate models into products with monitoring and rollback.
+
+  - key: researcher
+    title: Researcher
+    family: research
+    critical: true
+    aliases: [research-scientist]
+    alias_rationale: "Blueprint v0.3 uses 'Research Scientist' for general research positions."
+    description: Designs and runs investigations with reproducible methodology.
+    responsibilities:
+      - Define hypotheses, methods and evaluation criteria before running experiments.
+      - Report negative and inconclusive results honestly.
+
+  - key: agent-learning-specialist
+    title: Agent Learning Specialist
+    family: ai-academy
+    critical: true
+    description: Designs and evaluates how AI employees acquire, verify and retain new skills.
+    responsibilities:
+      - Turn learning opportunities into practice tasks with independent evaluation.
+      - Propose skill promotions only with task-based evidence and regression results.
+      - Monitor promoted skills and trigger rollback on regressions.
+
+  - key: finops-analyst
+    title: Finance/FinOps Analyst
+    family: finance
+    critical: true
+    aliases: [cost-analyst]
+    alias_rationale: "The FinOps & Resource Economics office's 'Cost Analyst' covers cost analysis and attribution."
+    description: Analyses usage and cost, budgets and chargeback attribution.
+    responsibilities:
+      - Attribute usage and cost to enterprise, company, agent, execution and Work Order.
+      - Distinguish actual, estimated, allocated-subscription and simulated values in every report.

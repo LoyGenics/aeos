@@ -1,0 +1,76 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  core-api:
+    name: core-api (Rails)
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: services/core-api
+    services:
+      postgres:
+        image: postgres:18
+        env:
+          POSTGRES_USER: aeos
+          POSTGRES_PASSWORD: aeos
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U aeos"
+          --health-interval 5s --health-timeout 3s --health-retries 20
+    env:
+      RAILS_ENV: test
+      DATABASE_URL: postgres://aeos:aeos@localhost:5432/aeos_core_test
+    steps:
+      - uses: actions/checkout@v7
+      - uses: ruby/setup-ruby@v1
+        with:
+          working-directory: services/core-api
+          bundler-cache: true
+      - name: RuboCop
+        run: bin/rubocop
+      - name: Zeitwerk eager-load check
+        run: bin/rails zeitwerk:check
+      - name: Brakeman
+        run: bin/brakeman --quiet --no-pager --exit-on-warn --exit-on-error
+      - name: bundler-audit
+        run: bin/bundler-audit
+      - name: Load schema
+        run: bin/rails db:create db:schema:load
+      - name: Tests (incl. OpenAPI contract validation and coverage)
+        run: bin/rails test
+
+  web-and-contracts:
+    name: manager-web + contracts (TypeScript)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: pnpm/action-setup@v6
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: .node-version
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - name: Contracts (schemas, examples, lifecycle, OpenAPI refs)
+        run: pnpm --filter @aeos/contracts test
+      - name: manager-web lint
+        run: pnpm --filter @aeos/manager-web lint
+      - name: manager-web typecheck
+        run: pnpm --filter @aeos/manager-web typecheck
+      - name: manager-web API types match contract
+        run: pnpm --filter @aeos/manager-web check:api
+      - name: manager-web tests
+        run: pnpm --filter @aeos/manager-web test
+      - name: manager-web build
+        run: pnpm --filter @aeos/manager-web build

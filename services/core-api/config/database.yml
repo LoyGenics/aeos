@@ -1,0 +1,19 @@
+# PostgreSQL 18+ is required (uuidv7(), see docs/adr/0003-postgresql-primary-store.md).
+# Set DATABASE_URL to override (e.g. the Docker Compose service):
+#   DATABASE_URL=postgres://aeos:aeos@localhost:5432/aeos_core_development
+default: &default
+  adapter: postgresql
+  encoding: unicode
+  max_connections: <%= ENV.fetch("RAILS_MAX_THREADS") { 5 } %>
+
+development:
+  <<: *default
+  database: aeos_core_development
+
+test:
+  <<: *default
+  database: aeos_core_test
+
+production:
+  <<: *default
+  url: <%= ENV["DATABASE_URL"] %>

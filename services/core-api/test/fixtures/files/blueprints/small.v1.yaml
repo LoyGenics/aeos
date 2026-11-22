@@ -1,0 +1,77 @@
+# Minimal blueprint used by tests. Structure mirrors the real v0.3 blueprint.
+schema: aeos.org-blueprint/v1
+key: test-holding
+version: 1.0.0
+status: provisional
+provenance:
+  source: test fixture
+enterprise:
+  key: test-ent
+  name: Test Enterprise
+holding:
+  key: holding
+  name: Test Holding
+  root_unit: { key: holding.council, name: Group Executive Council }
+  head: { key: holding.group-ceo, title: Group CEO, role: group-ceo }
+  executive_domains:
+    - key: holding.ex
+      code: EX
+      name: Executive & Strategy
+      color: "#254C83"
+      head: { ref: holding.group-ceo, source_title: Group CEO / Executive Council }
+      offices:
+        - key: holding.ex.office
+          name: Group Executive Office
+          mandate: Enterprise priorities and oversight
+          head: { ref: holding.group-ceo }
+          positions:
+            - { key: holding.ex.office.chief-of-staff, title: Chief of Staff, role: chief-of-staff }
+    - key: holding.te
+      code: TE
+      name: Technology & Platform
+      head: { key: holding.te.group-cto, title: Group CTO, role: group-cto }
+      offices:
+        - key: holding.te.architecture
+          name: Enterprise Architecture Office
+          mandate: Cross-company architecture principles
+          positions:
+            - { key: holding.te.architecture.enterprise-architect, title: Enterprise Architect, role: enterprise-architect }
+companies:
+  - key: software
+    number: "01"
+    name: Software & Digital Systems
+    short_name: Software
+    localized_names: { vi: "Phần mềm & Hệ thống số" }
+    category: Web · Mobile · APIs
+    color: "#2563EB"
+    ceo: { key: software.company-ceo, title: Software CEO, role: company-ceo }
+    leadership:
+      - { key: software.company-cto, title: Company CTO, role: company-cto }
+    departments:
+      - key: software.product
+        number: 1
+        name: Product & Requirements
+        mandate: Requirements, scope and acceptance criteria
+        positions:
+          - { key: software.product.business-analyst, title: Business Analyst, role: business-analyst }
+          - { key: software.product.product-manager, title: Product Manager, role: product-manager }
+      - key: software.qa
+        number: 2
+        name: Quality Assurance
+        mandate: Independent verification
+        positions:
+          - { key: software.qa.qa-engineer, title: QA Engineer, role: qa-engineer }
+  - key: media
+    number: "02"
+    name: Entertainment & Media
+    short_name: Media
+    color: "#9333EA"
+    ceo: { key: media.company-ceo, title: Entertainment CEO, role: company-ceo }
+    leadership: []
+    departments:
+      - key: media.visual
+        number: 1
+        name: Visual Production
+        mandate: Image and video assets
+        positions:
+          - { key: media.visual.illustrator, title: Illustrator, role: illustrator }

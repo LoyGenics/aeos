@@ -1,0 +1,154 @@
+import { readFileSync, readdirSync, existsSync } from "node:fs";
+import { join, dirname, basename } from "node:path";
+import { fileURLToPath } from "node:url";
+import Ajv2020 from "ajv/dist/2020.js";
+import addFormats from "ajv-formats";
+import { parse as parseYaml } from "yaml";
+import { describe, expect, it } from "vitest";
+
+const root = join(dirname(fileURLToPath(import.meta.url)), "..");
+const repoRoot = join(root, "..", "..");
+const readJson = (path: string) => JSON.parse(readFileSync(path, "utf8"));
+const readYaml = (path: string) => parseYaml(readFileSync(path, "utf8"));
+
+function listSchemas(dir = join(root, "schemas")): string[] {
+  return readdirSync(dir, { withFileTypes: true }).flatMap((entry) => {
+    const path = join(dir, entry.name);
+    if (entry.isDirectory()) return listSchemas(path);
+    return entry.name.endsWith(".schema.json") ? [path] : [];
+  });
+}
+
+function compiler() {
+  const ajv = new Ajv2020({ allErrors: true, strict: true });
+  addFormats(ajv);
+  return ajv;
+}
+
+const schemaFor = (stem: string) => {
+  const match = listSchemas().find((p) => basename(p) === `${stem}.schema.json`);
+  if (!match) throw new Error(`no schema ${stem}`);
+  return readJson(match);
+};
+
+describe("JSON Schemas", () => {
+  it.each(listSchemas().map((p) => [p.replace(`${root}/`, ""), p]))("%s compiles in strict mode", (_name, path) => {
+    expect(() => compiler().compile(readJson(path))).not.toThrow();
+  });
+});
+
+describe("examples", () => {
+  const examplesDir = join(root, "examples");
+  const groups = readdirSync(examplesDir).filter((d) => d !== "invalid");
+
+  it.each(groups)("valid examples for %s pass", (stem) => {
+    const validate = compiler().compile(schemaFor(stem));
+    for (const file of readdirSync(join(examplesDir, stem))) {
+      const ok = validate(readJson(join(examplesDir, stem, file)));
+      expect(validate.errors ?? [], `${stem}/${file}`).toEqual([]);
+      expect(ok).toBe(true);
+    }
+  });
+
+  const invalidDir = join(examplesDir, "invalid");
+  const invalidGroups = existsSync(invalidDir) ? readdirSync(invalidDir) : [];
+  it.each(invalidGroups)("invalid examples for %s are rejected", (stem) => {
+    const validate = compiler().compile(schemaFor(stem));
+    for (const file of readdirSync(join(invalidDir, stem))) {
+      expect(validate(readJson(join(invalidDir, stem, file))), `${stem}/${file}`).toBe(false);
+    }
+  });
+});
+
+describe("organization data files", () => {
+  it("the v0.3 blueprint conforms to aeos.org-blueprint/v1", () => {
+    const validate = compiler().compile(schemaFor("org-blueprint.v1"));
+    const ok = validate(readYaml(join(repoRoot, "organization/blueprints/aeos-org-blueprint.v0.3.0.yaml")));
+    expect(validate.errors ?? []).toEqual([]);
+    expect(ok).toBe(true);
+  });
+
+  it("the standards registry conforms to aeos.standards-registry/v1", () => {
+    const validate = compiler().compile(schemaFor("standards-registry.v1"));
+    const ok = validate(readYaml(join(repoRoot, "governance/standards/registry.v1.yaml")));
+    expect(validate.errors ?? []).toEqual([]);
+    expect(ok).toBe(true);
+  });
+
+  it("the role catalog conforms to aeos.role-catalog/v1", () => {
+    const validate = compiler().compile(schemaFor("role-catalog.v1"));
+    const ok = validate(readYaml(join(repoRoot, "organization/roles/role-catalog.v1.yaml")));
+    expect(validate.errors ?? []).toEqual([]);
+    expect(ok).toBe(true);
+  });
+});
+
+describe("work order lifecycle", () => {
+  const lifecycle = readJson(join(root, "schemas/work/work-order-lifecycle.v1.json"));
+  const states = Object.keys(lifecycle.states);
+  const workOrderStates: string[] = schemaFor("work-order.v1").properties.state.enum;
+
+  it("uses exactly the states allowed by the Work Order schema", () => {
+    expect([...states].sort()).toEqual([...workOrderStates].sort());
+  });
+
+  it("only references declared states", () => {
+    for (const t of lifecycle.transitions) {
+      expect(states, JSON.stringify(t)).toContain(t.from);
+      expect(states, JSON.stringify(t)).toContain(t.to);
+    }
+  });
+
+  it("has no transitions out of terminal states", () => {
+    expect(lifecycle.transitions.filter((t: { from: string }) => lifecycle.terminal.includes(t.from))).toEqual([]);
+  });
+
+  it("can reach a terminal state from every state (no dead ends)", () => {
+    const next = new Map<string, string[]>();
+    for (const t of lifecycle.transitions) next.set(t.from, [...(next.get(t.from) ?? []), t.to]);
+    for (const start of states) {
+      const seen = new Set([start]);
+      const queue = [start];
+      let reachesTerminal = lifecycle.terminal.includes(start);
+      while (queue.length && !reachesTerminal) {
+        for (const to of next.get(queue.shift()!) ?? []) {
+          if (lifecycle.terminal.includes(to)) reachesTerminal = true;
+          if (!seen.has(to)) {
+            seen.add(to);
+            queue.push(to);
+          }
+        }
+      }
+      expect(reachesTerminal, start).toBe(true);
+    }
+  });
+
+  it("every non-terminal state can be cancelled or rejected except review/accepted", () => {
+    const exits = new Set(
+      lifecycle.transitions.filter((t: { to: string }) => ["cancelled", "rejected"].includes(t.to)).map((t: { from: string }) => t.from),
+    );
+    const expectedWithoutExit = ["review", "accepted", ...lifecycle.terminal];
+    for (const s of states.filter((s) => !expectedWithoutExit.includes(s))) expect(exits.has(s), s).toBe(true);
+  });
+});
+
+describe("OpenAPI document", () => {
+  const doc = readYaml(join(root, "openapi/core-api.v1.yaml"));
+
+  it("is OpenAPI 3.1 and every $ref resolves", () => {
+    expect(doc.openapi).toBe("3.1.0");
+    const refs = JSON.stringify(doc).match(/"#\/components\/[^"]+"/g) ?? [];
+    for (const ref of new Set(refs)) {
+      const path = ref.slice(3, -1).split("/");
+      let node: unknown = doc;
+      for (const segment of path) node = (node as Record<string, unknown>)?.[segment];
+      expect(node, ref).toBeDefined();
+    }
+  });
+
+  it("declares a problem+json body for every error response", () => {
+    for (const [name, response] of Object.entries<{ content?: Record<string, unknown> }>(doc.components.responses)) {
+      expect(Object.keys(response.content ?? {}), name).toEqual(["application/problem+json"]);
+    }
+  });
+});

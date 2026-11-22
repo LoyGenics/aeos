@@ -1,0 +1,39 @@
+# OS / editors
+.DS_Store
+*.swp
+.idea/
+.vscode/*
+!.vscode/extensions.json
+
+# Environment & secrets — never commit real credentials
+.env
+.env.*
+!.env.example
+*.key
+config/master.key
+config/credentials/*.key
+
+# Node
+node_modules/
+dist/
+coverage/
+*.tsbuildinfo
+.vite/
+playwright-report/
+test-results/
+
+# Ruby / Rails
+services/core-api/log/*
+!services/core-api/log/.keep
+services/core-api/tmp/*
+!services/core-api/tmp/.keep
+services/core-api/storage/*
+!services/core-api/storage/.keep
+services/core-api/coverage/
+.bundle/
+
+# Local tooling
+.claude/settings.local.json
+
+# Machine-specific preview launcher config
+.claude/launch.json

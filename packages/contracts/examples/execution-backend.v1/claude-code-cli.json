@@ -1,0 +1,33 @@
+{
+  "schema": "aeos.execution-backend/v1",
+  "key": "claude-code-cli",
+  "display_name": "Claude Code CLI (Bring Your Own Runner)",
+  "contract": "agent_session",
+  "provider": "anthropic",
+  "integration": { "kind": "local_cli", "entrypoint": "claude", "client_version_verified": "2.1.311" },
+  "availability": {
+    "status": "unverified",
+    "reason": "Headless flags were observed in the locally installed client; end-to-end dispatch through an AEOS runner and the applicable usage terms have not been verified yet (Milestone 4).",
+    "verified_at": "2026-11-22",
+    "evidence": [
+      "`claude --help` (v2.1.311): -p/--print, --output-format text|json|stream-json, --input-format text|stream-json, --resume/--continue, --model, --permission-mode, --allowed-tools, --add-dir, --json-schema, --max-budget-usd, --no-session-persistence, --include-partial-messages"
+    ]
+  },
+  "authentication": { "methods": ["subscription_login", "api_key"], "credential_boundary": "runner_local" },
+  "execution_modes": ["interactive", "headless", "streaming"],
+  "workspace": { "required": true, "isolation": ["git_worktree"], "concurrent_writers": false },
+  "tools": ["file_edit", "shell", "mcp"],
+  "events": { "structured": true, "format": "ndjson_stream", "partial_messages": true },
+  "session": { "continuity": "resume_by_id", "interruption": "process_signal" },
+  "models": { "selectable": true, "pinned_versions_supported": false },
+  "usage_telemetry": { "tokens": "none", "cost": "none", "quota_visibility": "none" },
+  "limits": [
+    { "kind": "verification", "description": "Usage/cost fields in the stream-json output have not been inspected yet; reported as 'none' until verified." },
+    { "kind": "reproducibility", "description": "Model aliases resolve to the latest model; not suitable for pinned research runs without explicit model IDs." }
+  ],
+  "terms": {
+    "unattended_use": "unverified",
+    "notes": "Whether a personal subscription permits unattended, commercial backend dispatch must be confirmed against current provider terms before enabling. Tokens are never extracted from the client.",
+    "source_urls": []
+  }
+}

@@ -1,0 +1,15 @@
+.swatch {
+  display: inline-block;
+  width: 10px;
+  height: 10px;
+  border-radius: 3px;
+  flex-shrink: 0;
+  background: var(--swatch, var(--color-border-strong));
+  box-shadow: inset 0 0 0 1px rgb(0 0 0 / 0.08);
+}
+
+.lg {
+  width: 14px;
+  height: 14px;
+  border-radius: 4px;
+}

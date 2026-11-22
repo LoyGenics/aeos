@@ -1,0 +1,18 @@
+#!/usr/bin/env bash
+# Idempotent developer setup for the whole monorepo.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+
+echo "== core-api: gems, database, seeds =="
+(
+  cd services/core-api
+  bundle check >/dev/null || bundle install
+  bin/rails db:prepare
+  bin/rails db:seed
+)
+
+echo "== JS workspaces (manager-web, contracts) =="
+pnpm install --frozen-lockfile
+
+echo
+echo "Setup complete. Start everything with: bin/dev"

@@ -1,0 +1,20 @@
+{
+  "name": "@aeos/contracts",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Language-neutral AEOS contracts: JSON Schemas (2020-12), OpenAPI 3.1, state machines and examples.",
+  "type": "module",
+  "files": [
+    "schemas",
+    "openapi"
+  ],
+  "scripts": {
+    "test": "vitest run"
+  },
+  "devDependencies": {
+    "ajv": "8.20.0",
+    "ajv-formats": "3.0.1",
+    "vitest": "5.1.1",
+    "yaml": "2.9.1"
+  }
+}

@@ -1,0 +1,29 @@
+# Local infrastructure for AEOS development.
+#
+#   docker compose up -d postgres
+#   export DATABASE_URL=postgres://aeos:aeos@localhost:5432/aeos_core_development
+#
+# PostgreSQL 18+ is required (uuidv7()). A natively installed PostgreSQL 18 works
+# equally well — see docs/runbooks/LOCAL_DEVELOPMENT.md.
+# Temporal (Milestone 3) will be added as an opt-in profile when first used.
+name: aeos
+
+services:
+  postgres:
+    image: postgres:18
+    environment:
+      POSTGRES_USER: aeos
+      POSTGRES_PASSWORD: aeos # local-only development credential
+      POSTGRES_DB: aeos_core_development
+    ports:
+      - "127.0.0.1:5432:5432"
+    volumes:
+      - postgres-data:/var/lib/postgresql
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U aeos -d aeos_core_development"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+volumes:
+  postgres-data:

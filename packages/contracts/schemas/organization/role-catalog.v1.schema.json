@@ -1,0 +1,35 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:aeos:schema:organization:role-catalog:v1",
+  "title": "AEOS role catalog (aeos.role-catalog/v1)",
+  "type": "object",
+  "required": ["schema", "version", "roles"],
+  "additionalProperties": false,
+  "properties": {
+    "schema": { "const": "aeos.role-catalog/v1" },
+    "version": { "type": "string" },
+    "sources": { "type": "array", "items": { "type": "string" } },
+    "roles": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["key", "title", "family", "critical", "description", "responsibilities"],
+        "additionalProperties": false,
+        "properties": {
+          "key": { "type": "string", "pattern": "^[a-z0-9]+(-[a-z0-9]+)*$" },
+          "title": { "type": "string", "minLength": 1 },
+          "family": { "type": "string" },
+          "critical": { "type": "boolean" },
+          "aliases": {
+            "description": "Role keys whose positions count as coverage for this role (engineering judgment, documented per entry).",
+            "type": "array",
+            "items": { "type": "string", "pattern": "^[a-z0-9]+(-[a-z0-9]+)*$" }
+          },
+          "alias_rationale": { "type": "string" },
+          "description": { "type": "string" },
+          "responsibilities": { "type": "array", "minItems": 1, "items": { "type": "string" } }
+        }
+      }
+    }
+  }
+}

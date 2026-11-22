@@ -1,0 +1,16 @@
+# Architecture decisions
+
+| ADR | Title | Status |
+|---|---|---|
+| [0001](adr/0001-monorepo-and-toolchain.md) | Monorepo layout and toolchain versions | Accepted |
+| [0002](adr/0002-modular-monolith-control-plane.md) | Rails modular monolith for the control plane | Accepted |
+| [0003](adr/0003-postgresql-primary-store.md) | PostgreSQL 18, integrity in the database | Accepted |
+| [0004](adr/0004-authentication-and-authorization.md) | Authentication and authorization foundations | Accepted |
+| [0005](adr/0005-language-neutral-contracts.md) | Language-neutral contracts with enforced conformance | Accepted |
+| [0006](adr/0006-organization-blueprint-import.md) | Versioned organization blueprint import | Accepted |
+| [0007](adr/0007-events-and-outbox.md) | Integration events via a transactional outbox | Accepted |
+| [0008](adr/0008-manager-web-stack.md) | Manager web application stack | Accepted |
+| [0009](adr/0009-durable-workflows-temporal.md) | Temporal for durable Work Order execution | Proposed |
+| [0010](adr/0010-execution-adapters-and-byor.md) | Model vs agent-session adapters; BYOR | Proposed |
+
+New decisions: copy [adr/0000-template.md](adr/0000-template.md).

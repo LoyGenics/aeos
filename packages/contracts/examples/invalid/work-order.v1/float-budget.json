@@ -1,0 +1,23 @@
+{
+  "schema": "aeos.work-order/v1",
+  "id": "0193f3a0-0000-7000-8000-000000000002",
+  "number": "WO-0002",
+  "enterprise_id": "0193f3a0-0000-7000-8000-0000000000aa",
+  "title": "Invalid: money as float, unbounded retries",
+  "requester": { "type": "principal", "id": "x", "display_name": "x" },
+  "lead_company_key": "software",
+  "state": "draft",
+  "required_capabilities": [],
+  "requirements": [],
+  "acceptance_criteria": [],
+  "deliverables": [],
+  "dependencies": [],
+  "budget": { "currency": "USD", "limit": 25.5, "max_retries": 99, "max_rework_cycles": 1, "max_delegation_depth": 1, "max_wall_clock_minutes": 10 },
+  "risk": { "classification": "low", "domains": [] },
+  "approval_policy": { "key": "x", "required_approvals": [], "independent_review_required": false },
+  "responsible": { "company_key": "software" },
+  "execution_refs": [],
+  "evaluation_refs": [],
+  "created_at": "2026-11-22T08:00:00Z",
+  "updated_at": "2026-11-22T08:00:00Z"
+}

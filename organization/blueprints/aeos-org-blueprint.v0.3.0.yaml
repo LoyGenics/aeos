@@ -1,0 +1,1900 @@
+# GENERATED FILE — do not edit by hand.
+# Regenerate with organization/blueprints/tools/extract_v0_3_from_demo.rb.
+# Structure only: simulated demo metrics are excluded (see provenance).
+---
+schema: aeos.org-blueprint/v1
+key: aeos-holding
+version: 0.3.0
+status: derived
+provenance:
+  upstream: ai_enterprise_org_blueprint_v0_3.json (canonical file not supplied to the repository)
+  source: >-
+    AEOS_Human_Manager_UI_Demos/demo_data.json (declares version 0.3; README states its organization chart comes from the
+    upstream file)
+  source_sha256: 3a1f24c36b11a85c20ac324a3461d3d311b67f0eb2d0b1d2c203e39aaad28350
+  extractor: organization/blueprints/tools/extract_v0_3_from_demo.rb
+  excluded_simulated_fields:
+  - companies[].agents
+  - companies[].activeAgents
+  - companies[].monthlyCost
+  - companies[].status
+  - people
+  - orders
+  - events
+  - summary
+  modelling_notes:
+  - 'Group Executive Office: ''Group CEO'' listed as office role -> modelled as office head reference to holding.group-ceo'
+  - >-
+    v0.3 does not specify functional reporting inside subsidiaries; department positions are accountable to the company CEO
+    until a canonical mapping is supplied.
+  - >-
+    Department and office keys are derived from names; changing a name in a later blueprint version must keep the key to preserve
+    history.
+enterprise:
+  key: aeos
+  name: AEOS Holding
+holding:
+  key: holding
+  name: AI Holding
+  root_unit:
+    key: holding.executive-council
+    name: Group Executive Council
+  head:
+    key: holding.group-ceo
+    title: Group CEO
+    role: group-ceo
+  executive_domains:
+  - key: holding.ex
+    code: EX
+    name: Executive & Strategy
+    color: "#254C83"
+    head:
+      ref: holding.group-ceo
+      source_title: Group CEO / Executive Council
+    offices:
+    - key: holding.ex.group-executive-office
+      name: Group Executive Office
+      mandate: Enterprise priorities, executive decisions, oversight and corporate governance
+      head:
+        ref: holding.group-ceo
+      positions:
+      - key: holding.ex.group-executive-office.chief-of-staff
+        title: Chief of Staff
+        role: chief-of-staff
+    - key: holding.ex.strategy-portfolio-management
+      name: Strategy & Portfolio Management
+      mandate: Investment priorities, subsidiary portfolio, roadmap and resource allocation
+      positions:
+      - key: holding.ex.strategy-portfolio-management.strategy-director
+        title: Strategy Director
+        role: strategy-director
+      - key: holding.ex.strategy-portfolio-management.portfolio-manager
+        title: Portfolio Manager
+        role: portfolio-manager
+    - key: holding.ex.board-reporting-corporate-secretariat
+      name: Board Reporting & Corporate Secretariat
+      mandate: Administrator reports, decisions, approvals and escalation records
+      positions:
+      - key: holding.ex.board-reporting-corporate-secretariat.governance-officer
+        title: Governance Officer
+        role: governance-officer
+      - key: holding.ex.board-reporting-corporate-secretariat.board-analyst
+        title: Board Analyst
+        role: board-analyst
+  - key: holding.op
+    code: OP
+    name: Operations & Workforce
+    color: "#207F88"
+    head:
+      key: holding.op.group-coo
+      title: Group COO
+      role: group-coo
+    offices:
+    - key: holding.op.enterprise-work-orchestration
+      name: Enterprise Work Orchestration
+      mandate: Work orders, SLA, dependency graph, capability routing and scheduling
+      positions:
+      - key: holding.op.enterprise-work-orchestration.service-operations-lead
+        title: Service Operations Lead
+        role: service-operations-lead
+      - key: holding.op.enterprise-work-orchestration.workflow-architect
+        title: Workflow Architect
+        role: workflow-architect
+    - key: holding.op.customer-delivery-success
+      name: Customer Delivery & Success
+      mandate: Customer intake, integration, acceptance, support and post-delivery feedback
+      positions:
+      - key: holding.op.customer-delivery-success.delivery-director
+        title: Delivery Director
+        role: delivery-director
+      - key: holding.op.customer-delivery-success.customer-success-manager
+        title: Customer Success Manager
+        role: customer-success-manager
+    - key: holding.op.people-workforce-operations
+      name: People & Workforce Operations
+      mandate: Agent identities, hiring, staffing, assignment and org-change management
+      positions:
+      - key: holding.op.people-workforce-operations.workforce-planner
+        title: Workforce Planner
+        role: workforce-planner
+      - key: holding.op.people-workforce-operations.organization-operations
+        title: Organization Operations
+        role: organization-operations
+  - key: holding.te
+    code: TE
+    name: Technology & Platform
+    color: "#326FD1"
+    head:
+      key: holding.te.group-cto
+      title: Group CTO
+      role: group-cto
+    offices:
+    - key: holding.te.enterprise-architecture-office
+      name: Enterprise Architecture Office
+      mandate: Cross-company architecture principles, reference designs and technology standards
+      positions:
+      - key: holding.te.enterprise-architecture-office.chief-enterprise-architect
+        title: Chief Enterprise Architect
+        role: chief-enterprise-architect
+      - key: holding.te.enterprise-architecture-office.enterprise-architect
+        title: Enterprise Architect
+        role: enterprise-architect
+      - key: holding.te.enterprise-architecture-office.cloud-architect
+        title: Cloud Architect
+        role: cloud-architect
+    - key: holding.te.cloud-infrastructure-engineering
+      name: Cloud & Infrastructure Engineering
+      mandate: Cloud accounts, networking, shared compute, storage, IaC foundations and DR platform
+      positions:
+      - key: holding.te.cloud-infrastructure-engineering.cloud-infrastructure-lead
+        title: Cloud Infrastructure Lead
+        role: cloud-infrastructure-lead
+      - key: holding.te.cloud-infrastructure-engineering.cloud-engineer
+        title: Cloud Engineer
+        role: cloud-engineer
+      - key: holding.te.cloud-infrastructure-engineering.network-engineer
+        title: Network Engineer
+        role: network-engineer
+    - key: holding.te.platform-engineering-devops-sre
+      name: Platform Engineering / DevOps / SRE
+      mandate: Runtime platforms, shared CI/CD, observability, platform reliability and incident tooling
+      positions:
+      - key: holding.te.platform-engineering-devops-sre.head-of-platform
+        title: Head of Platform
+        role: head-of-platform
+      - key: holding.te.platform-engineering-devops-sre.devops-engineer
+        title: DevOps Engineer
+        role: devops-engineer
+      - key: holding.te.platform-engineering-devops-sre.site-reliability-engineer
+        title: Site Reliability Engineer
+        role: site-reliability-engineer
+    - key: holding.te.developer-experience-engineering-standards
+      name: Developer Experience & Engineering Standards
+      mandate: Golden paths, templates, artifact registries, SDKs and developer productivity
+      positions:
+      - key: holding.te.developer-experience-engineering-standards.developer-platform-engineer
+        title: Developer Platform Engineer
+        role: developer-platform-engineer
+      - key: holding.te.developer-experience-engineering-standards.technical-standards-lead
+        title: Technical Standards Lead
+        role: technical-standards-lead
+  - key: holding.ai
+    code: AI
+    name: AI Intelligence & Learning
+    color: "#705EC2"
+    head:
+      key: holding.ai.chief-ai-officer
+      title: Chief AI Officer
+      role: chief-ai-officer
+    offices:
+    - key: holding.ai.agent-runtime-modelops
+      name: Agent Runtime & ModelOps
+      mandate: Model/provider gateway, on-demand agent runs, tool policy, deployment and versioning
+      positions:
+      - key: holding.ai.agent-runtime-modelops.agent-platform-architect
+        title: Agent Platform Architect
+        role: agent-platform-architect
+      - key: holding.ai.agent-runtime-modelops.model-gateway-engineer
+        title: Model Gateway Engineer
+        role: model-gateway-engineer
+    - key: holding.ai.knowledge-memory-governance
+      name: Knowledge & Memory Governance
+      mandate: Verified shared memory, retrieval, provenance, retention and tenant isolation
+      positions:
+      - key: holding.ai.knowledge-memory-governance.knowledge-architect
+        title: Knowledge Architect
+        role: knowledge-architect
+      - key: holding.ai.knowledge-memory-governance.memory-engineer
+        title: Memory Engineer
+        role: memory-engineer
+      - key: holding.ai.knowledge-memory-governance.data-steward
+        title: Data Steward
+        role: data-steward
+    - key: holding.ai.ai-academy-career-development
+      name: AI Academy & Career Development
+      mandate: Technology discovery, practice labs, adaptive skills and verified career progression
+      positions:
+      - key: holding.ai.ai-academy-career-development.learning-director
+        title: Learning Director
+        role: learning-director
+      - key: holding.ai.ai-academy-career-development.skill-evaluator
+        title: Skill Evaluator
+        role: skill-evaluator
+      - key: holding.ai.ai-academy-career-development.curriculum-planner
+        title: Curriculum Planner
+        role: curriculum-planner
+    - key: holding.ai.technology-radar-ai-research
+      name: Technology Radar & AI Research
+      mandate: Emerging methods, technical scouting, benchmark design and R&D incubation
+      positions:
+      - key: holding.ai.technology-radar-ai-research.research-lead
+        title: Research Lead
+        role: research-lead
+      - key: holding.ai.technology-radar-ai-research.technology-scout
+        title: Technology Scout
+        role: technology-scout
+      - key: holding.ai.technology-radar-ai-research.benchmark-scientist
+        title: Benchmark Scientist
+        role: benchmark-scientist
+  - key: holding.fi
+    code: FI
+    name: Finance & Economics
+    color: "#B97C25"
+    head:
+      key: holding.fi.group-cfo
+      title: Group CFO
+      role: group-cfo
+    offices:
+    - key: holding.fi.group-finance-internal-ledger
+      name: Group Finance & Internal Ledger
+      mandate: Accounting, budget ownership, internal transfer ledger and customer billing
+      positions:
+      - key: holding.fi.group-finance-internal-ledger.financial-controller
+        title: Financial Controller
+        role: financial-controller
+      - key: holding.fi.group-finance-internal-ledger.billing-analyst
+        title: Billing Analyst
+        role: billing-analyst
+    - key: holding.fi.finops-resource-economics
+      name: FinOps & Resource Economics
+      mandate: Token/GPU/media/tool cost accounting, quotas, forecasts and chargeback attribution
+      positions:
+      - key: holding.fi.finops-resource-economics.finops-lead
+        title: FinOps Lead
+        role: finops-lead
+      - key: holding.fi.finops-resource-economics.finops-engineer
+        title: FinOps Engineer
+        role: finops-engineer
+      - key: holding.fi.finops-resource-economics.cost-analyst
+        title: Cost Analyst
+        role: cost-analyst
+      - key: holding.fi.finops-resource-economics.token-economist
+        title: Token Economist
+        role: token-economist
+  - key: holding.co
+    code: CO
+    name: Commercial & Partners
+    color: "#B85C85"
+    head:
+      key: holding.co.chief-commercial-officer
+      title: Chief Commercial Officer
+      role: chief-commercial-officer
+    offices:
+    - key: holding.co.sales-key-accounts
+      name: Sales & Key Accounts
+      mandate: Enterprise sales, client discovery, proposals and account relationship management
+      positions:
+      - key: holding.co.sales-key-accounts.sales-director
+        title: Sales Director
+        role: sales-director
+      - key: holding.co.sales-key-accounts.account-executive
+        title: Account Executive
+        role: account-executive
+    - key: holding.co.partner-network-external-a2a
+      name: Partner Network & External A2A
+      mandate: Partner discovery, capability contracts, external enterprise handoff and SLA coordination
+      positions:
+      - key: holding.co.partner-network-external-a2a.partner-manager
+        title: Partner Manager
+        role: partner-manager
+      - key: holding.co.partner-network-external-a2a.a2a-integration-specialist
+        title: A2A Integration Specialist
+        role: a2a-integration-specialist
+    - key: holding.co.vendor-procurement
+      name: Vendor & Procurement
+      mandate: Vendor onboarding, commercial terms, license purchasing and supplier due diligence
+      positions:
+      - key: holding.co.vendor-procurement.procurement-manager
+        title: Procurement Manager
+        role: procurement-manager
+      - key: holding.co.vendor-procurement.vendor-risk-analyst
+        title: Vendor Risk Analyst
+        role: vendor-risk-analyst
+  - key: holding.ra
+    code: RA
+    name: Risk, Security & Assurance
+    color: "#B45150"
+    head:
+      key: holding.ra.group-cro-ciso-general-counsel
+      title: Group CRO / CISO / General Counsel
+      role: group-cro-ciso-general-counsel
+    offices:
+    - key: holding.ra.cybersecurity-iam-trust
+      name: Cybersecurity, IAM & Trust
+      mandate: Identity, authorization, secrets, isolation, audit trails and cyber incident response
+      positions:
+      - key: holding.ra.cybersecurity-iam-trust.ciso
+        title: CISO
+        role: ciso
+      - key: holding.ra.cybersecurity-iam-trust.security-architect
+        title: Security Architect
+        role: security-architect
+      - key: holding.ra.cybersecurity-iam-trust.security-engineer
+        title: Security Engineer
+        role: security-engineer
+      - key: holding.ra.cybersecurity-iam-trust.identity-architect
+        title: Identity Architect
+        role: identity-architect
+    - key: holding.ra.legal-privacy-regulatory-compliance
+      name: Legal, Privacy & Regulatory Compliance
+      mandate: Contracts, data protection, cross-border obligations and regulated activity policy
+      positions:
+      - key: holding.ra.legal-privacy-regulatory-compliance.general-counsel-liaison
+        title: General Counsel Liaison
+        role: general-counsel-liaison
+      - key: holding.ra.legal-privacy-regulatory-compliance.privacy-officer
+        title: Privacy Officer
+        role: privacy-officer
+      - key: holding.ra.legal-privacy-regulatory-compliance.compliance-lead
+        title: Compliance Lead
+        role: compliance-lead
+    - key: holding.ra.independent-qa-evaluation-audit
+      name: Independent QA, Evaluation & Audit
+      mandate: Acceptance standards, benchmarking, evidence review, release veto and model audit
+      positions:
+      - key: holding.ra.independent-qa-evaluation-audit.quality-director
+        title: Quality Director
+        role: quality-director
+      - key: holding.ra.independent-qa-evaluation-audit.independent-evaluator
+        title: Independent Evaluator
+        role: independent-evaluator
+      - key: holding.ra.independent-qa-evaluation-audit.internal-auditor
+        title: Internal Auditor
+        role: internal-auditor
+    - key: holding.ra.responsible-ai-safety-escalation
+      name: Responsible AI, Safety & Escalation
+      mandate: Policy gates, high-risk action review, model misconduct and incident escalation
+      positions:
+      - key: holding.ra.responsible-ai-safety-escalation.ai-safety-officer
+        title: AI Safety Officer
+        role: ai-safety-officer
+      - key: holding.ra.responsible-ai-safety-escalation.human-review-coordinator
+        title: Human Review Coordinator
+        role: human-review-coordinator
+companies:
+- key: software
+  number: '01'
+  name: Software & Digital Systems
+  short_name: Software
+  localized_names:
+    vi: Phần mềm & Hệ thống số
+  category: Web · Mobile · Desktop · APIs · Applications
+  color: "#2563EB"
+  ceo:
+    key: software.company-ceo
+    title: Software CEO
+    role: company-ceo
+  leadership:
+  - key: software.company-cto
+    title: Company CTO
+    role: company-cto
+  - key: software.chief-product-officer
+    title: Chief Product Officer
+    role: chief-product-officer
+  - key: software.head-of-delivery-operations
+    title: Head of Delivery & Operations
+    role: head-of-delivery-operations
+  departments:
+  - key: software.solution-system-architecture
+    number: 1
+    name: Solution & System Architecture
+    mandate: Solution blueprints, system boundaries, API contracts and project-level architecture
+    positions:
+    - key: software.solution-system-architecture.solution-architect
+      title: Solution Architect
+      role: solution-architect
+    - key: software.solution-system-architecture.system-architect
+      title: System Architect
+      role: system-architect
+    - key: software.solution-system-architecture.integration-architect
+      title: Integration Architect
+      role: integration-architect
+  - key: software.product-requirements
+    number: 2
+    name: Product & Requirements
+    mandate: PRD, requirements, user stories, scope, acceptance criteria
+    positions:
+    - key: software.product-requirements.product-manager
+      title: Product Manager
+      role: product-manager
+    - key: software.product-requirements.business-analyst
+      title: Business Analyst
+      role: business-analyst
+    - key: software.product-requirements.product-analyst
+      title: Product Analyst
+      role: product-analyst
+  - key: software.ux-ui-accessibility
+    number: 3
+    name: UX/UI & Accessibility
+    mandate: Research, interaction design, design systems, accessible product UX
+    positions:
+    - key: software.ux-ui-accessibility.ux-researcher
+      title: UX Researcher
+      role: ux-researcher
+    - key: software.ux-ui-accessibility.product-designer
+      title: Product Designer
+      role: product-designer
+    - key: software.ux-ui-accessibility.accessibility-specialist
+      title: Accessibility Specialist
+      role: accessibility-specialist
+  - key: software.web-frontend-engineering
+    number: 4
+    name: Web Frontend Engineering
+    mandate: Web applications, browser behavior, UI delivery and performance
+    positions:
+    - key: software.web-frontend-engineering.frontend-engineer
+      title: Frontend Engineer
+      role: frontend-engineer
+    - key: software.web-frontend-engineering.web-performance-engineer
+      title: Web Performance Engineer
+      role: web-performance-engineer
+  - key: software.mobile-application-engineering
+    number: 5
+    name: Mobile Application Engineering
+    mandate: Native and cross-platform mobile builds and app distribution
+    positions:
+    - key: software.mobile-application-engineering.ios-engineer
+      title: iOS Engineer
+      role: ios-engineer
+    - key: software.mobile-application-engineering.android-engineer
+      title: Android Engineer
+      role: android-engineer
+    - key: software.mobile-application-engineering.cross-platform-engineer
+      title: Cross-platform Engineer
+      role: cross-platform-engineer
+  - key: software.backend-api-database-engineering
+    number: 6
+    name: Backend, API & Database Engineering
+    mandate: Business logic, data schemas, service integrations and API delivery
+    positions:
+    - key: software.backend-api-database-engineering.backend-engineer
+      title: Backend Engineer
+      role: backend-engineer
+    - key: software.backend-api-database-engineering.api-engineer
+      title: API Engineer
+      role: api-engineer
+    - key: software.backend-api-database-engineering.database-engineer
+      title: Database Engineer
+      role: database-engineer
+  - key: software.desktop-embedded-application-software
+    number: 7
+    name: Desktop & Embedded Application Software
+    mandate: Desktop apps, companion software and software/firmware integration
+    positions:
+    - key: software.desktop-embedded-application-software.desktop-engineer
+      title: Desktop Engineer
+      role: desktop-engineer
+    - key: software.desktop-embedded-application-software.systems-programmer
+      title: Systems Programmer
+      role: systems-programmer
+    - key: software.desktop-embedded-application-software.embedded-application-engineer
+      title: Embedded Application Engineer
+      role: embedded-application-engineer
+  - key: software.cloud-devops-delivery
+    number: 8
+    name: Cloud & DevOps Delivery
+    mandate: Project cloud environments, IaC, CI/CD, deployment pipelines and release infra
+    positions:
+    - key: software.cloud-devops-delivery.devops-engineer
+      title: DevOps Engineer
+      role: devops-engineer
+    - key: software.cloud-devops-delivery.cloud-engineer
+      title: Cloud Engineer
+      role: cloud-engineer
+    - key: software.cloud-devops-delivery.iac-engineer
+      title: IaC Engineer
+      role: iac-engineer
+  - key: software.qa-test-automation-release
+    number: 9
+    name: QA, Test Automation & Release
+    mandate: Functional, E2E, integration, regression tests and release evidence
+    positions:
+    - key: software.qa-test-automation-release.qa-engineer
+      title: QA Engineer
+      role: qa-engineer
+    - key: software.qa-test-automation-release.automation-engineer
+      title: Automation Engineer
+      role: automation-engineer
+    - key: software.qa-test-automation-release.release-manager
+      title: Release Manager
+      role: release-manager
+  - key: software.application-reliability-security
+    number: 10
+    name: Application Reliability & Security
+    mandate: Product SLOs, telemetry, incident triage and secure software delivery
+    positions:
+    - key: software.application-reliability-security.application-sre
+      title: Application SRE
+      role: application-sre
+    - key: software.application-reliability-security.appsec-engineer
+      title: AppSec Engineer
+      role: appsec-engineer
+    - key: software.application-reliability-security.observability-engineer
+      title: Observability Engineer
+      role: observability-engineer
+- key: media
+  number: '02'
+  name: Entertainment & Media
+  short_name: Media
+  localized_names:
+    vi: Giải trí & Truyền thông
+  category: Video · Image · Audio · Animation · Interactive
+  color: "#9759B6"
+  ceo:
+    key: media.company-ceo
+    title: Entertainment CEO
+    role: company-ceo
+  leadership:
+  - key: media.chief-creative-officer
+    title: Chief Creative Officer
+    role: chief-creative-officer
+  - key: media.head-of-production
+    title: Head of Production
+    role: head-of-production
+  - key: media.head-of-rights-distribution
+    title: Head of Rights & Distribution
+    role: head-of-rights-distribution
+  departments:
+  - key: media.creative-direction-story
+    number: 1
+    name: Creative Direction & Story
+    mandate: Creative briefs, editorial direction and narrative quality
+    positions:
+    - key: media.creative-direction-story.creative-director
+      title: Creative Director
+      role: creative-director
+    - key: media.creative-direction-story.scriptwriter
+      title: Scriptwriter
+      role: scriptwriter
+    - key: media.creative-direction-story.story-editor
+      title: Story Editor
+      role: story-editor
+  - key: media.image-visual-production
+    number: 2
+    name: Image & Visual Production
+    mandate: Photography, illustrations, image assets and visual consistency
+    positions:
+    - key: media.image-visual-production.visual-artist
+      title: Visual Artist
+      role: visual-artist
+    - key: media.image-visual-production.illustrator
+      title: Illustrator
+      role: illustrator
+    - key: media.image-visual-production.image-editor
+      title: Image Editor
+      role: image-editor
+  - key: media.video-motion-vfx
+    number: 3
+    name: Video, Motion & VFX
+    mandate: Video generation, motion graphics and visual effects
+    positions:
+    - key: media.video-motion-vfx.video-director
+      title: Video Director
+      role: video-director
+    - key: media.video-motion-vfx.animator
+      title: Animator
+      role: animator
+    - key: media.video-motion-vfx.vfx-artist
+      title: VFX Artist
+      role: vfx-artist
+  - key: media.audio-voice-sound
+    number: 4
+    name: Audio, Voice & Sound
+    mandate: Voice, sound, audio assets, mastering and delivery
+    positions:
+    - key: media.audio-voice-sound.sound-designer
+      title: Sound Designer
+      role: sound-designer
+    - key: media.audio-voice-sound.audio-engineer
+      title: Audio Engineer
+      role: audio-engineer
+    - key: media.audio-voice-sound.voice-producer
+      title: Voice Producer
+      role: voice-producer
+  - key: media.games-interactive-experiences
+    number: 5
+    name: Games & Interactive Experiences
+    mandate: Interactive content, games and immersive prototypes
+    positions:
+    - key: media.games-interactive-experiences.game-designer
+      title: Game Designer
+      role: game-designer
+    - key: media.games-interactive-experiences.interactive-developer
+      title: Interactive Developer
+      role: interactive-developer
+  - key: media.post-production-localization
+    number: 6
+    name: Post-production & Localization
+    mandate: Editing, subtitles, dubbing, color and multi-language adaptation
+    positions:
+    - key: media.post-production-localization.editor
+      title: Editor
+      role: editor
+    - key: media.post-production-localization.colorist
+      title: Colorist
+      role: colorist
+    - key: media.post-production-localization.localization-specialist
+      title: Localization Specialist
+      role: localization-specialist
+  - key: media.media-rights-licensing
+    number: 7
+    name: Media Rights & Licensing
+    mandate: Music/media licensing, usage rights and third-party permissions
+    positions:
+    - key: media.media-rights-licensing.rights-analyst
+      title: Rights Analyst
+      role: rights-analyst
+    - key: media.media-rights-licensing.licensing-specialist
+      title: Licensing Specialist
+      role: licensing-specialist
+  - key: media.renderops-media-pipelines
+    number: 8
+    name: RenderOps & Media Pipelines
+    mandate: Rendering queues, GPU assets, file transformations and media infrastructure
+    positions:
+    - key: media.renderops-media-pipelines.media-pipeline-engineer
+      title: Media Pipeline Engineer
+      role: media-pipeline-engineer
+    - key: media.renderops-media-pipelines.renderops-engineer
+      title: RenderOps Engineer
+      role: renderops-engineer
+  - key: media.media-qa-accessibility
+    number: 9
+    name: Media QA & Accessibility
+    mandate: Technical validation, quality checks, captions and audience accessibility
+    positions:
+    - key: media.media-qa-accessibility.media-qa
+      title: Media QA
+      role: media-qa
+    - key: media.media-qa-accessibility.caption-reviewer
+      title: Caption Reviewer
+      role: caption-reviewer
+    - key: media.media-qa-accessibility.accessibility-specialist
+      title: Accessibility Specialist
+      role: accessibility-specialist
+- key: health
+  number: '03'
+  name: Health & Life Sciences
+  short_name: Health
+  localized_names:
+    vi: Y tế & Khoa học sự sống
+  category: Evidence · Health Data · Biomedical Research
+  color: "#21896B"
+  ceo:
+    key: health.company-ceo
+    title: Health CEO
+    role: company-ceo
+  leadership:
+  - key: health.chief-scientific-officer
+    title: Chief Scientific Officer
+    role: chief-scientific-officer
+  - key: health.head-of-clinical-research
+    title: Head of Clinical Research
+    role: head-of-clinical-research
+  - key: health.head-of-health-product
+    title: Head of Health Product
+    role: head-of-health-product
+  departments:
+  - key: health.clinical-evidence-guidelines
+    number: 1
+    name: Clinical Evidence & Guidelines
+    mandate: Evidence summaries, guidelines and decision-support research
+    positions:
+    - key: health.clinical-evidence-guidelines.clinical-evidence-researcher
+      title: Clinical Evidence Researcher
+      role: clinical-evidence-researcher
+    - key: health.clinical-evidence-guidelines.guideline-reviewer
+      title: Guideline Reviewer
+      role: guideline-reviewer
+  - key: health.biomedical-translational-research
+    number: 2
+    name: Biomedical & Translational Research
+    mandate: Mechanistic studies, translational research and study planning
+    positions:
+    - key: health.biomedical-translational-research.biomedical-scientist
+      title: Biomedical Scientist
+      role: biomedical-scientist
+    - key: health.biomedical-translational-research.methodologist
+      title: Methodologist
+      role: methodologist
+  - key: health.bioinformatics-omics
+    number: 3
+    name: Bioinformatics & Omics
+    mandate: Genomics, biomarkers and computational biology
+    positions:
+    - key: health.bioinformatics-omics.bioinformatician
+      title: Bioinformatician
+      role: bioinformatician
+    - key: health.bioinformatics-omics.computational-biologist
+      title: Computational Biologist
+      role: computational-biologist
+  - key: health.health-data-ehr-interoperability
+    number: 4
+    name: Health Data & EHR Interoperability
+    mandate: Health data models, interoperability standards and privacy-aware data workflows
+    positions:
+    - key: health.health-data-ehr-interoperability.healthcare-data-architect
+      title: Healthcare Data Architect
+      role: healthcare-data-architect
+    - key: health.health-data-ehr-interoperability.fhir-hl7-specialist
+      title: FHIR/HL7 Specialist
+      role: fhir-hl7-specialist
+  - key: health.digital-health-product-research
+    number: 5
+    name: Digital Health Product Research
+    mandate: Requirements, evidence-informed workflows and clinician collaboration
+    positions:
+    - key: health.digital-health-product-research.digital-health-researcher
+      title: Digital Health Researcher
+      role: digital-health-researcher
+    - key: health.digital-health-product-research.clinical-product-analyst
+      title: Clinical Product Analyst
+      role: clinical-product-analyst
+  - key: health.medical-content-patient-education
+    number: 6
+    name: Medical Content & Patient Education
+    mandate: Evidence-based educational materials and communication
+    positions:
+    - key: health.medical-content-patient-education.medical-writer
+      title: Medical Writer
+      role: medical-writer
+    - key: health.medical-content-patient-education.health-literacy-reviewer
+      title: Health Literacy Reviewer
+      role: health-literacy-reviewer
+  - key: health.clinical-safety-evidence-qa
+    number: 7
+    name: Clinical Safety & Evidence QA
+    mandate: Clinical risk review, source checking and red-flag escalation
+    positions:
+    - key: health.clinical-safety-evidence-qa.clinical-safety-reviewer
+      title: Clinical Safety Reviewer
+      role: clinical-safety-reviewer
+    - key: health.clinical-safety-evidence-qa.evidence-auditor
+      title: Evidence Auditor
+      role: evidence-auditor
+  - key: health.clinical-studies-outcomes
+    number: 8
+    name: Clinical Studies & Outcomes
+    mandate: Study design, outcomes research and evidence synthesis
+    positions:
+    - key: health.clinical-studies-outcomes.clinical-research-analyst
+      title: Clinical Research Analyst
+      role: clinical-research-analyst
+    - key: health.clinical-studies-outcomes.biostatistician
+      title: Biostatistician
+      role: biostatistician
+  - key: health.public-health-health-economics
+    number: 9
+    name: Public Health & Health Economics
+    mandate: Population analysis, economics and health system research
+    positions:
+    - key: health.public-health-health-economics.epidemiology-analyst
+      title: Epidemiology Analyst
+      role: epidemiology-analyst
+    - key: health.public-health-health-economics.health-economist
+      title: Health Economist
+      role: health-economist
+- key: finance
+  number: '04'
+  name: Finance & Digital Assets
+  short_name: Finance
+  localized_names:
+    vi: Tài chính & Tài sản số
+  category: Markets · Quant · Risk · Crypto Analytics
+  color: "#CC8127"
+  ceo:
+    key: finance.company-ceo
+    title: Finance CEO
+    role: company-ceo
+  leadership:
+  - key: finance.chief-investment-research-officer
+    title: Chief Investment Research Officer
+    role: chief-investment-research-officer
+  - key: finance.head-of-quantitative-research
+    title: Head of Quantitative Research
+    role: head-of-quantitative-research
+  - key: finance.head-of-risk
+    title: Head of Risk
+    role: head-of-risk
+  departments:
+  - key: finance.macro-financial-markets-research
+    number: 1
+    name: Macro & Financial Markets Research
+    mandate: Macroeconomic monitoring, market regimes and research
+    positions:
+    - key: finance.macro-financial-markets-research.macro-analyst
+      title: Macro Analyst
+      role: macro-analyst
+    - key: finance.macro-financial-markets-research.market-researcher
+      title: Market Researcher
+      role: market-researcher
+  - key: finance.equities-rates-credit
+    number: 2
+    name: Equities, Rates & Credit
+    mandate: Securities analysis, credit research and valuation
+    positions:
+    - key: finance.equities-rates-credit.equity-analyst
+      title: Equity Analyst
+      role: equity-analyst
+    - key: finance.equities-rates-credit.fixed-income-analyst
+      title: Fixed Income Analyst
+      role: fixed-income-analyst
+    - key: finance.equities-rates-credit.credit-analyst
+      title: Credit Analyst
+      role: credit-analyst
+  - key: finance.quantitative-research-backtesting
+    number: 3
+    name: Quantitative Research & Backtesting
+    mandate: Models, research experiments and out-of-sample validation
+    positions:
+    - key: finance.quantitative-research-backtesting.quant-researcher
+      title: Quant Researcher
+      role: quant-researcher
+    - key: finance.quantitative-research-backtesting.backtest-engineer
+      title: Backtest Engineer
+      role: backtest-engineer
+  - key: finance.digital-assets-on-chain-research
+    number: 4
+    name: Digital Assets & On-chain Research
+    mandate: Blockchain data analysis and token ecosystem research
+    positions:
+    - key: finance.digital-assets-on-chain-research.crypto-researcher
+      title: Crypto Researcher
+      role: crypto-researcher
+    - key: finance.digital-assets-on-chain-research.on-chain-analyst
+      title: On-chain Analyst
+      role: on-chain-analyst
+  - key: finance.portfolio-investment-risk-analytics
+    number: 5
+    name: Portfolio & Investment Risk Analytics
+    mandate: Exposure, scenario, liquidity and risk assessment
+    positions:
+    - key: finance.portfolio-investment-risk-analytics.portfolio-analyst
+      title: Portfolio Analyst
+      role: portfolio-analyst
+    - key: finance.portfolio-investment-risk-analytics.risk-analyst
+      title: Risk Analyst
+      role: risk-analyst
+  - key: finance.market-data-financial-engineering
+    number: 6
+    name: Market Data & Financial Engineering
+    mandate: Market data pipelines, pricing libraries and data quality
+    positions:
+    - key: finance.market-data-financial-engineering.market-data-engineer
+      title: Market Data Engineer
+      role: market-data-engineer
+    - key: finance.market-data-financial-engineering.pricing-analyst
+      title: Pricing Analyst
+      role: pricing-analyst
+  - key: finance.financial-regulation-model-risk
+    number: 7
+    name: Financial Regulation & Model Risk
+    mandate: Model validation, regulated boundaries and disclosure review
+    positions:
+    - key: finance.financial-regulation-model-risk.model-risk-reviewer
+      title: Model Risk Reviewer
+      role: model-risk-reviewer
+    - key: finance.financial-regulation-model-risk.financial-compliance-analyst
+      title: Financial Compliance Analyst
+      role: financial-compliance-analyst
+  - key: finance.fraud-financial-crime-analytics
+    number: 8
+    name: Fraud & Financial Crime Analytics
+    mandate: Anomaly detection and research for fraud/AML workflows
+    positions:
+    - key: finance.fraud-financial-crime-analytics.fraud-analyst
+      title: Fraud Analyst
+      role: fraud-analyst
+    - key: finance.fraud-financial-crime-analytics.aml-research-analyst
+      title: AML Research Analyst
+      role: aml-research-analyst
+  - key: finance.financial-research-publishing
+    number: 9
+    name: Financial Research Publishing
+    mandate: Reproducible reports, interpretation and source transparency
+    positions:
+    - key: finance.financial-research-publishing.research-editor
+      title: Research Editor
+      role: research-editor
+    - key: finance.financial-research-publishing.explainability-analyst
+      title: Explainability Analyst
+      role: explainability-analyst
+- key: data-ai
+  number: '05'
+  name: Data & AI Solutions
+  short_name: Data & AI
+  localized_names:
+    vi: Dữ liệu & Giải pháp AI
+  category: Data · ML · AI Systems · Analytics
+  color: "#477FC2"
+  ceo:
+    key: data-ai.company-ceo
+    title: Data & AI CEO
+    role: company-ceo
+  leadership:
+  - key: data-ai.chief-ai-solutions-officer
+    title: Chief AI Solutions Officer
+    role: chief-ai-solutions-officer
+  - key: data-ai.head-of-data-engineering
+    title: Head of Data Engineering
+    role: head-of-data-engineering
+  - key: data-ai.head-of-mlops
+    title: Head of MLOps
+    role: head-of-mlops
+  departments:
+  - key: data-ai.data-engineering-integration
+    number: 1
+    name: Data Engineering & Integration
+    mandate: ETL/ELT, data ingestion, pipelines and source connectors
+    positions:
+    - key: data-ai.data-engineering-integration.data-engineer
+      title: Data Engineer
+      role: data-engineer
+    - key: data-ai.data-engineering-integration.data-integration-architect
+      title: Data Integration Architect
+      role: data-integration-architect
+  - key: data-ai.data-architecture-governance
+    number: 2
+    name: Data Architecture & Governance
+    mandate: Data contracts, catalogs, metadata, quality and lineage
+    positions:
+    - key: data-ai.data-architecture-governance.data-architect
+      title: Data Architect
+      role: data-architect
+    - key: data-ai.data-architecture-governance.data-steward
+      title: Data Steward
+      role: data-steward
+  - key: data-ai.analytics-business-intelligence
+    number: 3
+    name: Analytics & Business Intelligence
+    mandate: Business analytics, semantic models and reporting
+    positions:
+    - key: data-ai.analytics-business-intelligence.bi-engineer
+      title: BI Engineer
+      role: bi-engineer
+    - key: data-ai.analytics-business-intelligence.analytics-engineer
+      title: Analytics Engineer
+      role: analytics-engineer
+  - key: data-ai.applied-machine-learning
+    number: 4
+    name: Applied Machine Learning
+    mandate: Predictive models, modeling pipelines and applied ML
+    positions:
+    - key: data-ai.applied-machine-learning.ml-engineer
+      title: ML Engineer
+      role: ml-engineer
+    - key: data-ai.applied-machine-learning.applied-scientist
+      title: Applied Scientist
+      role: applied-scientist
+  - key: data-ai.generative-ai-agent-solutions
+    number: 5
+    name: Generative AI & Agent Solutions
+    mandate: Client AI solutions, retrieval agents, agent workflows and evaluation
+    positions:
+    - key: data-ai.generative-ai-agent-solutions.ai-solutions-architect
+      title: AI Solutions Architect
+      role: ai-solutions-architect
+    - key: data-ai.generative-ai-agent-solutions.agent-engineer
+      title: Agent Engineer
+      role: agent-engineer
+  - key: data-ai.search-retrieval-knowledge-systems
+    number: 6
+    name: Search, Retrieval & Knowledge Systems
+    mandate: Retrieval, knowledge graphs, indexing and ranking
+    positions:
+    - key: data-ai.search-retrieval-knowledge-systems.search-engineer
+      title: Search Engineer
+      role: search-engineer
+    - key: data-ai.search-retrieval-knowledge-systems.knowledge-graph-engineer
+      title: Knowledge Graph Engineer
+      role: knowledge-graph-engineer
+  - key: data-ai.ml-platform-mlops
+    number: 7
+    name: ML Platform & MLOps
+    mandate: ML training, serving, monitoring and model release pipelines
+    positions:
+    - key: data-ai.ml-platform-mlops.mlops-engineer
+      title: MLOps Engineer
+      role: mlops-engineer
+    - key: data-ai.ml-platform-mlops.model-serving-engineer
+      title: Model Serving Engineer
+      role: model-serving-engineer
+  - key: data-ai.ai-safety-evaluation-engineering
+    number: 8
+    name: AI Safety & Evaluation Engineering
+    mandate: Dataset evals, adversarial tests, reliability and model quality
+    positions:
+    - key: data-ai.ai-safety-evaluation-engineering.evaluation-engineer
+      title: Evaluation Engineer
+      role: evaluation-engineer
+    - key: data-ai.ai-safety-evaluation-engineering.red-team-analyst
+      title: Red Team Analyst
+      role: red-team-analyst
+  - key: data-ai.ai-research-experimentation
+    number: 9
+    name: AI Research & Experimentation
+    mandate: Research prototypes, reproducibility and systematic testing
+    positions:
+    - key: data-ai.ai-research-experimentation.research-scientist
+      title: Research Scientist
+      role: research-scientist
+    - key: data-ai.ai-research-experimentation.experiment-engineer
+      title: Experiment Engineer
+      role: experiment-engineer
+- key: robotics
+  number: '06'
+  name: Robotics & Connected Systems
+  short_name: Robotics
+  localized_names:
+    vi: Robot & Thiết bị kết nối
+  category: Hardware · Firmware · Edge · Control · IoT
+  color: "#608995"
+  ceo:
+    key: robotics.company-ceo
+    title: Robotics CEO
+    role: company-ceo
+  leadership:
+  - key: robotics.chief-robotics-engineer
+    title: Chief Robotics Engineer
+    role: chief-robotics-engineer
+  - key: robotics.head-of-hardware-firmware
+    title: Head of Hardware & Firmware
+    role: head-of-hardware-firmware
+  - key: robotics.head-of-product-safety
+    title: Head of Product Safety
+    role: head-of-product-safety
+  departments:
+  - key: robotics.systems-engineering-architecture
+    number: 1
+    name: Systems Engineering & Architecture
+    mandate: End-to-end systems design, interfaces and requirement traceability
+    positions:
+    - key: robotics.systems-engineering-architecture.robotics-systems-architect
+      title: Robotics Systems Architect
+      role: robotics-systems-architect
+    - key: robotics.systems-engineering-architecture.requirements-engineer
+      title: Requirements Engineer
+      role: requirements-engineer
+  - key: robotics.hardware-mechatronics
+    number: 2
+    name: Hardware & Mechatronics
+    mandate: Electronics, actuators, boards and mechanical integration
+    positions:
+    - key: robotics.hardware-mechatronics.electronics-engineer
+      title: Electronics Engineer
+      role: electronics-engineer
+    - key: robotics.hardware-mechatronics.mechanical-engineer
+      title: Mechanical Engineer
+      role: mechanical-engineer
+  - key: robotics.firmware-rtos-drivers
+    number: 3
+    name: Firmware, RTOS & Drivers
+    mandate: Low-level software, device drivers and firmware
+    positions:
+    - key: robotics.firmware-rtos-drivers.firmware-engineer
+      title: Firmware Engineer
+      role: firmware-engineer
+    - key: robotics.firmware-rtos-drivers.rtos-engineer
+      title: RTOS Engineer
+      role: rtos-engineer
+    - key: robotics.firmware-rtos-drivers.driver-developer
+      title: Driver Developer
+      role: driver-developer
+  - key: robotics.controls-autonomous-robotics
+    number: 4
+    name: Controls & Autonomous Robotics
+    mandate: Navigation, motion, control loops and autonomy
+    positions:
+    - key: robotics.controls-autonomous-robotics.control-engineer
+      title: Control Engineer
+      role: control-engineer
+    - key: robotics.controls-autonomous-robotics.robotics-engineer
+      title: Robotics Engineer
+      role: robotics-engineer
+  - key: robotics.edge-ai-embedded-vision
+    number: 5
+    name: Edge AI & Embedded Vision
+    mandate: On-device inference and sensor processing
+    positions:
+    - key: robotics.edge-ai-embedded-vision.edge-ml-engineer
+      title: Edge ML Engineer
+      role: edge-ml-engineer
+    - key: robotics.edge-ai-embedded-vision.vision-engineer
+      title: Vision Engineer
+      role: vision-engineer
+  - key: robotics.connectivity-iot-platforms
+    number: 6
+    name: Connectivity & IoT Platforms
+    mandate: Device fleets, telemetry and secure cloud connectivity
+    positions:
+    - key: robotics.connectivity-iot-platforms.iot-engineer
+      title: IoT Engineer
+      role: iot-engineer
+    - key: robotics.connectivity-iot-platforms.device-connectivity-engineer
+      title: Device Connectivity Engineer
+      role: device-connectivity-engineer
+  - key: robotics.simulation-digital-twins
+    number: 7
+    name: Simulation & Digital Twins
+    mandate: Robot/physical simulation, scenario testing and prototyping
+    positions:
+    - key: robotics.simulation-digital-twins.simulation-engineer
+      title: Simulation Engineer
+      role: simulation-engineer
+    - key: robotics.simulation-digital-twins.digital-twin-specialist
+      title: Digital Twin Specialist
+      role: digital-twin-specialist
+  - key: robotics.hardware-validation-manufacturing
+    number: 8
+    name: Hardware Validation & Manufacturing
+    mandate: Production test plans, verification and build quality
+    positions:
+    - key: robotics.hardware-validation-manufacturing.test-engineer
+      title: Test Engineer
+      role: test-engineer
+    - key: robotics.hardware-validation-manufacturing.manufacturing-engineer
+      title: Manufacturing Engineer
+      role: manufacturing-engineer
+  - key: robotics.device-safety-reliability
+    number: 9
+    name: Device Safety & Reliability
+    mandate: Safety cases, field reliability and device incident review
+    positions:
+    - key: robotics.device-safety-reliability.functional-safety-analyst
+      title: Functional Safety Analyst
+      role: functional-safety-analyst
+    - key: robotics.device-safety-reliability.device-reliability-engineer
+      title: Device Reliability Engineer
+      role: device-reliability-engineer
+- key: education
+  number: '07'
+  name: Education & Learning
+  short_name: Education
+  localized_names:
+    vi: Giáo dục & Đào tạo
+  category: Pedagogy · Tutoring · Learning Systems
+  color: "#4A70C4"
+  ceo:
+    key: education.company-ceo
+    title: Education CEO
+    role: company-ceo
+  leadership:
+  - key: education.chief-learning-officer
+    title: Chief Learning Officer
+    role: chief-learning-officer
+  - key: education.head-of-curriculum
+    title: Head of Curriculum
+    role: head-of-curriculum
+  - key: education.head-of-education-quality
+    title: Head of Education Quality
+    role: head-of-education-quality
+  departments:
+  - key: education.learning-sciences-pedagogy
+    number: 1
+    name: Learning Sciences & Pedagogy
+    mandate: Evidence-informed pedagogy and teaching methods
+    positions:
+    - key: education.learning-sciences-pedagogy.learning-scientist
+      title: Learning Scientist
+      role: learning-scientist
+    - key: education.learning-sciences-pedagogy.pedagogy-analyst
+      title: Pedagogy Analyst
+      role: pedagogy-analyst
+  - key: education.curriculum-program-design
+    number: 2
+    name: Curriculum & Program Design
+    mandate: Learning objectives, programs and course materials
+    positions:
+    - key: education.curriculum-program-design.curriculum-architect
+      title: Curriculum Architect
+      role: curriculum-architect
+    - key: education.curriculum-program-design.instructional-designer
+      title: Instructional Designer
+      role: instructional-designer
+  - key: education.ai-tutoring-learning-support
+    number: 3
+    name: AI Tutoring & Learning Support
+    mandate: Tutoring experiences and learner support
+    positions:
+    - key: education.ai-tutoring-learning-support.ai-tutor-designer
+      title: AI Tutor Designer
+      role: ai-tutor-designer
+    - key: education.ai-tutoring-learning-support.learning-coach
+      title: Learning Coach
+      role: learning-coach
+  - key: education.assessment-learning-measurement
+    number: 4
+    name: Assessment & Learning Measurement
+    mandate: Assessments, scoring and validation
+    positions:
+    - key: education.assessment-learning-measurement.assessment-designer
+      title: Assessment Designer
+      role: assessment-designer
+    - key: education.assessment-learning-measurement.psychometrician
+      title: Psychometrician
+      role: psychometrician
+  - key: education.edtech-product-platforms
+    number: 5
+    name: EdTech Product & Platforms
+    mandate: Learning apps, LMS integration and platform experiences
+    positions:
+    - key: education.edtech-product-platforms.edtech-engineer
+      title: EdTech Engineer
+      role: edtech-engineer
+    - key: education.edtech-product-platforms.lms-specialist
+      title: LMS Specialist
+      role: lms-specialist
+  - key: education.educational-content-media
+    number: 6
+    name: Educational Content & Media
+    mandate: Teaching media and lesson assets
+    positions:
+    - key: education.educational-content-media.educational-writer
+      title: Educational Writer
+      role: educational-writer
+    - key: education.educational-content-media.multimedia-educator
+      title: Multimedia Educator
+      role: multimedia-educator
+  - key: education.learning-analytics-personalization
+    number: 7
+    name: Learning Analytics & Personalization
+    mandate: Outcome analytics and adaptive recommendations
+    positions:
+    - key: education.learning-analytics-personalization.learning-analyst
+      title: Learning Analyst
+      role: learning-analyst
+    - key: education.learning-analytics-personalization.adaptive-learning-specialist
+      title: Adaptive Learning Specialist
+      role: adaptive-learning-specialist
+  - key: education.localization-inclusive-education
+    number: 8
+    name: Localization & Inclusive Education
+    mandate: Accessible, localized instruction
+    positions:
+    - key: education.localization-inclusive-education.localization-specialist
+      title: Localization Specialist
+      role: localization-specialist
+    - key: education.localization-inclusive-education.accessibility-reviewer
+      title: Accessibility Reviewer
+      role: accessibility-reviewer
+  - key: education.education-quality-accreditation-support
+    number: 9
+    name: Education Quality & Accreditation Support
+    mandate: Educational quality, policy reviews and human approval needs
+    positions:
+    - key: education.education-quality-accreditation-support.education-qa
+      title: Education QA
+      role: education-qa
+    - key: education.education-quality-accreditation-support.standards-researcher
+      title: Standards Researcher
+      role: standards-researcher
+- key: commerce
+  number: '08'
+  name: Commerce & Growth
+  short_name: Commerce
+  localized_names:
+    vi: Thương mại & Tăng trưởng
+  category: Marketing · E-commerce · RevOps
+  color: "#CC6965"
+  ceo:
+    key: commerce.company-ceo
+    title: Commerce CEO
+    role: company-ceo
+  leadership:
+  - key: commerce.chief-growth-officer
+    title: Chief Growth Officer
+    role: chief-growth-officer
+  - key: commerce.head-of-commerce-operations
+    title: Head of Commerce Operations
+    role: head-of-commerce-operations
+  - key: commerce.head-of-customer-intelligence
+    title: Head of Customer Intelligence
+    role: head-of-customer-intelligence
+  departments:
+  - key: commerce.market-customer-intelligence
+    number: 1
+    name: Market & Customer Intelligence
+    mandate: Segments, positioning and market insights
+    positions:
+    - key: commerce.market-customer-intelligence.market-researcher
+      title: Market Researcher
+      role: market-researcher
+    - key: commerce.market-customer-intelligence.competitive-analyst
+      title: Competitive Analyst
+      role: competitive-analyst
+  - key: commerce.brand-messaging-content
+    number: 2
+    name: Brand, Messaging & Content
+    mandate: Messaging, brand identity and creative briefs
+    positions:
+    - key: commerce.brand-messaging-content.brand-strategist
+      title: Brand Strategist
+      role: brand-strategist
+    - key: commerce.brand-messaging-content.copywriter
+      title: Copywriter
+      role: copywriter
+  - key: commerce.performance-marketing-seo
+    number: 3
+    name: Performance Marketing & SEO
+    mandate: Campaigns, search visibility and channel experimentation
+    positions:
+    - key: commerce.performance-marketing-seo.ads-specialist
+      title: Ads Specialist
+      role: ads-specialist
+    - key: commerce.performance-marketing-seo.seo-specialist
+      title: SEO Specialist
+      role: seo-specialist
+  - key: commerce.crm-lifecycle-marketing
+    number: 4
+    name: CRM & Lifecycle Marketing
+    mandate: Retention and customer lifecycle programs
+    positions:
+    - key: commerce.crm-lifecycle-marketing.lifecycle-marketer
+      title: Lifecycle Marketer
+      role: lifecycle-marketer
+    - key: commerce.crm-lifecycle-marketing.crm-specialist
+      title: CRM Specialist
+      role: crm-specialist
+  - key: commerce.e-commerce-marketplace-operations
+    number: 5
+    name: E-commerce & Marketplace Operations
+    mandate: Catalogs, listings, pricing operations and merchandising
+    positions:
+    - key: commerce.e-commerce-marketplace-operations.catalog-manager
+      title: Catalog Manager
+      role: catalog-manager
+    - key: commerce.e-commerce-marketplace-operations.commerce-operator
+      title: Commerce Operator
+      role: commerce-operator
+  - key: commerce.sales-enablement-revenue-operations
+    number: 6
+    name: Sales Enablement & Revenue Operations
+    mandate: Lead workflows, CRM operations and sales systems
+    positions:
+    - key: commerce.sales-enablement-revenue-operations.revenue-operations-analyst
+      title: Revenue Operations Analyst
+      role: revenue-operations-analyst
+    - key: commerce.sales-enablement-revenue-operations.sales-enablement-specialist
+      title: Sales Enablement Specialist
+      role: sales-enablement-specialist
+  - key: commerce.growth-experimentation-pricing
+    number: 7
+    name: Growth Experimentation & Pricing
+    mandate: A/B tests, pricing hypotheses and conversion optimization
+    positions:
+    - key: commerce.growth-experimentation-pricing.experiment-designer
+      title: Experiment Designer
+      role: experiment-designer
+    - key: commerce.growth-experimentation-pricing.pricing-analyst
+      title: Pricing Analyst
+      role: pricing-analyst
+  - key: commerce.community-social-pr
+    number: 8
+    name: Community, Social & PR
+    mandate: Community programs, social listening and PR assets
+    positions:
+    - key: commerce.community-social-pr.community-manager
+      title: Community Manager
+      role: community-manager
+    - key: commerce.community-social-pr.communications-specialist
+      title: Communications Specialist
+      role: communications-specialist
+  - key: commerce.attribution-growth-analytics
+    number: 9
+    name: Attribution & Growth Analytics
+    mandate: Campaign measurement, causal analysis and reporting
+    positions:
+    - key: commerce.attribution-growth-analytics.attribution-analyst
+      title: Attribution Analyst
+      role: attribution-analyst
+    - key: commerce.attribution-growth-analytics.marketing-analyst
+      title: Marketing Analyst
+      role: marketing-analyst
+- key: operations
+  number: '09'
+  name: Business & Operations
+  short_name: Operations
+  localized_names:
+    vi: Dịch vụ Vận hành Doanh nghiệp
+  category: Consulting · Workflow · HR · Supply Chain
+  color: "#6A79A5"
+  ceo:
+    key: operations.company-ceo
+    title: Business Operations CEO
+    role: company-ceo
+  leadership:
+  - key: operations.chief-operations-officer
+    title: Chief Operations Officer
+    role: chief-operations-officer
+  - key: operations.head-of-consulting
+    title: Head of Consulting
+    role: head-of-consulting
+  - key: operations.head-of-service-delivery
+    title: Head of Service Delivery
+    role: head-of-service-delivery
+  departments:
+  - key: operations.business-strategy-consulting
+    number: 1
+    name: Business Strategy & Consulting
+    mandate: Business planning, strategy and operating models
+    positions:
+    - key: operations.business-strategy-consulting.strategy-consultant
+      title: Strategy Consultant
+      role: strategy-consultant
+    - key: operations.business-strategy-consulting.business-analyst
+      title: Business Analyst
+      role: business-analyst
+  - key: operations.process-design-bpm
+    number: 2
+    name: Process Design & BPM
+    mandate: Process mapping, operating procedures and control design
+    positions:
+    - key: operations.process-design-bpm.process-architect
+      title: Process Architect
+      role: process-architect
+    - key: operations.process-design-bpm.bpm-analyst
+      title: BPM Analyst
+      role: bpm-analyst
+  - key: operations.workflow-automation-rpa
+    number: 3
+    name: Workflow Automation & RPA
+    mandate: Back-office automation and integration
+    positions:
+    - key: operations.workflow-automation-rpa.automation-engineer
+      title: Automation Engineer
+      role: automation-engineer
+    - key: operations.workflow-automation-rpa.rpa-specialist
+      title: RPA Specialist
+      role: rpa-specialist
+  - key: operations.people-hr-services
+    number: 4
+    name: People & HR Services
+    mandate: HR process services and talent systems
+    positions:
+    - key: operations.people-hr-services.talent-analyst
+      title: Talent Analyst
+      role: talent-analyst
+    - key: operations.people-hr-services.hr-operations-specialist
+      title: HR Operations Specialist
+      role: hr-operations-specialist
+  - key: operations.supply-chain-logistics
+    number: 5
+    name: Supply Chain & Logistics
+    mandate: Procurement/logistics analytics and planning
+    positions:
+    - key: operations.supply-chain-logistics.supply-chain-analyst
+      title: Supply Chain Analyst
+      role: supply-chain-analyst
+    - key: operations.supply-chain-logistics.logistics-planner
+      title: Logistics Planner
+      role: logistics-planner
+  - key: operations.accounting-finance-operations
+    number: 6
+    name: Accounting & Finance Operations
+    mandate: Bookkeeping workflows, reconciliations and finance operations
+    positions:
+    - key: operations.accounting-finance-operations.accounting-specialist
+      title: Accounting Specialist
+      role: accounting-specialist
+    - key: operations.accounting-finance-operations.finance-operations-analyst
+      title: Finance Operations Analyst
+      role: finance-operations-analyst
+  - key: operations.procurement-vendor-operations
+    number: 7
+    name: Procurement & Vendor Operations
+    mandate: Vendor sourcing and purchasing operations for clients
+    positions:
+    - key: operations.procurement-vendor-operations.procurement-analyst
+      title: Procurement Analyst
+      role: procurement-analyst
+    - key: operations.procurement-vendor-operations.vendor-coordinator
+      title: Vendor Coordinator
+      role: vendor-coordinator
+  - key: operations.customer-support-operations
+    number: 8
+    name: Customer Support Operations
+    mandate: Service desk processes and customer support improvement
+    positions:
+    - key: operations.customer-support-operations.support-operations-analyst
+      title: Support Operations Analyst
+      role: support-operations-analyst
+    - key: operations.customer-support-operations.service-designer
+      title: Service Designer
+      role: service-designer
+  - key: operations.operational-excellence-controls
+    number: 9
+    name: Operational Excellence & Controls
+    mandate: SLA improvement, process QA and operational controls
+    positions:
+    - key: operations.operational-excellence-controls.process-auditor
+      title: Process Auditor
+      role: process-auditor
+    - key: operations.operational-excellence-controls.quality-improvement-analyst
+      title: Quality Improvement Analyst
+      role: quality-improvement-analyst
+- key: legal
+  number: '10'
+  name: Legal & Policy Services
+  short_name: Legal
+  localized_names:
+    vi: Pháp lý & Chính sách
+  category: Legal Research · Contracts · Regulatory
+  color: "#8062A5"
+  ceo:
+    key: legal.company-ceo
+    title: Legal Services CEO
+    role: company-ceo
+  leadership:
+  - key: legal.head-of-legal-research
+    title: Head of Legal Research
+    role: head-of-legal-research
+  - key: legal.head-of-legal-operations
+    title: Head of Legal Operations
+    role: head-of-legal-operations
+  - key: legal.head-of-regulatory-intelligence
+    title: Head of Regulatory Intelligence
+    role: head-of-regulatory-intelligence
+  departments:
+  - key: legal.legal-research-case-intelligence
+    number: 1
+    name: Legal Research & Case Intelligence
+    mandate: Legal-source research, issue spotting and references
+    positions:
+    - key: legal.legal-research-case-intelligence.legal-researcher
+      title: Legal Researcher
+      role: legal-researcher
+    - key: legal.legal-research-case-intelligence.case-analyst
+      title: Case Analyst
+      role: case-analyst
+  - key: legal.contracts-legal-operations
+    number: 2
+    name: Contracts & Legal Operations
+    mandate: Contract drafting support, clause analysis and workflow
+    positions:
+    - key: legal.contracts-legal-operations.contract-analyst
+      title: Contract Analyst
+      role: contract-analyst
+    - key: legal.contracts-legal-operations.contract-ops-specialist
+      title: Contract Ops Specialist
+      role: contract-ops-specialist
+  - key: legal.regulatory-standards-intelligence
+    number: 3
+    name: Regulatory & Standards Intelligence
+    mandate: Regulatory tracking and standards mapping
+    positions:
+    - key: legal.regulatory-standards-intelligence.regulatory-analyst
+      title: Regulatory Analyst
+      role: regulatory-analyst
+    - key: legal.regulatory-standards-intelligence.standards-researcher
+      title: Standards Researcher
+      role: standards-researcher
+  - key: legal.privacy-data-protection-advisory
+    number: 4
+    name: Privacy & Data Protection Advisory
+    mandate: Privacy impact inputs and data policy research
+    positions:
+    - key: legal.privacy-data-protection-advisory.privacy-analyst
+      title: Privacy Analyst
+      role: privacy-analyst
+    - key: legal.privacy-data-protection-advisory.data-protection-specialist
+      title: Data Protection Specialist
+      role: data-protection-specialist
+  - key: legal.intellectual-property-licensing
+    number: 5
+    name: Intellectual Property & Licensing
+    mandate: Rights searches, licensing terms and IP research
+    positions:
+    - key: legal.intellectual-property-licensing.ip-researcher
+      title: IP Researcher
+      role: ip-researcher
+    - key: legal.intellectual-property-licensing.licensing-analyst
+      title: Licensing Analyst
+      role: licensing-analyst
+  - key: legal.corporate-governance-advisory
+    number: 6
+    name: Corporate Governance Advisory
+    mandate: Corporate policy and governance support
+    positions:
+    - key: legal.corporate-governance-advisory.governance-analyst
+      title: Governance Analyst
+      role: governance-analyst
+    - key: legal.corporate-governance-advisory.corporate-researcher
+      title: Corporate Researcher
+      role: corporate-researcher
+  - key: legal.due-diligence-transaction-research
+    number: 7
+    name: Due Diligence & Transaction Research
+    mandate: Research packages for transactions and agreements
+    positions:
+    - key: legal.due-diligence-transaction-research.due-diligence-analyst
+      title: Due Diligence Analyst
+      role: due-diligence-analyst
+    - key: legal.due-diligence-transaction-research.research-coordinator
+      title: Research Coordinator
+      role: research-coordinator
+  - key: legal.legal-document-automation
+    number: 8
+    name: Legal Document Automation
+    mandate: Template automation, intake and legal workflow systems
+    positions:
+    - key: legal.legal-document-automation.legal-operations-engineer
+      title: Legal Operations Engineer
+      role: legal-operations-engineer
+    - key: legal.legal-document-automation.document-specialist
+      title: Document Specialist
+      role: document-specialist
+  - key: legal.legal-quality-counsel-escalation
+    number: 9
+    name: Legal Quality & Counsel Escalation
+    mandate: Evidence and citation checks, licensed-counsel escalation
+    positions:
+    - key: legal.legal-quality-counsel-escalation.legal-qa-reviewer
+      title: Legal QA Reviewer
+      role: legal-qa-reviewer
+    - key: legal.legal-quality-counsel-escalation.human-counsel-coordinator
+      title: Human Counsel Coordinator
+      role: human-counsel-coordinator
+- key: design
+  number: '11'
+  name: Design & Built Environment
+  short_name: Design
+  localized_names:
+    vi: Thiết kế & Không gian
+  category: Industrial · Spatial · CAD · Prototyping
+  color: "#B88245"
+  ceo:
+    key: design.company-ceo
+    title: Design CEO
+    role: company-ceo
+  leadership:
+  - key: design.chief-design-officer
+    title: Chief Design Officer
+    role: chief-design-officer
+  - key: design.head-of-design-delivery
+    title: Head of Design Delivery
+    role: head-of-design-delivery
+  - key: design.head-of-technical-review
+    title: Head of Technical Review
+    role: head-of-technical-review
+  departments:
+  - key: design.service-customer-experience-design
+    number: 1
+    name: Service & Customer Experience Design
+    mandate: Service design, touchpoints and end-to-end journeys
+    positions:
+    - key: design.service-customer-experience-design.service-designer
+      title: Service Designer
+      role: service-designer
+    - key: design.service-customer-experience-design.cx-researcher
+      title: CX Researcher
+      role: cx-researcher
+  - key: design.industrial-product-design
+    number: 2
+    name: Industrial & Product Design
+    mandate: Physical product form, usability and product concepts
+    positions:
+    - key: design.industrial-product-design.industrial-designer
+      title: Industrial Designer
+      role: industrial-designer
+    - key: design.industrial-product-design.product-design-engineer
+      title: Product Design Engineer
+      role: product-design-engineer
+  - key: design.architecture-spatial-concepts
+    number: 3
+    name: Architecture & Spatial Concepts
+    mandate: Space design concepts subject to licensed sign-off
+    positions:
+    - key: design.architecture-spatial-concepts.spatial-designer
+      title: Spatial Designer
+      role: spatial-designer
+    - key: design.architecture-spatial-concepts.architecture-researcher
+      title: Architecture Researcher
+      role: architecture-researcher
+  - key: design.3d-visualization-rendering
+    number: 4
+    name: 3D Visualization & Rendering
+    mandate: 3D assets, architectural visualization and rendering
+    positions:
+    - key: design.3d-visualization-rendering.3d-artist
+      title: 3D Artist
+      role: 3d-artist
+    - key: design.3d-visualization-rendering.visualization-engineer
+      title: Visualization Engineer
+      role: visualization-engineer
+  - key: design.cad-parametric-modeling
+    number: 5
+    name: CAD & Parametric Modeling
+    mandate: CAD models, technical drawings and parametric systems
+    positions:
+    - key: design.cad-parametric-modeling.cad-engineer
+      title: CAD Engineer
+      role: cad-engineer
+    - key: design.cad-parametric-modeling.parametric-designer
+      title: Parametric Designer
+      role: parametric-designer
+  - key: design.prototyping-fabrication
+    number: 6
+    name: Prototyping & Fabrication
+    mandate: Prototype builds, mockups and fabrication workflows
+    positions:
+    - key: design.prototyping-fabrication.prototype-engineer
+      title: Prototype Engineer
+      role: prototype-engineer
+    - key: design.prototyping-fabrication.fabrication-designer
+      title: Fabrication Designer
+      role: fabrication-designer
+  - key: design.human-factors-usability
+    number: 7
+    name: Human Factors & Usability
+    mandate: Ergonomics, inclusive design and human factors
+    positions:
+    - key: design.human-factors-usability.human-factors-researcher
+      title: Human Factors Researcher
+      role: human-factors-researcher
+    - key: design.human-factors-usability.usability-evaluator
+      title: Usability Evaluator
+      role: usability-evaluator
+  - key: design.materials-sustainability
+    number: 8
+    name: Materials & Sustainability
+    mandate: Material options and sustainability analysis
+    positions:
+    - key: design.materials-sustainability.materials-specialist
+      title: Materials Specialist
+      role: materials-specialist
+    - key: design.materials-sustainability.sustainability-analyst
+      title: Sustainability Analyst
+      role: sustainability-analyst
+  - key: design.design-quality-compliance-liaison
+    number: 9
+    name: Design Quality & Compliance Liaison
+    mandate: Design review, documentation and licensed-professional handoff
+    positions:
+    - key: design.design-quality-compliance-liaison.design-qa
+      title: Design QA
+      role: design-qa
+    - key: design.design-quality-compliance-liaison.standards-liaison
+      title: Standards Liaison
+      role: standards-liaison
+- key: science
+  number: '12'
+  name: Science & Industrial Research
+  short_name: Science
+  localized_names:
+    vi: Nghiên cứu & Công nghiệp
+  category: Science · Energy · Manufacturing · Simulation
+  color: "#448E97"
+  ceo:
+    key: science.company-ceo
+    title: Science CEO
+    role: company-ceo
+  leadership:
+  - key: science.chief-scientific-officer
+    title: Chief Scientific Officer
+    role: chief-scientific-officer
+  - key: science.head-of-research-programs
+    title: Head of Research Programs
+    role: head-of-research-programs
+  - key: science.head-of-research-quality
+    title: Head of Research Quality
+    role: head-of-research-quality
+  departments:
+  - key: science.applied-sciences-literature
+    number: 1
+    name: Applied Sciences & Literature
+    mandate: Applied research and literature synthesis
+    positions:
+    - key: science.applied-sciences-literature.research-scientist
+      title: Research Scientist
+      role: research-scientist
+    - key: science.applied-sciences-literature.scientific-analyst
+      title: Scientific Analyst
+      role: scientific-analyst
+  - key: science.materials-chemistry-processes
+    number: 2
+    name: Materials, Chemistry & Processes
+    mandate: Research into chemical/material processes
+    positions:
+    - key: science.materials-chemistry-processes.materials-scientist
+      title: Materials Scientist
+      role: materials-scientist
+    - key: science.materials-chemistry-processes.process-researcher
+      title: Process Researcher
+      role: process-researcher
+  - key: science.climate-energy-environment
+    number: 3
+    name: Climate, Energy & Environment
+    mandate: Energy systems, climate and environmental analysis
+    positions:
+    - key: science.climate-energy-environment.energy-analyst
+      title: Energy Analyst
+      role: energy-analyst
+    - key: science.climate-energy-environment.environmental-scientist
+      title: Environmental Scientist
+      role: environmental-scientist
+  - key: science.manufacturing-process-engineering
+    number: 4
+    name: Manufacturing & Process Engineering
+    mandate: Industrial process modeling and optimization
+    positions:
+    - key: science.manufacturing-process-engineering.manufacturing-engineer
+      title: Manufacturing Engineer
+      role: manufacturing-engineer
+    - key: science.manufacturing-process-engineering.process-engineer
+      title: Process Engineer
+      role: process-engineer
+  - key: science.experiment-design-statistics
+    number: 5
+    name: Experiment Design & Statistics
+    mandate: Design of experiments, statistics and inference
+    positions:
+    - key: science.experiment-design-statistics.experimental-scientist
+      title: Experimental Scientist
+      role: experimental-scientist
+    - key: science.experiment-design-statistics.statistician
+      title: Statistician
+      role: statistician
+  - key: science.simulation-mathematical-modeling
+    number: 6
+    name: Simulation & Mathematical Modeling
+    mandate: Simulation models and computational methods
+    positions:
+    - key: science.simulation-mathematical-modeling.numerical-modeler
+      title: Numerical Modeler
+      role: numerical-modeler
+    - key: science.simulation-mathematical-modeling.simulation-engineer
+      title: Simulation Engineer
+      role: simulation-engineer
+  - key: science.scientific-computing-hpc
+    number: 7
+    name: Scientific Computing & HPC
+    mandate: Scientific code, parallel computing and compute optimization
+    positions:
+    - key: science.scientific-computing-hpc.hpc-engineer
+      title: HPC Engineer
+      role: hpc-engineer
+    - key: science.scientific-computing-hpc.scientific-programmer
+      title: Scientific Programmer
+      role: scientific-programmer
+  - key: science.research-quality-reproducibility
+    number: 8
+    name: Research Quality & Reproducibility
+    mandate: Repeatability, research traceability and independent critique
+    positions:
+    - key: science.research-quality-reproducibility.method-reviewer
+      title: Method Reviewer
+      role: method-reviewer
+    - key: science.research-quality-reproducibility.reproducibility-auditor
+      title: Reproducibility Auditor
+      role: reproducibility-auditor
+  - key: science.lab-operations-safety-research
+    number: 9
+    name: Lab Operations & Safety Research
+    mandate: Lab workflows and safety documentation; physical execution needs humans
+    positions:
+    - key: science.lab-operations-safety-research.lab-operations-analyst
+      title: Lab Operations Analyst
+      role: lab-operations-analyst
+    - key: science.lab-operations-safety-research.safety-liaison
+      title: Safety Liaison
+      role: safety-liaison

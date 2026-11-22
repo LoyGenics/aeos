@@ -1,0 +1,118 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:aeos:schema:execution:execution-backend:v1",
+  "title": "AEOS execution backend capability descriptor v1",
+  "description": "Describes what one execution backend can actually do. ModelExecutionAdapter backends perform direct model calls; AgentSessionAdapter backends run a complete agent environment against a workspace. Backends never pretend to have identical capabilities, and anything not verified against primary sources must say so.",
+  "type": "object",
+  "required": ["schema", "key", "display_name", "contract", "provider", "integration", "availability", "authentication", "execution_modes", "workspace", "tools", "events", "session", "models", "usage_telemetry", "limits", "terms"],
+  "additionalProperties": false,
+  "properties": {
+    "schema": { "const": "aeos.execution-backend/v1" },
+    "key": { "type": "string", "pattern": "^[a-z0-9]+([.-][a-z0-9]+)*$" },
+    "display_name": { "type": "string" },
+    "contract": { "enum": ["model_execution", "agent_session"] },
+    "provider": { "type": "string" },
+    "integration": {
+      "type": "object",
+      "required": ["kind"],
+      "additionalProperties": false,
+      "properties": {
+        "kind": { "enum": ["provider_api", "local_cli", "remote_runner", "local_model", "internal_runtime"] },
+        "entrypoint": { "type": "string" },
+        "client_version_verified": { "type": ["string", "null"] }
+      }
+    },
+    "availability": {
+      "type": "object",
+      "required": ["status", "reason", "verified_at", "evidence"],
+      "additionalProperties": false,
+      "properties": {
+        "status": { "enum": ["available", "unavailable", "unverified"] },
+        "reason": { "type": "string", "minLength": 1 },
+        "verified_at": { "type": ["string", "null"], "format": "date" },
+        "evidence": { "type": "array", "items": { "type": "string" }, "description": "URLs or reproducible commands that support each claim." }
+      }
+    },
+    "authentication": {
+      "type": "object",
+      "required": ["methods", "credential_boundary"],
+      "additionalProperties": false,
+      "properties": {
+        "methods": { "type": "array", "items": { "enum": ["api_key", "oauth", "subscription_login", "service_account", "none"] } },
+        "credential_boundary": {
+          "enum": ["control_plane_secret_store", "runner_local", "provider_managed"],
+          "description": "Where credentials live. Subscription logins stay inside the official client on the user's runner; the Control Plane never copies them."
+        }
+      }
+    },
+    "execution_modes": { "type": "array", "items": { "enum": ["interactive", "headless", "streaming", "batch"] }, "uniqueItems": true },
+    "workspace": {
+      "type": "object",
+      "required": ["required", "isolation", "concurrent_writers"],
+      "additionalProperties": false,
+      "properties": {
+        "required": { "type": "boolean" },
+        "isolation": { "type": "array", "items": { "enum": ["none", "git_worktree", "container", "microvm", "remote_sandbox"] } },
+        "concurrent_writers": { "const": false, "description": "Two agents never modify the same workspace concurrently." }
+      }
+    },
+    "tools": { "type": "array", "items": { "type": "string" } },
+    "events": {
+      "type": "object",
+      "required": ["structured", "format"],
+      "additionalProperties": false,
+      "properties": {
+        "structured": { "type": "boolean" },
+        "format": { "enum": ["none", "json", "ndjson_stream", "sse", "provider_sdk"] },
+        "partial_messages": { "type": "boolean" }
+      }
+    },
+    "session": {
+      "type": "object",
+      "required": ["continuity", "interruption"],
+      "additionalProperties": false,
+      "properties": {
+        "continuity": { "enum": ["none", "resume_by_id", "provider_managed"] },
+        "interruption": { "enum": ["none", "process_signal", "api_cancel"] }
+      }
+    },
+    "models": {
+      "type": "object",
+      "required": ["selectable"],
+      "additionalProperties": false,
+      "properties": {
+        "selectable": { "type": "boolean" },
+        "pinned_versions_supported": { "type": "boolean", "description": "Required for controlled research runs." }
+      }
+    },
+    "usage_telemetry": {
+      "type": "object",
+      "required": ["tokens", "cost", "quota_visibility"],
+      "additionalProperties": false,
+      "properties": {
+        "tokens": { "enum": ["actual", "estimated", "none"] },
+        "cost": { "enum": ["actual", "estimated", "allocated_subscription", "none"] },
+        "quota_visibility": { "enum": ["none", "partial", "full"] }
+      }
+    },
+    "limits": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["kind", "description"],
+        "additionalProperties": false,
+        "properties": { "kind": { "type": "string" }, "description": { "type": "string" } }
+      }
+    },
+    "terms": {
+      "type": "object",
+      "required": ["unattended_use", "notes"],
+      "additionalProperties": false,
+      "properties": {
+        "unattended_use": { "enum": ["permitted", "not_permitted", "unverified"] },
+        "notes": { "type": "string" },
+        "source_urls": { "type": "array", "items": { "type": "string" } }
+      }
+    }
+  }
+}

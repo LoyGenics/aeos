@@ -1,0 +1,71 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:aeos:schema:governance:standards-registry:v1",
+  "title": "AEOS canonical standards registry (aeos.standards-registry/v1)",
+  "description": "Versioned registry of engineering standards (master prompt §5.3). A standard is 'enforced' only when an automated check exists and runs in CI.",
+  "type": "object",
+  "required": ["schema", "version", "standards"],
+  "additionalProperties": false,
+  "properties": {
+    "schema": { "const": "aeos.standards-registry/v1" },
+    "version": { "type": "string" },
+    "standards": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["id", "name", "description", "domain", "technologies", "applies_when", "sources", "owner", "verification_status", "quality_checks", "version", "deprecated"],
+        "additionalProperties": false,
+        "properties": {
+          "id": { "type": "string", "pattern": "^STD-[A-Z]+-[0-9]{3}$" },
+          "name": { "type": "string" },
+          "description": { "type": "string" },
+          "domain": { "enum": ["engineering", "security", "data", "api", "quality", "operations"] },
+          "technologies": { "type": "array", "items": { "type": "string" } },
+          "framework_compatibility": { "type": "object", "additionalProperties": { "type": "string" } },
+          "applies_when": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "repository_paths": { "type": "array", "items": { "type": "string" } },
+              "task_types": { "type": "array", "items": { "type": "string" } },
+              "risk_levels": { "type": "array", "items": { "enum": ["low", "medium", "high", "critical"] } }
+            }
+          },
+          "sources": {
+            "type": "array",
+            "minItems": 1,
+            "items": {
+              "type": "object",
+              "required": ["title", "location", "reviewed"],
+              "additionalProperties": false,
+              "properties": {
+                "title": { "type": "string" },
+                "location": { "type": "string", "description": "URL or repository path" },
+                "version": { "type": "string" },
+                "reviewed": { "type": "boolean", "description": "True only if the source was actually read when this entry was last verified." },
+                "reviewed_at": { "type": "string", "format": "date" }
+              }
+            }
+          },
+          "owner": { "type": "string", "description": "Role key accountable for the standard" },
+          "verification_status": { "enum": ["enforced", "documented", "proposed"] },
+          "dependencies": { "type": "array", "items": { "type": "string" } },
+          "quality_checks": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": ["command", "runs_in_ci"],
+              "additionalProperties": false,
+              "properties": { "command": { "type": "string" }, "runs_in_ci": { "type": "boolean" } }
+            }
+          },
+          "version": { "type": "string" },
+          "deprecated": { "type": "boolean" },
+          "rollback": { "type": "string" }
+        },
+        "if": { "properties": { "verification_status": { "const": "enforced" } } },
+        "then": { "properties": { "quality_checks": { "type": "array", "minItems": 1, "contains": { "type": "object", "properties": { "runs_in_ci": { "const": true } } } } } }
+      }
+    }
+  }
+}

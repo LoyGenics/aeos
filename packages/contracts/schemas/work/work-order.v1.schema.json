@@ -1,0 +1,155 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:aeos:schema:work:work-order:v1",
+  "title": "AEOS Work Order v1",
+  "description": "The primary business contract for actionable work (master prompt §6.1). Owned by the Control Plane; portable across execution backends. Implemented in Milestone 3 — this schema is the agreed contract.",
+  "type": "object",
+  "required": ["schema", "id", "number", "enterprise_id", "title", "requester", "lead_company_key", "state", "required_capabilities", "requirements", "acceptance_criteria", "deliverables", "dependencies", "budget", "risk", "approval_policy", "responsible", "execution_refs", "evaluation_refs", "created_at", "updated_at"],
+  "additionalProperties": false,
+  "properties": {
+    "schema": { "const": "aeos.work-order/v1" },
+    "id": { "type": "string", "format": "uuid" },
+    "number": { "type": "string", "pattern": "^WO-[0-9]{4,}$" },
+    "enterprise_id": { "type": "string", "format": "uuid" },
+    "parent_work_order_id": { "type": ["string", "null"], "format": "uuid" },
+    "title": { "type": "string", "minLength": 3, "maxLength": 200 },
+    "summary": { "type": "string", "maxLength": 4000 },
+    "requester": {
+      "type": "object",
+      "required": ["type", "id", "display_name"],
+      "additionalProperties": false,
+      "properties": {
+        "type": { "enum": ["principal", "company", "external_partner"] },
+        "id": { "type": "string" },
+        "display_name": { "type": "string" },
+        "company_key": { "type": ["string", "null"] }
+      }
+    },
+    "lead_company_key": { "type": "string" },
+    "state": { "enum": ["draft", "clarifying", "ready", "approved", "queued", "running", "review", "rework_required", "accepted", "delivered", "blocked", "failed", "rejected", "cancelled"] },
+    "required_capabilities": { "type": "array", "items": { "type": "string" }, "uniqueItems": true },
+    "requirements": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["id", "statement", "priority", "source"],
+        "additionalProperties": false,
+        "properties": {
+          "id": { "type": "string", "pattern": "^REQ-[0-9]+$" },
+          "statement": { "type": "string", "minLength": 3 },
+          "priority": { "enum": ["must", "should", "could"] },
+          "source": { "enum": ["requester", "business_analyst", "policy", "architecture"] }
+        }
+      }
+    },
+    "acceptance_criteria": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["id", "statement", "verification"],
+        "additionalProperties": false,
+        "properties": {
+          "id": { "type": "string", "pattern": "^AC-[0-9]+$" },
+          "statement": { "type": "string", "minLength": 3 },
+          "requirement_ids": { "type": "array", "items": { "type": "string" } },
+          "verification": {
+            "type": "object",
+            "required": ["method", "evidence"],
+            "additionalProperties": false,
+            "properties": {
+              "method": { "enum": ["automated_test", "build", "static_analysis", "manual_review", "measurement", "demo"] },
+              "evidence": { "type": "string", "description": "What concrete evidence QA must inspect (never an agent's self-report)." }
+            }
+          }
+        }
+      }
+    },
+    "deliverables": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["id", "kind", "description"],
+        "additionalProperties": false,
+        "properties": {
+          "id": { "type": "string" },
+          "kind": { "enum": ["code_change", "document", "artifact", "dataset", "media_asset", "decision"] },
+          "description": { "type": "string" }
+        }
+      }
+    },
+    "dependencies": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["work_order_id", "type"],
+        "additionalProperties": false,
+        "properties": {
+          "work_order_id": { "type": "string", "format": "uuid" },
+          "type": { "enum": ["blocks", "informs"] }
+        }
+      }
+    },
+    "budget": {
+      "type": "object",
+      "required": ["currency", "limit", "max_retries", "max_rework_cycles", "max_delegation_depth", "max_wall_clock_minutes"],
+      "additionalProperties": false,
+      "properties": {
+        "currency": { "type": "string", "pattern": "^[A-Z]{3}$" },
+        "limit": { "type": "string", "pattern": "^[0-9]+(\\.[0-9]{1,4})?$", "description": "Decimal string; never a float." },
+        "token_limit": { "type": ["integer", "null"], "minimum": 0 },
+        "max_retries": { "type": "integer", "minimum": 0, "maximum": 10 },
+        "max_rework_cycles": { "type": "integer", "minimum": 0, "maximum": 10 },
+        "max_delegation_depth": { "type": "integer", "minimum": 0, "maximum": 5 },
+        "max_wall_clock_minutes": { "type": "integer", "minimum": 1 }
+      }
+    },
+    "deadline": { "type": ["string", "null"], "format": "date-time" },
+    "risk": {
+      "type": "object",
+      "required": ["classification", "domains"],
+      "additionalProperties": false,
+      "properties": {
+        "classification": { "enum": ["low", "medium", "high", "critical"] },
+        "domains": { "type": "array", "items": { "enum": ["medical", "financial", "legal", "security", "privacy", "production_infrastructure", "external_commitment"] }, "uniqueItems": true },
+        "rationale": { "type": "string" }
+      }
+    },
+    "approval_policy": {
+      "type": "object",
+      "required": ["key", "required_approvals", "independent_review_required"],
+      "additionalProperties": false,
+      "properties": {
+        "key": { "type": "string" },
+        "required_approvals": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["stage", "approver"],
+            "additionalProperties": false,
+            "properties": {
+              "stage": { "enum": ["before_execution", "before_delivery", "before_external_action"] },
+              "approver": { "enum": ["human_administrator", "company_manager", "role"] },
+              "role_key": { "type": ["string", "null"] }
+            }
+          }
+        },
+        "independent_review_required": { "type": "boolean", "description": "When true, the reviewer must not be the author of the work under review." }
+      }
+    },
+    "responsible": {
+      "type": "object",
+      "required": ["company_key"],
+      "additionalProperties": false,
+      "properties": {
+        "company_key": { "type": "string" },
+        "org_unit_key": { "type": ["string", "null"] },
+        "position_key": { "type": ["string", "null"] },
+        "agent_handle": { "type": ["string", "null"] }
+      }
+    },
+    "execution_refs": { "type": "array", "items": { "type": "string", "format": "uuid" } },
+    "evaluation_refs": { "type": "array", "items": { "type": "string", "format": "uuid" } },
+    "created_at": { "type": "string", "format": "date-time" },
+    "updated_at": { "type": "string", "format": "date-time" }
+  }
+}

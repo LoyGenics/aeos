@@ -1,0 +1,147 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:aeos:schema:organization:org-blueprint:v1",
+  "title": "AEOS organization blueprint (aeos.org-blueprint/v1)",
+  "description": "Versioned, importable description of the initial organization structure. Structure only: no operational metrics.",
+  "type": "object",
+  "required": ["schema", "key", "version", "status", "provenance", "enterprise", "holding", "companies"],
+  "additionalProperties": false,
+  "properties": {
+    "schema": { "const": "aeos.org-blueprint/v1" },
+    "key": { "$ref": "#/$defs/key" },
+    "version": { "type": "string", "pattern": "^[0-9]+\\.[0-9]+\\.[0-9]+(-[0-9A-Za-z.-]+)?$" },
+    "status": {
+      "description": "canonical: authoritative source; derived: extracted from a secondary export of the canonical source; provisional: placeholder pending a canonical source.",
+      "enum": ["canonical", "derived", "provisional"]
+    },
+    "provenance": {
+      "type": "object",
+      "required": ["source"],
+      "properties": {
+        "upstream": { "type": "string" },
+        "source": { "type": "string", "minLength": 1 },
+        "source_sha256": { "type": "string", "pattern": "^[0-9a-f]{64}$" },
+        "extractor": { "type": "string" },
+        "excluded_simulated_fields": { "type": "array", "items": { "type": "string" } },
+        "modelling_notes": { "type": "array", "items": { "type": "string" } }
+      },
+      "additionalProperties": false
+    },
+    "enterprise": {
+      "type": "object",
+      "required": ["key", "name"],
+      "additionalProperties": false,
+      "properties": { "key": { "$ref": "#/$defs/key" }, "name": { "$ref": "#/$defs/name" } }
+    },
+    "holding": {
+      "type": "object",
+      "required": ["key", "name", "root_unit", "head", "executive_domains"],
+      "additionalProperties": false,
+      "properties": {
+        "key": { "$ref": "#/$defs/key" },
+        "name": { "$ref": "#/$defs/name" },
+        "root_unit": { "$ref": "#/$defs/unitRef" },
+        "head": { "$ref": "#/$defs/position" },
+        "executive_domains": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "type": "object",
+            "required": ["key", "code", "name", "head", "offices"],
+            "additionalProperties": false,
+            "properties": {
+              "key": { "$ref": "#/$defs/key" },
+              "code": { "type": "string", "pattern": "^[A-Z]{2,4}$" },
+              "name": { "$ref": "#/$defs/name" },
+              "color": { "$ref": "#/$defs/color" },
+              "head": { "$ref": "#/$defs/head" },
+              "offices": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "required": ["key", "name", "positions"],
+                  "additionalProperties": false,
+                  "properties": {
+                    "key": { "$ref": "#/$defs/key" },
+                    "name": { "$ref": "#/$defs/name" },
+                    "mandate": { "type": "string" },
+                    "head": { "$ref": "#/$defs/head" },
+                    "positions": { "type": "array", "items": { "$ref": "#/$defs/position" } }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "companies": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["key", "name", "short_name", "ceo", "leadership", "departments"],
+        "additionalProperties": false,
+        "properties": {
+          "key": { "$ref": "#/$defs/key" },
+          "number": { "type": "string" },
+          "name": { "$ref": "#/$defs/name" },
+          "short_name": { "$ref": "#/$defs/name" },
+          "localized_names": { "type": "object", "additionalProperties": { "type": "string" } },
+          "category": { "type": "string" },
+          "color": { "$ref": "#/$defs/color" },
+          "root_unit": { "$ref": "#/$defs/unitRef" },
+          "ceo": { "$ref": "#/$defs/position" },
+          "leadership": { "type": "array", "items": { "$ref": "#/$defs/position" } },
+          "departments": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": ["key", "name", "positions"],
+              "additionalProperties": false,
+              "properties": {
+                "key": { "$ref": "#/$defs/key" },
+                "number": { "type": "integer", "minimum": 1 },
+                "name": { "$ref": "#/$defs/name" },
+                "mandate": { "type": "string" },
+                "positions": { "type": "array", "items": { "$ref": "#/$defs/position" } }
+              }
+            }
+          }
+        }
+      }
+    }
+  },
+  "$defs": {
+    "key": { "type": "string", "pattern": "^[a-z0-9]+([.-][a-z0-9]+)*$", "maxLength": 200 },
+    "name": { "type": "string", "minLength": 1, "maxLength": 200 },
+    "color": { "type": "string", "pattern": "^#[0-9A-Fa-f]{6}$" },
+    "unitRef": {
+      "type": "object",
+      "required": ["key", "name"],
+      "additionalProperties": false,
+      "properties": { "key": { "$ref": "#/$defs/key" }, "name": { "$ref": "#/$defs/name" } }
+    },
+    "position": {
+      "type": "object",
+      "required": ["key", "title", "role"],
+      "additionalProperties": false,
+      "properties": {
+        "key": { "$ref": "#/$defs/key" },
+        "title": { "$ref": "#/$defs/name" },
+        "role": { "$ref": "#/$defs/key" }
+      }
+    },
+    "head": {
+      "description": "Either a new head position for the unit, or a reference to an existing position key that leads it.",
+      "oneOf": [
+        { "$ref": "#/$defs/position" },
+        {
+          "type": "object",
+          "required": ["ref"],
+          "additionalProperties": false,
+          "properties": { "ref": { "$ref": "#/$defs/key" }, "source_title": { "type": "string" } }
+        }
+      ]
+    }
+  }
+}

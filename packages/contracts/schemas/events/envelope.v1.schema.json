@@ -1,0 +1,41 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:aeos:schema:events:envelope:v1",
+  "title": "AEOS integration event envelope v1",
+  "description": "Every integration event (outbox, activity stream) uses this envelope. `data` is validated separately against `<event_type>.v<schema_version>.schema.json`. Never put prompt content or secrets in events.",
+  "type": "object",
+  "required": ["event_id", "event_type", "schema_version", "occurred_at", "enterprise_id", "actor", "subject", "data"],
+  "additionalProperties": false,
+  "properties": {
+    "event_id": { "type": "string", "format": "uuid", "description": "Idempotency key for consumers." },
+    "event_type": { "type": "string", "pattern": "^[a-z][a-z_]*(\\.[a-z][a-z_]*)+$" },
+    "schema_version": { "type": "integer", "minimum": 1 },
+    "occurred_at": { "type": "string", "format": "date-time" },
+    "enterprise_id": { "type": "string", "format": "uuid" },
+    "company_id": { "type": ["string", "null"], "format": "uuid" },
+    "work_order_id": { "type": ["string", "null"], "format": "uuid" },
+    "correlation_id": { "type": ["string", "null"], "maxLength": 200 },
+    "causation_id": { "type": ["string", "null"], "format": "uuid" },
+    "actor": {
+      "type": "object",
+      "required": ["type", "id", "display_name"],
+      "additionalProperties": false,
+      "properties": {
+        "type": { "enum": ["human", "ai", "service", "system"] },
+        "id": { "type": "string", "minLength": 1 },
+        "display_name": { "type": "string" }
+      }
+    },
+    "subject": {
+      "type": "object",
+      "required": ["type", "id"],
+      "additionalProperties": false,
+      "properties": {
+        "type": { "type": "string", "minLength": 1 },
+        "id": { "type": "string", "format": "uuid" },
+        "key": { "type": ["string", "null"] }
+      }
+    },
+    "data": { "type": "object" }
+  }
+}

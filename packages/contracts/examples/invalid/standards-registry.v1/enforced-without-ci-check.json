@@ -1,0 +1,20 @@
+{
+  "schema": "aeos.standards-registry/v1",
+  "version": "0.0.1",
+  "standards": [
+    {
+      "id": "STD-GEN-999",
+      "name": "Claims enforcement without an automated check",
+      "description": "Must be rejected: 'enforced' requires at least one quality check that runs in CI.",
+      "domain": "engineering",
+      "technologies": ["any"],
+      "applies_when": {},
+      "sources": [ { "title": "example", "location": "n/a", "reviewed": false } ],
+      "owner": "technical-lead",
+      "verification_status": "enforced",
+      "quality_checks": [ { "command": "manual review", "runs_in_ci": false } ],
+      "version": "1.0.0",
+      "deprecated": false
+    }
+  ]
+}

@@ -1,0 +1,15 @@
+{
+  "name": "aeos",
+  "private": true,
+  "description": "AEOS — AI Enterprise Operating System (monorepo root for JS/TS workspaces)",
+  "packageManager": "pnpm@12.4.1",
+  "engines": {
+    "node": ">=24.11"
+  },
+  "scripts": {
+    "lint": "pnpm -r --if-present run lint",
+    "typecheck": "pnpm -r --if-present run typecheck",
+    "test": "pnpm -r --if-present run test",
+    "build": "pnpm -r --if-present run build"
+  }
+}
