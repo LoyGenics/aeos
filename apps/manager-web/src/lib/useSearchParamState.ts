@@ -42,7 +42,7 @@ export function useDebouncedSearchParam(key: string, delayMs = 250) {
         if (trimmed) next.set(key, trimmed);
         else next.delete(key);
         next.delete('page');
-        setSearchParams(next, { replace: true });
+        setSearchParams(next, { replace: true, preventScrollReset: true });
       }, delayMs);
     },
     [key, delayMs, setSearchParams],
@@ -51,7 +51,7 @@ export function useDebouncedSearchParam(key: string, delayMs = 250) {
   return { draft, committed, onChange };
 }
 
-/** Immediate setter for discrete URL filters (selects, checkboxes, page). */
+/** Immediate setter for discrete URL filters (selects, checkboxes, page). Keeps the scroll position. */
 export function useSearchParamSetter() {
   const [, setSearchParams] = useSearchParams();
   return useCallback(
@@ -64,7 +64,7 @@ export function useSearchParamSetter() {
         }
         if (options.resetPage && !('page' in updates)) next.delete('page');
         return next;
-      });
+      }, { preventScrollReset: true });
     },
     [setSearchParams],
   );

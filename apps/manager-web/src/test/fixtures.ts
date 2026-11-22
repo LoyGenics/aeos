@@ -19,6 +19,11 @@ import type {
   OrgUnitNode,
   PageMeta,
   PositionSummary,
+  RegistryGoldenPath,
+  RegistrySkill,
+  RegistryStandard,
+  RegistrySummary,
+  RegistryVersion,
   Role,
   SearchResult,
   SessionResponse,
@@ -564,5 +569,190 @@ export const auditEvents: AuditEvent[] = [
     data: { outcome: 'applied' },
     correlation_id: 'c0ffee00-0000-4000-8000-000000000001',
     occurred_at: T0,
+  },
+];
+
+// ---------------------------------------------------------------------------
+// Standards & skills registry (structure mirrors governance/standards/registry.v1.yaml;
+// counts, digests and the verified skill are invented for tests)
+// ---------------------------------------------------------------------------
+
+const T1 = '2026-11-22T08:15:00Z';
+const digest = (seed: string) => `sha256:${seed.repeat(64).slice(0, 64)}`;
+
+function versions(...entries: [string, string][]): RegistryVersion[] {
+  return entries.map(([version, status], index) => ({
+    version,
+    status,
+    digest: digest(`${index + 1}${version.replaceAll('.', '')}`),
+    released_at: T1,
+  }));
+}
+
+export const registrySummary: RegistrySummary = {
+  registry_version: '0.2.0',
+  digest: 'sha256:1acdf02fbeb74bf314d0ff6d4a981bf60682cd57e8938dd43bb5688788564eb3',
+  imported_at: T1,
+  outcome: 'applied',
+  imported_by: 'system',
+  counts: { standards: 5, policies: 2, rules: 3, enforced: 2, documented: 2, proposed: 1, skills: 2, golden_paths: 1 },
+};
+
+function standard(
+  fields: Pick<RegistryStandard, 'key' | 'kind' | 'name' | 'status' | 'domain'> & Partial<RegistryStandard>,
+): RegistryStandard {
+  return {
+    version: '1.0.0',
+    digest: digest('ab'),
+    retired: false,
+    versions: versions(['1.0.0', fields.status]),
+    description: `${fields.name}.`,
+    applies_when: {},
+    guidance: [],
+    sources: [],
+    owner: 'technical-lead',
+    quality_checks: [],
+    deprecated: false,
+    ...fields,
+  };
+}
+
+export const registryStandards: RegistryStandard[] = [
+  standard({
+    key: 'STD-GEN-001',
+    kind: 'policy',
+    name: 'No secrets in source control',
+    status: 'documented',
+    domain: 'security',
+    version: '1.1.0',
+    versions: versions(['1.1.0', 'documented'], ['1.0.0', 'documented']),
+    owner: 'security-engineer',
+    guidance: [
+      'Never commit credentials, API keys, tokens, private keys or production connection strings.',
+      'Never print secrets in logs, test output, events or agent transcripts.',
+    ],
+    sources: [
+      {
+        title: 'OWASP Secrets Management Cheat Sheet',
+        location: 'https://cheatsheetseries.owasp.org/cheatsheets/Secrets_Management_Cheat_Sheet.html',
+        reviewed: true,
+        reviewed_at: '2026-11-22',
+      },
+    ],
+  }),
+  standard({
+    key: 'STD-GEN-003',
+    kind: 'policy',
+    name: 'Independent review for high-risk changes',
+    status: 'documented',
+    domain: 'governance',
+    applies_when: { risk_levels: ['high', 'critical'] },
+    guidance: ['High-risk changes require approval from an independent reviewer.'],
+  }),
+  standard({
+    key: 'STD-SEC-001',
+    kind: 'rule',
+    name: 'Static security analysis for Rails',
+    status: 'enforced',
+    domain: 'security',
+    applies_when: { technologies: [{ name: 'rails' }], project_types: ['service'] },
+    guidance: ['Run Brakeman with zero warnings before merging.'],
+    quality_checks: [
+      { command: 'bin/brakeman --quiet --no-pager --exit-on-warn --exit-on-error', tool: 'brakeman', runs_in_ci: true },
+    ],
+    sources: [
+      {
+        title: 'OWASP Ruby on Rails Cheat Sheet',
+        location: 'https://cheatsheetseries.owasp.org/cheatsheets/Ruby_on_Rails_Cheat_Sheet.html',
+        reviewed: true,
+        reviewed_at: '2026-11-22',
+      },
+      { title: 'Brakeman documentation', location: 'https://brakemanscanner.org/docs/', version: '8.1.1', reviewed: false },
+    ],
+  }),
+  standard({
+    key: 'STD-TS-001',
+    kind: 'rule',
+    name: 'Strict TypeScript',
+    status: 'enforced',
+    domain: 'engineering',
+    applies_when: { technologies: [{ name: 'typescript', range: '>=5.0' }] },
+    guidance: ['Keep `strict` enabled and run `tsc --noEmit` with zero errors.'],
+    quality_checks: [{ command: 'pnpm typecheck', tool: 'tsc', runs_in_ci: true }],
+    sources: [
+      { title: 'TSConfig reference', location: 'https://www.typescriptlang.org/tsconfig/', reviewed: true, reviewed_at: '2026-11-22' },
+    ],
+  }),
+  standard({
+    key: 'STD-PY-001',
+    kind: 'rule',
+    name: 'Locked Python dependencies with uv',
+    status: 'proposed',
+    domain: 'engineering',
+    applies_when: { technologies: [{ name: 'python', range: '>=3.12' }], task_types: ['dependency_update'] },
+    quality_checks: [{ command: 'uv sync --locked', tool: 'uv', runs_in_ci: false }],
+    sources: [{ title: 'uv documentation', location: 'docs/research/uv.md', reviewed: false }],
+  }),
+];
+
+export const registrySkills: RegistrySkill[] = [
+  {
+    key: 'independent-verification',
+    version: '0.1.0',
+    status: 'candidate',
+    digest: digest('0f'),
+    retired: false,
+    versions: versions(['0.1.0', 'candidate']),
+    title: 'Independent verification',
+    description: 'Verifies delivered work against its acceptance criteria using executed evidence.',
+    trust: 'internal',
+    owner_role: 'qa-engineer',
+    applies_when: { roles: ['qa-engineer', 'independent-evaluator'], task_types: ['review'] },
+    evaluation: { method: 'deterministic', evaluator: 'verification-report/v1', case_count: 5, evidence_count: 0 },
+    files: ['SKILL.md', 'references/report-example.json'],
+  },
+  {
+    key: 'requirements-analysis',
+    version: '0.2.0',
+    status: 'verified',
+    digest: digest('7c'),
+    retired: false,
+    versions: versions(['0.2.0', 'verified'], ['0.1.0', 'candidate']),
+    title: 'Requirements analysis',
+    description: 'Turns a request into testable acceptance criteria.',
+    trust: 'internal',
+    owner_role: 'business-analyst',
+    applies_when: { task_types: ['requirements'] },
+    evaluation: { method: 'deterministic', evaluator: 'requirements-analysis/v1', case_count: 4, evidence_count: 6 },
+    files: ['SKILL.md'],
+  },
+];
+
+export const registryGoldenPaths: RegistryGoldenPath[] = [
+  {
+    key: 'rails-api-postgresql',
+    version: '0.1.0',
+    status: 'candidate',
+    digest: digest('2b'),
+    retired: false,
+    versions: versions(['0.1.0', 'candidate']),
+    title: 'Rails 8.1 JSON API on PostgreSQL',
+    description: 'API-only Rails service with PostgreSQL, Minitest, RuboCop, Brakeman and bundler-audit.',
+    project_type: 'service',
+    technologies: [
+      { name: 'ruby', version: '3.4.13' },
+      { name: 'rails', version: '8.1.4.1' },
+      { name: 'postgresql', version: '18' },
+    ],
+    standards: ['STD-SEC-001', 'STD-RAILS-001'],
+    verification: [
+      {
+        description: 'Brakeman (STD-SEC-001)',
+        command: ['bin/brakeman', '--quiet', '--no-pager', '--exit-on-warn', '--exit-on-error'],
+        env: {},
+        timeout_seconds: null,
+      },
+      { description: 'Minitest', command: ['bin/rails', 'test'], env: { RAILS_ENV: 'test' }, timeout_seconds: 600 },
+    ],
   },
 ];

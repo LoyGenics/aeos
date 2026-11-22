@@ -26,6 +26,7 @@ tags:
   - name: Workforce
   - name: Capabilities
   - name: Governance
+  - name: Standards
 security:
   - sessionCookie: []
   - bearerToken: []
@@ -317,6 +318,81 @@ paths:
         "401": { $ref: "#/components/responses/Unauthorized" }
         "403": { $ref: "#/components/responses/Forbidden" }
         "422": { $ref: "#/components/responses/UnprocessableContent" }
+  /api/v1/registry:
+    get:
+      tags: [Standards]
+      summary: Standards & skills registry summary (latest imported snapshot and counts)
+      responses:
+        "200":
+          description: Registry summary
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data: { $ref: "#/components/schemas/RegistrySummary" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+  /api/v1/registry/standards:
+    get:
+      tags: [Standards]
+      summary: Current versions of active standards (policies first)
+      parameters:
+        - { name: kind, in: query, schema: { type: string, enum: [policy, rule] } }
+        - { name: status, in: query, schema: { type: string, enum: [enforced, documented, proposed] } }
+        - { name: domain, in: query, schema: { type: string } }
+        - { name: q, in: query, schema: { type: string } }
+      responses:
+        "200":
+          description: Standards
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data:
+                    type: array
+                    items: { $ref: "#/components/schemas/RegistryStandard" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+  /api/v1/registry/skills:
+    get:
+      tags: [Standards]
+      summary: Current versions of active skills
+      responses:
+        "200":
+          description: Skills
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data:
+                    type: array
+                    items: { $ref: "#/components/schemas/RegistrySkill" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+  /api/v1/registry/golden_paths:
+    get:
+      tags: [Standards]
+      summary: Current versions of active golden paths
+      responses:
+        "200":
+          description: Golden paths
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data:
+                    type: array
+                    items: { $ref: "#/components/schemas/RegistryGoldenPath" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
 components:
   securitySchemes:
     sessionCookie:
@@ -370,6 +446,156 @@ components:
         application/problem+json:
           schema: { $ref: "#/components/schemas/Problem" }
   schemas:
+    RegistryVersion:
+      type: object
+      required: [version, digest, status, released_at]
+      properties:
+        version: { type: string }
+        digest: { type: string }
+        status: { type: string }
+        released_at: { type: string, format: date-time }
+    RegistryItemBase:
+      type: object
+      required: [key, version, status, digest, retired, versions]
+      properties:
+        key: { type: string }
+        version: { type: string }
+        status: { type: string }
+        digest: { type: string, description: "sha256 of the item content (canonical JSON)" }
+        retired: { type: boolean }
+        versions:
+          description: Released versions, newest first (immutable)
+          type: array
+          items: { $ref: "#/components/schemas/RegistryVersion" }
+    RegistrySummary:
+      type: object
+      required: [registry_version, digest, imported_at, outcome, imported_by, counts]
+      properties:
+        registry_version: { type: [string, "null"] }
+        digest: { type: [string, "null"] }
+        imported_at: { type: [string, "null"], format: date-time }
+        outcome: { type: [string, "null"], enum: [applied, unchanged, null] }
+        imported_by: { type: [string, "null"] }
+        counts:
+          type: object
+          required: [standards, policies, rules, enforced, documented, proposed, skills, golden_paths]
+          properties:
+            standards: { type: integer }
+            policies: { type: integer }
+            rules: { type: integer }
+            enforced: { type: integer }
+            documented: { type: integer }
+            proposed: { type: integer }
+            skills: { type: integer }
+            golden_paths: { type: integer }
+    RegistryStandard:
+      allOf:
+        - $ref: "#/components/schemas/RegistryItemBase"
+        - type: object
+          required: [status, kind, name, description, domain, applies_when, guidance, sources, owner, quality_checks, deprecated]
+          properties:
+            status: { type: string, enum: [enforced, documented, proposed] }
+            kind: { type: string, enum: [policy, rule] }
+            name: { type: string }
+            description: { type: string }
+            domain: { type: string }
+            applies_when:
+              type: object
+              additionalProperties: true
+              properties:
+                technologies:
+                  type: array
+                  items:
+                    type: object
+                    required: [name]
+                    properties:
+                      name: { type: string }
+                      range: { type: string }
+                project_types: { type: array, items: { type: string } }
+                task_types: { type: array, items: { type: string } }
+                roles: { type: array, items: { type: string } }
+                risk_levels: { type: array, items: { type: string } }
+            guidance: { type: array, items: { type: string } }
+            sources:
+              type: array
+              items:
+                type: object
+                required: [title, location, reviewed]
+                properties:
+                  title: { type: string }
+                  location: { type: string }
+                  version: { type: string }
+                  reviewed: { type: boolean }
+                  reviewed_at: { type: string, format: date }
+            owner: { type: string }
+            quality_checks:
+              type: array
+              items:
+                type: object
+                required: [command, runs_in_ci]
+                properties:
+                  command: { type: string }
+                  tool: { type: string }
+                  runs_in_ci: { type: boolean }
+            deprecated: { type: boolean }
+    RegistrySkill:
+      allOf:
+        - $ref: "#/components/schemas/RegistryItemBase"
+        - type: object
+          required: [status, title, description, trust, owner_role, applies_when, evaluation, files]
+          properties:
+            status: { type: string, enum: [candidate, verified, deprecated] }
+            title: { type: string }
+            description: { type: string }
+            trust: { type: string, enum: [internal, external_untrusted, external_reviewed] }
+            owner_role: { type: string }
+            applies_when:
+              type: object
+              additionalProperties: true
+              properties:
+                roles: { type: array, items: { type: string } }
+                task_types: { type: array, items: { type: string } }
+            evaluation:
+              type: object
+              required: [method, evaluator, case_count, evidence_count]
+              properties:
+                method: { type: string }
+                evaluator: { type: string }
+                case_count: { type: integer, description: Evaluation cases that test the evaluator itself }
+                evidence_count: { type: integer, description: Recorded evaluations of real agent outputs (required for verified) }
+            files: { type: array, items: { type: string } }
+    RegistryGoldenPath:
+      allOf:
+        - $ref: "#/components/schemas/RegistryItemBase"
+        - type: object
+          required: [status, title, description, project_type, technologies, standards, verification]
+          properties:
+            status: { type: string, enum: [candidate, verified, deprecated] }
+            title: { type: string }
+            description: { type: string }
+            project_type: { type: string }
+            technologies:
+              type: array
+              items:
+                type: object
+                required: [name, version]
+                properties:
+                  name: { type: string }
+                  version: { type: string }
+            standards: { type: array, items: { type: string } }
+            verification:
+              type: array
+              items:
+                type: object
+                required: [description, command, env, timeout_seconds]
+                properties:
+                  description: { type: string }
+                  command: { type: array, items: { type: string } }
+                  env:
+                    description: Environment variables the command must run with (e.g. RAILS_ENV=test)
+                    type: object
+                    additionalProperties: { type: string }
+                  timeout_seconds: { type: [integer, "null"] }
     Problem:
       type: object
       required: [type, title, status]

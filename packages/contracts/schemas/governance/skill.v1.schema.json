@@ -1,0 +1,267 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:aeos:schema:governance:skill:v1",
+  "title": "AEOS skill manifest (aeos.skill/v1)",
+  "description": "A reusable workflow with documentation (SKILL.md), optional resources and a deterministic evaluation (master prompt \u00a75.1, \u00a78.3). A skill is 'verified' only with recorded evaluation evidence; external skills are untrusted until reviewed and are never compiled into workspaces automatically.",
+  "type": "object",
+  "required": [
+    "schema",
+    "key",
+    "version",
+    "title",
+    "description",
+    "status",
+    "trust",
+    "owner_role",
+    "applies_when",
+    "entrypoint",
+    "evaluation",
+    "provenance"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "schema": {
+      "const": "aeos.skill/v1"
+    },
+    "key": {
+      "type": "string",
+      "pattern": "^[a-z0-9]+(-[a-z0-9]+)*$",
+      "minLength": 1,
+      "maxLength": 64,
+      "not": {
+        "pattern": "(anthropic|claude)"
+      },
+      "description": "Agent Skills `name`: 1\u201364 chars of [a-z0-9-], no leading/trailing/double hyphen, equals the directory name; must not contain the reserved words 'anthropic' or 'claude' (Anthropic platform rule). Verified 2026-11-22: agentskills.io/specification, platform.claude.com agent-skills overview."
+    },
+    "version": {
+      "type": "string",
+      "pattern": "^[0-9]+\\.[0-9]+\\.[0-9]+(-[0-9A-Za-z.-]+)?$"
+    },
+    "title": {
+      "type": "string",
+      "maxLength": 120
+    },
+    "description": {
+      "type": "string",
+      "minLength": 20,
+      "maxLength": 1024,
+      "not": {
+        "pattern": "<[^>]+>"
+      },
+      "description": "Agent Skills `description`: what the skill does and when to use it, third person, \u22641024 chars, no XML tags. Emitted verbatim as SKILL.md frontmatter."
+    },
+    "status": {
+      "enum": [
+        "candidate",
+        "verified",
+        "deprecated"
+      ]
+    },
+    "trust": {
+      "enum": [
+        "internal",
+        "external_untrusted",
+        "external_reviewed"
+      ]
+    },
+    "owner_role": {
+      "type": "string",
+      "pattern": "^[a-z0-9]+(-[a-z0-9]+)*$"
+    },
+    "applies_when": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "roles": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "pattern": "^[a-z0-9]+(-[a-z0-9]+)*$"
+          }
+        },
+        "task_types": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "risk_levels": {
+          "type": "array",
+          "items": {
+            "enum": [
+              "low",
+              "medium",
+              "high",
+              "critical"
+            ]
+          },
+          "description": "Ship the skill only for these task risk levels (omit = any). Keeps skills aligned with the standards that tell agents when to use them."
+        }
+      }
+    },
+    "entrypoint": {
+      "const": "SKILL.md"
+    },
+    "resources": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "pattern": "^[A-Za-z0-9_./-]+$"
+      },
+      "description": "Paths relative to the skill directory, shipped with the skill."
+    },
+    "evaluation": {
+      "type": "object",
+      "required": [
+        "method",
+        "evaluator",
+        "cases",
+        "evidence"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "method": {
+          "enum": [
+            "deterministic",
+            "rubric",
+            "human"
+          ]
+        },
+        "evaluator": {
+          "type": "string",
+          "description": "Identifier of the evaluator implementation (e.g. a check in @aeos/standards)."
+        },
+        "cases": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "type": "object",
+            "required": [
+              "id",
+              "input",
+              "expected"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "input": {
+                "type": "string",
+                "description": "Path relative to the skill directory"
+              },
+              "expected": {
+                "enum": [
+                  "pass",
+                  "fail"
+                ]
+              }
+            }
+          }
+        },
+        "evidence": {
+          "description": "Evaluation runs of real agent outputs. Empty until an execution backend produces them (Milestone 4+).",
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": [
+              "run_id",
+              "outcome",
+              "recorded_at",
+              "evaluator"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "run_id": {
+                "type": "string"
+              },
+              "outcome": {
+                "enum": [
+                  "pass",
+                  "fail"
+                ]
+              },
+              "recorded_at": {
+                "type": "string",
+                "format": "date-time"
+              },
+              "evaluator": {
+                "type": "string"
+              },
+              "model": {
+                "type": "string"
+              }
+            }
+          }
+        }
+      }
+    },
+    "provenance": {
+      "type": "object",
+      "required": [
+        "authored_by",
+        "sources"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "authored_by": {
+          "type": "string"
+        },
+        "sources": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      }
+    }
+  },
+  "allOf": [
+    {
+      "if": {
+        "properties": {
+          "status": {
+            "const": "verified"
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "evaluation": {
+            "type": "object",
+            "properties": {
+              "evidence": {
+                "type": "array",
+                "minItems": 1,
+                "contains": {
+                  "type": "object",
+                  "properties": {
+                    "outcome": {
+                      "const": "pass"
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "trust": {
+            "const": "external_untrusted"
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "status": {
+            "const": "candidate"
+          }
+        }
+      }
+    }
+  ]
+}

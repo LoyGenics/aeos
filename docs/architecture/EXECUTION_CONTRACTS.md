@@ -47,8 +47,44 @@ Example: `examples/execution-backend.v1/claude-code-cli.json` — flags verified
 from the local `claude --help` (2.1.311); end-to-end dispatch and terms are
 `unverified`.
 
+## Experience contracts — `schemas/experience/` (Amendment v1.3, ADR-0012)
+
+All three use canonical formats so seals and digests survive Ruby ↔ TypeScript
+round trips: UTC timestamps to the second, ±(2^53 − 1) integers, normalized
+decimal strings, `sha256:<hex>` digests. Sealed documents are stored verbatim.
+
+- `impact-prediction.v1` — pre-action impact prediction: targets, predicted
+  effects with likelihood/confidence and evidence refs, invariants at risk,
+  existing and missing tests, uncertainty; nullable `company_id`/`agent_id`.
+  Depth proportional to risk (schema rules). Sealed with
+  `sha256-canonical-json` (detects edits after receipt; the runtime trust anchor
+  is core-api's append-only `received_at`, Milestone 3); corrections set
+  `supersedes` (id + digest).
+- `execution-metadata.v1` — research-grade metadata for every execution
+  (backend, model requested/resolved/pinned with allow-listed parameter names,
+  harness, memory mode, injected experience refs pinned by version and digest,
+  `skip_experience`, standards lock digest, repository revision, environment,
+  budgets aligned with `work-order.v1`, usage with measurement quality, source,
+  required cost phase and `rate_card_ref` for estimates, research fields with
+  conditional requirements).
+- `experience-episode.v1` — identity `(id, version)`, sealed; `governing_risk`;
+  problem, sealed prediction refs (with optional `received_at`), timeline,
+  evidence with `produced_by` and `paired_runs`, relations with evidence levels
+  and `asserted_by`, `prediction_assessments` (materialized / not materialized /
+  unpredicted), regressions, outcome with an independent verifier, candidate
+  lessons, episode-level usage, access, retention, redaction, provenance.
+
+Invariants JSON Schema cannot express are implemented once in
+`@aeos/contracts` (`src/experience.ts`: `checkPrediction`,
+`checkExecutionMetadata`, `checkEpisode`, stable problem codes) and pinned by
+violation fixtures (`examples/invariant-violations/`). The Ruby port is a
+Milestone 3 deliverable. Synthetic fixtures under `examples/` are marked
+`data_origin: synthetic_fixture`. No producer exists yet.
+
 ## Next (Milestone 3)
 `agent-run-request.v1` / `agent-run-result.v1` (portable handoff package:
 requirements, repo ref, patch, artifacts, test evidence, usage with
-actual/estimated flags), Work Order tables + state machine in Rails, Temporal
-spike (ADR-0009).
+actual/estimated flags) embedding `execution-metadata.v1` and prediction refs,
+Work Order tables + state machine in Rails, Temporal spike (ADR-0009), Ruby
+port of the experience invariants, append-only prediction storage with
+`received_at`.

@@ -9,6 +9,10 @@ import { OrganizationIndex, OrganizationLayout } from '../features/organization/
 import { UnitDetailPage } from '../features/organization/UnitDetailPage';
 import { OverviewPage } from '../features/overview/OverviewPage';
 import { RolesPage } from '../features/roles/RolesPage';
+import { GoldenPathsTab } from '../features/standards/GoldenPathsTab';
+import { SkillsTab } from '../features/standards/SkillsTab';
+import { StandardsLayout } from '../features/standards/StandardsLayout';
+import { StandardsTab } from '../features/standards/StandardsTab';
 import { NotFoundPage, RouteErrorBoundary } from '../features/system/SystemPages';
 
 export const routes: RouteObject[] = [
@@ -35,6 +39,15 @@ export const routes: RouteObject[] = [
           { path: 'agents/:handle', Component: AgentDetailPage },
           { path: 'roles', Component: RolesPage },
           { path: 'capabilities', Component: CapabilitiesPage },
+          {
+            path: 'standards',
+            Component: StandardsLayout,
+            children: [
+              { index: true, Component: StandardsTab },
+              { path: 'skills', Component: SkillsTab },
+              { path: 'golden-paths', Component: GoldenPathsTab },
+            ],
+          },
           { path: 'audit', Component: AuditPage },
           { path: '*', Component: NotFoundPage },
         ],

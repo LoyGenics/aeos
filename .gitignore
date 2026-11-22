@@ -33,7 +33,7 @@ services/core-api/coverage/
 .bundle/
 
 # Local tooling
-.claude/settings.local.json
+**/.claude/settings.local.json
 
 # Machine-specific preview launcher config
 .claude/launch.json

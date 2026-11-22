@@ -1,0 +1,21 @@
+{
+  "supported-cause-without-evidence.json": "/relations/1/evidence_refs",
+  "temporal-order-claimed-as-cause.json": "/relations/0/evidence_level",
+  "lesson-promoted-inside-episode.json": "/candidate_lessons/0/status",
+  "accepted-without-verifier.json": "/outcome/verified_by",
+  "medium-risk-without-predictions.json": "/predictions",
+  "generalizes-to-marked-supported.json": "/relations/9/evidence_level",
+  "strong-evidence-without-digest.json": "/evidence/4/digest",
+  "strong-evidence-from-agent-statement.json": "/evidence/4/produced_by/type",
+  "patch-reversal-without-paired-runs.json": "/evidence/2",
+  "unqualified-invariant-node.json": "/relations/2/to/ref",
+  "unpredicted-assessment-pointing-at-effect.json": "/prediction_assessments/2/ref",
+  "pass-without-evidence.json": "/outcome/verification/0/evidence_refs",
+  "work-order-visibility-without-work-order.json": "/scope/work_order_id",
+  "confidential-shared-across-companies.json": "/access/shareable_across_companies",
+  "production-without-redaction.json": "/redaction/applied",
+  "indefinite-retention-without-hold.json": "/retention",
+  "execution-usage-restated.json": "/usage/0/phase",
+  "unpinned-execution-metadata.json": "/executions/1/metadata_digest",
+  "non-utc-timestamp.json": "/timeline/0/at"
+}

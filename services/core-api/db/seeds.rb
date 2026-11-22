@@ -20,6 +20,11 @@ puts "Role catalog: #{roles.to_h}"
 staffing = Workforce::InitialStaffing.call(enterprise:, actor: actor.("seed"))
 puts "Initial staffing: #{staffing.to_h}"
 
+registry = Standards::RegistryImporter.call(
+  path: organization.parent.join("governance/registry.snapshot.json"), enterprise:, actor: actor.("seed")
+)
+puts "Standards registry #{registry.registry_import.registry_version}: #{registry.registry_import.outcome}"
+
 if Rails.env.development?
   email = ENV.fetch("AEOS_DEV_ADMIN_EMAIL", "admin@aeos.localhost")
   if Identity::Principal.exists?(email:)

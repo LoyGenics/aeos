@@ -39,7 +39,7 @@ describe("JSON Schemas", () => {
 
 describe("examples", () => {
   const examplesDir = join(root, "examples");
-  const groups = readdirSync(examplesDir).filter((d) => d !== "invalid");
+  const groups = readdirSync(examplesDir).filter((d) => d !== "invalid" && d !== "invariant-violations");
 
   it.each(groups)("valid examples for %s pass", (stem) => {
     const validate = compiler().compile(schemaFor(stem));
@@ -54,8 +54,14 @@ describe("examples", () => {
   const invalidGroups = existsSync(invalidDir) ? readdirSync(invalidDir) : [];
   it.each(invalidGroups)("invalid examples for %s are rejected", (stem) => {
     const validate = compiler().compile(schemaFor(stem));
-    for (const file of readdirSync(join(invalidDir, stem))) {
+    const expectedPath = existsSync(join(invalidDir, stem, "expected.json")) ? readJson(join(invalidDir, stem, "expected.json")) : {};
+    for (const file of readdirSync(join(invalidDir, stem)).filter((f) => f !== "expected.json")) {
       expect(validate(readJson(join(invalidDir, stem, file))), `${stem}/${file}`).toBe(false);
+      const path = expectedPath[file];
+      if (path !== undefined) {
+        // the rejection must come from the rule the example is about, not an incidental error
+        expect(validate.errors?.map((e) => e.instancePath), `${stem}/${file}`).toContainEqual(expect.stringMatching(new RegExp(`^${path.replace(/[/]/g, "\\/")}`)));
+      }
     }
   });
 });

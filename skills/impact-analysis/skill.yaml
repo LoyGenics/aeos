@@ -1,0 +1,32 @@
+schema: aeos.skill/v1
+key: impact-analysis
+version: 0.2.0
+title: Pre-action impact analysis
+description: >-
+  Records a sealed, risk-proportional prediction of what a planned code change could affect (targets, invariants,
+  existing and missing tests, uncertainty) before the change is applied. Use before medium-, high- or critical-risk
+  features, bug fixes, refactors, schema changes, dependency updates and security fixes.
+status: candidate
+trust: internal
+owner_role: technical-lead
+applies_when:
+  task_types: [feature, bugfix, refactor, schema_change, dependency_update, security_fix]
+  risk_levels: [medium, high, critical]
+entrypoint: SKILL.md
+resources:
+  - references/prediction-example.json
+evaluation:
+  method: deterministic
+  evaluator: impact-prediction/v1
+  cases:
+    - { id: sealed-medium-risk-prediction, input: evals/valid-medium-risk.json, expected: pass }
+    - { id: edited-after-sealing, input: evals/seal-mismatch.json, expected: fail }
+    - { id: test-covers-unknown-id, input: evals/unknown-reference.json, expected: fail }
+    - { id: high-likelihood-without-evidence, input: evals/unsupported-high-likelihood.json, expected: fail }
+    - { id: predicted-effect-without-test, input: evals/untested-effect.json, expected: fail }
+  evidence: []
+provenance:
+  authored_by: AEOS Principal Architect (Architecture Amendment v1.3)
+  sources:
+    - "AEOS Architecture Amendment v1.3 §7 (pre-action consequence prediction)"
+    - "packages/contracts/schemas/experience/impact-prediction.v1.schema.json"

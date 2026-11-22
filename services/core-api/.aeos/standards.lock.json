@@ -1,0 +1,270 @@
+{
+  "schema": "aeos.standards-lock/v1",
+  "compiler": {
+    "name": "@aeos/standards",
+    "version": "0.1.0"
+  },
+  "registry": {
+    "version": "0.3.1",
+    "digest": "sha256:1a9ecea93e4568a4c01ce9ffca7cdc2910676985518990b0b7f5bd67b4b656fa"
+  },
+  "golden_path": null,
+  "context": {
+    "technologies": [
+      {
+        "name": "postgresql",
+        "version": null
+      },
+      {
+        "name": "rails",
+        "version": "8.1.4"
+      },
+      {
+        "name": "ruby",
+        "version": "3.4.13"
+      }
+    ],
+    "project_types": [
+      "service"
+    ],
+    "task_types": [],
+    "role": null,
+    "risk_level": "low"
+  },
+  "standards": [
+    {
+      "id": "STD-GEN-001",
+      "version": "1.1.0",
+      "kind": "policy",
+      "reasons": [
+        "applies to every repository and task"
+      ]
+    },
+    {
+      "id": "STD-GEN-004",
+      "version": "1.0.1",
+      "kind": "policy",
+      "reasons": [
+        "applies to every repository and task"
+      ]
+    },
+    {
+      "id": "STD-GEN-002",
+      "version": "1.0.1",
+      "kind": "policy",
+      "reasons": [
+        "applies to every repository and task"
+      ]
+    },
+    {
+      "id": "STD-GEN-006",
+      "version": "1.1.0",
+      "kind": "policy",
+      "reasons": [
+        "applies to every repository and task"
+      ]
+    },
+    {
+      "id": "STD-RAILS-002",
+      "version": "1.0.0",
+      "kind": "rule",
+      "reasons": [
+        "technology: rails 8.1.4"
+      ]
+    },
+    {
+      "id": "STD-SEC-001",
+      "version": "1.1.0",
+      "kind": "rule",
+      "reasons": [
+        "technology: rails 8.1.4"
+      ]
+    },
+    {
+      "id": "STD-SEC-002",
+      "version": "1.1.0",
+      "kind": "rule",
+      "reasons": [
+        "technology: ruby 3.4.13"
+      ]
+    },
+    {
+      "id": "STD-SEC-003",
+      "version": "1.1.0",
+      "kind": "rule",
+      "reasons": [
+        "technology: rails 8.1.4",
+        "project type: service"
+      ]
+    },
+    {
+      "id": "STD-GEN-005",
+      "version": "1.0.0",
+      "kind": "rule",
+      "reasons": [
+        "task types architecture/schema_change/dependency_update (context: repository-wide)"
+      ]
+    },
+    {
+      "id": "STD-RAILS-004",
+      "version": "1.0.0",
+      "kind": "rule",
+      "reasons": [
+        "technology: rails 8.1.4",
+        "task types feature/bugfix/refactor/schema_change/security_fix (context: repository-wide)"
+      ]
+    },
+    {
+      "id": "STD-DATA-001",
+      "version": "1.1.0",
+      "kind": "rule",
+      "reasons": [
+        "technology: postgresql",
+        "task types schema_change/feature (context: repository-wide)"
+      ]
+    },
+    {
+      "id": "STD-RAILS-003",
+      "version": "1.0.0",
+      "kind": "rule",
+      "reasons": [
+        "technology: rails 8.1.4",
+        "task types schema_change (context: repository-wide)"
+      ]
+    },
+    {
+      "id": "STD-API-001",
+      "version": "1.1.0",
+      "kind": "rule",
+      "reasons": [
+        "technology: rails 8.1.4",
+        "project type: service"
+      ]
+    },
+    {
+      "id": "STD-RAILS-001",
+      "version": "1.1.0",
+      "kind": "rule",
+      "reasons": [
+        "technology: rails 8.1.4 satisfies >=7.2"
+      ]
+    },
+    {
+      "id": "STD-RAILS-005",
+      "version": "1.0.1",
+      "kind": "rule",
+      "reasons": [
+        "technology: rails 8.1.4",
+        "task types feature/architecture (context: repository-wide)"
+      ]
+    },
+    {
+      "id": "STD-OPS-001",
+      "version": "1.0.0",
+      "kind": "rule",
+      "reasons": [
+        "project type: service"
+      ]
+    }
+  ],
+  "excluded": [
+    {
+      "id": "STD-API-002",
+      "reason": "requires typescript"
+    },
+    {
+      "id": "STD-GEN-003",
+      "reason": "applies to risk high/critical only (context: low)"
+    },
+    {
+      "id": "STD-GEN-007",
+      "reason": "applies to risk medium/high/critical only (context: low)"
+    },
+    {
+      "id": "STD-PY-001",
+      "reason": "requires python >=3.11"
+    },
+    {
+      "id": "STD-PY-002",
+      "reason": "requires python"
+    },
+    {
+      "id": "STD-REACT-001",
+      "reason": "requires react >=18"
+    },
+    {
+      "id": "STD-REACT-002",
+      "reason": "requires react"
+    },
+    {
+      "id": "STD-RUST-001",
+      "reason": "requires rust"
+    },
+    {
+      "id": "STD-RUST-002",
+      "reason": "requires rust"
+    },
+    {
+      "id": "STD-TS-001",
+      "reason": "requires typescript >=5.0"
+    },
+    {
+      "id": "STD-TS-002",
+      "reason": "requires typescript"
+    }
+  ],
+  "skills": [
+    {
+      "key": "independent-verification",
+      "version": "0.1.0",
+      "status": "candidate"
+    },
+    {
+      "key": "requirements-analysis",
+      "version": "0.1.0",
+      "status": "candidate"
+    }
+  ],
+  "outputs": [
+    {
+      "path": ".agents/skills/independent-verification/SKILL.md",
+      "sha256": "f05e9983b65fdf57e9e9b1844bf9e4892757ab7e8ce284fe0d7c3ed25231788d"
+    },
+    {
+      "path": ".agents/skills/independent-verification/references/report-example.json",
+      "sha256": "de216b0d19ab781fe52db7bbb12cdf1bdbd29c61f24823a48ae9f20db7513619"
+    },
+    {
+      "path": ".agents/skills/requirements-analysis/SKILL.md",
+      "sha256": "9486e1845d3d7825b49fb33a42af9ba892cbff13852357885eacf1c5b8700270"
+    },
+    {
+      "path": ".agents/skills/requirements-analysis/references/output-example.json",
+      "sha256": "e622b5509182b4c906ec15db6431acc6e81a81d856c527351bbf41e7a177439b"
+    },
+    {
+      "path": ".claude/skills/independent-verification/SKILL.md",
+      "sha256": "f05e9983b65fdf57e9e9b1844bf9e4892757ab7e8ce284fe0d7c3ed25231788d"
+    },
+    {
+      "path": ".claude/skills/independent-verification/references/report-example.json",
+      "sha256": "de216b0d19ab781fe52db7bbb12cdf1bdbd29c61f24823a48ae9f20db7513619"
+    },
+    {
+      "path": ".claude/skills/requirements-analysis/SKILL.md",
+      "sha256": "9486e1845d3d7825b49fb33a42af9ba892cbff13852357885eacf1c5b8700270"
+    },
+    {
+      "path": ".claude/skills/requirements-analysis/references/output-example.json",
+      "sha256": "e622b5509182b4c906ec15db6431acc6e81a81d856c527351bbf41e7a177439b"
+    },
+    {
+      "path": "AGENTS.md#aeos:standards",
+      "sha256": "521bae2f7f33985f26789100e7d6b1472f699cec4eb7840811f2fd6733564794"
+    },
+    {
+      "path": "CLAUDE.md",
+      "sha256": "336cc4fbf19beaada7ccf9986414fa91851a8d7a07dfb3ccbe800a69eed0ab49"
+    }
+  ]
+}

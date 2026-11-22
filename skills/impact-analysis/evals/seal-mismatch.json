@@ -1,0 +1,92 @@
+{
+  "schema": "aeos.impact-prediction/v1",
+  "id": "0193f3a0-0000-7000-8000-0000000000b1",
+  "scope": {
+    "enterprise_id": "0193f3a0-0000-7000-8000-0000000000aa",
+    "company_id": null,
+    "company_key": "software",
+    "work_order_id": "0193f3a0-0000-7000-8000-000000000001",
+    "execution_id": "0193f3a0-0000-7000-8000-0000000000e1"
+  },
+  "recorded_at": "2026-11-22T09:00:00Z",
+  "recorded_by": {
+    "handle": "software.backend-api-engineering.backend-engineer",
+    "agent_id": null
+  },
+  "risk_level": "medium",
+  "depth": "standard",
+  "change_summary": "Add eager loading and a date-range scope to MonthlyActivityQuery to stop the CSV export timing out for large accounts.",
+  "repository_revision": "4f9a1c2",
+  "targets": [
+    {
+      "kind": "module",
+      "ref": "app/queries/monthly_activity_query.rb"
+    }
+  ],
+  "predicted_effects": [
+    {
+      "id": "PE-1",
+      "target": {
+        "kind": "endpoint",
+        "ref": "GET /reports/monthly.csv"
+      },
+      "effect": "Export completes within the request timeout for accounts with 50k activities.",
+      "category": "performance",
+      "likelihood": "high",
+      "confidence": "medium",
+      "evidence_refs": [
+        {
+          "kind": "code_reference",
+          "ref": "app/queries/monthly_activity_query.rb#L12"
+        }
+      ]
+    },
+    {
+      "id": "PE-2",
+      "target": {
+        "kind": "ui_component",
+        "ref": "DashboardTotalsWidget"
+      },
+      "effect": "Dashboard totals WILL drop (edited after the outcome).",
+      "category": "functional",
+      "likelihood": "high",
+      "confidence": "low",
+      "evidence_refs": [
+        {
+          "kind": "dependency_analysis",
+          "ref": "grep MonthlyActivityQuery: 3 callers"
+        }
+      ]
+    }
+  ],
+  "invariants_at_risk": [
+    {
+      "id": "INV-1",
+      "statement": "Dashboard totals equal the sum of exported rows for the same month.",
+      "source": "business_rule"
+    }
+  ],
+  "existing_tests": [
+    {
+      "ref": "test/integration/monthly_report_export_test.rb",
+      "covers": [
+        "PE-1"
+      ]
+    }
+  ],
+  "missing_tests": [
+    {
+      "description": "Totals-equivalence test between dashboard widget and CSV export",
+      "would_detect": [
+        "PE-2",
+        "INV-1"
+      ]
+    }
+  ],
+  "uncertainty": "Time-zone handling of the month boundary in the dashboard was not inspected.",
+  "supersedes": null,
+  "seal": {
+    "algorithm": "sha256-canonical-json",
+    "digest": "sha256:b23dedbe366c43751ef2f9442f6eb58ebdfbaa6c61d71a2ff00a4225806e5fda"
+  }
+}

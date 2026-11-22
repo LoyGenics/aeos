@@ -38,3 +38,16 @@ export type AuditEvent = Schemas['AuditEvent'];
 
 export type ReportingChainEntry = AgentDetail['reporting_chain'][number];
 export type CapabilityOwner = Capability['owners'][number];
+
+export type RegistrySummary = Schemas['RegistrySummary'];
+export type RegistryVersion = Schemas['RegistryVersion'];
+export type RegistryStandard = Schemas['RegistryStandard'];
+export type RegistrySkill = Schemas['RegistrySkill'];
+export type RegistryGoldenPath = Schemas['RegistryGoldenPath'];
+
+export type StandardStatus = RegistryStandard['status'];
+export type StandardKind = RegistryStandard['kind'];
+export type StandardSource = RegistryStandard['sources'][number];
+export type QualityCheck = RegistryStandard['quality_checks'][number];
+export type SkillStatus = RegistrySkill['status'];
+export type SkillTrust = RegistrySkill['trust'];

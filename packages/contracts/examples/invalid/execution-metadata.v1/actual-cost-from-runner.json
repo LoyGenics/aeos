@@ -1,0 +1,117 @@
+{
+  "schema": "aeos.execution-metadata/v1",
+  "execution_id": "0193f3a0-0000-7000-8000-0000000000e1",
+  "started_at": "2026-11-22T08:58:00Z",
+  "ended_at": "2026-11-22T09:40:00Z",
+  "scope": {
+    "enterprise_id": "0193f3a0-0000-7000-8000-0000000000aa",
+    "company_id": null,
+    "company_key": "software",
+    "agent_handle": "software.backend-api-engineering.backend-engineer",
+    "agent_id": null,
+    "work_order_id": "0193f3a0-0000-7000-8000-000000000001"
+  },
+  "backend": {
+    "key": "claude-code-cli",
+    "contract": "agent_session",
+    "client_version": "2.1.311"
+  },
+  "model": {
+    "provider": "anthropic",
+    "requested": "sonnet",
+    "resolved": null,
+    "pinned": false,
+    "parameters": {
+      "effort": "medium"
+    }
+  },
+  "harness": {
+    "name": "aeos-local-runner",
+    "version": "0.0.0-fixture",
+    "prompt_template_digest": null,
+    "tools": [
+      "file_edit",
+      "shell"
+    ],
+    "memory_mode": "none",
+    "experience_refs": [],
+    "skip_experience": true,
+    "standards_lock_digest": null
+  },
+  "repository": {
+    "ref": "github.com/example/member-reports",
+    "revision": "4f9a1c2",
+    "dirty": false
+  },
+  "environment": {
+    "os": "linux",
+    "arch": "x86_64",
+    "runtimes": [
+      {
+        "name": "ruby",
+        "version": "3.4.13"
+      },
+      {
+        "name": "rails",
+        "version": "8.1.4.1"
+      }
+    ],
+    "container_image_digest": null
+  },
+  "budgets": {
+    "token_limit": null,
+    "cost_limit": "5",
+    "currency": "USD",
+    "max_wall_clock_minutes": 60,
+    "max_retries": 2
+  },
+  "usage": [
+    {
+      "kind": "wall_clock_seconds",
+      "amount": "1260",
+      "unit": "s",
+      "measurement": "actual",
+      "source": "runner_measurement",
+      "phase": "inference"
+    },
+    {
+      "kind": "wall_clock_seconds",
+      "amount": "1260",
+      "unit": "s",
+      "measurement": "actual",
+      "source": "runner_measurement",
+      "phase": "rework"
+    },
+    {
+      "kind": "subscription_quota",
+      "amount": "1",
+      "unit": "session",
+      "measurement": "allocated_subscription",
+      "source": "control_plane_estimate",
+      "phase": "inference"
+    },
+    {
+      "kind": "input_tokens",
+      "amount": null,
+      "unit": "tokens",
+      "measurement": "unknown",
+      "source": "runner_measurement",
+      "phase": "inference"
+    },
+    {
+      "kind": "cost",
+      "amount": "0.42",
+      "unit": "USD",
+      "measurement": "actual",
+      "source": "runner_measurement",
+      "phase": "inference"
+    }
+  ],
+  "research": {
+    "data_origin": "synthetic_fixture",
+    "experiment_id": null,
+    "condition": null,
+    "track": null,
+    "seed": null
+  }
+}

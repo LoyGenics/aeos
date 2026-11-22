@@ -1,4 +1,4 @@
-# Domain model (implemented in Milestone 1)
+# Domain model (implemented in Milestones 1–2)
 
 Source of truth: `services/core-api/db/schema.rb`. All tables use UUIDv7 keys and
 carry `enterprise_id`; cross-table references are composite FKs on
@@ -42,6 +42,11 @@ carry `enterprise_id`; cross-table references are composite FKs on
 - `audit_events` — append-only security log (actor, action, subject, data, correlation/request ids).
 - `outbox_events` — integration events (validated envelopes) awaiting relay.
 
+**Standards** (Milestone 2, ADR-0011)
+- `registry_imports` — every snapshot import with registry version, digest (`sha256:…`), outcome `applied|unchanged`, stats.
+- `registry_items` — one row per standard / skill / golden path (`item_type`, `key`), `current_version_id`, `retired_at` (items missing from a snapshot are retired, not deleted).
+- `registry_item_versions` — immutable released content (`version`, content `digest`, `status`, `content` jsonb), linked to the import that introduced it; unique per item and version.
+
 ## Lifecycle
 
 `proposed → review → pilot → active → reassessment → merged | retired`
@@ -51,6 +56,29 @@ retires rows that disappear, reactivates rows that return.
 ## Planned entities (contracts exist, tables do not)
 
 WorkOrder, Task, TaskDependency, AgentRun, AgentInteraction, ExecutionBackend,
-Runner, StandardsPackage, SkillPackage, LearningExperiment,
+Runner, AgentSkill (skill evidence per agent), LearningExperiment,
 OrganizationChangeProposal, Approval, Artifact, Evaluation, UsageEvent,
 CostLedgerEntry. See [EXECUTION_CONTRACTS.md](EXECUTION_CONTRACTS.md).
+
+**Experience** (Amendment v1.3, [ADR-0012](../adr/0012-continual-experiential-intelligence.md)) —
+contracts only (`packages/contracts/schemas/experience/`) plus a shared
+contract-level checker in `@aeos/contracts`; no tables until real executions
+produce experience (Milestones 3–4):
+- ImpactPrediction (`impact-prediction.v1`) — sealed, recorded before acting;
+  from M3 stored append-only exactly as received with a control-plane
+  `received_at`; corrections supersede (id + digest).
+- ExecutionMetadata (`execution-metadata.v1`) — attached to AgentRun; must be
+  final (`ended_at` set) before an episode pins it by digest.
+- ExperienceEpisode (`experience-episode.v1`) — identity `(id, version)`,
+  sealed, stored verbatim as jsonb; carries `governing_risk`, timeline steps,
+  evidence (with `produced_by`), regressions, `prediction_assessments`, outcome
+  and candidate lessons.
+- ExperienceRelation — experience graph edge with evidence level and
+  `asserted_by` (part of the episode contract; relational storage in PostgreSQL,
+  no graph database). Predicted-effect and invariant nodes use qualified refs
+  `<prediction_id>#PE-n` / `#INV-n`.
+- Lesson (Milestone 6+) — lifecycle `candidate → evaluated → verified →
+  promoted → monitored → deprecated/retired`; promotion only through the
+  standards registry.
+- Identifiers: keys and handles are labels; nullable `company_id` / `agent_id`
+  uuids are the stable references (agents can move between positions).

@@ -12,5 +12,7 @@
 | [0008](adr/0008-manager-web-stack.md) | Manager web application stack | Accepted |
 | [0009](adr/0009-durable-workflows-temporal.md) | Temporal for durable Work Order execution | Proposed |
 | [0010](adr/0010-execution-adapters-and-byor.md) | Model vs agent-session adapters; BYOR | Proposed |
+| [0011](adr/0011-standards-and-skills-os.md) | Standards & Skills OS (registry, resolver, compiler, golden paths) | Accepted |
+| [0012](adr/0012-continual-experiential-intelligence.md) | Continual Experiential Intelligence (CEE, VED, experience contracts) | Accepted |
 
 New decisions: copy [adr/0000-template.md](adr/0000-template.md).

@@ -9,7 +9,15 @@ import {
 } from '@tanstack/react-query';
 import { api, ApiError, type QueryParams } from './client';
 import { fetchSession, signIn, signOut, type SignInCredentials } from './session';
-import type { Capability, Role, SearchResult, SessionResponse } from './types';
+import type {
+  Capability,
+  RegistryGoldenPath,
+  RegistrySkill,
+  RegistryStandard,
+  Role,
+  SearchResult,
+  SessionResponse,
+} from './types';
 
 export const queryKeys = {
   session: ['session'] as const,
@@ -24,11 +32,16 @@ export const queryKeys = {
   search: (q: string) => ['search', q] as const,
   blueprintImports: ['blueprint-imports'] as const,
   auditEvents: ['audit-events'] as const,
+  registry: ['registry', 'summary'] as const,
+  registryStandards: (params: RegistryStandardsParams) => ['registry', 'standards', params] as const,
+  registrySkills: ['registry', 'skills'] as const,
+  registryGoldenPaths: ['registry', 'golden-paths'] as const,
 };
 
 export type AgentsParams = QueryParams<'/api/v1/agents'>;
 export type RolesParams = QueryParams<'/api/v1/roles'>;
 export type CapabilitiesParams = QueryParams<'/api/v1/capabilities'>;
+export type RegistryStandardsParams = QueryParams<'/api/v1/registry/standards'>;
 
 export const SEARCH_MIN_LENGTH = 2;
 export const AGENTS_PER_PAGE = 50;
@@ -202,5 +215,41 @@ export function useAuditEvents() {
         .then((r) => r.data),
     getNextPageParam: (lastPage) =>
       lastPage.length < AUDIT_PAGE_SIZE ? undefined : lastPage[lastPage.length - 1]?.occurred_at,
+  });
+}
+
+// ---------------------------------------------------------------------------
+// Standards & skills registry (Milestone 2)
+// ---------------------------------------------------------------------------
+
+export function useRegistrySummary() {
+  return useQuery({
+    queryKey: queryKeys.registry,
+    queryFn: ({ signal }) => api.get('/api/v1/registry', { signal }).then((r) => r.data),
+  });
+}
+
+export function useRegistryStandards(params: RegistryStandardsParams = {}) {
+  return useQuery({
+    queryKey: queryKeys.registryStandards(params),
+    queryFn: ({ signal }): Promise<RegistryStandard[]> =>
+      api.get('/api/v1/registry/standards', { query: params, signal }).then((r) => r.data),
+    placeholderData: keepPreviousData,
+  });
+}
+
+export function useRegistrySkills() {
+  return useQuery({
+    queryKey: queryKeys.registrySkills,
+    queryFn: ({ signal }): Promise<RegistrySkill[]> =>
+      api.get('/api/v1/registry/skills', { signal }).then((r) => r.data),
+  });
+}
+
+export function useRegistryGoldenPaths() {
+  return useQuery({
+    queryKey: queryKeys.registryGoldenPaths,
+    queryFn: ({ signal }): Promise<RegistryGoldenPath[]> =>
+      api.get('/api/v1/registry/golden_paths', { signal }).then((r) => r.data),
   });
 }

@@ -4,9 +4,9 @@ AEOS models an AI holding company — subsidiaries, departments and persistent A
 employees — that will execute real work under enforceable human governance. It
 is also a research platform for studying adaptive multi-agent organizations.
 
-**Current state (iteration 1): Milestones 0–1.** The control plane, organization
-and workforce model, governance foundations, the organization explorer UI and
-the shared contracts are implemented and tested. Work Orders, AI execution,
+**Current state (iteration 2): Milestones 0–2.** The control plane, organization
+and workforce model, governance foundations, the organization explorer UI, the
+shared contracts and the Standards & Skills OS are implemented and tested. Work Orders, AI execution,
 runners and the realtime activity network are **not built yet** — see
 [docs/IMPLEMENTATION_STATUS.md](docs/IMPLEMENTATION_STATUS.md).
 
@@ -22,6 +22,19 @@ runners and the realtime activity network are **not built yet** — see
   scoped grants, company-level visibility, append-only audit log, transactional
   outbox with schema-validated events.
 - **Organization API** (OpenAPI 3.1) with contract tests at 100% response coverage.
+- **Standards & Skills OS**: a versioned registry of 25 policies/rules with
+  source provenance, 2 skills with deterministic evaluators, a Standards
+  Resolver and Compiler that emit `AGENTS.md`, `CLAUDE.md` and agent skills for
+  Claude Code and Codex, and a `rails-api-postgresql` golden path whose generated
+  project passes RuboCop, Brakeman, bundler-audit and Minitest end to end
+  ([ADR-0011](docs/adr/0011-standards-and-skills-os.md)).
+- **Experiential intelligence foundations** (Architecture Amendment v1.3,
+  [ADR-0012](docs/adr/0012-continual-experiential-intelligence.md)): contracts for
+  sealed pre-action impact predictions, research-grade execution metadata and
+  evidence-levelled experience episodes, with a shared contract-level checker.
+  Capture, runtime enforcement and retrieval start with real agent execution
+  ([roadmap](docs/ROADMAP.md)); nothing is learned yet. Experience is evidence,
+  not instructions.
 - **Manager web**: enterprise overview, organization explorer (holding →
   company → department/office → agent), agent directory and detail, roles,
   capabilities, audit, global search, light/dark/system themes.
@@ -47,8 +60,10 @@ Sign in at http://localhost:5173 as `admin@aeos.localhost`; the password is
 | `services/core-api/` | Rails 8.1 control plane (modular monolith, API-only) |
 | `apps/manager-web/` | React 19 + TypeScript 6 + Vite 8 Human Manager UI |
 | `packages/contracts/` | OpenAPI 3.1, JSON Schemas, Work Order lifecycle, examples, contract tests |
+| `packages/standards/` | `@aeos/standards`: registry, resolver, compiler, golden paths, skill evaluators, CLI |
+| `skills/` | Agent skills (`skill.yaml`, `SKILL.md`, evaluation cases) |
 | `organization/` | Versioned organization blueprints (+ extractor) and role catalog |
-| `governance/standards/` | Standards registry (Milestone 2 seed) |
+| `governance/` | Standards registry, golden paths, generated registry snapshot |
 | `docs/` | Architecture, ADRs, security, research protocol, runbooks, status |
 
 ## Documentation
@@ -59,5 +74,7 @@ Sign in at http://localhost:5173 as `admin@aeos.localhost`; the password is
   [Execution contracts](docs/architecture/EXECUTION_CONTRACTS.md)
 - [Decisions (ADRs)](docs/DECISIONS.md) · [Threat model](docs/security/THREAT_MODEL.md) ·
   [Research protocol (draft)](docs/research/EXPERIMENT_PROTOCOL.md)
-- [Implementation status & next work](docs/IMPLEMENTATION_STATUS.md)
+- Requirement texts (verbatim): [master prompt](docs/requirements/master-implementation-prompt.md) ·
+  [Amendment v1.3](docs/requirements/architecture-amendment-v1.3.md)
+- [Implementation status & next work](docs/IMPLEMENTATION_STATUS.md) · [Roadmap](docs/ROADMAP.md)
 - Contributor and agent rules: [AGENTS.md](AGENTS.md)

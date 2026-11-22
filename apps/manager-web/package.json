@@ -11,7 +11,7 @@
     "lint": "eslint . --max-warnings=0",
     "typecheck": "tsc --noEmit -p tsconfig.app.json && tsc --noEmit -p tsconfig.node.json",
     "test": "vitest run",
-    "gen:api": "openapi-typescript ../../packages/contracts/openapi/core-api.v1.yaml --empty-objects-unknown --output src/api/schema.d.ts",
+    "gen:api": "openapi-typescript ../../packages/contracts/openapi/core-api.v1.yaml --output src/api/schema.d.ts",
     "check:api": "node scripts/check-api.mjs"
   },
   "dependencies": {

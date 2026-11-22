@@ -1,0 +1,68 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:aeos:schema:work:requirements-analysis:v1",
+  "title": "Requirements analysis output v1 (skill: requirements-analysis)",
+  "description": "What a Business Analyst hands to architecture and engineering. Requirement and acceptance-criterion shapes match aeos.work-order/v1 so they can be copied into a Work Order unchanged.",
+  "type": "object",
+  "required": ["schema", "request_summary", "scope", "requirements", "acceptance_criteria", "assumptions", "constraints", "out_of_scope", "open_questions"],
+  "additionalProperties": false,
+  "properties": {
+    "schema": { "const": "aeos.requirements-analysis/v1" },
+    "request_summary": { "type": "string", "minLength": 10 },
+    "scope": { "type": "string", "minLength": 10 },
+    "requirements": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "object",
+        "required": ["id", "statement", "priority", "source"],
+        "additionalProperties": false,
+        "properties": {
+          "id": { "type": "string", "pattern": "^REQ-[0-9]+$" },
+          "statement": { "type": "string", "minLength": 3 },
+          "priority": { "enum": ["must", "should", "could"] },
+          "source": { "enum": ["requester", "business_analyst", "policy", "architecture"] }
+        }
+      }
+    },
+    "acceptance_criteria": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "object",
+        "required": ["id", "statement", "requirement_ids", "verification"],
+        "additionalProperties": false,
+        "properties": {
+          "id": { "type": "string", "pattern": "^AC-[0-9]+$" },
+          "statement": { "type": "string", "minLength": 3 },
+          "requirement_ids": { "type": "array", "minItems": 1, "items": { "type": "string", "pattern": "^REQ-[0-9]+$" } },
+          "verification": {
+            "type": "object",
+            "required": ["method", "evidence"],
+            "additionalProperties": false,
+            "properties": {
+              "method": { "enum": ["automated_test", "build", "static_analysis", "manual_review", "measurement", "demo"] },
+              "evidence": { "type": "string", "minLength": 10 }
+            }
+          }
+        }
+      }
+    },
+    "assumptions": { "type": "array", "items": { "type": "string" } },
+    "constraints": { "type": "array", "items": { "type": "string" } },
+    "out_of_scope": { "type": "array", "items": { "type": "string" } },
+    "open_questions": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["question", "blocking"],
+        "additionalProperties": false,
+        "properties": {
+          "question": { "type": "string", "minLength": 5 },
+          "blocking": { "type": "boolean" },
+          "answer": { "type": ["string", "null"] }
+        }
+      }
+    }
+  }
+}

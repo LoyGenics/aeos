@@ -47,7 +47,7 @@ const startsWith =
     prefixes.some((prefix) => pathname === prefix || pathname.startsWith(`${prefix}/`));
 
 /**
- * Full admin model. Only modules backed by the Milestone 1 API are links; the
+ * Full admin model. Only modules backed by the Core API (Milestones 1–2) are links; the
  * rest are listed so the information architecture is visible, but they are
  * not navigable. Milestones follow docs/IMPLEMENTATION_STATUS.md.
  */
@@ -114,8 +114,9 @@ export const NAV_GROUPS: NavGroup[] = [
         id: 'standards',
         label: 'Standards & Compliance',
         icon: ShieldCheck,
-        status: 'planned',
-        note: 'Planned for Milestone 2. Needs the standards resolver, skills registry and policy checks.',
+        status: 'available',
+        to: paths.standards(),
+        match: startsWith('/standards'),
       },
       {
         id: 'evolution',

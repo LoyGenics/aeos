@@ -1,0 +1,62 @@
+# Golden path: Rails 8.1 JSON API on PostgreSQL.
+#
+# Generated with the official `rails new` generator (pinned version and flags),
+# then overlaid with AEOS conventions and compiled agent instructions. The path
+# is "verified" only while its verification commands pass on a freshly
+# initialized project (see packages/standards golden-path e2e test and CI).
+schema: aeos.golden-path/v1
+key: rails-api-postgresql
+version: 0.1.0
+title: Rails 8.1 JSON API on PostgreSQL
+description: >-
+  API-only Rails service with PostgreSQL, Minitest, RuboCop Omakase, Brakeman and bundler-audit, plus generated
+  AGENTS.md / CLAUDE.md and agent skills from the AEOS standards registry.
+status: candidate
+project_type: service
+technologies:
+  - { name: ruby, version: "3.4.13" }
+  - { name: rails, version: "8.1.4.1" }
+  - { name: postgresql, version: "18" }
+variables:
+  - name: project_name
+    pattern: "^[a-z][a-z0-9_]{1,39}$"
+    description: Application directory and Rails app name (lowercase letters, digits, underscores).
+requirements:
+  - { description: "Ruby 3.4", command: ["ruby", "-v"], expect: "ruby 3.4." }
+  - { description: "Rails 8.1.4.1 generator installed (gem install rails -v 8.1.4.1)", command: ["rails", "_8.1.4.1_", "--version"], expect: "Rails 8.1.4.1" }
+steps:
+  - kind: command
+    description: Generate the application with the official Rails generator
+    cwd: parent
+    timeout_seconds: 900
+    run:
+      - rails
+      - _8.1.4.1_
+      - new
+      - "{{project_name}}"
+      - --api
+      - --database=postgresql
+      - --skip-kamal
+      - --skip-thruster
+      - --skip-solid
+      - --skip-action-mailer
+      - --skip-action-mailbox
+      - --skip-action-text
+      - --skip-active-storage
+      - --skip-action-cable
+      - --skip-jbuilder
+      - --skip-system-test
+  - kind: template
+    description: Overlay AEOS conventions (README, baseline integration test)
+    from: templates
+  - kind: compile_standards
+    description: Compile AGENTS.md, CLAUDE.md and agent skills for this project
+    task_types: [requirements, feature, bugfix, refactor, schema_change, security_fix, review]
+verification:
+  - { description: "RuboCop Omakase (STD-RAILS-001)", command: ["bin/rubocop"] }
+  - { description: "Zeitwerk eager-load check", command: ["bin/rails", "zeitwerk:check"] }
+  - { description: "Brakeman (STD-SEC-001, STD-RAILS-002)", command: ["bin/brakeman", "--quiet", "--no-pager", "--exit-on-warn", "--exit-on-error"] }
+  - { description: "bundler-audit (STD-SEC-002)", command: ["bin/bundler-audit"], timeout_seconds: 300 }
+  - { description: "Prepare the test database", command: ["bin/rails", "db:prepare"], env: { RAILS_ENV: test }, timeout_seconds: 300 }
+  - { description: "Minitest (STD-RAILS-004)", command: ["bin/rails", "test"], env: { RAILS_ENV: test }, timeout_seconds: 600 }
+standards: [STD-RAILS-001, STD-RAILS-002, STD-RAILS-004, STD-SEC-001, STD-SEC-002]

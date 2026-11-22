@@ -16,6 +16,12 @@ Rails.application.routes.draw do
       get "search", to: "search#index"
       resources :blueprint_imports, only: :index
       resources :audit_events, only: :index
+
+      # Standards & Skills registry (Milestone 2)
+      get "registry", to: "registry#show"
+      get "registry/standards", to: "registry#standards"
+      get "registry/skills", to: "registry#skills"
+      get "registry/golden_paths", to: "registry#golden_paths"
     end
   end
 end

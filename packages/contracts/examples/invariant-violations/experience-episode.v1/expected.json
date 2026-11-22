@@ -1,0 +1,93 @@
+{
+  "late-prediction.json": [
+    "prediction.late"
+  ],
+  "reference-recorded-at-mismatch.json": [
+    "prediction.recorded_at_mismatch"
+  ],
+  "resealed-rewrite-after-outcome.json": [
+    "prediction.late",
+    "prediction.recorded_at_mismatch"
+  ],
+  "received-after-first-change.json": [
+    "prediction.received_late"
+  ],
+  "prediction-from-another-execution.json": [
+    "prediction.execution_not_in_episode"
+  ],
+  "prediction-from-another-tenant.json": [
+    "tenant.mismatch"
+  ],
+  "prediction-risk-below-governing.json": [
+    "prediction.risk_below_governing"
+  ],
+  "prediction-not-provided.json": [
+    "prediction.not_found",
+    "reference.unknown_prediction_node"
+  ],
+  "self-verification-via-reviewer-label.json": [
+    "verification.pass_without_verifier_evidence",
+    "verification.self_verified"
+  ],
+  "verifier-not-in-agents.json": [
+    "verification.pass_without_verifier_evidence",
+    "verification.verifier_not_reviewer"
+  ],
+  "pass-on-author-evidence.json": [
+    "verification.pass_without_verifier_evidence"
+  ],
+  "criterion-without-result.json": [
+    "verification.missing_result"
+  ],
+  "agent-asserted-cause-without-tool-evidence.json": [
+    "causal.agent_assertion_without_tool_evidence"
+  ],
+  "external-text-as-causal-support.json": [
+    "causal.external_evidence"
+  ],
+  "weak-evidence-for-supported-cause.json": [
+    "causal.weak_evidence"
+  ],
+  "strong-evidence-captured-before-step.json": [
+    "evidence.captured_before_step"
+  ],
+  "paired-runs-without-differing-outcomes.json": [
+    "evidence.paired_runs_invalid"
+  ],
+  "lesson-overstated.json": [
+    "lesson.overstated"
+  ],
+  "regression-without-assessment.json": [
+    "assessment.regression_unaccounted"
+  ],
+  "resolved-without-resolution.json": [
+    "regression.resolved_without_resolution"
+  ],
+  "accepted-with-open-regression.json": [
+    "outcome.open_regressions"
+  ],
+  "duplicate-evidence-id.json": [
+    "ids.duplicate"
+  ],
+  "unfinished-metadata-referenced.json": [
+    "metadata.unfinished"
+  ],
+  "metadata-digest-mismatch.json": [
+    "metadata.digest_mismatch"
+  ],
+  "metadata-from-another-tenant.json": [
+    "tenant.mismatch"
+  ],
+  "timeline-out-of-order.json": [
+    "timeline.out_of_order"
+  ],
+  "unknown-predicted-effect.json": [
+    "reference.unknown_prediction_node"
+  ],
+  "secret-in-evidence-command.json": [
+    "secret.detected"
+  ],
+  "edited-without-reseal.json": [
+    "episode.seal_mismatch"
+  ]
+}

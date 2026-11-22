@@ -1,0 +1,17 @@
+GEM
+  remote: https://rubygems.org/
+  specs:
+    actionpack (8.1.4.1)
+      rails-html-sanitizer (~> 1.6)
+    pg (1.7.0-arm64-darwin)
+    rails (8.1.4.1)
+      actionpack (= 8.1.4.1)
+      railties (= 8.1.4.1)
+    railties (8.1.4.1)
+
+PLATFORMS
+  arm64-darwin
+
+DEPENDENCIES
+  pg (~> 1.1)
+  rails (~> 8.1.4)

@@ -9,7 +9,13 @@ describe('app shell', () => {
     renderApp('/');
     const nav = await screen.findByRole('navigation', { name: 'Primary' });
 
-    for (const name of ['Enterprise Overview', 'Organization Explorer', 'Agents & Skills', 'Audit & Security']) {
+    for (const name of [
+      'Enterprise Overview',
+      'Organization Explorer',
+      'Agents & Skills',
+      'Standards & Compliance',
+      'Audit & Security',
+    ]) {
       expect(within(nav).getByRole('link', { name })).toBeInTheDocument();
     }
 
@@ -17,7 +23,6 @@ describe('app shell', () => {
       'Activity Network',
       'Work Orders',
       'AI Connections & Runners',
-      'Standards & Compliance',
       'Organization Evolution',
       'Costs & FinOps',
       'Research Observatory',
@@ -32,6 +37,7 @@ describe('app shell', () => {
       expect(item).toHaveTextContent('Planned');
     }
     expect(within(nav).getByRole('link', { name: 'Enterprise Overview' })).toHaveAttribute('aria-current', 'page');
+    expect(within(nav).getByRole('link', { name: 'Standards & Compliance' })).toHaveAttribute('href', '/standards');
   });
 
   it('shows enterprise identity, derived blueprint provenance and structural counts', async () => {

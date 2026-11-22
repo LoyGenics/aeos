@@ -15,6 +15,16 @@ namespace :aeos do
     end
   end
 
+  namespace :standards do
+    desc "Import the standards & skills registry snapshot (default: governance/registry.snapshot.json)"
+    task :import, [ :path ] => :environment do |_, args|
+      path = args[:path] || Rails.configuration.x.aeos.organization_path.parent.join("governance/registry.snapshot.json")
+      result = Standards::RegistryImporter.call(path:, enterprise: aeos_enterprise, actor: aeos_actor("standards-import"))
+      puts "Registry #{result.registry_import.registry_version} #{result.registry_import.digest}: #{result.registry_import.outcome}"
+      result.stats.each { |k, v| puts format("  %-32s %d", k, v) }
+    end
+  end
+
   namespace :roles do
     desc "Apply the role catalog (default: organization/roles/role-catalog.v1.yaml)"
     task :import, [ :path ] => :environment do |_, args|

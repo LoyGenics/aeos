@@ -10,7 +10,7 @@
 #
 # It's strongly recommended that you check this file into your version control system.
 
-ActiveRecord::Schema[8.1].define(version: 2026_11_22_000004) do
+ActiveRecord::Schema[8.1].define(version: 2026_11_22_000005) do
   # These are extensions that must be enabled in order to support this database
   enable_extension "pg_catalog.plpgsql"
 
@@ -299,6 +299,52 @@ ActiveRecord::Schema[8.1].define(version: 2026_11_22_000004) do
     t.check_constraint "status::text = ANY (ARRAY['active'::character varying, 'disabled'::character varying]::text[])", name: "principals_status_check"
   end
 
+  create_table "registry_imports", id: :uuid, default: -> { "uuidv7()" }, force: :cascade do |t|
+    t.uuid "enterprise_id", null: false
+    t.string "registry_version", null: false
+    t.string "digest", null: false
+    t.string "outcome", null: false
+    t.jsonb "stats", default: {}, null: false
+    t.string "source_path"
+    t.uuid "imported_by_principal_id"
+    t.string "correlation_id"
+    t.datetime "created_at", null: false
+    t.datetime "updated_at", null: false
+    t.index ["enterprise_id", "created_at"], name: "index_registry_imports_on_enterprise_id_and_created_at"
+    t.index ["id", "enterprise_id"], name: "index_registry_imports_on_id_and_enterprise_id", unique: true
+    t.check_constraint "digest::text ~ '^sha256:[0-9a-f]{64}$'::text", name: "registry_imports_digest_format"
+    t.check_constraint "outcome::text = ANY (ARRAY['applied'::character varying, 'unchanged'::character varying]::text[])", name: "registry_imports_outcome_check"
+  end
+
+  create_table "registry_item_versions", id: :uuid, default: -> { "uuidv7()" }, force: :cascade do |t|
+    t.uuid "enterprise_id", null: false
+    t.uuid "registry_item_id", null: false
+    t.uuid "registry_import_id", null: false
+    t.string "version", null: false
+    t.string "digest", null: false
+    t.string "status", null: false
+    t.jsonb "content", null: false
+    t.datetime "created_at", null: false
+    t.index ["id", "enterprise_id"], name: "index_registry_item_versions_on_id_and_enterprise_id", unique: true
+    t.index ["registry_import_id"], name: "index_registry_item_versions_on_registry_import_id"
+    t.index ["registry_item_id", "version"], name: "index_registry_item_versions_on_registry_item_id_and_version", unique: true
+    t.check_constraint "digest::text ~ '^sha256:[0-9a-f]{64}$'::text", name: "registry_item_versions_digest_format"
+  end
+
+  create_table "registry_items", id: :uuid, default: -> { "uuidv7()" }, force: :cascade do |t|
+    t.uuid "enterprise_id", null: false
+    t.string "item_type", null: false
+    t.string "key", null: false
+    t.uuid "current_version_id"
+    t.datetime "retired_at"
+    t.datetime "created_at", null: false
+    t.datetime "updated_at", null: false
+    t.index ["current_version_id"], name: "index_registry_items_on_current_version_id"
+    t.index ["enterprise_id", "item_type", "key"], name: "index_registry_items_on_enterprise_id_and_item_type_and_key", unique: true
+    t.index ["id", "enterprise_id"], name: "index_registry_items_on_id_and_enterprise_id", unique: true
+    t.check_constraint "item_type::text = ANY (ARRAY['standard'::character varying, 'skill'::character varying, 'golden_path'::character varying]::text[])", name: "registry_items_type_check"
+  end
+
   create_table "reporting_lines", id: :uuid, default: -> { "uuidv7()" }, force: :cascade do |t|
     t.uuid "enterprise_id", null: false
     t.uuid "position_id", null: false
@@ -363,6 +409,11 @@ ActiveRecord::Schema[8.1].define(version: 2026_11_22_000004) do
   add_foreign_key "positions", "roles", column: ["role_id", "enterprise_id"], primary_key: ["id", "enterprise_id"]
   add_foreign_key "principals", "agents", column: ["agent_id", "enterprise_id"], primary_key: ["id", "enterprise_id"]
   add_foreign_key "principals", "enterprises"
+  add_foreign_key "registry_imports", "enterprises"
+  add_foreign_key "registry_item_versions", "registry_imports", column: ["registry_import_id", "enterprise_id"], primary_key: ["id", "enterprise_id"]
+  add_foreign_key "registry_item_versions", "registry_items", column: ["registry_item_id", "enterprise_id"], primary_key: ["id", "enterprise_id"]
+  add_foreign_key "registry_items", "enterprises"
+  add_foreign_key "registry_items", "registry_item_versions", column: ["current_version_id", "enterprise_id"], primary_key: ["id", "enterprise_id"]
   add_foreign_key "reporting_lines", "enterprises"
   add_foreign_key "reporting_lines", "positions", column: ["manager_position_id", "enterprise_id"], primary_key: ["id", "enterprise_id"]
   add_foreign_key "reporting_lines", "positions", column: ["position_id", "enterprise_id"], primary_key: ["id", "enterprise_id"]

@@ -1,0 +1,33 @@
+{
+  "schema": "aeos.verification-report/v1",
+  "work_order_ref": "WO-0001",
+  "author": "software.backend-api-engineering.backend-engineer",
+  "reviewer": "software.quality-engineering.qa-engineer",
+  "verdict": "accepted",
+  "criteria": [
+    {
+      "ac_id": "AC-1",
+      "status": "pass",
+      "evidence": [
+        {
+          "kind": "review",
+          "description": "Engineer says the export works"
+        }
+      ]
+    },
+    {
+      "ac_id": "AC-2",
+      "status": "pass",
+      "evidence": [
+        {
+          "kind": "command",
+          "description": "Cross-member access test",
+          "command": "bin/rails test test/integration/monthly_report_authorization_test.rb",
+          "exit_code": 0,
+          "output_sha256": "9f8e7d6c5b4a39281706f5e4d3c2b1a09f8e7d6c5b4a39281706f5e4d3c2b1a0"
+        }
+      ]
+    }
+  ],
+  "findings": []
+}

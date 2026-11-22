@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { Outlet } from 'react-router';
+import { Outlet, ScrollRestoration } from 'react-router';
 import type { SessionResponse } from '../api/types';
 import { CommandPalette } from '../features/search/CommandPalette';
 import styles from './AppShell.module.css';
@@ -81,6 +81,8 @@ export function AppShell({ session }: { session: SessionResponse }) {
         </main>
       </div>
       <CommandPalette open={paletteOpen} onClose={() => setPaletteOpen(false)} />
+      {/* New pages start at the top; back/forward restores the previous position. */}
+      <ScrollRestoration />
     </div>
   );
 }

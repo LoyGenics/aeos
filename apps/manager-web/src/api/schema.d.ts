@@ -647,10 +647,293 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/registry": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Standards & skills registry summary (latest imported snapshot and counts) */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Registry summary */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            data: components["schemas"]["RegistrySummary"];
+                        };
+                    };
+                };
+                401: components["responses"]["Unauthorized"];
+                403: components["responses"]["Forbidden"];
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/registry/standards": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Current versions of active standards (policies first) */
+        get: {
+            parameters: {
+                query?: {
+                    kind?: "policy" | "rule";
+                    status?: "enforced" | "documented" | "proposed";
+                    domain?: string;
+                    q?: string;
+                };
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Standards */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            data: components["schemas"]["RegistryStandard"][];
+                        };
+                    };
+                };
+                401: components["responses"]["Unauthorized"];
+                403: components["responses"]["Forbidden"];
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/registry/skills": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Current versions of active skills */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Skills */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            data: components["schemas"]["RegistrySkill"][];
+                        };
+                    };
+                };
+                401: components["responses"]["Unauthorized"];
+                403: components["responses"]["Forbidden"];
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/registry/golden_paths": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Current versions of active golden paths */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Golden paths */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            data: components["schemas"]["RegistryGoldenPath"][];
+                        };
+                    };
+                };
+                401: components["responses"]["Unauthorized"];
+                403: components["responses"]["Forbidden"];
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
+        RegistryVersion: {
+            version: string;
+            digest: string;
+            status: string;
+            /** Format: date-time */
+            released_at: string;
+        };
+        RegistryItemBase: {
+            key: string;
+            version: string;
+            status: string;
+            /** @description sha256 of the item content (canonical JSON) */
+            digest: string;
+            retired: boolean;
+            /** @description Released versions, newest first (immutable) */
+            versions: components["schemas"]["RegistryVersion"][];
+        };
+        RegistrySummary: {
+            registry_version: string | null;
+            digest: string | null;
+            /** Format: date-time */
+            imported_at: string | null;
+            /** @enum {string|null} */
+            outcome: "applied" | "unchanged" | null;
+            imported_by: string | null;
+            counts: {
+                standards: number;
+                policies: number;
+                rules: number;
+                enforced: number;
+                documented: number;
+                proposed: number;
+                skills: number;
+                golden_paths: number;
+            };
+        };
+        RegistryStandard: components["schemas"]["RegistryItemBase"] & {
+            /** @enum {string} */
+            status: "enforced" | "documented" | "proposed";
+            /** @enum {string} */
+            kind: "policy" | "rule";
+            name: string;
+            description: string;
+            domain: string;
+            applies_when: {
+                technologies?: {
+                    name: string;
+                    range?: string;
+                }[];
+                project_types?: string[];
+                task_types?: string[];
+                roles?: string[];
+                risk_levels?: string[];
+            } & {
+                [key: string]: unknown;
+            };
+            guidance: string[];
+            sources: {
+                title: string;
+                location: string;
+                version?: string;
+                reviewed: boolean;
+                /** Format: date */
+                reviewed_at?: string;
+            }[];
+            owner: string;
+            quality_checks: {
+                command: string;
+                tool?: string;
+                runs_in_ci: boolean;
+            }[];
+            deprecated: boolean;
+        };
+        RegistrySkill: components["schemas"]["RegistryItemBase"] & {
+            /** @enum {string} */
+            status: "candidate" | "verified" | "deprecated";
+            title: string;
+            description: string;
+            /** @enum {string} */
+            trust: "internal" | "external_untrusted" | "external_reviewed";
+            owner_role: string;
+            applies_when: {
+                roles?: string[];
+                task_types?: string[];
+            } & {
+                [key: string]: unknown;
+            };
+            evaluation: {
+                method: string;
+                evaluator: string;
+                /** @description Evaluation cases that test the evaluator itself */
+                case_count: number;
+                /** @description Recorded evaluations of real agent outputs (required for verified) */
+                evidence_count: number;
+            };
+            files: string[];
+        };
+        RegistryGoldenPath: components["schemas"]["RegistryItemBase"] & {
+            /** @enum {string} */
+            status: "candidate" | "verified" | "deprecated";
+            title: string;
+            description: string;
+            project_type: string;
+            technologies: {
+                name: string;
+                version: string;
+            }[];
+            standards: string[];
+            verification: {
+                description: string;
+                command: string[];
+                /** @description Environment variables the command must run with (e.g. RAILS_ENV=test) */
+                env: {
+                    [key: string]: string;
+                };
+                timeout_seconds: number | null;
+            }[];
+        };
         Problem: {
             type: string;
             title: string;
