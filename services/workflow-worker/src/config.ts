@@ -21,6 +21,10 @@ export interface WorkerConfig {
   registryRoot: string;
   worktreeParentDir: string | undefined;
   claude: ClaudeRunnerConfig;
+  /** Operator-local registry of repositories the manager UI may target (ADR-0017). */
+  repositoriesFile: string;
+  /** How often queued execution requests are polled; 0 disables the dispatcher. */
+  dispatchIntervalMs: number;
 }
 
 export class ConfigError extends Error {
@@ -51,6 +55,8 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): WorkerConfig {
     taskQueue: env['AEOS_TASK_QUEUE'] ?? DEFAULT_TASK_QUEUE,
     registryRoot: env['AEOS_REGISTRY_ROOT'] ?? AEOS_REPO_ROOT,
     worktreeParentDir: env['AEOS_WORKTREE_PARENT_DIR'] || undefined,
+    repositoriesFile: env['AEOS_REPOSITORIES_FILE'] ?? resolve(AEOS_REPO_ROOT, 'services/workflow-worker/repositories.local.json'),
+    dispatchIntervalMs: Number(env['AEOS_DISPATCH_INTERVAL_MS'] ?? '10000'),
     claude: {
       binary: env['AEOS_CLAUDE_BINARY'] ?? 'claude',
       env: anthropicKey ? { ANTHROPIC_API_KEY: anthropicKey } : {},

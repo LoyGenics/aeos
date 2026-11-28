@@ -78,6 +78,17 @@ export interface ImpactPredictionRecord {
   payload: unknown;
 }
 
+export interface ExecutionRequestRecord {
+  id: string;
+  work_order_key: string;
+  status: 'queued' | 'claimed' | 'started' | 'rejected';
+  repository_key: string;
+  agents: { business_analyst: string; architect: string; engineer: string; qa: string };
+  model: string | null;
+  claimed_by_principal_id: string | null;
+  workflow_id: string | null;
+}
+
 export interface ExecutionBackendSummary {
   key: string;
   availability_status: string;
@@ -197,6 +208,22 @@ export class CoreApiClient {
 
   transitionWorkOrder(key: string, event: string, reason: string): Promise<{ work_order: { key: string; state: string } }> {
     return this.request('POST', `/api/v1/work_orders/${encodeURIComponent(key)}/transitions`, { event, reason });
+  }
+
+  listExecutionRequests(status: ExecutionRequestRecord['status']): Promise<ExecutionRequestRecord[]> {
+    return this.request('GET', `/api/v1/execution_requests?status=${status}`);
+  }
+
+  claimExecutionRequest(id: string): Promise<ExecutionRequestRecord> {
+    return this.request('POST', `/api/v1/execution_requests/${encodeURIComponent(id)}/claim`, {});
+  }
+
+  startExecutionRequest(id: string): Promise<ExecutionRequestRecord> {
+    return this.request('POST', `/api/v1/execution_requests/${encodeURIComponent(id)}/start`, {});
+  }
+
+  rejectExecutionRequest(id: string, reason: string): Promise<ExecutionRequestRecord> {
+    return this.request('POST', `/api/v1/execution_requests/${encodeURIComponent(id)}/reject`, { reason });
   }
 
   listEpisodes(): Promise<Array<{ episode_id: string; version: number }>> {
