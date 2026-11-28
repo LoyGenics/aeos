@@ -6,6 +6,7 @@ import { ApplicationFailure } from '@temporalio/common';
 import { assembleContextPacket } from '@aeos/context-intelligence';
 import { digestOf } from '@aeos/contracts';
 import {
+  buildStructuredCallMetadata,
   CLAUDE_CODE_BACKEND_KEY,
   ClaudeBusinessAnalyst,
   ClaudeCodeSessionAdapter,
@@ -71,6 +72,10 @@ function validateInput(input: SoftwareWorkOrderInput): void {
     if (command.length === 0 || command.some((arg) => typeof arg !== 'string' || arg.length === 0)) {
       throw permanent(`Verification commands must be non-empty argv arrays: ${JSON.stringify(command)}`, 'InvalidInput');
     }
+  }
+  const runIds = [input.businessAnalystRunId, input.architectRunId, input.engineerRunId, input.qaRunId];
+  if (runIds.some((id) => typeof id !== 'string' || id.length === 0) || new Set(runIds).size !== runIds.length) {
+    throw permanent('Four distinct run ids are required (business analyst, architect, engineer, QA)', 'InvalidInput');
   }
   const handles = [input.businessAnalystHandle, input.architectHandle, input.engineerHandle, input.qaHandle];
   if (input.qaHandle === input.engineerHandle) {
@@ -213,6 +218,20 @@ export function createActivities(deps: ActivityDeps) {
         standards_lock_digest: registry.digest,
         context_packet: packet,
       });
+      for (const [runId, agent] of [
+        [input.businessAnalystRunId, ba],
+        [input.architectRunId, architect],
+      ] as const) {
+        await ensureRun(runId, {
+          id: runId,
+          work_order_key: workOrder.key,
+          agent_handle: agent.handle,
+          backend_key: CLAUDE_CODE_BACKEND_KEY,
+          governing_risk: governingRisk,
+          standards_lock_digest: registry.digest,
+          context_packet: packet,
+        });
+      }
       await ensureRun(input.qaRunId, {
         id: input.qaRunId,
         work_order_key: workOrder.key,
@@ -247,6 +266,10 @@ export function createActivities(deps: ActivityDeps) {
         },
         engineerRunId: input.engineerRunId,
         qaRunId: input.qaRunId,
+        businessAnalystRunId: input.businessAnalystRunId,
+        architectRunId: input.architectRunId,
+        repositoryRef: input.repositoryRef,
+        dataOrigin: input.dataOrigin,
       };
     },
 
@@ -288,9 +311,19 @@ export function createActivities(deps: ActivityDeps) {
         ...(model ? { model } : {}),
         ...(deps.spawnFn ? { spawnFn: deps.spawnFn } : {}),
       });
+      const record = (stage: PlanningCallRecord['stage'], handle: string) => (c: (typeof ba.calls)[number] | (typeof architect.calls)[number]): PlanningCallRecord => ({
+        stage,
+        handle,
+        resolvedModel: c.resolvedModel,
+        requestedModel: c.requestedModel,
+        usage: c.usage,
+        startedAt: c.startedAt,
+        endedAt: c.endedAt,
+        durationMs: c.durationMs,
+      });
       const planningCalls = (): PlanningCallRecord[] => [
-        ...ba.calls.map((c) => ({ stage: 'business_analyst' as const, handle: ba.identity.handle, resolvedModel: c.resolvedModel, usage: c.usage })),
-        ...architect.calls.map((c) => ({ stage: 'solution_architect' as const, handle: architect.identity.handle, resolvedModel: c.resolvedModel, usage: c.usage })),
+        ...ba.calls.map(record('business_analyst', ba.identity.handle)),
+        ...architect.calls.map(record('solution_architect', architect.identity.handle)),
       ];
 
       try {
@@ -353,6 +386,34 @@ export function createActivities(deps: ActivityDeps) {
     /** Reports the real outcome to core-api: run completions and the experience episode. */
     async recordSliceOutcome(prepared: PreparedWorkOrder, outcome: SliceOutcome): Promise<SoftwareWorkOrderResult> {
       try {
+        // Planning calls: one agent run each, completed with real provider token usage.
+        const descriptor = (await coreApi.listExecutionBackends()).find((b) => b.key === CLAUDE_CODE_BACKEND_KEY)?.descriptor;
+        for (const [stage, runId, agent] of [
+          ['business_analyst', prepared.businessAnalystRunId, prepared.agents.businessAnalyst],
+          ['solution_architect', prepared.architectRunId, prepared.agents.architect],
+        ] as const) {
+          const run = await coreApi.findAgentRun(runId);
+          if (!run || TERMINAL.has(run.status)) continue;
+          const call = outcome.planningCalls.find((c) => c.stage === stage);
+          if (!call || !descriptor) {
+            await coreApi.cancelAgentRun(runId, `Planning call for ${stage} did not produce a result.`);
+            continue;
+          }
+          await coreApi.completeAgentRun(runId, {
+            status: 'completed',
+            execution_metadata: buildStructuredCallMetadata({
+              executionId: runId,
+              call,
+              descriptor,
+              scope: { enterpriseId: prepared.enterpriseId, companyId: prepared.company.id, companyKey: prepared.company.key, workOrderId: prepared.workOrder.id },
+              agent: { handle: agent.handle, agentId: agent.agentId },
+              standardsLockDigest: prepared.standardsLockDigest,
+              repository: { ref: prepared.repositoryRef, revision: prepared.baseRevision },
+              dataOrigin: prepared.dataOrigin,
+            }),
+          });
+        }
+
         const engineerRun = await coreApi.findAgentRun(prepared.engineerRunId);
         if (engineerRun && !TERMINAL.has(engineerRun.status)) {
           await coreApi.completeAgentRun(prepared.engineerRunId, {
@@ -417,7 +478,7 @@ export function createActivities(deps: ActivityDeps) {
 
     /** Cancels runs left active when the slice could not finish (never deletes them). */
     async abandonRuns(prepared: PreparedWorkOrder, reason: string): Promise<void> {
-      for (const id of [prepared.engineerRunId, prepared.qaRunId]) {
+      for (const id of [prepared.businessAnalystRunId, prepared.architectRunId, prepared.engineerRunId, prepared.qaRunId]) {
         const run = await coreApi.findAgentRun(id);
         if (run && !TERMINAL.has(run.status)) {
           await coreApi.cancelAgentRun(id, reason.slice(0, 500)).catch(rethrowCoreApi);

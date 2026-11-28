@@ -94,6 +94,7 @@ export {
 } from './claudeCode.ts';
 export type { ClaudeCodeAdapterOptions } from './claudeCode.ts';
 export {
+  buildStructuredCallMetadata,
   ClaudeBusinessAnalyst,
   ClaudeSolutionArchitect,
   ClaudeStructuredCallError,
@@ -101,7 +102,7 @@ export {
   runClaudeStructured,
   toModelSchema,
 } from './claudeAgents.ts';
-export type { ClaudeStructuredCallOptions, ClaudeStructuredResult, WorkOrderBrief } from './claudeAgents.ts';
+export type { ClaudeStructuredCallOptions, ClaudeStructuredResult, StructuredCallMetadataInput, WorkOrderBrief } from './claudeAgents.ts';
 export type {
   AgentSessionAdapter,
   AgentSessionContext,

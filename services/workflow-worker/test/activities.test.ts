@@ -56,6 +56,8 @@ describe('workflow-worker activities', () => {
     expect(again.contextPacketRef).toEqual(prepared.contextPacketRef);
     expect([...api.runs.values()].map((r) => [r.id, r.backend_key, r.agent_handle])).toEqual([
       [input.engineerRunId, 'claude-code-cli', HANDLES.engineer],
+      [input.businessAnalystRunId, 'claude-code-cli', HANDLES.ba],
+      [input.architectRunId, 'claude-code-cli', HANDLES.architect],
       [input.qaRunId, 'deterministic-local-runner', HANDLES.qa],
     ]);
 
@@ -72,6 +74,12 @@ describe('workflow-worker activities', () => {
     expect(result.episode?.episodeId).toBe(outcome.episode.id);
     expect(api.runs.get(input.engineerRunId)?.status).toBe('completed');
     expect(api.runs.get(input.qaRunId)?.status).toBe('completed');
+    for (const id of [input.businessAnalystRunId, input.architectRunId]) {
+      const run = api.runs.get(id);
+      expect(run?.status).toBe('completed');
+      const metadata = (run?.completions[0] as { execution_metadata: { usage: Array<{ kind: string; amount: string | null }> } }).execution_metadata;
+      expect(metadata.usage).toEqual(expect.arrayContaining([{ kind: 'input_tokens', amount: '110', unit: 'tokens', measurement: 'actual', source: 'provider_telemetry', phase: 'inference' }]));
+    }
     expect(api.episodes).toHaveLength(1);
     expect(api.transitions.map((t) => [t.event, t.to])).toEqual([['start', 'running'], ['submit_for_review', 'review']]);
     expect(api.workOrder.state).toBe('review');
@@ -117,7 +125,7 @@ describe('workflow-worker activities', () => {
     const input = startInput(repo.dir);
     const prepared = await env.run(activities.prepareSoftwareWorkOrder, input);
     await env.run(activities.abandonRuns, prepared, 'Workflow cancelled by an operator.');
-    expect([...api.runs.values()].map((r) => r.status)).toEqual(['cancelled', 'cancelled']);
+    expect([...api.runs.values()].map((r) => r.status)).toEqual(['cancelled', 'cancelled', 'cancelled', 'cancelled']);
     expect(api.workOrder.state).toBe('failed');
   });
 });
@@ -130,7 +138,7 @@ describe('start-run CLI input', () => {
         'work-order': 'WO-1', repo: '/tmp/repo', 'repository-ref': 'github.com/a/b',
         'business-analyst': 'a', architect: 'b', engineer: 'c', qa: 'd', verify: ['node --test'], supervised: true,
       },
-      { engineerRunId: 'e', qaRunId: 'q' },
+      { engineerRunId: 'e', qaRunId: 'q', businessAnalystRunId: 'b', architectRunId: 'a' },
     );
     expect(input).toMatchObject({ verificationCommands: [['node', '--test']], supervised: true, dataOrigin: 'production', engineerRunId: 'e' });
     expect(() => buildStartInput({ 'work-order': 'WO-1' })).toThrow(/--verify|--repo/);

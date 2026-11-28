@@ -26,7 +26,10 @@ export function splitCommand(value: string): string[] {
 }
 
 /** Builds the workflow input from parsed CLI options (exported for tests). */
-export function buildStartInput(values: Record<string, string | string[] | boolean | undefined>, ids?: { engineerRunId: string; qaRunId: string }): SoftwareWorkOrderInput {
+export function buildStartInput(
+  values: Record<string, string | string[] | boolean | undefined>,
+  ids?: { engineerRunId: string; qaRunId: string; businessAnalystRunId: string; architectRunId: string },
+): SoftwareWorkOrderInput {
   const required = (name: string): string => {
     const value = values[name];
     if (typeof value !== 'string' || value.trim().length === 0) throw new Error(`--${name} is required\n\n${USAGE}`);
@@ -54,6 +57,8 @@ export function buildStartInput(values: Record<string, string | string[] | boole
     claude: { model: (values['model'] as string | undefined) ?? null, maxTurns },
     engineerRunId: ids?.engineerRunId ?? randomUUID(),
     qaRunId: ids?.qaRunId ?? randomUUID(),
+    businessAnalystRunId: ids?.businessAnalystRunId ?? randomUUID(),
+    architectRunId: ids?.architectRunId ?? randomUUID(),
   };
 }
 

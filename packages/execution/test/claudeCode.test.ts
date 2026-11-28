@@ -6,6 +6,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { checkExecutionMetadata } from '@aeos/contracts';
 import {
   buildClaudeCodeArgs,
+  buildStructuredCallMetadata,
   claudeToolRules,
   ClaudeCodeSessionAdapter,
   ClaudeStructuredCallError,
@@ -246,5 +247,28 @@ describe('Claude read-only structured agents', () => {
     expect(() =>
       planFromArchitectOutput({ summary: 's', targets: [], constraints: [], invariants_at_risk: [], qa_checks: [{ ac_ids: ['AC-1'], command_index: 5, description: 'x' }] }, approved, ['AC-1']),
     ).toThrow(ClaudeStructuredCallError);
+  });
+});
+
+describe('planning call metadata', () => {
+  it('produces contract-valid execution metadata with provider token usage', () => {
+    const metadata = buildStructuredCallMetadata({
+      executionId: '0193f3a0-0000-7000-8000-0000000000b1',
+      call: {
+        resolvedModel: 'claude-sonnet-5-5', requestedModel: 'sonnet', startedAt: '2026-11-28T10:00:00Z', endedAt: '2026-11-28T10:00:42Z', durationMs: 41_500,
+        usage: usageFromResult({ type: 'result', subtype: 'success', total_cost_usd: 0.14, usage: { input_tokens: 100, cache_read_input_tokens: 5, output_tokens: 40 } }),
+      },
+      descriptor: cliDescriptor(),
+      scope: { enterpriseId: '0193f3a0-0000-7000-8000-0000000000aa', companyId: '0193f3a0-0000-7000-8000-0000000000c1', companyKey: 'software', workOrderId: '0193f3a0-0000-7000-8000-000000000001' },
+      agent: { handle: 'software.product-requirements.business-analyst', agentId: '0193f3a0-0000-7000-8000-000000000101' },
+      standardsLockDigest: `sha256:${'a'.repeat(64)}`,
+      repository: { ref: 'localhost/sandbox/repo', revision: '50f940b' },
+      dataOrigin: 'production',
+    });
+    expect(validateExecutionMetadata(metadata)).toEqual([]);
+    expect(checkExecutionMetadata(metadata)).toEqual([]);
+    expect(metadata.model).toEqual({ provider: 'anthropic', requested: 'sonnet', resolved: 'claude-sonnet-5-5', pinned: false });
+    expect(metadata.usage.map((u) => u.kind)).toEqual(['wall_clock_seconds', 'input_tokens', 'cached_input_tokens', 'output_tokens', 'cost']);
+    expect(metadata.harness.tools).toEqual(['file_read']);
   });
 });

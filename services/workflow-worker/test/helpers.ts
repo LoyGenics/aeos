@@ -229,6 +229,8 @@ export function startInput(repoDir: string, overrides: Partial<SoftwareWorkOrder
     supervised: true,
     engineerRunId: randomUUID(),
     qaRunId: randomUUID(),
+    businessAnalystRunId: randomUUID(),
+    architectRunId: randomUUID(),
     ...overrides,
   };
 }

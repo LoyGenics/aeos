@@ -25,6 +25,9 @@ export interface SoftwareWorkOrderInput {
   claude?: { model?: string | null; maxTurns?: number | null };
   engineerRunId: string;
   qaRunId: string;
+  /** Run ids for the read-only planning calls, recorded as agent runs (token usage in FinOps). */
+  businessAnalystRunId: string;
+  architectRunId: string;
 }
 
 export interface AgentIdentityRef {
@@ -57,13 +60,21 @@ export interface PreparedWorkOrder {
   engineerBackend: { key: string; availabilityStatus: string; unattendedUse: string };
   engineerRunId: string;
   qaRunId: string;
+  businessAnalystRunId: string;
+  architectRunId: string;
+  repositoryRef: string;
+  dataOrigin: 'production' | 'research';
 }
 
 export interface PlanningCallRecord {
   stage: 'business_analyst' | 'solution_architect';
   handle: string;
   resolvedModel: string | null;
+  requestedModel: string;
   usage: UsageItem[];
+  startedAt: string;
+  endedAt: string;
+  durationMs: number;
 }
 
 export interface EngineerOutcome {

@@ -9,8 +9,18 @@ import type {
   SolutionArchitectInput,
 } from './pipeline.ts';
 import { redactSecrets } from './redactor.ts';
-import { loadContractSchema } from './schemas.ts';
-import type { PredictionTargetKind, RequirementsAnalysis, UsageItem } from './types.ts';
+import { checkExecutionMetadata } from '@aeos/contracts';
+import { assertExecutionMetadata, loadContractSchema } from './schemas.ts';
+import {
+  formatNormalizedDecimal,
+  toUtcSecondTimestamp,
+  type DataOrigin,
+  type ExecutionBackend,
+  type ExecutionMetadata,
+  type PredictionTargetKind,
+  type RequirementsAnalysis,
+  type UsageItem,
+} from './types.ts';
 import { usageFromResult } from './claudeCode.ts';
 
 /**
@@ -46,8 +56,14 @@ export interface ClaudeStructuredCallOptions {
 export interface ClaudeStructuredResult<T> {
   output: T;
   resolvedModel: string | null;
+  /** Model alias or id passed to `--model` (`cli-default` when omitted). */
+  requestedModel: string;
   usage: UsageItem[];
   sessionId: string | null;
+  /** Second-precision UTC timestamps around the CLI process. */
+  startedAt: string;
+  endedAt: string;
+  durationMs: number;
 }
 
 export class ClaudeStructuredCallError extends Error {
@@ -109,6 +125,8 @@ export async function runClaudeStructured<T>(
     ...(options.maxTurns !== undefined ? ['--max-turns', String(options.maxTurns)] : []),
   ];
   const spawnFn = options.spawnFn ?? ((cmd, argv, opts) => spawn(cmd, [...argv], opts));
+  const startedAt = toUtcSecondTimestamp(new Date());
+  const startMs = Date.now();
 
   const { stdout, code, stderr } = await new Promise<{ stdout: string; stderr: string; code: number | null }>((resolvePromise, rejectPromise) => {
     let child: ChildProcess;
@@ -161,12 +179,101 @@ export async function runClaudeStructured<T>(
   }
   const modelUsage = parsed['modelUsage'];
   const models = modelUsage && typeof modelUsage === 'object' ? Object.keys(modelUsage) : [];
+  const durationMs = Math.max(0, Date.now() - startMs);
+  const rawEndedAt = toUtcSecondTimestamp(new Date());
   return {
     output: parsed['structured_output'] as T,
     resolvedModel: models.length === 1 ? (models[0] ?? null) : null,
+    requestedModel: options.model ?? 'cli-default',
     usage: usageFromResult(parsed as unknown as Parameters<typeof usageFromResult>[0]),
     sessionId: typeof parsed['session_id'] === 'string' ? parsed['session_id'] : null,
+    startedAt,
+    endedAt: Date.parse(rawEndedAt) < Date.parse(startedAt) ? startedAt : rawEndedAt,
+    durationMs,
   };
+}
+
+export interface StructuredCallMetadataInput {
+  executionId: string;
+  call: Pick<ClaudeStructuredResult<unknown>, 'resolvedModel' | 'requestedModel' | 'usage' | 'startedAt' | 'endedAt' | 'durationMs'>;
+  descriptor: ExecutionBackend;
+  scope: { enterpriseId: string; companyId: string; companyKey: string; workOrderId: string };
+  agent: { handle: string; agentId: string };
+  standardsLockDigest: string;
+  repository: { ref: string; revision: string };
+  dataOrigin: Exclude<DataOrigin, 'synthetic_fixture'>;
+  promptDigest?: string | null;
+}
+
+/**
+ * Execution metadata for one read-only planning call (Business Analyst or
+ * Architect), so the control plane can record it as an agent run with its real
+ * provider token usage. Validated against the contract and invariants.
+ */
+export function buildStructuredCallMetadata(input: StructuredCallMetadataInput): ExecutionMetadata {
+  const { call } = input;
+  const usage: UsageItem[] = [
+    {
+      kind: 'wall_clock_seconds',
+      amount: formatNormalizedDecimal(call.durationMs / 1000, 3),
+      unit: 's',
+      measurement: 'actual',
+      source: 'runner_measurement',
+      phase: 'inference',
+    },
+    ...call.usage,
+  ];
+  const metadata: ExecutionMetadata = {
+    schema: 'aeos.execution-metadata/v1',
+    execution_id: input.executionId,
+    started_at: call.startedAt,
+    ended_at: call.endedAt,
+    scope: {
+      enterprise_id: input.scope.enterpriseId,
+      company_id: input.scope.companyId,
+      company_key: input.scope.companyKey,
+      agent_handle: input.agent.handle,
+      agent_id: input.agent.agentId,
+      work_order_id: input.scope.workOrderId,
+    },
+    backend: {
+      key: input.descriptor.key,
+      contract: input.descriptor.contract,
+      client_version: input.descriptor.integration.client_version_verified ?? null,
+    },
+    model: {
+      provider: input.descriptor.provider,
+      requested: call.requestedModel,
+      resolved: call.resolvedModel,
+      pinned: /^claude-[a-z0-9-]+-\d{8}$/.test(call.requestedModel),
+    },
+    harness: {
+      name: '@aeos/execution-claude-structured',
+      version: '0.1.0',
+      prompt_template_digest: input.promptDigest ?? null,
+      tools: ['file_read'],
+      memory_mode: 'none',
+      experience_refs: [],
+      skip_experience: true,
+      standards_lock_digest: input.standardsLockDigest,
+    },
+    repository: { ref: redactSecrets(input.repository.ref), revision: input.repository.revision, dirty: false },
+    environment: {
+      os: process.platform,
+      arch: process.arch,
+      runtimes: [{ name: 'node', version: process.versions.node }],
+      container_image_digest: null,
+    },
+    budgets: { token_limit: null, cost_limit: '5', currency: 'USD', max_wall_clock_minutes: 15, max_retries: 0 },
+    usage,
+    research: { data_origin: input.dataOrigin, experiment_id: null, condition: null, track: null, seed: null },
+  };
+  assertExecutionMetadata(metadata);
+  const problems = checkExecutionMetadata(metadata);
+  if (problems.length > 0) {
+    throw new ClaudeStructuredCallError(`Planning call metadata failed invariants: ${problems.map((p) => p.code).join(', ')}`);
+  }
+  return metadata;
 }
 
 export interface WorkOrderBrief {
