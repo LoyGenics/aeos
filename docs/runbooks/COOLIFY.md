@@ -1,5 +1,9 @@
 # Deploying on Coolify
 
+> **Not deployed.** AEOS runs locally (`bin/dev`, see `LOCAL_DEVELOPMENT.md`) by
+> decision of 2026-11-28. This runbook is kept for when a shared, always-on server
+> is needed (team access over the network, multi-day workflows, inbound webhooks).
+
 Production stack: `docker-compose.coolify.yml` (PostgreSQL 18, core-api, manager-web
 behind nginx on one origin). Temporal and the workflow worker are not deployed
 (ADR-0016: agent runs need a runner with provider credentials).
