@@ -93,6 +93,15 @@ namespace :aeos do
     end
   end
 
+  namespace :db do
+    desc "Install append-only triggers on history tables; ROLE=… also revokes UPDATE/DELETE/TRUNCATE from that role"
+    task append_only: :environment do
+      tables = Governance::AppendOnlyGuard.install!
+      Governance::AppendOnlyGuard.revoke!(ENV["ROLE"]) if ENV["ROLE"].present?
+      puts "Append-only triggers installed on #{tables.join(', ')}#{ENV['ROLE'].present? ? "; privileges revoked from #{ENV['ROLE']}" : ''}"
+    end
+  end
+
   namespace :execution_backends do
     desc "Register or update execution-backend.v1 descriptors from a JSON file (object or array)"
     task :register, [ :path ] => :environment do |_, args|
