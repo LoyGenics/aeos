@@ -2066,6 +2066,50 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/world/stream": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Server-Sent Events push of the Living World visual state projection (ADR-0015)
+         * @description `text/event-stream`. Each `projection` event's `data` is the JSON document `{"data": VisualStateProjection}` — exactly what GET /api/v1/world/projection returns for the same principal. The first event is sent immediately, later events only when the projection changes; comment lines (`: heartbeat`) keep the connection alive. The server closes the stream after a bounded lifetime and sends a `retry:` hint so EventSource reconnects and receives a fresh snapshot.
+         */
+        get: {
+            parameters: {
+                query?: {
+                    staleness_threshold_seconds?: number;
+                };
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Event stream of visual state projections */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "text/event-stream": string;
+                    };
+                };
+                401: components["responses"]["Unauthorized"];
+                403: components["responses"]["Forbidden"];
+                422: components["responses"]["UnprocessableContent"];
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {

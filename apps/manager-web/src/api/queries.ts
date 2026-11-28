@@ -9,6 +9,7 @@ import {
 } from '@tanstack/react-query';
 import { api, ApiError, type QueryParams } from './client';
 import { fetchSession, signIn, signOut, type SignInCredentials } from './session';
+import { useWorldProjectionStream } from './worldStream';
 import type {
   AgentRunCreateRequest,
   Approval,
@@ -527,11 +528,21 @@ export function useWorldScene(params: WorldSceneParams = {}) {
   });
 }
 
+/** Polling interval used only while the projection stream is not open. */
+export const WORLD_PROJECTION_POLL_MS = 15_000;
+
+/**
+ * Living World projection: the REST snapshot seeds the cache and the SSE
+ * stream (ADR-0015) keeps it current. Falls back to polling whenever the
+ * stream is connecting, reconnecting or unavailable.
+ */
 export function useWorldProjection(params: WorldProjectionParams = {}) {
+  const queryKey = queryKeys.worldProjection(params);
+  const streamState = useWorldProjectionStream(queryKey, params);
   return useQuery({
-    queryKey: queryKeys.worldProjection(params),
+    queryKey,
     queryFn: ({ signal }) => api.get('/api/v1/world/projection', { query: params, signal }).then((r) => r.data),
     staleTime: 10_000,
-    refetchInterval: 15_000,
+    refetchInterval: streamState === 'open' ? false : WORLD_PROJECTION_POLL_MS,
   });
 }
