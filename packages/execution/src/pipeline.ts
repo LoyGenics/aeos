@@ -1,0 +1,1157 @@
+import { randomUUID } from 'node:crypto';
+import {
+  checkEpisode,
+  checkExecutionMetadata,
+  digestOf,
+  type EpisodeContext,
+} from '@aeos/contracts';
+import { detectRepository } from '@aeos/standards';
+import {
+  DETERMINISTIC_LOCAL_RUNNER_DESCRIPTOR,
+  type AgentSessionAdapter,
+  type AgentSessionEvent,
+} from './adapters.ts';
+import { REDACTOR_VERSION, redactSecrets, redactSecretsWithReport } from './redactor.ts';
+import {
+  InMemoryPredictionReceiptStore,
+  LocalRunner,
+  runCommandInWorkspace,
+  type ImpactPredictionReceipt,
+  type ImpactPredictionReceiptStore,
+  type LocalRunOutput,
+  type LocalRunResearchConfig,
+  type WorkspaceCommandResult,
+} from './runner.ts';
+import {
+  assertExecutionMetadata,
+  assertExperienceEpisode,
+  assertRequirementsAnalysis,
+  assertVerificationReport,
+} from './schemas.ts';
+import {
+  formatNormalizedDecimal,
+  isUuid,
+  toUtcDate,
+  toUtcSecondTimestamp,
+  type AgentRunRequest,
+  type DataOrigin,
+  type EpisodeEvidenceItem,
+  type EpisodePairedRun,
+  type EpisodePredictionAssessment,
+  type EpisodeRegression,
+  type EpisodeRelation,
+  type EpisodeTimelineStep,
+  type ExecutionMetadata,
+  type ExperienceEpisode,
+  type ImpactPrediction,
+  type PredictionTarget,
+  type RequirementsAnalysis,
+  type RiskLevel,
+  type VerificationReport,
+} from './types.ts';
+import { createIsolatedWorktree, type CreateWorktreeOptions } from './workspace.ts';
+
+// ------------------------------------------------------------------ Errors
+
+export class IndependentVerificationError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = 'IndependentVerificationError';
+  }
+}
+
+export class SyntheticFixtureCaptureError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = 'SyntheticFixtureCaptureError';
+  }
+}
+
+export class PipelineStageError extends Error {
+  readonly stage: 'business_analyst' | 'solution_architect' | 'engineer' | 'regression_detector' | 'qa' | 'episode_builder';
+
+  constructor(
+    stage: 'business_analyst' | 'solution_architect' | 'engineer' | 'regression_detector' | 'qa' | 'episode_builder',
+    message: string,
+  ) {
+    super(`Pipeline failed at stage "${stage}": ${message}`);
+    this.name = 'PipelineStageError';
+    this.stage = stage;
+  }
+}
+
+// ------------------------------------------------------------------ Role & Handoff Contracts (no raw chat transcripts)
+
+export interface AgentIdentity {
+  handle: string;
+  agentId: string;
+  roleKey: string;
+}
+
+export interface BusinessAnalystInput {
+  workOrderId: string;
+  problemStatement: string;
+  repositoryRef: string;
+  constraints: ReadonlyArray<string>;
+}
+
+export interface BusinessAnalystAgent {
+  readonly identity: AgentIdentity;
+  analyze(input: BusinessAnalystInput): Promise<RequirementsAnalysis> | RequirementsAnalysis;
+}
+
+export interface PlannedVerificationCommand {
+  acIds: string[];
+  command: ReadonlyArray<string>;
+  description: string;
+}
+
+export interface ArchitecturalPlan {
+  summary: string;
+  targets: PredictionTarget[];
+  constraints: string[];
+  invariantsAtRisk: Array<{
+    id: string;
+    statement: string;
+    source: 'business_rule' | 'db_constraint' | 'api_contract' | 'security_policy' | 'test' | 'documentation';
+  }>;
+  engineerVerificationCommands?: ReadonlyArray<ReadonlyArray<string>>;
+  qaVerificationCommands: PlannedVerificationCommand[];
+  regressionSuiteCommands?: ReadonlyArray<ReadonlyArray<string>>;
+}
+
+export interface SolutionArchitectInput {
+  workOrderId: string;
+  requirements: RequirementsAnalysis;
+  requirementsDigest: string;
+  repositoryRef: string;
+  baseRevision: string;
+}
+
+export interface SolutionArchitectAgent {
+  readonly identity: AgentIdentity;
+  design(input: SolutionArchitectInput): Promise<ArchitecturalPlan> | ArchitecturalPlan;
+}
+
+export interface EngineerStageParticipant {
+  readonly identity: AgentIdentity;
+  readonly adapter: AgentSessionAdapter;
+  readonly prediction?: ImpactPrediction;
+}
+
+export interface QaStageParticipant {
+  readonly identity: AgentIdentity;
+}
+
+export interface BeforeAfterComparison {
+  command: string;
+  baseRun: WorkspaceCommandResult;
+  headRun: WorkspaceCommandResult;
+  pairedRuns: EpisodePairedRun[];
+  regressionDetected: boolean;
+  evidenceDigest: string;
+  capturedAt: string;
+}
+
+export interface BeforeAfterRegressionReport {
+  baseRevision: string;
+  headRevision: string;
+  comparisons: BeforeAfterComparison[];
+  regressionsDetected: number;
+}
+
+export interface VerticalSliceScope {
+  enterpriseId: string;
+  companyId: string;
+  companyKey: string;
+  projectKey: string;
+  workOrderId: string;
+  repositoryRef: string;
+  repoDir: string;
+  baseRevision?: string;
+}
+
+export interface VerticalSliceInput {
+  scope: VerticalSliceScope;
+  dataOrigin: DataOrigin;
+  governingRisk: RiskLevel;
+  problemStatement: string;
+  constraints?: ReadonlyArray<string>;
+  standardsLockDigest: string;
+  contextPacketRef?: { id: string; digest: string };
+  businessAnalyst: BusinessAnalystAgent;
+  solutionArchitect: SolutionArchitectAgent;
+  engineer: EngineerStageParticipant;
+  qa: QaStageParticipant;
+  receiptStore?: ImpactPredictionReceiptStore;
+  worktreeOptions?: CreateWorktreeOptions;
+  clock?: () => Date;
+  signal?: AbortSignal;
+  onEvent?: (event: AgentSessionEvent) => void;
+  access?: ExperienceEpisode['access'];
+  research?: LocalRunResearchConfig;
+}
+
+export interface VerticalSliceResult {
+  requirementsAnalysis: RequirementsAnalysis;
+  requirementsDigest: string;
+  architecturalPlan: ArchitecturalPlan;
+  planDigest: string;
+  engineerRun: LocalRunOutput;
+  regressionReport: BeforeAfterRegressionReport;
+  verificationReport: VerificationReport;
+  qaExecutionId: string;
+  qaMetadata: ExecutionMetadata;
+  qaMetadataDigest: string;
+  episode: ExperienceEpisode;
+  episodeContext: EpisodeContext;
+}
+
+// ------------------------------------------------------------------ Before/After Regression Detector
+
+/**
+ * Executes each regression command inside two separate isolated read-only git
+ * worktrees — one at `baseRevision` and one at `headRevision` — producing real
+ * `paired_runs` evidence at distinct revisions.
+ */
+export async function detectBeforeAfterRegressions(params: {
+  repoDir: string;
+  baseRevision: string;
+  headRevision: string;
+  commands: ReadonlyArray<ReadonlyArray<string>>;
+  signal?: AbortSignal;
+  clock?: () => Date;
+  worktreeParentDir?: string;
+}): Promise<BeforeAfterRegressionReport> {
+  const clock = params.clock ?? (() => new Date());
+  const comparisons: BeforeAfterComparison[] = [];
+
+  if (params.baseRevision === params.headRevision || params.commands.length === 0) {
+    return {
+      baseRevision: params.baseRevision,
+      headRevision: params.headRevision,
+      comparisons,
+      regressionsDetected: 0,
+    };
+  }
+
+  for (const argv of params.commands) {
+    const baseLease = createIsolatedWorktree(
+      params.repoDir,
+      `reg-base-${randomUUID()}`,
+      params.baseRevision,
+      { readOnly: true, worktreeParentDir: params.worktreeParentDir },
+    );
+    let baseRun: WorkspaceCommandResult;
+    try {
+      baseRun = await runCommandInWorkspace(baseLease.worktreeDir, argv, {
+        signal: params.signal,
+        clock,
+      });
+    } finally {
+      baseLease.release();
+    }
+
+    const headLease = createIsolatedWorktree(
+      params.repoDir,
+      `reg-head-${randomUUID()}`,
+      params.headRevision,
+      { readOnly: true, worktreeParentDir: params.worktreeParentDir },
+    );
+    let headRun: WorkspaceCommandResult;
+    try {
+      headRun = await runCommandInWorkspace(headLease.worktreeDir, argv, {
+        signal: params.signal,
+        clock,
+      });
+    } finally {
+      headLease.release();
+    }
+
+    const pairedRuns: EpisodePairedRun[] = [
+      {
+        revision: params.baseRevision,
+        command: baseRun.command,
+        exit_code: baseRun.exitCode,
+        output_digest: baseRun.outputDigest,
+      },
+      {
+        revision: params.headRevision,
+        command: headRun.command,
+        exit_code: headRun.exitCode,
+        output_digest: headRun.outputDigest,
+      },
+    ];
+
+    const regressionDetected = baseRun.passed && !headRun.passed;
+    const capturedAt =
+      Date.parse(headRun.capturedAt) >= Date.parse(baseRun.capturedAt)
+        ? headRun.capturedAt
+        : baseRun.capturedAt;
+
+    comparisons.push({
+      command: headRun.command,
+      baseRun,
+      headRun,
+      pairedRuns,
+      regressionDetected,
+      evidenceDigest: digestOf({
+        kind: 'before_after_test',
+        paired_runs: pairedRuns,
+      }),
+      capturedAt,
+    });
+  }
+
+  return {
+    baseRevision: params.baseRevision,
+    headRevision: params.headRevision,
+    comparisons,
+    regressionsDetected: comparisons.filter((c) => c.regressionDetected).length,
+  };
+}
+
+// ------------------------------------------------------------------ Helpers
+
+function stripSha256Prefix(digest: string): string {
+  return digest.startsWith('sha256:') ? digest.slice('sha256:'.length) : digest;
+}
+
+function maxTimestamp(timestamps: ReadonlyArray<string>): string {
+  let latest = timestamps[0] ?? toUtcSecondTimestamp();
+  let latestMs = Date.parse(latest);
+  for (const ts of timestamps) {
+    const ms = Date.parse(ts);
+    if (ms > latestMs) {
+      latest = ts;
+      latestMs = ms;
+    }
+  }
+  return latest;
+}
+
+function addYearsUtcDate(isoTimestamp: string, years: number): string {
+  const date = new Date(Date.parse(isoTimestamp));
+  date.setUTCFullYear(date.getUTCFullYear() + years);
+  return toUtcDate(date);
+}
+
+// ------------------------------------------------------------------ Software Company Vertical Slice Coordinator
+
+/**
+ * Orchestrates the end-to-end Software Company vertical slice (Milestone 5)
+ * using structured portable handoffs (zero raw chat transcripts):
+ *
+ * 1. Business Analyst -> validated `requirements-analysis.v1`
+ * 2. Solution Architect -> structured `ArchitecturalPlan`
+ * 3. Engineer -> `LocalRunner` in isolated git worktree with pre-action `impact-prediction.v1` gate
+ * 4. Before/After Regression Detector -> paired runs on `baseRevision` & `headRevision`
+ * 5. Independent QA -> separate agent in read-only worktree -> validated `verification-report.v1`
+ * 6. Episode Builder -> redacted, sealed `experience-episode.v1` passing JSON Schema & `checkEpisode`
+ */
+export async function runSoftwareCompanyVerticalSlice(
+  input: VerticalSliceInput,
+): Promise<VerticalSliceResult> {
+  // Guard 1: Reject synthetic_fixture on production/research episode capture (ADR-0012).
+  if (input.dataOrigin === 'synthetic_fixture') {
+    throw new SyntheticFixtureCaptureError(
+      'Cannot capture experience episode with data_origin "synthetic_fixture"; only "production" or "research" origins are allowed.',
+    );
+  }
+
+  // Guard 2: Enforce Independent QA before running any work (ADR-0012).
+  if (input.qa.identity.handle === input.engineer.identity.handle) {
+    throw new IndependentVerificationError(
+      `Independent QA violation: qa.handle ("${input.qa.identity.handle}") must differ from engineer.handle ("${input.engineer.identity.handle}").`,
+    );
+  }
+  if (input.qa.identity.agentId === input.engineer.identity.agentId) {
+    throw new IndependentVerificationError(
+      `Independent QA violation: qa.agentId ("${input.qa.identity.agentId}") must differ from engineer.agentId ("${input.engineer.identity.agentId}").`,
+    );
+  }
+
+  const clock = input.clock ?? (() => new Date());
+  const receiptStore = input.receiptStore ?? new InMemoryPredictionReceiptStore({ clock });
+  const runner = new LocalRunner({ receiptStore, clock });
+  const pipelineStartMs = Date.now();
+
+  // Resolve base revision cleanly via a quick read-only worktree probe or rev-parse via lease.
+  const baseRevisionProbe = createIsolatedWorktree(
+    input.scope.repoDir,
+    `probe-base-${randomUUID()}`,
+    input.scope.baseRevision,
+    { readOnly: true, worktreeParentDir: input.worktreeOptions?.worktreeParentDir },
+  );
+  const baseRevision = baseRevisionProbe.baseRevision;
+  const detectedFacts = detectRepository(baseRevisionProbe.worktreeDir);
+  baseRevisionProbe.release();
+
+  // ---------------------------------------------------------------- Stage 1: Business Analyst
+  const rawRequirements = await input.businessAnalyst.analyze({
+    workOrderId: input.scope.workOrderId,
+    problemStatement: input.problemStatement,
+    repositoryRef: input.scope.repositoryRef,
+    constraints: input.constraints ?? [],
+  });
+  const requirementsAnalysis = redactSecrets(rawRequirements);
+  assertRequirementsAnalysis(requirementsAnalysis);
+  const requirementsDigest = digestOf(requirementsAnalysis);
+
+  // ---------------------------------------------------------------- Stage 2: Solution Architect
+  const rawPlan = await input.solutionArchitect.design({
+    workOrderId: input.scope.workOrderId,
+    requirements: requirementsAnalysis,
+    requirementsDigest,
+    repositoryRef: input.scope.repositoryRef,
+    baseRevision,
+  });
+  const architecturalPlan = redactSecrets(rawPlan);
+  const planDigest = digestOf(architecturalPlan);
+
+  // ---------------------------------------------------------------- Stage 3: Engineer (LocalRunner)
+  const engineerExecutionId = randomUUID();
+  const requestId = randomUUID();
+  const contextPacketRef = input.contextPacketRef ?? {
+    id: randomUUID(),
+    digest: digestOf({
+      requirements_digest: requirementsDigest,
+      plan_digest: planDigest,
+    }),
+  };
+
+  const engineerRequest: AgentRunRequest = {
+    schema: 'aeos.agent-run-request/v1',
+    id: requestId,
+    execution_id: engineerExecutionId,
+    created_at: toUtcSecondTimestamp(clock()),
+    data_origin: input.dataOrigin,
+    scope: {
+      enterprise_id: input.scope.enterpriseId,
+      company_id: input.scope.companyId,
+      company_key: input.scope.companyKey,
+      work_order_id: input.scope.workOrderId,
+      agent_id: input.engineer.identity.agentId,
+      agent_handle: input.engineer.identity.handle,
+    },
+    backend_key: input.engineer.adapter.descriptor.key,
+    contract: 'agent_session',
+    governing_risk: input.governingRisk,
+    standards_lock_digest: input.standardsLockDigest,
+    context_packet_ref: contextPacketRef,
+    workspace: {
+      repository_ref: redactSecrets(input.scope.repositoryRef),
+      base_revision: baseRevision,
+      isolation_mode: 'git_worktree',
+      concurrent_writers: false,
+    },
+    objective: architecturalPlan.summary,
+    requirements_refs: requirementsAnalysis.requirements.map((r) => r.id),
+    acceptance_criteria_refs: requirementsAnalysis.acceptance_criteria.map((a) => a.id),
+    constraints: [
+      ...new Set([
+        ...(input.constraints ?? []),
+        ...requirementsAnalysis.constraints,
+        ...architecturalPlan.constraints,
+      ]),
+    ],
+    tool_policy: {
+      allowed_tools: ['file_read', 'file_edit', 'shell', 'git'],
+      network_egress: 'denied',
+      approval_required_tools: ['git_push'],
+    },
+    budgets: {
+      cost_limit: '5',
+      currency: 'USD',
+      token_limit: null,
+      max_wall_clock_minutes: 30,
+      max_retries: 1,
+      max_tool_calls: 100,
+    },
+    pre_action_prediction_required: input.governingRisk !== 'low',
+    handoff_from: null,
+  };
+
+  const engineerRun = await runner.run(engineerRequest, input.engineer.adapter, {
+    repoDir: input.scope.repoDir,
+    prediction: input.engineer.prediction,
+    receiptStore,
+    verificationCommands: architecturalPlan.engineerVerificationCommands,
+    commitChangesOnComplete: true,
+    gitAuthor: {
+      name: input.engineer.identity.handle,
+      email: `${input.engineer.identity.roleKey}@aeos.local`,
+    },
+    worktreeOptions: input.worktreeOptions,
+    signal: input.signal,
+    onEvent: input.onEvent,
+    research: input.research,
+  });
+
+  if (engineerRun.result.status !== 'completed' || !engineerRun.worktreeOutcome || !engineerRun.actionStartedAt) {
+    throw new PipelineStageError(
+      'engineer',
+      `Engineer run finished with status "${engineerRun.result.status}": ${engineerRun.result.failure?.message ?? engineerRun.result.verified_summary}`,
+    );
+  }
+
+  const headRevision = engineerRun.worktreeOutcome.headRevision;
+  const engineerActionStartedAt = engineerRun.actionStartedAt;
+
+  // ---------------------------------------------------------------- Stage 4: Before/After Regression Detector
+  const regressionCommands =
+    architecturalPlan.regressionSuiteCommands ??
+    architecturalPlan.qaVerificationCommands.map((item) => item.command);
+
+  const regressionReport = await detectBeforeAfterRegressions({
+    repoDir: input.scope.repoDir,
+    baseRevision,
+    headRevision,
+    commands: regressionCommands,
+    signal: input.signal,
+    clock,
+    worktreeParentDir: input.worktreeOptions?.worktreeParentDir,
+  });
+
+  // ---------------------------------------------------------------- Stage 5: Independent QA (read-only worktree)
+  const qaExecutionId = randomUUID();
+  const qaStartedAt = toUtcSecondTimestamp(clock());
+  const qaStartWallMs = Date.now();
+  const qaCommandResults = new Map<string, WorkspaceCommandResult[]>();
+  const allQaCommandRuns: Array<{ acIds: string[]; description: string; result: WorkspaceCommandResult }> = [];
+
+  const qaLease = createIsolatedWorktree(input.scope.repoDir, qaExecutionId, headRevision, {
+    readOnly: true,
+    worktreeParentDir: input.worktreeOptions?.worktreeParentDir,
+  });
+
+  try {
+    for (const checkSpec of architecturalPlan.qaVerificationCommands) {
+      const cmdRes = await runCommandInWorkspace(qaLease.worktreeDir, checkSpec.command, {
+        signal: input.signal,
+        clock,
+      });
+      allQaCommandRuns.push({
+        acIds: checkSpec.acIds,
+        description: checkSpec.description,
+        result: cmdRes,
+      });
+      for (const acId of checkSpec.acIds) {
+        const list = qaCommandResults.get(acId) ?? [];
+        list.push(cmdRes);
+        qaCommandResults.set(acId, list);
+      }
+    }
+
+    if (qaLease.isDirty()) {
+      throw new PipelineStageError('qa', 'Read-only QA worktree became dirty during independent verification.');
+    }
+  } finally {
+    qaLease.release();
+  }
+
+  const qaEndedAtRaw = toUtcSecondTimestamp(clock());
+  const qaEndedAt = Date.parse(qaEndedAtRaw) < Date.parse(qaStartedAt) ? qaStartedAt : qaEndedAtRaw;
+  const qaDurationSeconds = Math.max(0, (Date.now() - qaStartWallMs) / 1000);
+
+  const qaResearch: LocalRunResearchConfig =
+    input.research ??
+    (input.dataOrigin === 'research'
+      ? {
+          experimentId: 'exp-unlabelled',
+          condition: 'default',
+          track: 'adaptive_agent',
+          seed: null,
+        }
+      : {
+          experimentId: null,
+          condition: null,
+          track: null,
+          seed: null,
+        });
+
+  const rawQaMetadata: ExecutionMetadata = {
+    schema: 'aeos.execution-metadata/v1',
+    execution_id: qaExecutionId,
+    started_at: qaStartedAt,
+    ended_at: qaEndedAt,
+    scope: {
+      enterprise_id: input.scope.enterpriseId,
+      company_id: input.scope.companyId,
+      company_key: input.scope.companyKey,
+      agent_handle: input.qa.identity.handle,
+      agent_id: input.qa.identity.agentId,
+      work_order_id: isUuid(input.scope.workOrderId) ? input.scope.workOrderId : null,
+    },
+    backend: {
+      key: DETERMINISTIC_LOCAL_RUNNER_DESCRIPTOR.key,
+      contract: DETERMINISTIC_LOCAL_RUNNER_DESCRIPTOR.contract,
+      client_version: DETERMINISTIC_LOCAL_RUNNER_DESCRIPTOR.integration.client_version_verified ?? null,
+    },
+    model: {
+      provider: DETERMINISTIC_LOCAL_RUNNER_DESCRIPTOR.provider,
+      requested: DETERMINISTIC_LOCAL_RUNNER_DESCRIPTOR.key,
+      resolved: `${DETERMINISTIC_LOCAL_RUNNER_DESCRIPTOR.key}@0.1.0`,
+      pinned: true,
+    },
+    harness: {
+      name: '@aeos/execution-independent-qa',
+      version: '0.1.0',
+      prompt_template_digest: null,
+      tools: ['file_read', 'shell'],
+      memory_mode: 'none',
+      experience_refs: [],
+      skip_experience: true,
+      standards_lock_digest: input.standardsLockDigest,
+    },
+    repository: {
+      ref: redactSecrets(input.scope.repositoryRef),
+      revision: headRevision,
+      dirty: false,
+    },
+    environment: {
+      os: process.platform,
+      arch: process.arch,
+      runtimes: [{ name: 'node', version: process.versions.node }],
+      container_image_digest: null,
+    },
+    budgets: {
+      token_limit: null,
+      cost_limit: '5',
+      currency: 'USD',
+      max_wall_clock_minutes: 30,
+      max_retries: 0,
+    },
+    usage: [
+      {
+        kind: 'wall_clock_seconds',
+        amount: formatNormalizedDecimal(qaDurationSeconds, 3),
+        unit: 's',
+        measurement: 'actual',
+        source: 'runner_measurement',
+        phase: 'validation',
+      },
+      ...(allQaCommandRuns.length > 0
+        ? [
+            {
+              kind: 'tool_calls' as const,
+              amount: String(allQaCommandRuns.length),
+              unit: 'calls',
+              measurement: 'actual' as const,
+              source: 'runner_measurement' as const,
+              phase: 'tool_calls' as const,
+            },
+          ]
+        : []),
+      {
+        kind: 'input_tokens',
+        amount: null,
+        unit: 'tokens',
+        measurement: 'unknown',
+        source: 'runner_measurement',
+        phase: 'validation',
+      },
+    ],
+    research: {
+      data_origin: input.dataOrigin,
+      experiment_id: qaResearch.experimentId,
+      condition: qaResearch.condition,
+      track: qaResearch.track,
+      seed: qaResearch.seed,
+    },
+  };
+
+  const qaMetadata = redactSecrets(rawQaMetadata);
+  assertExecutionMetadata(qaMetadata);
+  const qaMetadataProblems = checkExecutionMetadata(qaMetadata);
+  if (qaMetadataProblems.length > 0) {
+    throw new PipelineStageError(
+      'qa',
+      `QA execution metadata failed invariants: ${qaMetadataProblems.map((p) => `${p.code}: ${p.message}`).join('; ')}`,
+    );
+  }
+  const qaMetadataDigest = digestOf(qaMetadata);
+
+  const findings: VerificationReport['findings'] = [];
+  const reportCriteria: VerificationReport['criteria'] = requirementsAnalysis.acceptance_criteria.map((ac) => {
+    const runs = qaCommandResults.get(ac.id) ?? [];
+    if (runs.length === 0) {
+      findings.push({
+        ac_id: ac.id,
+        severity: 'blocker',
+        description: `Acceptance criterion ${ac.id} had no executed QA verification command.`,
+        suggested_fix: `Add an automated verification command covering ${ac.id}.`,
+      });
+      return {
+        ac_id: ac.id,
+        status: 'not_verified',
+        evidence: [],
+      };
+    }
+
+    const allPassed = runs.every((run) => run.passed);
+    if (!allPassed) {
+      const failingRun = runs.find((run) => !run.passed);
+      findings.push({
+        ac_id: ac.id,
+        severity: 'blocker',
+        description: `QA verification command failed for ${ac.id} with exit code ${String(failingRun?.exitCode ?? 1)}.`,
+        suggested_fix: `Fix the failure reported by "${failingRun?.command ?? 'verification command'}" and re-run QA.`,
+      });
+    }
+
+    return {
+      ac_id: ac.id,
+      status: allPassed ? 'pass' : 'fail',
+      evidence: runs.map((run) => ({
+        kind: 'command' as const,
+        description: `Independent QA executed "${run.command}" (exit ${run.exitCode}).`,
+        command: run.command,
+        exit_code: run.exitCode,
+        output_sha256: stripSha256Prefix(run.outputDigest),
+      })),
+    };
+  });
+
+  const firstAcId = requirementsAnalysis.acceptance_criteria[0]?.id ?? 'AC-1';
+  for (const comparison of regressionReport.comparisons) {
+    if (comparison.regressionDetected) {
+      findings.push({
+        ac_id: firstAcId,
+        severity: 'blocker',
+        description: `Before/after regression detected for "${comparison.command}": passed on base (${baseRevision.slice(0, 7)}) and failed on head (${headRevision.slice(0, 7)}).`,
+        suggested_fix: 'Investigate the regression introduced between base and head revisions before acceptance.',
+      });
+    }
+  }
+
+  const allCriteriaPassed = reportCriteria.every((c) => c.status === 'pass');
+  const verdict: VerificationReport['verdict'] =
+    allCriteriaPassed && regressionReport.regressionsDetected === 0 ? 'accepted' : 'rejected';
+
+  const rawVerificationReport: VerificationReport = {
+    schema: 'aeos.verification-report/v1',
+    work_order_ref: input.scope.workOrderId,
+    author: input.engineer.identity.handle,
+    reviewer: input.qa.identity.handle,
+    verdict,
+    criteria: reportCriteria,
+    findings,
+  };
+  const verificationReport = redactSecrets(rawVerificationReport);
+  assertVerificationReport(verificationReport);
+
+  // ---------------------------------------------------------------- Stage 6: Episode Builder
+  const evidence: EpisodeEvidenceItem[] = [];
+  const timeline: EpisodeTimelineStep[] = [];
+  const relations: EpisodeRelation[] = [];
+  const regressions: EpisodeRegression[] = [];
+  const predictionAssessments: EpisodePredictionAssessment[] = [];
+
+  let nextEvidenceNumber = 1;
+  let nextStepNumber = 1;
+  let nextRelationNumber = 1;
+  let nextRegressionNumber = 1;
+  let nextAssessmentNumber = 1;
+
+  const allocEvidenceId = () => `EV-${nextEvidenceNumber++}`;
+  const allocStepId = () => `S-${nextStepNumber++}`;
+  const allocRelationId = () => `R-${nextRelationNumber++}`;
+  const allocRegressionId = () => `RG-${nextRegressionNumber++}`;
+  const allocAssessmentId = () => `PA-${nextAssessmentNumber++}`;
+
+  // Evidence: Engineer git diff
+  const diffEvidenceId = allocEvidenceId();
+  const patchRef = `artifact://${input.scope.workOrderId}/${engineerExecutionId}.patch`;
+  evidence.push({
+    id: diffEvidenceId,
+    kind: 'diff',
+    ref: patchRef,
+    digest: engineerRun.worktreeOutcome.patchDigest,
+    command: null,
+    exit_code: null,
+    summary:
+      engineerRun.worktreeOutcome.changedFiles.length > 0
+        ? `Git diff for ${engineerRun.worktreeOutcome.changedFiles.join(', ')}`
+        : 'Empty git diff captured from engineer worktree.',
+    captured_at: engineerActionStartedAt,
+    produced_by: {
+      type: 'tool',
+      execution_id: engineerExecutionId,
+      tool: 'git diff',
+    },
+  });
+
+  // Evidence: Engineer's own test runs (if any)
+  const engineerTestEvidenceIds: string[] = [];
+  for (const cmd of engineerRun.commandResults) {
+    const evId = allocEvidenceId();
+    engineerTestEvidenceIds.push(evId);
+    evidence.push({
+      id: evId,
+      kind: 'test_run',
+      ref: `artifact://${input.scope.workOrderId}/engineer-${evId.toLowerCase()}.log`,
+      digest: cmd.outputDigest,
+      command: cmd.command,
+      exit_code: cmd.exitCode,
+      summary: `Engineer ran "${cmd.command}" (exit ${cmd.exitCode}).`,
+      captured_at: maxTimestamp([engineerActionStartedAt, cmd.capturedAt]),
+      produced_by: {
+        type: 'tool',
+        execution_id: engineerExecutionId,
+        tool: cmd.binary,
+      },
+    });
+  }
+
+  // Timeline S-1: Engineer action step
+  const engineerActionStepId = allocStepId();
+  timeline.push({
+    id: engineerActionStepId,
+    kind: 'action',
+    at: engineerActionStartedAt,
+    actor: input.engineer.identity.handle,
+    execution_id: engineerExecutionId,
+    summary: engineerRun.result.verified_summary,
+    targets: engineerRun.worktreeOutcome.changedFiles,
+    patch_ref: engineerRun.worktreeOutcome.patchDigest ? patchRef : null,
+    evidence_refs: [diffEvidenceId, ...engineerTestEvidenceIds],
+  });
+
+  let latestStepAt = engineerActionStartedAt;
+
+  // Stage 4 regression detector evidence + observation step + observed_after relation (NEVER auto-asserting supported_cause_of!)
+  for (const comparison of regressionReport.comparisons) {
+    if (!comparison.regressionDetected) continue;
+
+    const regressionCapturedAt = maxTimestamp([latestStepAt, comparison.capturedAt]);
+    const beforeAfterEvidenceId = allocEvidenceId();
+    evidence.push({
+      id: beforeAfterEvidenceId,
+      kind: 'before_after_test',
+      ref: `artifact://${input.scope.workOrderId}/before-after-${beforeAfterEvidenceId.toLowerCase()}.json`,
+      digest: comparison.evidenceDigest,
+      command: null,
+      exit_code: null,
+      summary: `Paired before/after test "${comparison.command}" passed on base (${baseRevision.slice(0, 7)}) and failed on head (${headRevision.slice(0, 7)}).`,
+      captured_at: regressionCapturedAt,
+      produced_by: {
+        type: 'tool',
+        execution_id: engineerExecutionId,
+        tool: 'aeos-regression-detector',
+      },
+      paired_runs: comparison.pairedRuns,
+    });
+
+    const obsStepId = allocStepId();
+    timeline.push({
+      id: obsStepId,
+      kind: 'observation',
+      at: regressionCapturedAt,
+      actor: input.engineer.identity.handle,
+      execution_id: engineerExecutionId,
+      summary: `Regression detected after change: "${comparison.command}" passed on ${baseRevision.slice(0, 7)} and failed on ${headRevision.slice(0, 7)}.`,
+      targets: engineerRun.worktreeOutcome.changedFiles,
+      patch_ref: null,
+      evidence_refs: [beforeAfterEvidenceId],
+    });
+    latestStepAt = regressionCapturedAt;
+
+    const observedAfterRelationId = allocRelationId();
+    relations.push({
+      id: observedAfterRelationId,
+      type: 'observed_after',
+      from: { kind: 'step', ref: obsStepId },
+      to: { kind: 'step', ref: engineerActionStepId },
+      evidence_level: 'observation',
+      evidence_refs: [beforeAfterEvidenceId],
+      rationale:
+        'Test failure was observed after the engineer change in paired before/after runs; causal attribution is not auto-asserted.',
+      asserted_by: {
+        type: 'tool',
+        id: 'aeos-regression-detector',
+      },
+    });
+
+    const regressionId = allocRegressionId();
+    regressions.push({
+      id: regressionId,
+      description: `Previously passing test "${comparison.command}" failed on head revision ${headRevision.slice(0, 7)}.`,
+      detected_by: obsStepId,
+      status: 'open',
+      related_relations: [observedAfterRelationId],
+    });
+
+    predictionAssessments.push({
+      id: allocAssessmentId(),
+      ref: regressionId,
+      result: 'unpredicted',
+      regression_refs: [],
+      evidence_refs: [beforeAfterEvidenceId],
+    });
+  }
+
+  // Evidence: Independent QA runs (owned by qaExecutionId!)
+  const qaEvIdsByAc = new Map<string, string[]>();
+  const allQaEvidenceIds: string[] = [];
+  for (const qaRun of allQaCommandRuns) {
+    const evId = allocEvidenceId();
+    const capturedAt = maxTimestamp([latestStepAt, qaRun.result.capturedAt]);
+    evidence.push({
+      id: evId,
+      kind: 'test_run',
+      ref: `artifact://${input.scope.workOrderId}/qa-${evId.toLowerCase()}.log`,
+      digest: qaRun.result.outputDigest,
+      command: qaRun.result.command,
+      exit_code: qaRun.result.exitCode,
+      summary: `Independent QA ran "${qaRun.result.command}" (exit ${qaRun.result.exitCode}).`,
+      captured_at: capturedAt,
+      produced_by: {
+        type: 'tool',
+        execution_id: qaExecutionId,
+        tool: qaRun.result.binary,
+      },
+    });
+    allQaEvidenceIds.push(evId);
+    for (const acId of qaRun.acIds) {
+      const list = qaEvIdsByAc.get(acId) ?? [];
+      list.push(evId);
+      qaEvIdsByAc.set(acId, list);
+    }
+    latestStepAt = capturedAt;
+  }
+
+  // Timeline final step: Independent QA verification
+  const qaStepId = allocStepId();
+  timeline.push({
+    id: qaStepId,
+    kind: 'verification',
+    at: latestStepAt,
+    actor: input.qa.identity.handle,
+    execution_id: qaExecutionId,
+    summary:
+      verdict === 'accepted'
+        ? `Independent QA verified all acceptance criteria on revision ${headRevision.slice(0, 7)}.`
+        : `Independent QA rejected revision ${headRevision.slice(0, 7)} due to failing criteria or open regressions.`,
+    targets: [],
+    patch_ref: null,
+    evidence_refs: allQaEvidenceIds,
+  });
+
+  // Assess predicted effects from pre-action prediction (if present)
+  const predictionReceipt: ImpactPredictionReceipt | null = engineerRun.predictionReceipt;
+  if (predictionReceipt) {
+    const assessmentEvidence = allQaEvidenceIds[0] ? [allQaEvidenceIds[0]] : [diffEvidenceId];
+    for (const effect of predictionReceipt.prediction.predicted_effects) {
+      predictionAssessments.push({
+        id: allocAssessmentId(),
+        ref: `${predictionReceipt.predictionId}#${effect.id}`,
+        result: verdict === 'accepted' ? 'materialized' : 'not_materialized',
+        regression_refs: [],
+        evidence_refs: assessmentEvidence,
+      });
+    }
+  }
+
+  // Agents list (deduplicated by handle; engineer = author, qa = reviewer)
+  const agentsMap = new Map<string, ExperienceEpisode['agents'][number]>();
+  agentsMap.set(input.engineer.identity.handle, {
+    handle: input.engineer.identity.handle,
+    agent_id: input.engineer.identity.agentId,
+    role_key: input.engineer.identity.roleKey,
+    participation: 'author',
+  });
+  agentsMap.set(input.qa.identity.handle, {
+    handle: input.qa.identity.handle,
+    agent_id: input.qa.identity.agentId,
+    role_key: input.qa.identity.roleKey,
+    participation: 'reviewer',
+  });
+  for (const advisor of [input.businessAnalyst.identity, input.solutionArchitect.identity]) {
+    if (!agentsMap.has(advisor.handle)) {
+      agentsMap.set(advisor.handle, {
+        handle: advisor.handle,
+        agent_id: advisor.agentId,
+        role_key: advisor.roleKey,
+        participation: 'advisor',
+      });
+    }
+  }
+
+  const environmentEntries: Array<{ name: string; version: string | null }> = detectedFacts.technologies.map(
+    (tech) => ({ name: tech.name, version: tech.version }),
+  );
+  if (!environmentEntries.some((entry) => entry.name === 'node')) {
+    environmentEntries.push({ name: 'node', version: process.versions.node });
+  }
+
+  const recordedAt = maxTimestamp([
+    toUtcSecondTimestamp(clock()),
+    latestStepAt,
+    ...evidence.map((item) => item.captured_at),
+  ]);
+  const assemblySeconds = Math.max(0, (Date.now() - pipelineStartMs) / 1000);
+
+  const unsignedEpisode: Omit<ExperienceEpisode, 'seal'> = {
+    schema: 'aeos.experience-episode/v1',
+    id: randomUUID(),
+    recorded_at: recordedAt,
+    data_origin: input.dataOrigin,
+    governing_risk: input.governingRisk,
+    scope: {
+      enterprise_id: input.scope.enterpriseId,
+      company_id: input.scope.companyId,
+      company_key: input.scope.companyKey,
+      project_key: input.scope.projectKey,
+      work_order_id: isUuid(input.scope.workOrderId) ? input.scope.workOrderId : null,
+      repository: {
+        ref: redactSecrets(input.scope.repositoryRef),
+        base_revision: baseRevision,
+        final_revision: headRevision,
+      },
+    },
+    agents: [...agentsMap.values()],
+    executions: [
+      {
+        execution_id: engineerExecutionId,
+        agent_handle: input.engineer.identity.handle,
+        backend_key: engineerRun.metadata.backend.key,
+        model_resolved: engineerRun.metadata.model.resolved,
+        harness_version: engineerRun.metadata.harness.version,
+        metadata_digest: engineerRun.metadataDigest,
+      },
+      {
+        execution_id: qaExecutionId,
+        agent_handle: input.qa.identity.handle,
+        backend_key: qaMetadata.backend.key,
+        model_resolved: qaMetadata.model.resolved,
+        harness_version: qaMetadata.harness.version,
+        metadata_digest: qaMetadataDigest,
+      },
+    ],
+    problem: {
+      statement: requirementsAnalysis.request_summary,
+      requirement_refs: [
+        ...requirementsAnalysis.requirements.map((r) => r.id),
+        ...requirementsAnalysis.acceptance_criteria.map((a) => a.id),
+      ],
+      constraints: [...requirementsAnalysis.constraints],
+      environment: environmentEntries,
+    },
+    predictions: predictionReceipt
+      ? [
+          {
+            prediction_id: predictionReceipt.predictionId,
+            digest: predictionReceipt.digest,
+            recorded_at: predictionReceipt.recordedAt,
+            received_at: predictionReceipt.receivedAt,
+          },
+        ]
+      : [],
+    prediction_assessments: predictionAssessments,
+    timeline,
+    evidence,
+    relations,
+    regressions,
+    outcome: {
+      status: verdict === 'accepted' ? 'accepted' : 'rejected',
+      verification: reportCriteria.map((criterion) => ({
+        criterion_ref: criterion.ac_id,
+        result: criterion.status,
+        evidence_refs: qaEvIdsByAc.get(criterion.ac_id) ?? [],
+      })),
+      verified_by: input.qa.identity.handle,
+    },
+    candidate_lessons: [],
+    known_limitations:
+      regressionReport.regressionsDetected > 0
+        ? [
+            'Detected regressions are recorded as observed_after observations; causal isolation via patch reversal has not yet been performed.',
+          ]
+        : [],
+    usage: [
+      {
+        execution_id: null,
+        kind: 'wall_clock_seconds',
+        amount: formatNormalizedDecimal(assemblySeconds, 3),
+        unit: 's',
+        measurement: 'actual',
+        source: 'runner_measurement',
+        phase: 'storage',
+      },
+    ],
+    access: input.access ?? {
+      classification: 'internal',
+      visibility: 'company',
+      shareable_across_companies: false,
+    },
+    retention: {
+      policy: 'experience-default-3y',
+      retain_until: addYearsUtcDate(recordedAt, 3),
+      legal_hold: false,
+    },
+    redaction: {
+      applied: true,
+      redactor: REDACTOR_VERSION,
+      redacted_kinds: [],
+    },
+    provenance: {
+      version: 1,
+      recorded_by: {
+        type: 'system',
+        id: '@aeos/execution-vertical-slice',
+      },
+      source: 'software-company-vertical-slice',
+      supersedes: null,
+    },
+  };
+
+  const redactionReport = redactSecretsWithReport(unsignedEpisode);
+  const redactedUnsigned: Omit<ExperienceEpisode, 'seal'> = {
+    ...redactionReport.value,
+    redaction: {
+      applied: true,
+      redactor: REDACTOR_VERSION,
+      redacted_kinds: redactionReport.redactedKinds,
+    },
+  };
+
+  const sealedEpisode: ExperienceEpisode = {
+    ...redactedUnsigned,
+    seal: {
+      algorithm: 'sha256-canonical-json',
+      digest: digestOf(redactedUnsigned),
+    },
+  };
+
+  // Validate against BOTH JSON Schema Draft 2020-12 AND @aeos/contracts checkEpisode!
+  assertExperienceEpisode(sealedEpisode);
+
+  const episodeContext: EpisodeContext = {
+    predictions: predictionReceipt ? [predictionReceipt.prediction] : [],
+    metadata: [engineerRun.metadata, qaMetadata],
+  };
+
+  const episodeProblems = checkEpisode(sealedEpisode, episodeContext);
+  if (episodeProblems.length > 0) {
+    throw new PipelineStageError(
+      'episode_builder',
+      `Sealed episode failed checkEpisode invariants: ${episodeProblems.map((p) => `${p.code}: ${p.message}`).join('; ')}`,
+    );
+  }
+
+  return {
+    requirementsAnalysis,
+    requirementsDigest,
+    architecturalPlan,
+    planDigest,
+    engineerRun,
+    regressionReport,
+    verificationReport,
+    qaExecutionId,
+    qaMetadata,
+    qaMetadataDigest,
+    episode: sealedEpisode,
+    episodeContext,
+  };
+}
