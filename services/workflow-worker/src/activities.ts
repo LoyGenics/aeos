@@ -13,11 +13,13 @@ import {
   ClaudeSolutionArchitect,
   DETERMINISTIC_LOCAL_RUNNER_DESCRIPTOR,
   PipelineStageError,
+  predictImpactWithClaude,
   runSoftwareCompanyVerticalSlice,
   type ClaudeStructuredCallOptions,
   type ExecutionBackend,
 } from '@aeos/execution';
 import type { ClaudeRunnerConfig } from './config.ts';
+import { CoreApiReceiptStore } from './receiptStore.ts';
 import { CoreApiError, type AgentDetail, type CoreApiClient, type WorkOrderDetail } from './coreApi.ts';
 import type {
   AgentIdentityRef,
@@ -170,10 +172,10 @@ export function createActivities(deps: ActivityDeps) {
       }
 
       const governingRisk = workOrder.risk_classification;
-      if (governingRisk !== 'low') {
+      if (governingRisk === 'critical') {
         throw permanent(
-          `Work order ${workOrder.key} is ${governingRisk} risk: the Claude Code adapter cannot yet prepare the sealed impact prediction required above low risk.`,
-          'PredictionUnsupported',
+          `Work order ${workOrder.key} is critical risk: this worker runs low, medium and high risk work only; critical work needs a human-led change.`,
+          'RiskNotSupported',
         );
       }
       if (!registry.digest) {
@@ -302,6 +304,7 @@ export function createActivities(deps: ActivityDeps) {
       const brief = prepared.workOrder;
       const ba = new ClaudeBusinessAnalyst(prepared.agents.businessAnalyst, brief, callOptions);
       const architect = new ClaudeSolutionArchitect(prepared.agents.architect, input.verificationCommands, callOptions);
+      const { cwd: _planningCwd, signal: _planningSignal, ...predictionCallOptions } = callOptions; // eslint-disable-line @typescript-eslint/no-unused-vars
       const engineerAdapter = new ClaudeCodeSessionAdapter({
         descriptor,
         binary: deps.claude.binary,
@@ -310,6 +313,12 @@ export function createActivities(deps: ActivityDeps) {
         maxTurns: input.claude?.maxTurns ?? DEFAULT_MAX_TURNS,
         ...(model ? { model } : {}),
         ...(deps.spawnFn ? { spawnFn: deps.spawnFn } : {}),
+        // Read-only prediction inside the engineer's worktree, before any change.
+        predictor: async (predictionInput) => {
+          phase = 'impact_prediction';
+          const { prediction, call } = await predictImpactWithClaude(predictionInput, predictionCallOptions);
+          return { prediction, usage: call.usage };
+        },
       });
       const record = (stage: PlanningCallRecord['stage'], handle: string) => (c: (typeof ba.calls)[number] | (typeof architect.calls)[number]): PlanningCallRecord => ({
         stage,
@@ -347,6 +356,7 @@ export function createActivities(deps: ActivityDeps) {
           businessAnalyst: ba,
           solutionArchitect: architect,
           engineer: { identity: prepared.agents.engineer, adapter: engineerAdapter },
+          receiptStore: new CoreApiReceiptStore(coreApi, prepared.engineerRunId),
           qa: { identity: prepared.agents.qa },
           ...(deps.worktreeParentDir ? { worktreeOptions: { worktreeParentDir: deps.worktreeParentDir } } : {}),
           signal: context.cancellationSignal,

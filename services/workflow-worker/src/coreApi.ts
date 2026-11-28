@@ -69,6 +69,15 @@ export interface AgentRunSummary {
   context_packet_digest: string | null;
 }
 
+export interface ImpactPredictionRecord {
+  prediction_id: string;
+  digest: string;
+  risk_level: string;
+  recorded_at: string;
+  received_at: string;
+  payload: unknown;
+}
+
 export interface ExecutionBackendSummary {
   key: string;
   availability_status: string;
@@ -163,6 +172,15 @@ export class CoreApiClient {
       if (error instanceof CoreApiError && error.status === 404) return null;
       throw error;
     }
+  }
+
+  recordImpactPrediction(runId: string, prediction: unknown): Promise<ImpactPredictionRecord> {
+    return this.request('POST', `/api/v1/agent_runs/${encodeURIComponent(runId)}/impact_predictions`, { prediction });
+  }
+
+  async listImpactPredictions(runId: string): Promise<ImpactPredictionRecord[]> {
+    const run = await this.request<{ impact_predictions?: ImpactPredictionRecord[] }>('GET', `/api/v1/agent_runs/${encodeURIComponent(runId)}`);
+    return run.impact_predictions ?? [];
   }
 
   createAgentRun(body: CreateAgentRunBody): Promise<AgentRunSummary> {

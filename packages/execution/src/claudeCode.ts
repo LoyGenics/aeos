@@ -3,7 +3,15 @@ import { isAbsolute, relative } from 'node:path';
 import type { AgentSessionAdapter, AgentSessionContext, AgentSessionEvent, AgentSessionOutcome } from './adapters.ts';
 import { redactSecrets } from './redactor.ts';
 import { assertExecutionBackend } from './schemas.ts';
-import { formatNormalizedDecimal, toUtcSecondTimestamp, type ExecutionBackend, type RunFailure, type UsageItem } from './types.ts';
+import {
+  formatNormalizedDecimal,
+  toUtcSecondTimestamp,
+  type AgentRunRequest,
+  type ExecutionBackend,
+  type ImpactPrediction,
+  type RunFailure,
+  type UsageItem,
+} from './types.ts';
 
 /**
  * Claude Code CLI session adapter (`agent_session`, Bring Your Own Runner).
@@ -61,6 +69,18 @@ export interface ClaudeCodeAdapterOptions {
   /** Test seam: replaces `child_process.spawn`. */
   spawnFn?: (command: string, args: ReadonlyArray<string>, options: SpawnOptions) => ChildProcess;
   clock?: () => Date;
+  /**
+   * Prepares the sealed pre-action impact prediction (e.g. predictImpactWithClaude).
+   * Without it, runs that require a prediction are blocked before any mutation.
+   */
+  predictor?: (input: PredictionInput) => Promise<{ prediction: ImpactPrediction; usage: UsageItem[] }>;
+}
+
+export interface PredictionInput {
+  request: AgentRunRequest;
+  workspaceDir: string;
+  baseRevision: string;
+  signal: AbortSignal;
 }
 
 interface StreamUsage {
@@ -244,6 +264,9 @@ export class ClaudeCodeSessionAdapter implements AgentSessionAdapter {
   readonly contract = 'agent_session' as const;
   readonly descriptor: ExecutionBackend;
   private readonly options: ClaudeCodeAdapterOptions;
+  private predictionUsage: UsageItem[] = [];
+  /** Last prediction failure (redacted), kept for diagnostics; the runner blocks the run. */
+  lastPredictionError: string | null = null;
 
   constructor(options: ClaudeCodeAdapterOptions) {
     assertExecutionBackend(options.descriptor);
@@ -257,6 +280,12 @@ export class ClaudeCodeSessionAdapter implements AgentSessionAdapter {
     this.options = options;
   }
 
+  private takePredictionUsage(): UsageItem[] {
+    const usage = this.predictionUsage;
+    this.predictionUsage = [];
+    return usage;
+  }
+
   private now(): string {
     return toUtcSecondTimestamp((this.options.clock ?? (() => new Date()))());
   }
@@ -268,6 +297,21 @@ export class ClaudeCodeSessionAdapter implements AgentSessionAdapter {
       if (value) env[key] = value;
     }
     return { ...env, ...(this.options.env ?? {}) };
+  }
+
+  async preparePrediction(input: PredictionInput): Promise<ImpactPrediction | null> {
+    this.predictionUsage = [];
+    this.lastPredictionError = null;
+    if (!this.options.predictor) return null;
+    try {
+      const { prediction, usage } = await this.options.predictor(input);
+      this.predictionUsage = usage;
+      return prediction;
+    } catch (error) {
+      // A missing or invalid prediction blocks the run before mutation (LocalRunner gate).
+      this.lastPredictionError = redactSecrets(error instanceof Error ? error.message : String(error)).slice(0, 500);
+      return null;
+    }
   }
 
   async execute(context: AgentSessionContext): Promise<AgentSessionOutcome> {
@@ -393,7 +437,7 @@ export class ClaudeCodeSessionAdapter implements AgentSessionAdapter {
         pinned: PINNED_MODEL_PATTERN.test(requestedModel),
       },
       toolCalls,
-      usage: usageFromResult(finalResult),
+      usage: [...usageFromResult(finalResult), ...this.takePredictionUsage()],
       ...(this.options.verificationCommands ? { verificationCommands: this.options.verificationCommands } : {}),
       commitMessage: `AEOS ${context.request.scope.agent_handle}: ${context.request.objective}`.slice(0, 200),
     };

@@ -3,12 +3,14 @@ import { randomUUID } from 'node:crypto';
 import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
+import { checkPrediction } from '@aeos/contracts';
 import {
   DETERMINISTIC_LOCAL_RUNNER_DESCRIPTOR,
   probeInstalledCliBackends,
   validateAgentRunResult,
   validateExecutionMetadata,
   validateExperienceEpisode,
+  validateImpactPrediction,
   type ExecutionBackend,
 } from '@aeos/execution';
 import type { FetchFn } from '../src/coreApi.ts';
@@ -50,7 +52,18 @@ const prompt = argv[argv.indexOf('-p') + 1] || '';
 const usage = { input_tokens: 100, cache_creation_input_tokens: 10, cache_read_input_tokens: 50, output_tokens: 20 };
 if (argv.includes('--json-schema')) {
   let structured;
-  if (prompt.includes('Business Analyst')) {
+  if (prompt.includes('predict the impact')) {
+    structured = {
+      change_summary: 'Replace subtraction with addition in add().',
+      targets: [{ kind: 'file', ref: 'src/math.mjs' }],
+      predicted_effects: [{ id: 'PE-1', target: { kind: 'file', ref: 'src/math.mjs' }, effect: 'add returns the arithmetic sum.',
+        category: 'functional', likelihood: 'high', confidence: 'high', evidence_refs: [{ kind: 'code_reference', ref: 'src/math.mjs#L1' }] }],
+      invariants_at_risk: [{ id: 'INV-1', statement: 'add stays a named export.', source: 'api_contract' }],
+      existing_tests: [{ ref: 'test/math.test.mjs', covers: ['PE-1', 'INV-1'] }],
+      missing_tests: [],
+      uncertainty: 'No callers outside the repository were inspected.',
+    };
+  } else if (prompt.includes('Business Analyst')) {
     structured = {
       schema: 'aeos.requirements-analysis/v1',
       request_summary: 'Make add() return the arithmetic sum of its arguments.',
@@ -107,10 +120,11 @@ interface StoredRun {
   context_packet: unknown;
   completions: unknown[];
   cancel_reason?: string;
+  impact_predictions: Array<{ prediction_id: string; digest: string; risk_level: string; recorded_at: string; received_at: string; payload: unknown }>;
 }
 
 /** In-memory stand-in for the core-api endpoints the worker calls, validating payloads like the real API. */
-export function fakeCoreApi(options: { risk?: 'low' | 'medium'; claudeAvailability?: 'unverified' | 'available'; state?: string } = {}) {
+export function fakeCoreApi(options: { risk?: 'low' | 'medium' | 'high' | 'critical'; claudeAvailability?: 'unverified' | 'available'; state?: string } = {}) {
   const enterpriseId = randomUUID();
   // Mirrors core-api serializers: company_ref has no id; GET /companies/:key does.
   const company = { id: randomUUID(), key: 'software', name: 'Software' };
@@ -172,17 +186,29 @@ export function fakeCoreApi(options: { risk?: 'low' | 'medium'; claudeAvailabili
       if (runs.has(body.id)) return problem(422, 'agent-run-error');
       const run: StoredRun = {
         id: body.id, work_order_key: body.work_order_key, backend_key: body.backend_key, agent_handle: body.agent_handle,
-        status: 'running', standards_lock_digest: body.standards_lock_digest ?? registryDigest, context_packet: body.context_packet ?? {}, completions: [],
+        status: 'running', standards_lock_digest: body.standards_lock_digest ?? registryDigest, context_packet: body.context_packet ?? {}, completions: [], impact_predictions: [],
       };
       runs.set(run.id, run);
       return json(201, { data: run });
     }
-    const runMatch = pathname.match(/^\/api\/v1\/agent_runs\/([^/]+)(?:\/(complete|cancel))?$/);
+    const runMatch = pathname.match(/^\/api\/v1\/agent_runs\/([^/]+)(?:\/(complete|cancel|impact_predictions))?$/);
     if (runMatch) {
       const run = runs.get(runMatch[1] as string);
       if (!run) return problem(404, 'not-found');
       if (method === 'GET' && !runMatch[2]) return json(200, { data: run });
       if (['completed', 'failed', 'cancelled', 'blocked', 'timed_out'].includes(run.status)) return problem(422, 'agent-run-error');
+      if (runMatch[2] === 'impact_predictions') {
+        const prediction = body.prediction;
+        const errors = [...validateImpactPrediction(prediction), ...checkPrediction(prediction).map((p) => p.code)];
+        if (errors.length > 0 || prediction.scope.execution_id !== run.id) {
+          problems.push(`prediction ${run.id}: ${errors.join('; ') || 'execution_id mismatch'}`);
+          return problem(422, 'agent-run-error');
+        }
+        const receivedAt = new Date(Math.max(Date.now(), Date.parse(prediction.recorded_at))).toISOString().replace(/\.\d+Z$/, 'Z');
+        const record = { prediction_id: prediction.id, digest: prediction.seal.digest, risk_level: prediction.risk_level, recorded_at: prediction.recorded_at, received_at: receivedAt, payload: prediction };
+        run.impact_predictions.push(record);
+        return json(201, { data: record });
+      }
       if (runMatch[2] === 'complete') {
         const metaErrors = validateExecutionMetadata(body.execution_metadata);
         if (metaErrors.length > 0 || body.execution_metadata.execution_id !== run.id) {

@@ -3,14 +3,17 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
-import { checkExecutionMetadata } from '@aeos/contracts';
+import { checkExecutionMetadata, checkPrediction } from '@aeos/contracts';
 import {
   buildClaudeCodeArgs,
   buildStructuredCallMetadata,
   claudeToolRules,
   ClaudeCodeSessionAdapter,
   ClaudeStructuredCallError,
+  InMemoryPredictionReceiptStore,
+  PREDICTION_REQUIRED_ERROR_CODE,
   planFromArchitectOutput,
+  predictImpactWithClaude,
   runClaudeStructured,
   toModelSchema,
   LocalRunner,
@@ -18,6 +21,7 @@ import {
   usageFromResult,
   validateAgentRunResult,
   validateExecutionMetadata,
+  validateImpactPrediction,
   type AgentSessionEvent,
   type ExecutionBackend,
 } from '../src/index.ts';
@@ -270,5 +274,90 @@ describe('planning call metadata', () => {
     expect(metadata.model).toEqual({ provider: 'anthropic', requested: 'sonnet', resolved: 'claude-sonnet-5-5', pinned: false });
     expect(metadata.usage.map((u) => u.kind)).toEqual(['wall_clock_seconds', 'input_tokens', 'cached_input_tokens', 'output_tokens', 'cost']);
     expect(metadata.harness.tools).toEqual(['file_read']);
+  });
+});
+
+/** Fake CLI answering the prediction call (json-schema) and the session (stream-json). */
+const FAKE_PREDICTING_CLI = String.raw`
+const { writeFileSync } = require('node:fs');
+const { join } = require('node:path');
+const argv = process.argv.slice(2);
+const mode = process.env.FAKE_PREDICTION || 'valid';
+const usage = { input_tokens: 50, cache_creation_input_tokens: 0, cache_read_input_tokens: 0, output_tokens: 10 };
+if (argv.includes('--json-schema')) {
+  const effects = [{ id: 'PE-1', target: { kind: 'file', ref: 'src/billing.mjs' }, effect: 'Discounts round half up to whole cents.',
+    category: 'functional', likelihood: 'high', confidence: 'high', evidence_refs: [{ kind: 'code_reference', ref: 'src/billing.mjs#L2' }] }];
+  const analysis = { change_summary: 'Round the discount instead of truncating it in applyDiscountCents.',
+    targets: [{ kind: 'file', ref: 'src/billing.mjs' }], predicted_effects: effects, invariants_at_risk: [],
+    existing_tests: [{ ref: 'none', covers: mode === 'dangling' ? ['PE-9'] : ['PE-1'] }], missing_tests: [], uncertainty: 'Callers outside this repository were not inspected.' };
+  process.stdout.write(JSON.stringify({ type: 'result', subtype: 'success', is_error: false, structured_output: analysis, modelUsage: { 'claude-test': {} }, usage, total_cost_usd: 0.001 }));
+  process.exit(0);
+}
+const out = (e) => process.stdout.write(JSON.stringify(e) + '\n');
+out({ type: 'system', subtype: 'init', session_id: 's', model: 'claude-test' });
+writeFileSync(join(process.cwd(), 'src/billing.mjs'), 'export function applyDiscountCents(s, p) {\n  return s - Math.round((s * p) / 100);\n}\n');
+out({ type: 'result', subtype: 'success', is_error: false, num_turns: 1, result: 'done', total_cost_usd: 0.002, usage });
+`;
+
+describe('Claude impact prediction', () => {
+  const repos: TempGitRepo[] = [];
+  const dirs: string[] = [];
+  afterEach(() => {
+    while (repos.length > 0) repos.pop()?.cleanup();
+    while (dirs.length > 0) rmSync(dirs.pop() as string, { recursive: true, force: true });
+  });
+
+  function setup(mode: 'valid' | 'dangling') {
+    const dir = mkdtempSync(join(tmpdir(), 'aeos-fake-predict-'));
+    dirs.push(dir);
+    const script = join(dir, 'claude.cjs');
+    writeFileSync(script, FAKE_PREDICTING_CLI);
+    const spawnFn = (_c: string, args: ReadonlyArray<string>, options: Parameters<typeof spawn>[2]) =>
+      spawn(process.execPath, [script, ...args], { ...options, env: { ...(options.env as Record<string, string>), FAKE_PREDICTION: mode } });
+    const repo = createTempGitRepo({ 'src/billing.mjs': 'export function applyDiscountCents(s, p) {\n  return s - Math.floor((s * p) / 100);\n}\n' });
+    repos.push(repo);
+    const adapter = new ClaudeCodeSessionAdapter({
+      descriptor: cliDescriptor(),
+      spawnFn,
+      predictor: async (input) => {
+        const { prediction, call } = await predictImpactWithClaude(input, { spawnFn });
+        return { prediction, usage: call.usage };
+      },
+    });
+    const request = { ...createSampleRunRequest({ baseRevision: repo.baseRevision, governingRisk: 'medium' }), backend_key: 'claude-code-cli' };
+    return { repo, adapter, request };
+  }
+
+  it('seals a prediction whose scope, author, risk and depth come from the request', async () => {
+    const { repo, request } = setup('valid');
+    const { prediction } = await predictImpactWithClaude(
+      { request, workspaceDir: repo.dir, baseRevision: repo.baseRevision, signal: new AbortController().signal },
+      { spawnFn: (_c, args, options) => spawn(process.execPath, [join(dirs[0] as string, 'claude.cjs'), ...args], options) },
+    );
+    expect(prediction.scope.execution_id).toBe(request.execution_id);
+    expect(prediction.recorded_by).toEqual({ handle: request.scope.agent_handle, agent_id: request.scope.agent_id });
+    expect([prediction.risk_level, prediction.depth, prediction.repository_revision]).toEqual(['medium', 'standard', repo.baseRevision]);
+    expect(validateImpactPrediction(prediction)).toEqual([]);
+    expect(checkPrediction(prediction)).toEqual([]);
+  });
+
+  it('runs a medium-risk session only after the prediction is receipted, and bills its tokens to the run', async () => {
+    const { repo, adapter, request } = setup('valid');
+    const store = new InMemoryPredictionReceiptStore();
+    const output = await new LocalRunner().run(request, adapter, { repoDir: repo.dir, receiptStore: store });
+    expect(output.result.status).toBe('completed');
+    expect(output.predictionReceipt?.prediction.risk_level).toBe('medium');
+    expect(Date.parse(output.actionStartedAt as string)).toBeGreaterThan(Date.parse(output.predictionReceipt?.receivedAt as string));
+    expect(output.metadata.usage.filter((u) => u.kind === 'input_tokens').map((u) => u.amount)).toEqual(['50', '50']);
+    expect(store.listByExecution(request.execution_id)).toHaveLength(1);
+  });
+
+  it('blocks the run before any change when the prediction is invalid', async () => {
+    const { repo, adapter, request } = setup('dangling');
+    const output = await new LocalRunner().run(request, adapter, { repoDir: repo.dir });
+    expect(output.result.status).toBe('blocked');
+    expect(output.result.failure?.code).toBe(PREDICTION_REQUIRED_ERROR_CODE);
+    expect(output.result.workspace_outcome).toBeNull();
+    expect(adapter.lastPredictionError).toMatch(/dangling|PE-9/);
   });
 });

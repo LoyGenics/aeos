@@ -381,7 +381,9 @@ export async function runSoftwareCompanyVerticalSlice(
 
   const clock = input.clock ?? (() => new Date());
   const receiptStore = input.receiptStore ?? new InMemoryPredictionReceiptStore({ clock });
-  const runner = new LocalRunner({ receiptStore, clock });
+  // Pass the clock only when the caller supplied one: with a real clock the runner
+  // waits for the next UTC second after the prediction receipt (ADR-0012).
+  const runner = new LocalRunner({ receiptStore, ...(input.clock ? { clock: input.clock } : {}) });
   const pipelineStartMs = Date.now();
 
   // Resolve base revision cleanly via a quick read-only worktree probe or rev-parse via lease.

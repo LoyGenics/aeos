@@ -34,10 +34,25 @@ describe('workflow-worker activities', () => {
     expect(api.runs.size).toBe(0);
   });
 
-  it('refuses work orders above low risk until the adapter can seal impact predictions', async () => {
-    const { repo, api, activities, env } = setup({ risk: 'medium' });
-    await expect(env.run(activities.prepareSoftwareWorkOrder, startInput(repo.dir))).rejects.toMatchObject({ type: 'PredictionUnsupported' });
+  it('refuses critical-risk work orders', async () => {
+    const { repo, api, activities, env } = setup({ risk: 'critical' });
+    await expect(env.run(activities.prepareSoftwareWorkOrder, startInput(repo.dir))).rejects.toMatchObject({ type: 'RiskNotSupported' });
     expect(api.runs.size).toBe(0);
+  });
+
+  it('runs a high-risk work order only after core-api receipts the sealed impact prediction', async () => {
+    const { repo, api, activities, env } = setup({ risk: 'high' });
+    const input = startInput(repo.dir);
+    const prepared = await env.run(activities.prepareSoftwareWorkOrder, input);
+    const outcome = await env.run(activities.executeVerticalSlice, input, prepared);
+    expect(outcome.kind).toBe('completed');
+    const engineerRun = api.runs.get(input.engineerRunId);
+    expect(engineerRun?.impact_predictions).toHaveLength(1);
+    expect(engineerRun?.impact_predictions[0]).toMatchObject({ risk_level: 'high' });
+    expect((engineerRun?.impact_predictions[0]?.payload as { depth: string }).depth).toBe('deep');
+    await env.run(activities.recordSliceOutcome, prepared, outcome);
+    expect(api.problems).toEqual([]);
+    expect(api.workOrder.state).toBe('review');
   });
 
   it('requires an independent QA agent', async () => {

@@ -92,7 +92,9 @@ export {
   ClaudeCodeSessionAdapter,
   usageFromResult,
 } from './claudeCode.ts';
-export type { ClaudeCodeAdapterOptions } from './claudeCode.ts';
+export type { ClaudeCodeAdapterOptions, PredictionInput } from './claudeCode.ts';
+export { depthForRisk, predictImpactWithClaude, predictionPrompt } from './claudePrediction.ts';
+export type { ClaudePredictionResult } from './claudePrediction.ts';
 export {
   buildStructuredCallMetadata,
   ClaudeBusinessAnalyst,
