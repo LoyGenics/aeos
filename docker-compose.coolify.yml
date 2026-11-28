@@ -1,0 +1,72 @@
+# Production stack for Coolify (Docker Compose build pack).
+#
+# Coolify generates the SERVICE_* values on first deploy and keeps them in its
+# environment store: SERVICE_USER_*/SERVICE_PASSWORD_* are random credentials and
+# SERVICE_FQDN_WEB_80 gives the web service a domain routed to container port 80.
+# Nothing secret lives in this file.
+#
+# First boot runs `db:prepare` (schema + idempotent seed: blueprint, roles,
+# staffing, standards registry). Create the first administrator afterwards from
+# the core-api terminal:  bin/rails aeos:principals:create_admin EMAIL=you@example.com
+#
+# Not included yet: Temporal and services/workflow-worker (agent runs need a
+# runner with provider credentials; see ADR-0016).
+
+services:
+  postgres:
+    image: postgres:18
+    environment:
+      - POSTGRES_USER=${SERVICE_USER_POSTGRES}
+      - POSTGRES_PASSWORD=${SERVICE_PASSWORD_POSTGRES}
+      - POSTGRES_DB=aeos_core_production
+    volumes:
+      - postgres-data:/var/lib/postgresql
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d aeos_core_production"]
+      interval: 5s
+      timeout: 3s
+      retries: 30
+
+  core-api:
+    build:
+      context: .
+      dockerfile: services/core-api/Dockerfile
+    environment:
+      - RAILS_ENV=production
+      - SECRET_KEY_BASE=${SERVICE_PASSWORD_64_RAILS}
+      # Credentials go through libpq variables so special characters never need URL encoding.
+      - DATABASE_URL=postgres://postgres:5432/aeos_core_production
+      - PGUSER=${SERVICE_USER_POSTGRES}
+      - PGPASSWORD=${SERVICE_PASSWORD_POSTGRES}
+      # Each open Living World tab holds a thread for up to 300 s (ADR-0015).
+      - RAILS_MAX_THREADS=${RAILS_MAX_THREADS:-16}
+      - RAILS_LOG_LEVEL=${RAILS_LOG_LEVEL:-info}
+      # Comma-separated host names to enforce Rails host authorization (recommended).
+      - AEOS_ALLOWED_HOSTS=${AEOS_ALLOWED_HOSTS:-}
+    depends_on:
+      postgres:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "-o", "/dev/null", "http://127.0.0.1:3000/up"]
+      interval: 10s
+      timeout: 5s
+      retries: 30
+      start_period: 60s
+
+  web:
+    build:
+      context: .
+      dockerfile: apps/manager-web/Dockerfile
+    environment:
+      - SERVICE_FQDN_WEB_80
+    depends_on:
+      core-api:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1/healthz"]
+      interval: 10s
+      timeout: 3s
+      retries: 10
+
+volumes:
+  postgres-data:
