@@ -14,5 +14,7 @@
 | [0010](adr/0010-execution-adapters-and-byor.md) | Model vs agent-session adapters; BYOR | Proposed |
 | [0011](adr/0011-standards-and-skills-os.md) | Standards & Skills OS (registry, resolver, compiler, golden paths) | Accepted |
 | [0012](adr/0012-continual-experiential-intelligence.md) | Continual Experiential Intelligence (CEE, VED, experience contracts) | Accepted |
+| [0013](adr/0013-context-intelligence-and-token-economics.md) | Context Intelligence Plane and token economics | Accepted (contract-level; runtime M3–M5) |
+| [0014](adr/0014-living-world-and-dual-view-architecture.md) | AI Living World and Dual-View architecture (Concept A Isometric 2.5D selected) | Accepted |
 
 New decisions: copy [adr/0000-template.md](adr/0000-template.md).

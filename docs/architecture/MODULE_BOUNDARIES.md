@@ -9,7 +9,14 @@
 | Capabilities | capabilities, capability_ownerships | `app/models/capabilities/`, `app/policies/capabilities/` | Organizations (org units) |
 | Identity & Access | principals, identity_sessions, api_tokens, access_grants | `app/models/identity/`, `app/policies/visibility.rb` | Organizations (enterprise, company scope), Workforce (AI principal → agent), Governance |
 | Standards | registry_imports, registry_items, registry_item_versions | `app/models/standards/`, `app/policies/standards/`, `lib/aeos/canonical_json.rb` | Governance |
-| Governance | audit_events, outbox_events | `app/models/governance/`, `lib/aeos/contracts.rb` | none (leaf; everyone may record audit events / publish) |
+| Work Management | work_orders, work_order_transitions | `app/models/work_management/`, `app/policies/work_management/` | Organizations, Workforce, Governance |
+| Execution | execution_backends, agent_runs, agent_interactions | `app/models/execution/`, `app/policies/execution/` | Work Management, Organizations, Workforce, Capabilities, Experience, Finance, Governance |
+| Finance | usage_events | `app/models/finance/`, `app/policies/finance/` | Organizations, Workforce, Work Management, Execution |
+| Experience | impact_predictions, experience_episodes, experience_lessons | `app/models/experience/`, `app/policies/experience/`, `lib/aeos/experience_invariants.rb` | Organizations, Work Management, Execution, Governance |
+| Evolution | organization_change_proposals | `app/models/evolution/`, `app/policies/evolution/` | Organizations, Governance |
+| Research | research_experiments | `app/models/research/`, `app/policies/research/` | Organizations, Governance |
+| World | — (read-only projection over Organizations, Workforce, Execution, Work Management) | `app/models/world/`, `app/policies/world_policy.rb` | Organizations, Workforce, Execution, Work Management |
+| Governance | audit_events, outbox_events, approvals | `app/models/governance/`, `app/policies/governance/`, `lib/aeos/contracts.rb` | none (leaf; everyone may record audit events / publish) |
 | API v1 (delivery) | — | `app/controllers/api/v1/`, `app/serializers/api/v1/` | all contexts, read-only through models/policies |
 
 Rules

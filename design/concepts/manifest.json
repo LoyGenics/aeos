@@ -1,0 +1,93 @@
+{
+  "manifest_version": "0.1.0",
+  "purpose": "Phase 2 visual concept exploration for AEOS AI Living World (Constitution v3.0 §16, ADR-0014). Static design mockups only — not runtime assets.",
+  "generated_at": "2026-11-26T04:02:52Z",
+  "generator": "Google Antigravity image-generator",
+  "status": "selected_concept_a",
+  "selected_concept": "concept-a",
+  "selected_visual_direction": "isometric_2_5d",
+  "selected_at": "2026-11-26T04:20:32Z",
+  "concepts": [
+    {
+      "key": "concept-a",
+      "visual_direction": "isometric_2_5d",
+      "title": "Concept A — Premium Isometric 2.5D Enterprise Civilization",
+      "assets": [
+        {
+          "asset_key": "concept-a-isometric-overview",
+          "level": "enterprise_world",
+          "path": "design/concepts/concept-a-isometric-overview.jpg",
+          "mime_type": "image/jpeg",
+          "dimensions": { "width": 1376, "height": 768 },
+          "sha256": "sha256:bb98253d374e18461abfcbfea8fcef757fbd9bda1cfb989adf59523d63ae39a6",
+          "license": "project-internal-generated",
+          "provenance": "Generated via Google Antigravity image-generator on 2026-11-26 for AEOS v3.0 §16 concept review"
+        },
+        {
+          "asset_key": "concept-a-isometric-interior",
+          "level": "company_interior",
+          "path": "design/concepts/concept-a-isometric-interior.jpg",
+          "mime_type": "image/jpeg",
+          "dimensions": { "width": 1376, "height": 768 },
+          "sha256": "sha256:77bd72df3405ab38c357054fd191613f3577aacbf62959a767c23ed14daffdb0",
+          "license": "project-internal-generated",
+          "provenance": "Generated via Google Antigravity image-generator on 2026-11-26 for AEOS v3.0 §16 concept review"
+        }
+      ]
+    },
+    {
+      "key": "concept-b",
+      "visual_direction": "illustrated_office",
+      "title": "Concept B — Illustrated Virtual Office Society",
+      "assets": [
+        {
+          "asset_key": "concept-b-illustrated-overview",
+          "level": "enterprise_world",
+          "path": "design/concepts/concept-b-illustrated-overview.jpg",
+          "mime_type": "image/jpeg",
+          "dimensions": { "width": 1376, "height": 768 },
+          "sha256": "sha256:ba1aaffd82e934d28df01e37e9a371e387bad4684d0dc1816b0b6fb493a0419f",
+          "license": "project-internal-generated",
+          "provenance": "Generated via Google Antigravity image-generator on 2026-11-26 for AEOS v3.0 §16 concept review"
+        },
+        {
+          "asset_key": "concept-b-illustrated-interior",
+          "level": "company_interior",
+          "path": "design/concepts/concept-b-illustrated-interior.jpg",
+          "mime_type": "image/jpeg",
+          "dimensions": { "width": 1376, "height": 768 },
+          "sha256": "sha256:f4cf5c126c3e6d6e34fe9918a77064929fe6764d6f3934e68e1b2c6aae8b1c33",
+          "license": "project-internal-generated",
+          "provenance": "Generated via Google Antigravity image-generator on 2026-11-26 for AEOS v3.0 §16 concept review"
+        }
+      ]
+    },
+    {
+      "key": "concept-c",
+      "visual_direction": "stylized_low_poly",
+      "title": "Concept C — Stylized Low-Poly Enterprise World",
+      "assets": [
+        {
+          "asset_key": "concept-c-lowpoly-overview",
+          "level": "enterprise_world",
+          "path": "design/concepts/concept-c-lowpoly-overview.jpg",
+          "mime_type": "image/jpeg",
+          "dimensions": { "width": 1376, "height": 768 },
+          "sha256": "sha256:bcd964e3d25b54d16bbd72da8e02ac7e0c0aefe4dc2b150672c6c4f6a88904cd",
+          "license": "project-internal-generated",
+          "provenance": "Generated via Google Antigravity image-generator on 2026-11-26 for AEOS v3.0 §16 concept review"
+        },
+        {
+          "asset_key": "concept-c-lowpoly-interior",
+          "level": "department_workspace",
+          "path": "design/concepts/concept-c-lowpoly-interior.jpg",
+          "mime_type": "image/jpeg",
+          "dimensions": { "width": 1376, "height": 768 },
+          "sha256": "sha256:f8506c874f1ec8b60969050951aab459bd7304314f69403e0d86761130cf3c73",
+          "license": "project-internal-generated",
+          "provenance": "Generated via Google Antigravity image-generator on 2026-11-26 for AEOS v3.0 §16 concept review"
+        }
+      ]
+    }
+  ]
+}
