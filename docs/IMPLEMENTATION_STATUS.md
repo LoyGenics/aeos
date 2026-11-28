@@ -1,9 +1,9 @@
 # Implementation status
 
-Last updated: 2026-11-26 (iteration 4 — AEOS Project Constitution v3.0, Phase 2 hardening,
-approved Concept A Isometric 2.5D Living World, and Milestones 3–11 Control Plane +
-Context/Execution/Intelligence engines + Dual-View Human Manager UI on branch
-`feat/m2-standards-skills`). This file is the hand-off record for future sessions:
+Last updated: 2026-11-28 (iteration 5 — Temporal workflow worker + Claude Code BYOR
+runner (ADR-0016), Living World SSE stream + route code splitting + 347-agent profiling
+(ADR-0015), on branch `feat/m3-m12-operations-world`; iteration 4 covered Constitution
+v3.0 and Milestones 3–11). This file is the hand-off record for future sessions:
 update it in the same change as the code. Forward plan: [ROADMAP.md](ROADMAP.md).
 Long-term intent: [PROJECT_CONSTITUTION.md](PROJECT_CONSTITUTION.md) (never confuse
 constitution intent with verified built state below).
@@ -14,11 +14,11 @@ Legend: ✅ implemented and verified · 🟡 partial / local-verified only · �
 
 | Item | Status | Evidence |
 |---|---|---|
-| Monorepo (7 JS/TS workspaces + Rails 8.1 API), toolchain pins | ✅ | `pnpm-workspace.yaml`, ADR-0001 |
+| Monorepo (8 JS/TS workspaces + Rails 8.1 API), toolchain pins | ✅ | `pnpm-workspace.yaml`, ADR-0001 |
 | Root scripts `bin/setup`, `bin/dev`, `bin/check` | ✅ | `bin/check` runs every CI gate across Rails + all 6 JS/TS packages |
 | CI workflow (`.github/workflows/ci.yml`) | 🟡 | Updated for all packages + golden-path e2e; **not yet run on GitHub** (no remote) |
-| Docker Compose (PostgreSQL 18) | 🟡 | Written; native PostgreSQL 18.6 used locally |
-| Architecture docs, Project Constitution v3.0, Gap Analysis, ADRs 0001–0014 | ✅ | `docs/PROJECT_CONSTITUTION.md`, `docs/architecture/CONSTITUTION_V3_GAP_ANALYSIS.md`, `docs/adr/` |
+| Docker Compose (PostgreSQL 18; opt-in `temporal` profile) | 🟡 | `temporal` profile (`temporalio/temporal:1.10.1`) verified healthy locally on 2026-11-28; PostgreSQL service written, native PostgreSQL 18.6 used locally |
+| Architecture docs, Project Constitution v3.0, Gap Analysis, ADRs 0001–0016 | ✅ | `docs/PROJECT_CONSTITUTION.md`, `docs/architecture/CONSTITUTION_V3_GAP_ANALYSIS.md`, `docs/adr/` |
 | Concise root agent instructions (`AGENTS.md`, `CLAUDE.md`) | ✅ | 56 lines referencing Constitution v3.0, IMPLEMENTATION_STATUS, ADRs |
 
 ## Milestone 1 — Organization & governance foundation ✅
@@ -50,7 +50,7 @@ Legend: ✅ implemented and verified · 🟡 partial / local-verified only · �
 | Full Ruby parity port `Aeos::ExperienceInvariants` matching all 41 problem codes and every `examples/invariant-violations/` fixture identically to TypeScript | ✅ | `experience_invariants_test.rb` (69 runs, 267 assertions) |
 | Contracts: 13 new M3–M11 event schemas + `context-packet.v1` + `agent-run-request/result.v1` + `world-scene.v1` + `visual-state-projection.v1` + `organization-change-proposal.v1` + `experiment-manifest.v1` (hardened against adversarial review B1, M1–M7) | ✅ | `@aeos/contracts` 116/116 Vitest tests + Ruby `contract_compatibility_test.rb` 27/27 |
 | `@aeos/context-intelligence` (ADR-0013): deterministic-first repo search, Context Budget Planner (non-compressible `instructions`/`policy` & protected `work_order`), Progressive Assembler (`data_only` framing, selective `skip_experience`), checkpoint compaction | ✅ | `@aeos/context-intelligence` 21/21 tests, lint 0, typecheck OK |
-| Durable workflows (Temporal, ADR-0009) | 🟡 | Temporal CLI / server not installed locally; workflow orchestration runs deterministically in-process until Temporal dev server is provisioned |
+| Durable workflows (Temporal, ADR-0009 accepted via ADR-0016): `services/workflow-worker` with `softwareWorkOrderWorkflow` (prepare → vertical slice → record), service principal + rotating token (`aeos:workflow_worker:provision`), backend registration (`aeos:execution_backends:register`), Work Order `approved → queued → running → review/failed` via the API; the worker never accepts work | ✅ locally | `@aeos/workflow-worker` 9 activity tests (fake core-api + fake CLI) + 2 workflow tests on a real Temporal dev server; `service_provisioner_test.rb`, `backend_registrar_test.rb` |
 
 ## Milestones 4–6 — Execution Plane, Software Vertical Slice & Multi-Company Attribution ✅ (deterministic local; external LLM CLIs unverified)
 
@@ -61,7 +61,7 @@ Legend: ✅ implemented and verified · 🟡 partial / local-verified only · �
 | `LocalRunner` (pre-action prediction gate before mutation, `AbortSignal` cancellation, timeout budget, real test command evidence, honest `unknown`/`null` telemetry) | ✅ | `runner.test.ts` |
 | Software Company Vertical Slice (`BA requirements-analysis/v1 → Solution Architect → Engineer worktree → before/after paired regression detector recording observed_after → Independent QA verification-report/v1 → sealed redacted experience-episode.v1 passing Ajv + checkEpisode`) | ✅ | `pipeline.test.ts` (21/21 `@aeos/execution` tests) |
 | Parent/child & cross-company Work Orders + `Finance::UsageEvent` / `Finance::CostSummary` (separates `actual`, `estimated`, `allocated_subscription`, `unknown`; excludes `internal_chargeback` from external totals) | ✅ | `core-api` migration + `operations_api_test.rb` + `/api/v1/finops/summary` |
-| Live external LLM API / BYOR subscription CLI dispatch | 🟡 unverified | No external API keys or verified unattended subscription credentials configured in this environment; never fabricated |
+| Claude Code BYOR runner (`ClaudeCodeSessionAdapter`, read-only `ClaudeBusinessAnalyst` / `ClaudeSolutionArchitect`): explicit tool allow-list, no user MCP/hooks/settings, minimal env, provider token telemetry `actual`, CLI cost `estimated` | ✅ adapter / 🟡 live | `claudeCode.test.ts` (fake CLI through `LocalRunner`); one real `claude -p --json-schema` call verified 2026-11-28 (structured output + `modelUsage`); **first real Work Order run (WO-0001) not executed yet: it waits for a human to approve its `before_execution` approval**. `claude-code-cli` registered as `unverified`; Codex CLI `unavailable` (broken local install) |
 
 ## Milestone 7 — Human Manager, Operations Network & Concept A Isometric 2.5D AI Living World ✅
 
@@ -70,7 +70,7 @@ Legend: ✅ implemented and verified · 🟡 partial / local-verified only · �
 | Visual Concept Exploration (Concepts A/B/C in `design/concepts/`, SHA-256 manifest) + Human selection of **Concept A (Premium Isometric 2.5D)** | ✅ | ADR-0014 Accepted, `docs/design/LIVING_WORLD_CONCEPTS.md`, `design/assets/concept-a/manifest.json` (campus stage + interior stage + 8 persistent 256×256 character portraits) |
 | Server-owned Living World endpoints (`GET /api/v1/world/scene`, `GET /api/v1/world/projection`) strictly backed by PostgreSQL `agent_runs` & `agent_interactions` and validated against `world-scene.v1` & `visual-state-projection.v1` | ✅ | `projection_builder_test.rb`, `intelligence_and_world_api_test.rb` |
 | `apps/manager-web` full Dual-View & M1–M11 suite (14 active nav links, full-bleed `/world` mode, Concept A Level 1 Campus + Level 2–3 Interior + Level 4 shared `AgentInspectorDrawer` + Operations Network 3 distinct graphs + Work Orders + Approvals + AI Connections & Capability Matcher + Experience & Learning + Organization Evolution + Costs & FinOps + Research Observatory) | ✅ | `manager-web` lint 0, typecheck OK, `check:api` match, **46/46 tests passed**, Vite production build OK |
-| Server-Sent Events (SSE) push stream | 🟡 | Currently uses TanStack Query polling (`refetchInterval: 15_000`) over `/api/v1/world/projection`; SSE push transport queued for scale hardening |
+| Server-Sent Events push stream (`GET /api/v1/world/stream`, ADR-0015) | ✅ | `world_stream_api_test.rb`, `worldStream.test.tsx`; polling (15 s) only as fallback |
 
 ## Milestones 8–11 — Experiential Intelligence (CEE/VED), Organizational Evolution & AEOS-CEB Research Lab ✅ (engine + control plane + UI; real longitudinal datasets await live LLM runs)
 
@@ -82,6 +82,23 @@ Legend: ✅ implemented and verified · 🟡 partial / local-verified only · �
 | `@aeos/intelligence` Organizational Evolution (10-step `evaluateCapabilityGap`, `detectSprawl`, `OcpLifecycleEngine` independent reviews & human subsidiary gate) | ✅ | `packages/intelligence/test/orgEvolution.test.ts` (11 tests) |
 | `@aeos/intelligence` AEOS-CEB Research Lab (`lockExperimentManifest`, `detectDataLeakage`, separated `end_to_end_evolution` vs `controlled_experience`, Experience Gain / Transfer Gain, paired bootstrap 95% CI, negative/inconclusive preservation) | ✅ | `packages/intelligence/test/researchLab.test.ts` (10 tests; 36/36 total) |
 
+## Milestone 12 — Scale hardening (partial, ADR-0015)
+
+| Item | Status | Evidence |
+|---|---|---|
+| SSE push of the Living World projection (bounded 300 s streams, change detection, heartbeat, same authorization and builder as REST) | ✅ | see Milestone 7 row |
+| Route-level code splitting (React Router route `lazy`) + framework chunk | ✅ | main chunk 644.40 kB → 62.33 kB (gzip 183.25 → 20.39 kB); framework chunk 354.65 kB; no 500 kB warning |
+| Living World profiling at 347 seeded agents (dev build) | ✅ | 0 long tasks in every scenario, ≤ 1.3k DOM nodes; PixiJS not adopted (ADR-0015 §4); paint timings not measured (hidden pane) |
+| Federation, advanced intelligence | ⛔ | not started |
+
+## Verified commands (iteration 5 — 2026-11-28)
+
+| Command | Result |
+|---|---|
+| `RBENV_VERSION=3.4.13 AEOS_E2E=1 AEOS_TEMPORAL_E2E=1 bin/check` | **exit 0 — All checks passed**: RuboCop 161 files (0 offenses), Zeitwerk OK, Brakeman 0 warnings, bundler-audit 0 vulns, core-api 166 runs / 978 assertions / **100% OpenAPI coverage**, contracts 116/116, standards 51 + golden path e2e 1/1, context-intelligence 21/21, execution 30/30, intelligence 36/36, workflow-worker 11/11 + Temporal workflow e2e 2/2, manager-web 49/49 + build |
+| `docker compose --profile temporal up -d temporal` | healthy (`temporal operator cluster health`) |
+| `bin/rails aeos:workflow_worker:provision`; `cli probe-backends`; `bin/rails "aeos:execution_backends:register[…]"` (development DB) | service principal created, token written to git-ignored `.env.local`; `claude-code-cli` unverified, `codex-cli` unavailable |
+
 ## Verified commands (iteration 4 — 2026-11-26)
 
 | Command | Result |
@@ -90,10 +107,9 @@ Legend: ✅ implemented and verified · 🟡 partial / local-verified only · �
 | `cd services/core-api && bin/rails db:migrate && RAILS_ENV=test bin/rails db:prepare && bin/rails db:seed` (twice) | exit 0 — idempotent (`deterministic-local-runner: available`, 347 staffed) |
 
 ## Known limitations / honest open items
-- **No external LLM API keys or verified unattended subscription sessions** run yet; external model/CLI adapters remain `unverified` until authorized credentials are supplied.
-- **Temporal server** is not installed locally (ADR-0009); durable multi-day workflows require provisioning Temporal in Docker Compose / cloud.
+- **First real Work Order run pending human approval**: WO-0001 (low risk, invoice rounding in a local sandbox repo) is `ready` with a pending `before_execution` approval. Approve it in the Approvals page, then run the worker per `docs/runbooks/LOCAL_DEVELOPMENT.md`. No real `ExperienceEpisode` exists until then; `claude-code-cli` stays `unverified` and unattended-use terms stay unverified.
+- **Worker gaps (ADR-0016)**: Business Analyst / Architect calls are not recorded as agent runs (usage only in the workflow result); Work Orders above `low` risk are refused until the Claude adapter can prepare sealed impact predictions; Rails cannot start workflows yet (operator CLI only).
 - **GitHub CI remote** not yet configured, so `.github/workflows/ci.yml` has run only locally via `bin/check`; golden path `rails-api-postgresql` remains `candidate` until remote CI passes.
 - **Canonical `ai_enterprise_org_blueprint_v0_3.json`** not supplied; blueprint remains `derived` (ADR-0006).
-- **SSE push stream & route-level code splitting**: `manager-web` bundle is ~644 kB minified (~183 kB gzip); add `React.lazy` route splitting and SSE push transport in M12 scale hardening.
 - **Live research experiments**: AEOS-CEB harness, manifest locking, leakage checks, and Research Observatory UI are verified on controlled fixtures; no live multi-model empirical benchmark dataset has been executed yet (protocol remains draft until locked for main run).
 - **Real sandbox boundary for hostile code**: `git worktree` isolates working trees (`concurrent_writers: false`) but is not a hostile-code security boundary; microVM/remote sandboxes are required before executing untrusted third-party code (THREAT_MODEL E5).

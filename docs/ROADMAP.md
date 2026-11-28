@@ -30,7 +30,8 @@ Depends on: M1 (organization, grants), M2 (registry, standards lock).
 - Capability matching; execution backend registry backed by
   `execution-backend.v1` descriptors; deterministic backend routing for
   straightforward cases.
-- Temporal spike (ADR-0009); transactional outbox relay.
+- Temporal spike (ADR-0009); transactional outbox relay. **Done 2026-11-28:** ADR-0009
+  accepted through ADR-0016 (`services/workflow-worker`, Temporal compose profile).
 - AgentRun records consuming `agent-run-request.v1` and recording
   `agent-run-result.v1` via a deterministic local runner (isolated worktree,
   `concurrent_writers: false`, pinned standards lock).
@@ -274,6 +275,10 @@ Depends on: M3–M11 measurements.
   performance/reliability hardening, infrastructure scaling, and optional **L4**
   model-level learning experiments (SFT / LoRA / distillation) strictly where
   model licences and APIs permit training.
+
+Status 2026-11-28 (ADR-0015): SSE push of the Living World projection, route-level
+code splitting, and a 347-agent profiling pass (0 long tasks, ≤ 1.3k DOM nodes; no
+PixiJS) are done. Everything else in this milestone is not started.
 
 Acceptance:
 - Scaling and architecture expansions are backed by reproducible measurements

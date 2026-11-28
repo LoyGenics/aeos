@@ -28,6 +28,10 @@ Rules
    - `Workforce::InitialStaffing` — writes agents and assignments only.
    - `Standards::RegistryImporter` — writes only Standards tables; its input is
      the committed snapshot, never user requests.
+   - `Identity::ServiceProvisioner` — creates/rotates service principals, their
+     company-scoped grants and API tokens (operator task only).
+   - `Execution::BackendRegistrar` — upserts execution backend descriptors
+     (operator task only).
 2. Controllers never contain business rules; they authorize, call models/
    services, and serialize.
 3. Serializers only read preloaded associations; N+1 risks are handled in controllers.
@@ -62,3 +66,10 @@ JSON implementation live in `@aeos/contracts` (`packages/contracts/src/`), which
 depends on nothing else in the repo; `@aeos/standards` imports them (no package
 cycle). core-api gets a Ruby port in Milestone 3, held to the same violation
 fixtures.
+
+`services/workflow-worker` (`@aeos/workflow-worker`, ADR-0016) owns no tables. It
+runs Temporal workflows and activities that drive execution through
+`@aeos/execution` and `@aeos/context-intelligence`, and changes control-plane state
+only through the core-api HTTP API with a `service` principal token
+(company_manager grants). Workflow history is execution evidence; core-api remains
+the system of record for Work Orders, runs and episodes.

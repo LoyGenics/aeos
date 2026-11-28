@@ -1,6 +1,6 @@
 # ADR-0009: Temporal for durable Work Order execution
 
-- Status: Proposed (to be validated at the start of Milestone 3)
+- Status: Accepted 2026-11-28 — bridge and worker design in [ADR-0016](0016-workflow-worker-bridge-and-claude-code-runner.md) (originally Proposed)
 - Date: 2026-11-22
 
 ## Context

@@ -57,6 +57,33 @@ Changing a standard, skill or golden path: edit the YAML/Markdown, **bump its
 `version`**, run `pnpm --filter @aeos/standards snapshot`, commit both. CI fails
 on a stale snapshot; core-api rejects content changes without a version bump.
 
+## Workflow worker, Temporal and Claude Code (ADR-0016)
+One-time setup (core-api running on :3000, development database seeded):
+```bash
+docker compose --profile temporal up -d temporal        # gRPC :7233, UI http://127.0.0.1:8233
+(cd services/core-api && bin/rails aeos:workflow_worker:provision COMPANIES=software)
+# pnpm runs the CLI from services/workflow-worker; core-api/tmp is git-ignored
+pnpm --filter @aeos/workflow-worker cli probe-backends --out ../core-api/tmp/backends.json
+(cd services/core-api && bin/rails "aeos:execution_backends:register[tmp/backends.json]")
+```
+`provision` creates the `AEOS Workflow Worker` service principal (company_manager
+only) and writes `services/workflow-worker/.env.local` (git-ignored, 0600). Re-run
+it to rotate the token. The probe never marks a CLI `available` on its own.
+
+Run a Work Order (it must be **low risk and approved by a person** in the
+Approvals page; the worker enqueues and starts it, and stops at `review`):
+```bash
+pnpm --filter @aeos/workflow-worker worker               # terminal 1
+pnpm --filter @aeos/workflow-worker cli start-run --supervised --wait \
+  --work-order WO-0001 --repo /abs/path/to/repo --repository-ref github.com/org/repo \
+  --business-analyst <handle> --architect <handle> --engineer <handle> --qa <handle> \
+  --verify "node --test test/" --model sonnet           # terminal 2
+```
+Claude Code uses your local CLI login, or `ANTHROPIC_API_KEY` from the worker's
+environment (then `--bare`). After a completed supervised run, record the evidence:
+`cli probe-backends --verified-run <engineer run id> --out …` and register it again.
+`AEOS_TEMPORAL_E2E=1 bin/check` adds the workflow test against the local server.
+
 ## Regenerating the v0.3 blueprint
 ```bash
 ruby organization/blueprints/tools/extract_v0_3_from_demo.rb /path/to/demo_data.json \
