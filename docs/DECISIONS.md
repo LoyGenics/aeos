@@ -19,5 +19,6 @@
 | [0015](adr/0015-living-world-sse-stream-and-route-splitting.md) | Living World SSE stream, route-level code splitting and the renderer decision | Accepted |
 | [0016](adr/0016-workflow-worker-bridge-and-claude-code-runner.md) | Workflow worker bridge and the Claude Code BYOR runner | Accepted |
 | [0017](adr/0017-execution-requests-from-the-manager-ui.md) | Execution requests from the manager UI | Accepted |
+| [0018](adr/0018-standing-approval-policies.md) | Standing approval policies (bounded pre-authorization of low-risk approvals) | Accepted |
 
 New decisions: copy [adr/0000-template.md](adr/0000-template.md).
