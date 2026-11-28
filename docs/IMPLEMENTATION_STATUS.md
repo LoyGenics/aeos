@@ -62,7 +62,7 @@ Legend: ✅ implemented and verified · 🟡 partial / local-verified only · �
 | `LocalRunner` (pre-action prediction gate before mutation, `AbortSignal` cancellation, timeout budget, real test command evidence, honest `unknown`/`null` telemetry) | ✅ | `runner.test.ts` |
 | Software Company Vertical Slice (`BA requirements-analysis/v1 → Solution Architect → Engineer worktree → before/after paired regression detector recording observed_after → Independent QA verification-report/v1 → sealed redacted experience-episode.v1 passing Ajv + checkEpisode`) | ✅ | `pipeline.test.ts` (21/21 `@aeos/execution` tests) |
 | Parent/child & cross-company Work Orders + `Finance::UsageEvent` / `Finance::CostSummary` (separates `actual`, `estimated`, `allocated_subscription`, `unknown`; excludes `internal_chargeback` from external totals) | ✅ | `core-api` migration + `operations_api_test.rb` + `/api/v1/finops/summary` |
-| Claude Code BYOR runner (`ClaudeCodeSessionAdapter`, read-only `ClaudeBusinessAnalyst` / `ClaudeSolutionArchitect`): explicit tool allow-list, no user MCP/hooks/settings, minimal env, provider token telemetry `actual`, CLI cost `estimated` | ✅ adapter / 🟡 live | `claudeCode.test.ts` (fake CLI through `LocalRunner`); one real `claude -p --json-schema` call verified 2026-11-28 (structured output + `modelUsage`); **first real Work Order run (WO-0001) not executed yet: it waits for a human to approve its `before_execution` approval**. `claude-code-cli` registered as `unverified`; Codex CLI `unavailable` (broken local install) |
+| Claude Code BYOR runner (`ClaudeCodeSessionAdapter`, read-only `ClaudeBusinessAnalyst` / `ClaudeSolutionArchitect`): explicit tool allow-list, no user MCP/hooks/settings, minimal env, provider token telemetry `actual`, CLI cost `estimated` | ✅ (supervised, local) | `claudeCode.test.ts` (fake CLI through `LocalRunner`); **first real software Work Order WO-0001 executed 2026-11-28** (see below); `claude-code-cli` registered `available` from that run (`cli probe-backends --verified-run`), `unattended_use` still `unverified`; Codex CLI `unavailable` (broken local install) |
 
 ## Milestone 7 — Human Manager, Operations Network & Concept A Isometric 2.5D AI Living World ✅
 
@@ -82,6 +82,27 @@ Legend: ✅ implemented and verified · 🟡 partial / local-verified only · �
 | `@aeos/intelligence` VED L0–L3 (`LessonLifecycleStore`, independent held-out verification, registry-only `promoteToRegistry` proposal, regression monitoring & deprecation, `FailedApproachRecord`, `computeLearningEconomics`) | ✅ | `packages/intelligence/test/ved.test.ts` (6 tests) |
 | `@aeos/intelligence` Organizational Evolution (10-step `evaluateCapabilityGap`, `detectSprawl`, `OcpLifecycleEngine` independent reviews & human subsidiary gate) | ✅ | `packages/intelligence/test/orgEvolution.test.ts` (11 tests) |
 | `@aeos/intelligence` AEOS-CEB Research Lab (`lockExperimentManifest`, `detectDataLeakage`, separated `end_to_end_evolution` vs `controlled_experience`, Experience Gain / Transfer Gain, paired bootstrap 95% CI, negative/inconclusive preservation) | ✅ | `packages/intelligence/test/researchLab.test.ts` (10 tests; 36/36 total) |
+
+## First real software Work Order (2026-11-28, local, supervised)
+
+WO-0001 "Round invoice discounts to the nearest cent" (low risk) on a local sandbox
+repository (`invoice-utils`: 2 tests, 1 failing on truncated discounts), approved by an
+independent human reviewer, run by `softwareWorkOrderWorkflow` on the local Temporal
+dev server with `claude-sonnet-5-5`:
+
+| Evidence | Result |
+|---|---|
+| Work Order transitions | `ready → approved` (human) `→ queued → running → review` (worker); acceptance left to the reviewer |
+| Business Analyst / Architect (read-only structured calls) | 24,219 / 23,089 input tokens, 4,059 / 1,530 output tokens (provider telemetry); CLI cost estimates $0.142 / $0.110 — not yet recorded as agent runs (ADR-0016 gap) |
+| Engineer run (`claude-code-cli`) | `completed`, 5 tool calls, 25,254 input + 47,347 cached + 1,256 output tokens (actual), $0.118 estimated; changed `src/invoice.mjs` (integer half-up rounding) and added tests without removing any |
+| Before/after regression check + independent QA (`deterministic-local-runner`) | 0 regressions; verdict `accepted` |
+| Independent re-run of the tests at the engineer commit | 3/3 pass (base: 1/2) |
+| Experience episode | recorded, `data_origin: production`, outcome `accepted`, 10 usage events |
+
+A first attempt failed safely in `prepareSoftwareWorkOrder` (no runs created, Work Order
+stayed `approved`): core-api's `company_ref` has no `id`. The worker now reads the
+company from `GET /api/v1/companies/:key`, and the test double mirrors the real
+serializer.
 
 ## Milestone 12 — Scale hardening (partial, ADR-0015)
 
@@ -108,7 +129,7 @@ Legend: ✅ implemented and verified · 🟡 partial / local-verified only · �
 | `cd services/core-api && bin/rails db:migrate && RAILS_ENV=test bin/rails db:prepare && bin/rails db:seed` (twice) | exit 0 — idempotent (`deterministic-local-runner: available`, 347 staffed) |
 
 ## Known limitations / honest open items
-- **First real Work Order run pending human approval**: WO-0001 (low risk, invoice rounding in a local sandbox repo) is `ready` with a pending `before_execution` approval. Approve it in the Approvals page, then run the worker per `docs/runbooks/LOCAL_DEVELOPMENT.md`. No real `ExperienceEpisode` exists until then; `claude-code-cli` stays `unverified` and unattended-use terms stay unverified.
+- **WO-0001 awaits acceptance**: it is in `review`; accepting it is the independent reviewer's decision. Unattended-use terms for `claude-code-cli` remain unverified, so every run must be started `--supervised`.
 - **Worker gaps (ADR-0016)**: Business Analyst / Architect calls are not recorded as agent runs (usage only in the workflow result); Work Orders above `low` risk are refused until the Claude adapter can prepare sealed impact predictions; Rails cannot start workflows yet (operator CLI only).
 - **Canonical `ai_enterprise_org_blueprint_v0_3.json`** not supplied; blueprint remains `derived` (ADR-0006).
 - **Live research experiments**: AEOS-CEB harness, manifest locking, leakage checks, and Research Observatory UI are verified on controlled fixtures; no live multi-model empirical benchmark dataset has been executed yet (protocol remains draft until locked for main run).

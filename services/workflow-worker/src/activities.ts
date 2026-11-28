@@ -133,6 +133,8 @@ export function createActivities(deps: ActivityDeps) {
         rethrowCoreApi(error);
       }
       const [ba, architect, engineer, qa] = agents as [AgentDetail, AgentDetail, AgentDetail, AgentDetail];
+      // company_ref carries no id; the company detail endpoint does.
+      const company = await coreApi.getCompany(workOrder.company.key).catch(rethrowCoreApi);
 
       const engineerBackend = backends.find((b) => b.key === CLAUDE_CODE_BACKEND_KEY);
       if (!engineerBackend) {
@@ -181,8 +183,8 @@ export function createActivities(deps: ActivityDeps) {
         dataOrigin: input.dataOrigin,
         scope: {
           enterprise_id: enterprise.id,
-          company_id: workOrder.company.id,
-          company_key: workOrder.company.key,
+          company_id: company.id,
+          company_key: company.key,
           work_order_id: workOrder.id,
           execution_id: input.engineerRunId,
         },
@@ -231,7 +233,7 @@ export function createActivities(deps: ActivityDeps) {
       const storedPacket = (engineerRun.contextPacket ?? packet) as { id: string };
       return {
         enterpriseId: enterprise.id,
-        company: { id: workOrder.company.id, key: workOrder.company.key },
+        company: { id: company.id, key: company.key },
         workOrder: { id: workOrder.id, key: workOrder.key, title: workOrder.title, description: workOrder.description, requirements, acceptanceCriteria },
         governingRisk,
         standardsLockDigest: engineerRun.standardsLockDigest,

@@ -26,10 +26,16 @@ export class CoreApiError extends Error {
   }
 }
 
+/** `company_ref` as serialized by core-api: no id (use getCompany for it). */
 export interface CompanyRef {
-  id: string;
   key: string;
   name?: string;
+}
+
+export interface CompanyDetail {
+  id: string;
+  key: string;
+  name: string;
 }
 
 export interface WorkOrderDetail {
@@ -132,6 +138,10 @@ export class CoreApiClient {
 
   getRegistry(): Promise<{ digest: string | null; registry_version: string | null }> {
     return this.request('GET', '/api/v1/registry');
+  }
+
+  getCompany(key: string): Promise<CompanyDetail> {
+    return this.request('GET', `/api/v1/companies/${encodeURIComponent(key)}`);
   }
 
   getWorkOrder(key: string): Promise<WorkOrderDetail> {

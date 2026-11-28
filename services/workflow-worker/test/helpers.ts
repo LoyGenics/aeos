@@ -112,15 +112,17 @@ interface StoredRun {
 /** In-memory stand-in for the core-api endpoints the worker calls, validating payloads like the real API. */
 export function fakeCoreApi(options: { risk?: 'low' | 'medium'; claudeAvailability?: 'unverified' | 'available'; state?: string } = {}) {
   const enterpriseId = randomUUID();
+  // Mirrors core-api serializers: company_ref has no id; GET /companies/:key does.
   const company = { id: randomUUID(), key: 'software', name: 'Software' };
+  const companyRef = { key: company.key, name: company.name };
   const workOrder = {
-    id: randomUUID(), key: 'WO-1', title: 'Fix add()', description: 'add() subtracts instead of adding.', state: options.state ?? 'queued', company,
+    id: randomUUID(), key: 'WO-1', title: 'Fix add()', description: 'add() subtracts instead of adding.', state: options.state ?? 'queued', company: companyRef,
     risk_classification: options.risk ?? 'low',
     requirements: [{ id: 'REQ-1', statement: 'add(a, b) returns a + b.' }],
     acceptance_criteria: [{ id: 'AC-1', statement: 'add(2, 3) equals 5.' }],
   };
   const agents = Object.fromEntries(
-    Object.values(HANDLES).map((handle) => [handle, { id: randomUUID(), handle, display_name: handle, status: 'active', role: { key: handle.split('.').pop(), title: handle }, company }]),
+    Object.values(HANDLES).map((handle) => [handle, { id: randomUUID(), handle, display_name: handle, status: 'active', role: { key: handle.split('.').pop(), title: handle }, company: companyRef }]),
   );
   const claude = claudeDescriptor();
   if (options.claudeAvailability === 'available') {
@@ -153,6 +155,7 @@ export function fakeCoreApi(options: { risk?: 'low' | 'medium'; claudeAvailabili
     if (method === 'GET' && pathname === '/api/v1/enterprise') return json(200, { data: { id: enterpriseId, key: 'aeos', name: 'AEOS' } });
     if (method === 'GET' && pathname === '/api/v1/registry') return json(200, { data: { digest: registryDigest, registry_version: '0.3.1' } });
     if (method === 'GET' && pathname === `/api/v1/work_orders/${workOrder.key}`) return json(200, { data: workOrder });
+    if (method === 'GET' && pathname === `/api/v1/companies/${company.key}`) return json(200, { data: company });
     if (method === 'POST' && pathname === `/api/v1/work_orders/${workOrder.key}/transitions`) {
       const to = lifecycle[body.event]?.[workOrder.state];
       if (!to) return problem(422, 'invalid-transition');
