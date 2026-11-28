@@ -1,22 +1,22 @@
 {
   "schema": "aeos.registry-snapshot/v1",
   "registry_version": "0.3.1",
-  "digest": "sha256:1a9ecea93e4568a4c01ce9ffca7cdc2910676985518990b0b7f5bd67b4b656fa",
+  "digest": "sha256:30ab8a51eed3ad5a24b7c0fc32f47bfa1d91425172f56d291ecbfa856b7937e0",
   "items": [
     {
       "type": "golden_path",
       "key": "rails-api-postgresql",
-      "version": "0.1.0",
-      "status": "candidate",
-      "digest": "sha256:2bb57f674390521bb498c3e3dc46acf17f391e7cf5ed2cf31368edaeadd436b7",
+      "version": "0.1.1",
+      "status": "verified",
+      "digest": "sha256:2471f01b12ea81d58193be7bd0f336248d58d6f85b23da81a54de78901df894a",
       "content": {
         "manifest": {
           "schema": "aeos.golden-path/v1",
           "key": "rails-api-postgresql",
-          "version": "0.1.0",
+          "version": "0.1.1",
           "title": "Rails 8.1 JSON API on PostgreSQL",
           "description": "API-only Rails service with PostgreSQL, Minitest, RuboCop Omakase, Brakeman and bundler-audit, plus generated AGENTS.md / CLAUDE.md and agent skills from the AEOS standards registry.",
-          "status": "candidate",
+          "status": "verified",
           "project_type": "service",
           "technologies": [
             {

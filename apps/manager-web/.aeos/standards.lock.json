@@ -6,7 +6,7 @@
   },
   "registry": {
     "version": "0.3.1",
-    "digest": "sha256:1a9ecea93e4568a4c01ce9ffca7cdc2910676985518990b0b7f5bd67b4b656fa"
+    "digest": "sha256:30ab8a51eed3ad5a24b7c0fc32f47bfa1d91425172f56d291ecbfa856b7937e0"
   },
   "golden_path": null,
   "context": {
@@ -236,7 +236,7 @@
     },
     {
       "path": "AGENTS.md#aeos:standards",
-      "sha256": "194c0f6f3302edf211a4c261924b9b751150514d92cf7afa0a642696a9f612be"
+      "sha256": "f9063ed79ad566dea787d35c5a18b09416497878795cea96b8b79c14f57cc9b5"
     },
     {
       "path": "CLAUDE.md",

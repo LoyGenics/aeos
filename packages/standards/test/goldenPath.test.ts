@@ -36,7 +36,7 @@ describe('golden path: rails-api-postgresql', () => {
     expect(readFileSync(join(app, 'README.md'), 'utf8')).toMatch(/^# demo_api\n/);
     expect(existsSync(join(app, 'test/integration/health_check_test.rb'))).toBe(true);
     const lock = JSON.parse(readFileSync(join(app, '.aeos/standards.lock.json'), 'utf8'));
-    expect(lock.golden_path).toEqual({ key: 'rails-api-postgresql', version: '0.1.0' });
+    expect(lock.golden_path).toEqual({ key: 'rails-api-postgresql', version: '0.1.1' });
     // impact-analysis ships only for medium+ risk tasks; the golden path compiles repository-wide at low risk.
     expect(lock.skills.map((s: { key: string }) => s.key)).toEqual(['independent-verification', 'requirements-analysis']);
     expect(readFileSync(join(app, 'AGENTS.md'), 'utf8')).toContain('STD-RAILS-004');

@@ -4,14 +4,16 @@
 # then overlaid with AEOS conventions and compiled agent instructions. The path
 # is "verified" only while its verification commands pass on a freshly
 # initialized project (see packages/standards golden-path e2e test and CI).
+# Verified 2026-11-28 by GitHub CI on a clean ubuntu-latest runner:
+# https://github.com/LoyGenics/aeos/actions/runs/46128935328 (job "golden path e2e").
 schema: aeos.golden-path/v1
 key: rails-api-postgresql
-version: 0.1.0
+version: 0.1.1
 title: Rails 8.1 JSON API on PostgreSQL
 description: >-
   API-only Rails service with PostgreSQL, Minitest, RuboCop Omakase, Brakeman and bundler-audit, plus generated
   AGENTS.md / CLAUDE.md and agent skills from the AEOS standards registry.
-status: candidate
+status: verified
 project_type: service
 technologies:
   - { name: ruby, version: "3.4.13" }
