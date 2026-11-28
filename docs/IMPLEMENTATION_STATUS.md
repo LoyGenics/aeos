@@ -16,7 +16,8 @@ Legend: ✅ implemented and verified · 🟡 partial / local-verified only · �
 |---|---|---|
 | Monorepo (8 JS/TS workspaces + Rails 8.1 API), toolchain pins | ✅ | `pnpm-workspace.yaml`, ADR-0001 |
 | Root scripts `bin/setup`, `bin/dev`, `bin/check` | ✅ | `bin/check` runs every CI gate across Rails + all 6 JS/TS packages |
-| CI workflow (`.github/workflows/ci.yml`) | 🟡 | Updated for all packages + golden-path e2e; **not yet run on GitHub** (no remote) |
+| CI workflow (`.github/workflows/ci.yml`) | ✅ | Green on GitHub for [LoyGenics/aeos#1](https://github.com/LoyGenics/aeos/pull/1) (2026-11-28): core-api, manager-web + contracts, golden path e2e, workflow worker e2e on a Temporal dev server |
+| Production images + Coolify stack (`services/core-api/Dockerfile`, `apps/manager-web/Dockerfile` + nginx, `docker-compose.coolify.yml`) | 🟡 | Built and smoke-tested locally on 2026-11-28 (first boot seeds 347 agents and the registry; `/`, `/up`, CSRF via the proxy, 401 unauthenticated); Coolify deployment see `docs/runbooks/COOLIFY.md` |
 | Docker Compose (PostgreSQL 18; opt-in `temporal` profile) | 🟡 | `temporal` profile (`temporalio/temporal:1.10.1`) verified healthy locally on 2026-11-28; PostgreSQL service written, native PostgreSQL 18.6 used locally |
 | Architecture docs, Project Constitution v3.0, Gap Analysis, ADRs 0001–0016 | ✅ | `docs/PROJECT_CONSTITUTION.md`, `docs/architecture/CONSTITUTION_V3_GAP_ANALYSIS.md`, `docs/adr/` |
 | Concise root agent instructions (`AGENTS.md`, `CLAUDE.md`) | ✅ | 56 lines referencing Constitution v3.0, IMPLEMENTATION_STATUS, ADRs |
@@ -37,7 +38,7 @@ Legend: ✅ implemented and verified · 🟡 partial / local-verified only · �
 | Canonical standards registry `0.3.1` (27 standards: 5 policies, 22 rules; 11 enforced, 12 documented, 4 proposed) + 3 candidate skills (`requirements-analysis`, `independent-verification`, `impact-analysis`) + golden path `rails-api-postgresql` | ✅ | `governance/standards/registry.v1.yaml`, `skills/`, `governance/registry.snapshot.json` |
 | `@aeos/standards`: resolver, compiler, skill evaluators (15/15), safe lockfile recovery (`cli.ts`), stale skill dir cleanup (`compile.ts`) | ✅ | 50 unit tests + 1 real e2e test, lint, typecheck, `check:snapshot`, `check:repo` |
 | `Standards::RegistryImporter` with strict SemVer 2.0.0 comparator (blocks prerelease downgrades & leading-zero overwrites) | ✅ | `registry_importer_test.rb` (13 runs, 64 assertions) |
-| Golden path `rails-api-postgresql` real e2e (`rails _8.1.4.1_ new` + 6 verification checks + drift check) | ✅ locally (`candidate` until GitHub CI) | `RBENV_VERSION=3.4.13 AEOS_E2E=1 bin/check` passed in 8.94 s |
+| Golden path `rails-api-postgresql` real e2e (`rails _8.1.4.1_ new` + 6 verification checks + drift check) | ✅ **verified** (0.1.1) | GitHub CI run [46128935328](https://github.com/LoyGenics/aeos/actions/runs/46128935328) job "golden path e2e" on ubuntu-latest; locally `AEOS_E2E=1 bin/check` |
 
 ## Milestone 3 — Work Orders, Execution Foundations & Minimal Context Intelligence ✅
 
@@ -109,7 +110,6 @@ Legend: ✅ implemented and verified · 🟡 partial / local-verified only · �
 ## Known limitations / honest open items
 - **First real Work Order run pending human approval**: WO-0001 (low risk, invoice rounding in a local sandbox repo) is `ready` with a pending `before_execution` approval. Approve it in the Approvals page, then run the worker per `docs/runbooks/LOCAL_DEVELOPMENT.md`. No real `ExperienceEpisode` exists until then; `claude-code-cli` stays `unverified` and unattended-use terms stay unverified.
 - **Worker gaps (ADR-0016)**: Business Analyst / Architect calls are not recorded as agent runs (usage only in the workflow result); Work Orders above `low` risk are refused until the Claude adapter can prepare sealed impact predictions; Rails cannot start workflows yet (operator CLI only).
-- **GitHub CI remote** not yet configured, so `.github/workflows/ci.yml` has run only locally via `bin/check`; golden path `rails-api-postgresql` remains `candidate` until remote CI passes.
 - **Canonical `ai_enterprise_org_blueprint_v0_3.json`** not supplied; blueprint remains `derived` (ADR-0006).
 - **Live research experiments**: AEOS-CEB harness, manifest locking, leakage checks, and Research Observatory UI are verified on controlled fixtures; no live multi-model empirical benchmark dataset has been executed yet (protocol remains draft until locked for main run).
 - **Real sandbox boundary for hostile code**: `git worktree` isolates working trees (`concurrent_writers: false`) but is not a hostile-code security boundary; microVM/remote sandboxes are required before executing untrusted third-party code (THREAT_MODEL E5).
