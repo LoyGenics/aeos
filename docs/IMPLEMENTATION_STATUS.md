@@ -112,6 +112,8 @@ serializer.
 | Sealed pre-action impact predictions prepared by Claude Code (read-only, in the engineer worktree) and receipted by core-api; low, medium and high risk Work Orders run, critical refused | ✅ | `claudeCode.test.ts` (prediction, receipt-before-mutation, invalid → blocked), worker high-risk test; fixed the vertical slice disabling the receipt second-boundary wait |
 | Start AI execution from the manager UI (execution requests, operator repository registry, dispatcher with crash recovery) | ✅ | ADR-0017, `execution_requests_api_test.rb`, `dispatcher.test.ts`, manager-web `operations.test.tsx` |
 | Credential scan of tracked files in `bin/check` and CI | ✅ | `pnpm --filter @aeos/contracts scan:secrets` |
+| Database-level append-only history (threat model T2) | ✅ | `Governance::AppendOnlyGuard`, `append_only_guard_test.rb`; installed by the container entrypoint and `bin/rails aeos:db:append_only` |
+| Real medium-risk smoke test with Claude Code (2026-11-28, sandbox, no control-plane records) | ✅ | Sealed `standard`-depth prediction (3 effects, 3 invariants, 5 missing tests) received 11:28:51Z, first change 11:28:52Z; engineer added a RangeError guard and 13 test lines, removed none; 4/5 tests pass — the remaining failure is the pre-existing rounding test, which the prediction itself called out (PE-3). ~47.7k input / 4.0k output tokens across both calls |
 
 ## Milestone 12 — Scale hardening (partial, ADR-0015)
 
@@ -138,6 +140,7 @@ serializer.
 | `cd services/core-api && bin/rails db:migrate && RAILS_ENV=test bin/rails db:prepare && bin/rails db:seed` (twice) | exit 0 — idempotent (`deterministic-local-runner: available`, 347 staffed) |
 
 ## Known limitations / honest open items
+- **Human decisions pending (by design, not missing features)**: WO-0002 (medium risk) waits for an independent reviewer's approval before it can be run from the UI; approvals and acceptance are never automated by agents.
 - **WO-0001 awaits acceptance**: it is in `review`; accepting it is the independent reviewer's decision. Unattended-use terms for `claude-code-cli` remain unverified, so every run must be started `--supervised`.
 - **Worker scope (ADR-0016/0017)**: critical-risk Work Orders are refused; agent sessions run in a git worktree on the host (no container/microVM isolation); unattended-use terms are unverified, so runs are always supervised (CLI `--supervised` or a person's request in the UI).
 - **Canonical `ai_enterprise_org_blueprint_v0_3.json`** not supplied; blueprint remains `derived` (ADR-0006).
