@@ -1141,6 +1141,252 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/work_orders/{key}/execution_requests": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Ask for an approved Work Order to be executed by AI agents (people only; ADR-0017) */
+        post: {
+            parameters: {
+                query?: never;
+                header?: {
+                    /** @description Required for cookie-authenticated, state-changing requests. */
+                    "X-CSRF-Token"?: components["parameters"]["CsrfHeader"];
+                };
+                path: {
+                    key: string;
+                };
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": {
+                        /** @description Key of a repository registered on the workflow worker (never a path or command). */
+                        repository_key: string;
+                        agents: components["schemas"]["ExecutionRequestAgents"];
+                        model?: string | null;
+                    };
+                };
+            };
+            responses: {
+                /** @description Queued execution request */
+                201: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            data: components["schemas"]["ExecutionRequest"];
+                        };
+                    };
+                };
+                401: components["responses"]["Unauthorized"];
+                403: components["responses"]["Forbidden"];
+                404: components["responses"]["NotFound"];
+                422: components["responses"]["UnprocessableContent"];
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/execution_requests": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List visible execution requests */
+        get: {
+            parameters: {
+                query?: {
+                    status?: "queued" | "claimed" | "started" | "rejected";
+                    work_order_key?: string;
+                };
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Execution requests (newest first, at most 200) */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            data: components["schemas"]["ExecutionRequest"][];
+                        };
+                    };
+                };
+                401: components["responses"]["Unauthorized"];
+                403: components["responses"]["Forbidden"];
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/execution_requests/{id}/claim": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Claim a queued request (workflow worker service principals only) */
+        post: {
+            parameters: {
+                query?: never;
+                header?: {
+                    /** @description Required for cookie-authenticated, state-changing requests. */
+                    "X-CSRF-Token"?: components["parameters"]["CsrfHeader"];
+                };
+                path: {
+                    id: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Updated execution request */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            data: components["schemas"]["ExecutionRequest"];
+                        };
+                    };
+                };
+                401: components["responses"]["Unauthorized"];
+                403: components["responses"]["Forbidden"];
+                404: components["responses"]["NotFound"];
+                422: components["responses"]["UnprocessableContent"];
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/execution_requests/{id}/start": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Mark a claimed request as started (the claiming worker only) */
+        post: {
+            parameters: {
+                query?: never;
+                header?: {
+                    /** @description Required for cookie-authenticated, state-changing requests. */
+                    "X-CSRF-Token"?: components["parameters"]["CsrfHeader"];
+                };
+                path: {
+                    id: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Updated execution request */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            data: components["schemas"]["ExecutionRequest"];
+                        };
+                    };
+                };
+                401: components["responses"]["Unauthorized"];
+                403: components["responses"]["Forbidden"];
+                404: components["responses"]["NotFound"];
+                422: components["responses"]["UnprocessableContent"];
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/execution_requests/{id}/reject": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Reject a queued or claimed request with a reason (workflow worker) */
+        post: {
+            parameters: {
+                query?: never;
+                header?: {
+                    /** @description Required for cookie-authenticated, state-changing requests. */
+                    "X-CSRF-Token"?: components["parameters"]["CsrfHeader"];
+                };
+                path: {
+                    id: string;
+                };
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": {
+                        reason: string;
+                    };
+                };
+            };
+            responses: {
+                /** @description Updated execution request */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            data: components["schemas"]["ExecutionRequest"];
+                        };
+                    };
+                };
+                401: components["responses"]["Unauthorized"];
+                403: components["responses"]["Forbidden"];
+                404: components["responses"]["NotFound"];
+                422: components["responses"]["UnprocessableContent"];
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/execution_backends": {
         parameters: {
             query?: never;
@@ -2685,6 +2931,37 @@ export interface components {
             requested_at: string;
             /** Format: date-time */
             resolved_at: string | null;
+        };
+        ExecutionRequestAgents: {
+            business_analyst: string;
+            architect: string;
+            engineer: string;
+            qa: string;
+        };
+        ExecutionRequest: {
+            /** Format: uuid */
+            id: string;
+            company: components["schemas"]["CompanyRef"];
+            /** Format: uuid */
+            work_order_id: string;
+            work_order_key: string;
+            /** @enum {string} */
+            status: "queued" | "claimed" | "started" | "rejected";
+            repository_key: string;
+            agents: components["schemas"]["ExecutionRequestAgents"];
+            model: string | null;
+            /** Format: uuid */
+            requested_by_principal_id: string;
+            /** Format: uuid */
+            claimed_by_principal_id: string | null;
+            /** Format: date-time */
+            claimed_at: string | null;
+            workflow_id: string | null;
+            /** Format: date-time */
+            started_at: string | null;
+            status_reason: string | null;
+            /** Format: date-time */
+            created_at: string;
         };
         ExecutionBackend: {
             /** Format: uuid */

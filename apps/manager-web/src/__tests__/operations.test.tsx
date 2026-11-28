@@ -6,9 +6,11 @@ import { describe, expect, it } from 'vitest';
 import { createQueryClient } from '../api/queries';
 import type {
   AgentRunSummary,
+  AgentSummary,
   Approval,
   CapabilityMatchResult,
   ExecutionBackend,
+  ExecutionRequest,
   WorkOrderDetail,
   WorkOrderSummary,
   WorkOrderTransition,
@@ -607,5 +609,100 @@ describe('operations UI (Work Orders, Approvals, AI Connections & Runners)', () 
     );
     expect(screen.getByText('Unmatched capability gaps:')).toBeInTheDocument();
     expect(screen.getByText('qa-testing')).toBeInTheDocument();
+  });
+});
+
+describe('AI execution requests on the Work Order detail', () => {
+  function approvedDetail(state: WorkOrderDetail['state']): WorkOrderDetail {
+    return {
+      ...makeWorkOrderSummary({ key: 'WO-0003', title: 'Round invoice discounts', state }),
+      requirements: [],
+      acceptance_criteria: [],
+      deliverables: [],
+      dependencies: [],
+      budget: {},
+      risk: { classification: 'low' },
+      approval_policy: {},
+      transitions: [],
+      approvals: [],
+      agent_runs: [],
+    } as WorkOrderDetail;
+  }
+
+  const handlesByRole: Record<string, string> = {
+    'business-analyst': 'software.product-requirements.business-analyst',
+    'solution-architect': 'software.solution-system-architecture.solution-architect',
+    'backend-engineer': 'software.backend-api-database-engineering.backend-engineer',
+    'qa-engineer': 'software.qa-test-automation-release.qa-engineer',
+  };
+
+  it('lets a person request execution of an approved Work Order and shows it waiting for a worker', async () => {
+    const api = installMockApi();
+    let requests: ExecutionRequest[] = [];
+    let posted: { repository_key: string; agents: Record<string, string>; model: string | null } | null = null;
+    api
+      .on('get', '/api/v1/csrf', { csrf_token: 'csrf-exec' })
+      .on('get', '/api/v1/work_orders/{key}', () => ({ data: approvedDetail('approved') }))
+      .on('get', '/api/v1/execution_backends', { data: [] })
+      .on('get', '/api/v1/agents', ({ query }) =>
+        fx.agentsPage([{ ...(fx.agentSummaries[0] as AgentSummary), handle: handlesByRole[query.get('role') ?? ''] ?? 'unknown' }]),
+      )
+      .on('get', '/api/v1/execution_requests', () => ({ data: requests }))
+      .on('post', '/api/v1/work_orders/{key}/execution_requests', ({ body }) => {
+        posted = body as typeof posted;
+        const created = {
+          id: '77777777-7777-4777-8777-777777777701',
+          company: fx.companyRefs.software,
+          work_order_id: '11111111-1111-4111-8111-111111111111',
+          work_order_key: 'WO-0003',
+          status: 'queued',
+          repository_key: 'invoice-utils',
+          agents: posted?.agents,
+          model: 'sonnet',
+          requested_by_principal_id: '22222222-2222-4222-8222-222222222222',
+          claimed_by_principal_id: null,
+          claimed_at: null,
+          workflow_id: null,
+          started_at: null,
+          status_reason: null,
+          created_at: T2,
+        } as ExecutionRequest;
+        requests = [created];
+        return { data: created };
+      });
+
+    const { user } = renderOperations('/work-orders/WO-0003');
+    const form = await screen.findByRole('form', { name: 'Request AI execution' });
+    await waitFor(() => expect(within(form).getByLabelText('Independent QA')).toHaveValue(handlesByRole['qa-engineer']));
+
+    await user.click(within(form).getByRole('button', { name: /Request AI execution/ }));
+    expect(await within(form).findByRole('alert')).toHaveTextContent(/registered on the workflow worker/);
+
+    await user.type(within(form).getByLabelText('Repository key'), 'invoice-utils');
+    await user.click(within(form).getByRole('button', { name: /Request AI execution/ }));
+
+    expect(await screen.findByText('Waiting for a workflow worker')).toBeInTheDocument();
+    expect(posted).toEqual({
+      repository_key: 'invoice-utils',
+      model: 'sonnet',
+      agents: {
+        business_analyst: handlesByRole['business-analyst'],
+        architect: handlesByRole['solution-architect'],
+        engineer: handlesByRole['backend-engineer'],
+        qa: handlesByRole['qa-engineer'],
+      },
+    });
+    expect(screen.queryByRole('form', { name: 'Request AI execution' })).not.toBeInTheDocument();
+  });
+
+  it('explains that execution needs a human approval first', async () => {
+    const api = installMockApi();
+    api
+      .on('get', '/api/v1/work_orders/{key}', () => ({ data: approvedDetail('ready') }))
+      .on('get', '/api/v1/execution_backends', { data: [] })
+      .on('get', '/api/v1/execution_requests', { data: [] });
+    renderOperations('/work-orders/WO-0003');
+    expect(await screen.findByText(/once a person has approved this Work Order/)).toBeInTheDocument();
+    expect(screen.queryByRole('form', { name: 'Request AI execution' })).not.toBeInTheDocument();
   });
 });

@@ -77,3 +77,5 @@ export type OrganizationChangeProposalRecord = Schemas['OrganizationChangePropos
 export type ResearchExperimentRecord = Schemas['ResearchExperimentRecord'];
 export type WorldScene = Schemas['WorldScene'];
 export type VisualStateProjection = Schemas['VisualStateProjection'];
+export type ExecutionRequest = Schemas['ExecutionRequest'];
+export type ExecutionRequestAgents = Schemas['ExecutionRequestAgents'];

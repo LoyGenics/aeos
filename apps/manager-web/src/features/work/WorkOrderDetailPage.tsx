@@ -41,6 +41,7 @@ import {
   type FormattedProblem,
   type TransitionActionSpec,
 } from './workFormat';
+import { ExecutionRequestPanel } from './ExecutionRequestPanel';
 import styles from './WorkOrderDetailPage.module.css';
 
 export function WorkOrderDetailPage() {
@@ -119,6 +120,7 @@ function WorkOrderDetailView({ workOrder }: { workOrder: WorkOrderDetail }) {
           <LifecycleActionsPanel workOrder={workOrder} />
           <RequirementsPanel workOrder={workOrder} />
           <AcceptanceCriteriaPanel workOrder={workOrder} />
+          <ExecutionRequestPanel workOrder={workOrder} />
           <AgentRunsPanel workOrder={workOrder} />
           <TransitionTimelinePanel transitions={workOrder.transitions} />
         </div>

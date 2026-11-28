@@ -13,6 +13,8 @@ import { useWorldProjectionStream } from './worldStream';
 import type {
   AgentRunCreateRequest,
   Approval,
+  ExecutionRequest,
+  ExecutionRequestAgents,
   Capability,
   LessonCreateRequest,
   LessonStatus,
@@ -49,6 +51,7 @@ export const queryKeys = {
   workOrders: (params: WorkOrdersParams) => ['work-orders', 'list', params] as const,
   workOrder: (key: string) => ['work-orders', 'detail', key] as const,
   approvals: (params: ApprovalsParams) => ['approvals', params] as const,
+  executionRequests: (workOrderKey: string) => ['execution-requests', workOrderKey] as const,
   executionBackends: ['execution-backends'] as const,
   agentRuns: (params: AgentRunsParams) => ['agent-runs', 'list', params] as const,
   agentRun: (id: string) => ['agent-runs', 'detail', id] as const,
@@ -328,6 +331,29 @@ export function useTransitionWorkOrder(key: string) {
       void queryClient.invalidateQueries({ queryKey: ['work-orders'] });
       void queryClient.invalidateQueries({ queryKey: ['approvals'] });
       void queryClient.invalidateQueries({ queryKey: ['world'] });
+    },
+  });
+}
+
+// Execution requests (ADR-0017): a person asks; a workflow worker claims and runs.
+export function useExecutionRequests(workOrderKey: string) {
+  return useQuery({
+    queryKey: queryKeys.executionRequests(workOrderKey),
+    queryFn: ({ signal }): Promise<ExecutionRequest[]> =>
+      api.get('/api/v1/execution_requests', { query: { work_order_key: workOrderKey }, signal }).then((r) => r.data),
+    // Poll only while a request waits for a worker.
+    refetchInterval: (query) =>
+      (query.state.data ?? []).some((r) => r.status === 'queued' || r.status === 'claimed') ? 5_000 : false,
+  });
+}
+
+export function useCreateExecutionRequest(workOrderKey: string) {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (body: { repository_key: string; agents: ExecutionRequestAgents; model: string | null }) =>
+      api.post('/api/v1/work_orders/{key}/execution_requests', { path: { key: workOrderKey }, body }).then((r) => r.data),
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: ['execution-requests', workOrderKey] });
     },
   });
 }
