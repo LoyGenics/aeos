@@ -1,0 +1,39 @@
+{
+  "schema": "aeos.world-scene/v1",
+  "scene_id": "0193f3a0-0000-7000-8000-000000000514",
+  "version": "1.0.0",
+  "level": "enterprise_world",
+  "visual_direction": "isometric_2_5d",
+  "template_key": "campus-holding-overview",
+  "scope": {
+    "enterprise_id": "0193f3a0-0000-7000-8000-0000000000aa",
+    "company_id": null,
+    "company_key": null,
+    "org_unit_id": null,
+    "org_unit_key": null
+  },
+  "asset_manifest": {
+    "version": "1.0.0",
+    "digest": "sha256:8192a3b48192a3b48192a3b48192a3b48192a3b48192a3b48192a3b48192a3b4",
+    "assets": [
+      {
+        "asset_key": "building-holding-hq",
+        "kind": "building",
+        "path": "javascript:alert(1)",
+        "version": "1.0.0",
+        "license": "CC-BY-4.0",
+        "provenance": "untrusted-test-fixture",
+        "dimensions": {
+          "width": 512,
+          "height": 384
+        },
+        "lod_levels": [
+          "overview"
+        ]
+      }
+    ]
+  },
+  "locations": [],
+  "characters": [],
+  "data_origin": "synthetic_fixture"
+}

@@ -1,0 +1,21 @@
+{
+  "schema": "aeos.agent-run-result/v1",
+  "execution_id": "0193f3a0-0000-7000-8000-0000000000e4",
+  "request_id": "0193f3a0-0000-7000-8000-000000000a04",
+  "completed_at": "2026-11-26T04:36:00Z",
+  "data_origin": "synthetic_fixture",
+  "status": "completed",
+  "execution_metadata_digest": "sha256:5e6f70815e6f70815e6f70815e6f70815e6f70815e6f70815e6f70815e6f7081",
+  "impact_prediction_refs": [],
+  "workspace_outcome": null,
+  "artifacts": [],
+  "test_evidence": [],
+  "decisions": [],
+  "unresolved_questions": [],
+  "verified_summary": "Invalid completed run carrying a non-null failure object.",
+  "failure": {
+    "code": "unexpected_error",
+    "message": "Completed runs cannot report a failure object.",
+    "retryable": false
+  }
+}

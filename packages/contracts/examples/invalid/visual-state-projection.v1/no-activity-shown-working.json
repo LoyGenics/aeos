@@ -1,0 +1,26 @@
+{
+  "schema": "aeos.visual-state-projection/v1",
+  "enterprise_id": "0193f3a0-0000-7000-8000-0000000000aa",
+  "projected_at": "2026-11-26T04:40:00Z",
+  "stream_cursor": "evt-00004218",
+  "stream_health": "connected",
+  "staleness_threshold_seconds": 30,
+  "data_origin": "synthetic_fixture",
+  "demo_banner_required": false,
+  "agents": [
+    {
+      "agent_id": "0193f3a0-0000-7000-8000-000000000103",
+      "agent_handle": "software.product-requirements.business-analyst",
+      "operational_state": "no_activity_recorded",
+      "visual_state": "working",
+      "active_work_order_id": null,
+      "active_execution_id": null,
+      "last_evidence_event_id": "0193f3a0-0000-7000-8000-000000007003",
+      "last_evidence_at": "2026-11-26T04:39:50Z",
+      "evidence_stale": false,
+      "location_id": "ws-ba-01"
+    }
+  ],
+  "interactions": [],
+  "event_mapping_rules": []
+}

@@ -1,0 +1,31 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:aeos:schema:events:agent_run.impact_predicted:v1",
+  "title": "agent_run.impact_predicted v1 — data payload",
+  "type": "object",
+  "required": [
+    "agent_run_id",
+    "prediction_id",
+    "digest",
+    "risk_level",
+    "recorded_at",
+    "received_at"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "agent_run_id": { "type": "string", "format": "uuid" },
+    "prediction_id": { "type": "string", "format": "uuid" },
+    "digest": { "type": "string", "pattern": "^sha256:[0-9a-f]{64}$" },
+    "risk_level": { "enum": ["low", "medium", "high", "critical"] },
+    "recorded_at": {
+      "type": "string",
+      "format": "date-time",
+      "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$"
+    },
+    "received_at": {
+      "type": "string",
+      "format": "date-time",
+      "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$"
+    }
+  }
+}

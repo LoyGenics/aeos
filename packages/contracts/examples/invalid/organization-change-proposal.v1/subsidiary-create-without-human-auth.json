@@ -1,0 +1,76 @@
+{
+  "schema": "aeos.organization-change-proposal/v1",
+  "id": "01960a10-0002-7000-8000-000000000002",
+  "key": "OCP-2",
+  "version": 1,
+  "enterprise_id": "01960a00-0000-7000-8000-000000000001",
+  "company_id": null,
+  "proposal_type": "subsidiary_create",
+  "state": "review",
+  "title": "Establish Compliance Verification Subsidiary under Holding",
+  "problem": "Cross-subsidiary regulatory evidence audits exceed Software Co. capacity and require an independent reporting line separated from delivery teams.",
+  "capability_gap": "Independent cross-subsidiary regulatory compliance audit and evidence attestation",
+  "evidence_refs": [
+    {
+      "kind": "capability_gap_report",
+      "id": "01960a00-4000-7000-8000-000000000001",
+      "summary": "Quarterly capability-gap report showing 14 cross-company compliance work orders lacking independent separation."
+    }
+  ],
+  "alternatives_evaluated": [
+    {
+      "step": 10,
+      "option": "new_subsidiary",
+      "feasible": true,
+      "reason": "Dedicated subsidiary establishes structural independence."
+    }
+  ],
+  "duplication_assessment": {
+    "overlapping_capabilities": [],
+    "overlapping_units": [],
+    "duplication_risk": "low",
+    "rationale": "Distinct compliance attestation charter."
+  },
+  "cost_estimate": {
+    "currency": "USD",
+    "setup_cost": "500",
+    "monthly_operating_cost": "850",
+    "coordination_overhead": "125.5"
+  },
+  "risks": [
+    {
+      "description": "Additional subsidiary layer could slow release throughput.",
+      "severity": "high",
+      "mitigation": "Charter excludes routine software QA."
+    }
+  ],
+  "pilot_plan": {
+    "scope": "Shadow compliance attestations on 10 high-risk Work Orders.",
+    "duration_days": 60,
+    "max_budget": "1200",
+    "currency": "USD",
+    "exit_criteria": [
+      "Complete 10 shadow attestations with median turnaround under 24 hours."
+    ]
+  },
+  "evaluation_criteria": [
+    {
+      "metric": "attestation_turnaround_hours",
+      "target": "<= 24",
+      "measurement_method": "Measure elapsed time between approval.requested and approval.resolved events."
+    }
+  ],
+  "reviews": [],
+  "human_authorization_required": false,
+  "rollback_plan": {
+    "trigger_conditions": ["Human administrator declines authorization."],
+    "steps": ["Retire subsidiary row without deleting history."],
+    "preserves_history": true
+  },
+  "retirement_plan": {
+    "reassessment_interval_days": 90,
+    "retirement_conditions": ["Annual audit volume falls below 20 Work Orders per year."],
+    "responsibility_transfer_policy": "Reassign active attestations to Holding governance and retire rows.",
+    "preserves_history": true
+  }
+}

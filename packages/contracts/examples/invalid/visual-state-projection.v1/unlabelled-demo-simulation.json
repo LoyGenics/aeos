@@ -1,0 +1,13 @@
+{
+  "schema": "aeos.visual-state-projection/v1",
+  "enterprise_id": "0193f3a0-0000-7000-8000-0000000000aa",
+  "projected_at": "2026-11-26T04:42:00Z",
+  "stream_cursor": null,
+  "stream_health": "disconnected",
+  "staleness_threshold_seconds": 30,
+  "data_origin": "demo_simulation",
+  "demo_banner_required": false,
+  "agents": [],
+  "interactions": [],
+  "event_mapping_rules": []
+}

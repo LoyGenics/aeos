@@ -1,0 +1,32 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:aeos:schema:events:organization.change_proposed:v1",
+  "title": "organization.change_proposed v1 — data payload",
+  "type": "object",
+  "required": [
+    "proposal_id",
+    "proposal_key",
+    "proposal_type",
+    "company_id",
+    "capability_gap"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "proposal_id": { "type": "string", "format": "uuid" },
+    "proposal_key": { "type": "string", "pattern": "^OCP-[0-9]+$" },
+    "proposal_type": {
+      "enum": [
+        "temporary_specialist",
+        "temporary_team",
+        "permanent_role",
+        "department_create",
+        "department_merge",
+        "department_retire",
+        "subsidiary_create",
+        "reassignment"
+      ]
+    },
+    "company_id": { "type": ["string", "null"], "format": "uuid" },
+    "capability_gap": { "type": "string", "minLength": 1, "maxLength": 2000 }
+  }
+}

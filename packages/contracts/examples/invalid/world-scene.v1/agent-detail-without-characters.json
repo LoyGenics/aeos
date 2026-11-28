@@ -1,0 +1,23 @@
+{
+  "schema": "aeos.world-scene/v1",
+  "scene_id": "0193f3a0-0000-7000-8000-000000000513",
+  "version": "1.0.0",
+  "level": "agent_detail",
+  "visual_direction": "illustrated_office",
+  "template_key": "agent-workstation-closeup",
+  "scope": {
+    "enterprise_id": "0193f3a0-0000-7000-8000-0000000000aa",
+    "company_id": "0193f3a0-0000-7000-8000-0000000000c1",
+    "company_key": "software",
+    "org_unit_id": "0193f3a0-0000-7000-8000-0000000000d1",
+    "org_unit_key": "software.backend-api-engineering"
+  },
+  "asset_manifest": {
+    "version": "1.0.0",
+    "digest": "sha256:92a3b4c592a3b4c592a3b4c592a3b4c592a3b4c592a3b4c592a3b4c592a3b4c5",
+    "assets": []
+  },
+  "locations": [],
+  "characters": [],
+  "data_origin": "synthetic_fixture"
+}

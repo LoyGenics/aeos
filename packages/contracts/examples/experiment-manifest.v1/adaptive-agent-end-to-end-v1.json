@@ -1,0 +1,75 @@
+{
+  "schema": "aeos.experiment-manifest/v1",
+  "experiment_id": "EXP-ADAPT-002",
+  "version": 1,
+  "locked_at": null,
+  "protocol_digest": "sha256:cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+  "track": "adaptive_agent",
+  "evaluation_mode": "end_to_end_evolution",
+  "research_question": "How does cumulative repository evolution differ between fixed-skill agents and consequence-aware adaptive agents across a 10-task maintenance sequence?",
+  "hypotheses": [
+    {
+      "id": "H-1",
+      "statement": "Consequence-aware adaptive agents preserve more earlier acceptance tests across a 10-task sequential maintenance stream.",
+      "primary_metric": "previous_test_retention",
+      "direction": "increase"
+    }
+  ],
+  "conditions": [
+    {
+      "key": "fixed_rules_system",
+      "label": "Fixed Rules & Skills Agent System",
+      "kind": "baseline",
+      "description": "Complete agent session harness operating with static governance rules and no experience distillation.",
+      "memory_mode": "none",
+      "safety_policies_enforced": true
+    },
+    {
+      "key": "aeos_adaptive_system",
+      "label": "AEOS Consequence-Aware Adaptive System",
+      "kind": "treatment",
+      "description": "Complete agent session harness with verified episode capture and regression-aware promotion.",
+      "memory_mode": "consequence_aware",
+      "safety_policies_enforced": true
+    }
+  ],
+  "model_config": {
+    "provider": "anthropic",
+    "model_id": "claude-code-cli-default",
+    "pinned": false
+  },
+  "code_revision": "1234567890abcdef1234567890abcdef12345678",
+  "registry_digest": "sha256:dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+  "dataset": {
+    "name": "aeos-ceb-evolution-stream",
+    "version": "0.1.0",
+    "dev_task_ids": [
+      "EVO-001",
+      "EVO-002"
+    ],
+    "held_out_task_ids": [
+      "EVO-101",
+      "EVO-102",
+      "EVO-103"
+    ]
+  },
+  "budgets": {
+    "currency": "USD",
+    "cost_limit": "200",
+    "token_limit": null,
+    "max_wall_clock_minutes": 360
+  },
+  "seeds": [
+    7,
+    19,
+    37
+  ],
+  "limitations": [
+    "System-level evaluation compares complete agent harnesses and must not be reported as a foundation-model capability ranking.",
+    "Subscription CLI model routing may drift over time because model_config.pinned is false."
+  ],
+  "seal": {
+    "algorithm": "sha256-canonical-json",
+    "digest": "sha256:88d76b82e4c3e9dee7d84aa4d9e37e313eaaa45f7ad6b9b11bd09d2f56a62b6a"
+  }
+}

@@ -1,0 +1,23 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:aeos:schema:events:experience.episode_recorded:v1",
+  "title": "experience.episode_recorded v1 — data payload",
+  "type": "object",
+  "required": [
+    "episode_id",
+    "episode_version",
+    "work_order_id",
+    "digest",
+    "outcome_status",
+    "data_origin"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "episode_id": { "type": "string", "format": "uuid" },
+    "episode_version": { "type": "integer", "minimum": 1, "maximum": 9007199254740991 },
+    "work_order_id": { "type": ["string", "null"], "format": "uuid" },
+    "digest": { "type": "string", "pattern": "^sha256:[0-9a-f]{64}$" },
+    "outcome_status": { "enum": ["accepted", "rejected", "abandoned", "partially_resolved"] },
+    "data_origin": { "enum": ["production", "research"] }
+  }
+}

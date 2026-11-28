@@ -1,0 +1,10 @@
+{
+  "working-without-evidence.json": "/agents/0/last_evidence_event_id",
+  "stale-agent-shown-working.json": "/agents/0/visual_state",
+  "unlabelled-demo-simulation.json": "/demo_banner_required",
+  "no-activity-shown-working.json": "/agents/0/visual_state",
+  "disconnected-stream-working.json": "/agents/0/visual_state",
+  "active-interaction-no-running-agents.json": "/interactions/0/active",
+  "blocked-without-evidence.json": "/agents/0/last_evidence_event_id",
+  "disconnected-agent-shown-idle.json": "/agents/0/visual_state"
+}

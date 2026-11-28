@@ -1,0 +1,7 @@
+{
+  "medium-risk-without-prediction-required.json": "/pre_action_prediction_required",
+  "concurrent-writers-true.json": "/workspace/concurrent_writers",
+  "credentials-in-repository-ref.json": "/workspace/repository_ref",
+  "unsafe-file-protocol-repo.json": "/workspace/repository_ref",
+  "git-option-injection-repo.json": "/workspace/repository_ref"
+}

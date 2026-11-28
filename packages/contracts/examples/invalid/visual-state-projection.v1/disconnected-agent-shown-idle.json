@@ -1,0 +1,26 @@
+{
+  "schema": "aeos.visual-state-projection/v1",
+  "enterprise_id": "0193f3a0-0000-7000-8000-0000000000aa",
+  "projected_at": "2026-11-26T04:40:00Z",
+  "stream_cursor": "evt-00004218",
+  "stream_health": "connected",
+  "staleness_threshold_seconds": 30,
+  "data_origin": "synthetic_fixture",
+  "demo_banner_required": false,
+  "agents": [
+    {
+      "agent_id": "0193f3a0-0000-7000-8000-000000000105",
+      "agent_handle": "software.platform-infra.sre-engineer",
+      "operational_state": "disconnected",
+      "visual_state": "idle",
+      "active_work_order_id": null,
+      "active_execution_id": null,
+      "last_evidence_event_id": null,
+      "last_evidence_at": null,
+      "evidence_stale": false,
+      "location_id": "ws-sre-01"
+    }
+  ],
+  "interactions": [],
+  "event_mapping_rules": []
+}

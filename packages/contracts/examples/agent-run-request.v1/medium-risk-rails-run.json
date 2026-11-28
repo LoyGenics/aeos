@@ -1,0 +1,63 @@
+{
+  "schema": "aeos.agent-run-request/v1",
+  "id": "0193f3a0-0000-7000-8000-000000000a01",
+  "execution_id": "0193f3a0-0000-7000-8000-0000000000e1",
+  "created_at": "2026-11-26T04:10:00Z",
+  "data_origin": "synthetic_fixture",
+  "scope": {
+    "enterprise_id": "0193f3a0-0000-7000-8000-0000000000aa",
+    "company_id": "0193f3a0-0000-7000-8000-0000000000c1",
+    "company_key": "software",
+    "work_order_id": "0193f3a0-0000-7000-8000-000000000001",
+    "agent_id": "0193f3a0-0000-7000-8000-000000000101",
+    "agent_handle": "software.backend-api-engineering.backend-engineer"
+  },
+  "backend_key": "claude-code-cli",
+  "contract": "agent_session",
+  "governing_risk": "medium",
+  "standards_lock_digest": "sha256:1a2b3c4d1a2b3c4d1a2b3c4d1a2b3c4d1a2b3c4d1a2b3c4d1a2b3c4d1a2b3c4d",
+  "context_packet_ref": {
+    "id": "0193f3a0-0000-7000-8000-000000000c01",
+    "digest": "sha256:2b3c4d5e2b3c4d5e2b3c4d5e2b3c4d5e2b3c4d5e2b3c4d5e2b3c4d5e2b3c4d5e"
+  },
+  "workspace": {
+    "repository_ref": "github.com/example/member-reports",
+    "base_revision": "4f9a1c2",
+    "isolation_mode": "git_worktree",
+    "concurrent_writers": false
+  },
+  "objective": "Fix tenant-scoped member report export so cross-enterprise rows are excluded and request tests pass.",
+  "requirements_refs": [
+    "REQ-1",
+    "REQ-2"
+  ],
+  "acceptance_criteria_refs": [
+    "AC-1",
+    "AC-2"
+  ],
+  "constraints": [
+    "Preserve composite tenant foreign keys on all queries.",
+    "Do not alter existing OpenAPI error shapes."
+  ],
+  "tool_policy": {
+    "allowed_tools": [
+      "file_read",
+      "file_edit",
+      "shell"
+    ],
+    "network_egress": "denied",
+    "approval_required_tools": [
+      "git_push"
+    ]
+  },
+  "budgets": {
+    "cost_limit": "5.25",
+    "currency": "USD",
+    "token_limit": 250000,
+    "max_wall_clock_minutes": 60,
+    "max_retries": 2,
+    "max_tool_calls": 120
+  },
+  "pre_action_prediction_required": true,
+  "handoff_from": null
+}

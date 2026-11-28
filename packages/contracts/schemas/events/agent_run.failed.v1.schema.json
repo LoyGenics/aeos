@@ -1,0 +1,21 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:aeos:schema:events:agent_run.failed:v1",
+  "title": "agent_run.failed v1 — data payload",
+  "type": "object",
+  "required": [
+    "agent_run_id",
+    "work_order_id",
+    "agent_id",
+    "failure_code",
+    "retryable"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "agent_run_id": { "type": "string", "format": "uuid" },
+    "work_order_id": { "type": "string", "format": "uuid" },
+    "agent_id": { "type": "string", "format": "uuid" },
+    "failure_code": { "type": "string", "minLength": 1, "maxLength": 100 },
+    "retryable": { "type": "boolean" }
+  }
+}

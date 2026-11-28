@@ -1,0 +1,6 @@
+{
+  "department-without-org-unit.json": "/scope/org_unit_id",
+  "company-interior-without-company-id.json": "/scope/company_id",
+  "agent-detail-without-characters.json": "/characters",
+  "unsafe-asset-path-xss.json": "/asset_manifest/assets/0/path"
+}

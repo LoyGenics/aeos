@@ -1,0 +1,21 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:aeos:schema:events:approval.resolved:v1",
+  "title": "approval.resolved v1 — data payload",
+  "type": "object",
+  "required": [
+    "approval_id",
+    "work_order_id",
+    "status",
+    "resolved_by_principal_id",
+    "resolution_note"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "approval_id": { "type": "string", "format": "uuid" },
+    "work_order_id": { "type": ["string", "null"], "format": "uuid" },
+    "status": { "enum": ["approved", "rejected"] },
+    "resolved_by_principal_id": { "type": "string", "format": "uuid" },
+    "resolution_note": { "type": ["string", "null"], "maxLength": 2000 }
+  }
+}

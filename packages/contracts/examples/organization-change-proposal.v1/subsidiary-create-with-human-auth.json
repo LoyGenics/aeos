@@ -1,0 +1,150 @@
+{
+  "schema": "aeos.organization-change-proposal/v1",
+  "id": "01960a10-0002-7000-8000-000000000002",
+  "key": "OCP-2",
+  "version": 1,
+  "enterprise_id": "01960a00-0000-7000-8000-000000000001",
+  "company_id": null,
+  "proposal_type": "subsidiary_create",
+  "state": "review",
+  "title": "Establish Compliance Verification Subsidiary under Holding",
+  "problem": "Cross-subsidiary regulatory evidence audits exceed Software Co. capacity and require an independent reporting line separated from delivery teams.",
+  "capability_gap": "Independent cross-subsidiary regulatory compliance audit and evidence attestation",
+  "evidence_refs": [
+    {
+      "kind": "capability_gap_report",
+      "id": "01960a00-4000-7000-8000-000000000001",
+      "digest": "sha256:2222222222222222222222222222222222222222222222222222222222222222",
+      "summary": "Quarterly capability-gap report showing 14 cross-company compliance work orders lacking independent separation."
+    }
+  ],
+  "alternatives_evaluated": [
+    {
+      "step": 1,
+      "option": "existing_agent",
+      "feasible": false,
+      "reason": "Existing QA agents report inside delivery subsidiaries, violating independence requirements."
+    },
+    {
+      "step": 2,
+      "option": "existing_skill",
+      "feasible": false,
+      "reason": "Skills cannot establish organizational reporting independence."
+    },
+    {
+      "step": 3,
+      "option": "train_existing_employee",
+      "feasible": false,
+      "reason": "Training does not resolve conflict of interest within the same subsidiary."
+    },
+    {
+      "step": 4,
+      "option": "other_department",
+      "feasible": false,
+      "reason": "No existing department has holding-wide audit authority."
+    },
+    {
+      "step": 5,
+      "option": "other_subsidiary",
+      "feasible": false,
+      "reason": "Holding subsidiaries currently cover software delivery only."
+    },
+    {
+      "step": 6,
+      "option": "temporary_specialist",
+      "feasible": false,
+      "reason": "Regulatory evidence auditing is recurring across every release cycle."
+    },
+    {
+      "step": 7,
+      "option": "temporary_project_team",
+      "feasible": false,
+      "reason": "A temporary team expires before annual compliance cycles complete."
+    },
+    {
+      "step": 8,
+      "option": "permanent_role",
+      "feasible": false,
+      "reason": "A single role cannot cover independent review and evidence verification across multiple domains."
+    },
+    {
+      "step": 9,
+      "option": "new_department",
+      "feasible": false,
+      "reason": "Placing compliance inside a delivery subsidiary compromises cross-company neutrality."
+    },
+    {
+      "step": 10,
+      "option": "new_subsidiary",
+      "feasible": true,
+      "reason": "A dedicated subsidiary under Holding establishes structural independence subject to explicit human authorization."
+    }
+  ],
+  "duplication_assessment": {
+    "overlapping_capabilities": ["independent_qa_verification"],
+    "overlapping_units": ["software.quality.qa"],
+    "duplication_risk": "medium",
+    "rationale": "Software QA remains responsible for functional and regression testing; the new subsidiary handles regulatory policy attestation only."
+  },
+  "cost_estimate": {
+    "currency": "USD",
+    "setup_cost": "500",
+    "monthly_operating_cost": "850",
+    "coordination_overhead": "125.5"
+  },
+  "risks": [
+    {
+      "description": "Additional subsidiary layer could slow release throughput if scope expands beyond regulatory audits.",
+      "severity": "high",
+      "mitigation": "Charter strictly excludes routine software QA and enforces explicit SLA review after 90 days."
+    }
+  ],
+  "pilot_plan": {
+    "scope": "Run shadow compliance attestations on 10 high-risk Work Orders before assuming gating authority.",
+    "duration_days": 60,
+    "max_budget": "1200",
+    "currency": "USD",
+    "exit_criteria": [
+      "Complete 10 shadow attestations with median turnaround under 24 hours.",
+      "Receive explicit Holding human administrator approval prior to activation."
+    ]
+  },
+  "evaluation_criteria": [
+    {
+      "metric": "attestation_turnaround_hours",
+      "target": "<= 24",
+      "measurement_method": "Measure elapsed time between approval.requested and approval.resolved events."
+    }
+  ],
+  "reviews": [
+    {
+      "reviewer_function": "holding_governance",
+      "reviewer_id": "01960a00-3000-7000-8000-000000000009",
+      "verdict": "approve_with_conditions",
+      "evidence_refs": ["01960a00-4000-7000-8000-000000000001"],
+      "uncertainty": "Cross-subsidiary audit demand in quarters 3 and 4 is projected rather than measured.",
+      "recorded_at": "2026-04-12T15:30:00Z"
+    }
+  ],
+  "human_authorization_required": true,
+  "rollback_plan": {
+    "trigger_conditions": [
+      "Human administrator declines authorization.",
+      "Shadow pilot turnaround exceeds 48 hours on more than 2 Work Orders."
+    ],
+    "steps": [
+      "Transition subsidiary to retired state and emit organization change events.",
+      "Transfer open compliance work orders to Holding Risk & Security."
+    ],
+    "preserves_history": true
+  },
+  "retirement_plan": {
+    "reassessment_interval_days": 90,
+    "retirement_conditions": [
+      "Annual audit volume falls below 20 Work Orders per year.",
+      "Holding governance consolidates compliance into an existing independent unit."
+    ],
+    "responsibility_transfer_policy": "Explicitly reassign all active attestations to Holding governance and retire subsidiary rows without deletion.",
+    "preserves_history": true
+  }
+}

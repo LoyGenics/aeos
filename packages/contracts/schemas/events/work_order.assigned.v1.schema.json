@@ -1,0 +1,19 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:aeos:schema:events:work_order.assigned:v1",
+  "title": "work_order.assigned v1 — data payload",
+  "type": "object",
+  "required": [
+    "work_order_id",
+    "work_order_key",
+    "responsible_org_unit_id",
+    "responsible_agent_id"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "work_order_id": { "type": "string", "format": "uuid" },
+    "work_order_key": { "type": "string", "minLength": 1, "maxLength": 64 },
+    "responsible_org_unit_id": { "type": ["string", "null"], "format": "uuid" },
+    "responsible_agent_id": { "type": ["string", "null"], "format": "uuid" }
+  }
+}

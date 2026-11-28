@@ -1,0 +1,25 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:aeos:schema:events:agent_run.started:v1",
+  "title": "agent_run.started v1 — data payload",
+  "type": "object",
+  "required": [
+    "agent_run_id",
+    "work_order_id",
+    "agent_id",
+    "backend_key",
+    "governing_risk",
+    "standards_lock_digest",
+    "context_packet_digest"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "agent_run_id": { "type": "string", "format": "uuid" },
+    "work_order_id": { "type": "string", "format": "uuid" },
+    "agent_id": { "type": "string", "format": "uuid" },
+    "backend_key": { "type": "string", "pattern": "^[a-z0-9]+([.-][a-z0-9]+)*$" },
+    "governing_risk": { "enum": ["low", "medium", "high", "critical"] },
+    "standards_lock_digest": { "type": "string", "pattern": "^sha256:[0-9a-f]{64}$" },
+    "context_packet_digest": { "type": ["string", "null"], "pattern": "^sha256:[0-9a-f]{64}$" }
+  }
+}

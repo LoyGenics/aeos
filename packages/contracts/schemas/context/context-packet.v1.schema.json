@@ -1,0 +1,842 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:aeos:schema:context:context-packet:v1",
+  "title": "AEOS context assembly & budget packet (aeos.context-packet/v1)",
+  "description": "Explicit, budgeted, authority-separated context packet assembled before an agent execution. Policies are always protected and the instructions layer is never truncated; work_order is never truncated when protected; experience, code, knowledge, state_snapshot, and untrusted content are strictly data_only (and experience is never system_instruction); unknown token counts are null rather than fabricated zeroes; skipped experience retrieval or memory_mode none carries no selected references and no experience items.",
+  "type": "object",
+  "required": [
+    "schema",
+    "id",
+    "assembled_at",
+    "data_origin",
+    "scope",
+    "task_profile",
+    "standards_lock_digest",
+    "budget_plan",
+    "items",
+    "experience_decision",
+    "cache_hint",
+    "compaction"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "schema": {
+      "const": "aeos.context-packet/v1"
+    },
+    "id": {
+      "$ref": "#/$defs/uuid"
+    },
+    "assembled_at": {
+      "$ref": "#/$defs/timestamp"
+    },
+    "data_origin": {
+      "enum": [
+        "production",
+        "research",
+        "synthetic_fixture"
+      ],
+      "description": "Synthetic fixtures must never be used as learning or evaluation data."
+    },
+    "scope": {
+      "type": "object",
+      "required": [
+        "enterprise_id",
+        "company_id",
+        "company_key",
+        "work_order_id",
+        "execution_id"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "enterprise_id": {
+          "$ref": "#/$defs/uuid"
+        },
+        "company_id": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "format": "uuid"
+        },
+        "company_key": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "work_order_id": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "format": "uuid"
+        },
+        "execution_id": {
+          "$ref": "#/$defs/uuid"
+        }
+      }
+    },
+    "task_profile": {
+      "type": "object",
+      "required": [
+        "task_type",
+        "risk_level",
+        "complexity",
+        "role"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "task_type": {
+          "type": "string",
+          "minLength": 1
+        },
+        "risk_level": {
+          "enum": [
+            "low",
+            "medium",
+            "high",
+            "critical"
+          ]
+        },
+        "complexity": {
+          "enum": [
+            "trivial",
+            "standard",
+            "complex",
+            "high_stakes"
+          ]
+        },
+        "role": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      }
+    },
+    "standards_lock_digest": {
+      "$ref": "#/$defs/digest"
+    },
+    "budget_plan": {
+      "type": "object",
+      "required": [
+        "model_context_window",
+        "output_reserve_tokens",
+        "total_allocated_tokens",
+        "protected_layers",
+        "layers"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "model_context_window": {
+          "type": "integer",
+          "minimum": 1024,
+          "maximum": 9007199254740991
+        },
+        "output_reserve_tokens": {
+          "type": "integer",
+          "minimum": 256,
+          "maximum": 9007199254740991
+        },
+        "total_allocated_tokens": {
+          "$ref": "#/$defs/nonNegativeInt"
+        },
+        "protected_layers": {
+          "type": "array",
+          "minItems": 1,
+          "uniqueItems": true,
+          "items": {
+            "enum": [
+              "policy",
+              "rule",
+              "skill",
+              "instructions",
+              "work_order",
+              "code",
+              "decision",
+              "knowledge",
+              "experience",
+              "state_snapshot",
+              "tools",
+              "history"
+            ]
+          },
+          "contains": {
+            "const": "policy"
+          },
+          "description": "Layers immune to budget eviction or compaction truncation. Policy must always be protected."
+        },
+        "layers": {
+          "type": "object",
+          "required": [
+            "instructions",
+            "work_order",
+            "code",
+            "knowledge",
+            "experience",
+            "tools",
+            "history"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "instructions": {
+              "$ref": "#/$defs/layerAllocation"
+            },
+            "work_order": {
+              "$ref": "#/$defs/layerAllocation"
+            },
+            "code": {
+              "$ref": "#/$defs/layerAllocation"
+            },
+            "knowledge": {
+              "$ref": "#/$defs/layerAllocation"
+            },
+            "experience": {
+              "$ref": "#/$defs/layerAllocation"
+            },
+            "tools": {
+              "$ref": "#/$defs/layerAllocation"
+            },
+            "history": {
+              "$ref": "#/$defs/layerAllocation"
+            }
+          }
+        }
+      },
+      "allOf": [
+        {
+          "description": "The instructions layer carries mandatory protected policies and must never be truncated.",
+          "properties": {
+            "layers": {
+              "type": "object",
+              "properties": {
+                "instructions": {
+                  "type": "object",
+                  "properties": {
+                    "truncated": {
+                      "const": false
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        {
+          "description": "When work_order is listed in protected_layers, layers.work_order must not be truncated.",
+          "if": {
+            "properties": {
+              "protected_layers": {
+                "type": "array",
+                "contains": {
+                  "const": "work_order"
+                }
+              }
+            },
+            "required": [
+              "protected_layers"
+            ]
+          },
+          "then": {
+            "properties": {
+              "layers": {
+                "type": "object",
+                "properties": {
+                  "work_order": {
+                    "type": "object",
+                    "properties": {
+                      "truncated": {
+                        "const": false
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      ]
+    },
+    "items": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/contextItem"
+      }
+    },
+    "experience_decision": {
+      "type": "object",
+      "required": [
+        "outcome",
+        "memory_mode",
+        "candidates_evaluated",
+        "skip_reason",
+        "selected_refs"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "outcome": {
+          "enum": [
+            "retrieved",
+            "skipped"
+          ]
+        },
+        "memory_mode": {
+          "enum": [
+            "none",
+            "episodic",
+            "experience_graph",
+            "consequence_aware",
+            "other"
+          ]
+        },
+        "candidates_evaluated": {
+          "$ref": "#/$defs/nonNegativeInt"
+        },
+        "skip_reason": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "selected_refs": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/experienceRef"
+          }
+        }
+      },
+      "allOf": [
+        {
+          "description": "When experience retrieval is skipped, selected_refs must be empty and skip_reason must explain why.",
+          "if": {
+            "properties": {
+              "outcome": {
+                "const": "skipped"
+              }
+            },
+            "required": [
+              "outcome"
+            ]
+          },
+          "then": {
+            "properties": {
+              "selected_refs": {
+                "type": "array",
+                "maxItems": 0
+              },
+              "skip_reason": {
+                "type": "string",
+                "minLength": 5
+              }
+            }
+          }
+        },
+        {
+          "description": "When memory_mode is none, selected_refs must be empty.",
+          "if": {
+            "properties": {
+              "memory_mode": {
+                "const": "none"
+              }
+            },
+            "required": [
+              "memory_mode"
+            ]
+          },
+          "then": {
+            "properties": {
+              "selected_refs": {
+                "type": "array",
+                "maxItems": 0
+              }
+            }
+          }
+        }
+      ]
+    },
+    "cache_hint": {
+      "type": "object",
+      "required": [
+        "stable_prefix_digest",
+        "dynamic_boundary_item_id"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "stable_prefix_digest": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "pattern": "^sha256:[0-9a-f]{64}$"
+        },
+        "dynamic_boundary_item_id": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "minLength": 1
+        }
+      }
+    },
+    "compaction": {
+      "anyOf": [
+        {
+          "type": "null"
+        },
+        {
+          "type": "object",
+          "required": [
+            "checkpoint_id",
+            "compacted_at",
+            "preserved_evidence_refs"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "checkpoint_id": {
+              "$ref": "#/$defs/uuid"
+            },
+            "compacted_at": {
+              "$ref": "#/$defs/timestamp"
+            },
+            "preserved_evidence_refs": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "minLength": 1
+              }
+            }
+          }
+        }
+      ]
+    }
+  },
+  "allOf": [
+    {
+      "description": "When experience_decision.outcome is skipped, items must not contain any item in the experience layer.",
+      "if": {
+        "properties": {
+          "experience_decision": {
+            "type": "object",
+            "properties": {
+              "outcome": {
+                "const": "skipped"
+              }
+            },
+            "required": [
+              "outcome"
+            ]
+          }
+        },
+        "required": [
+          "experience_decision"
+        ]
+      },
+      "then": {
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "layer": {
+                  "not": {
+                    "const": "experience"
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "description": "When experience_decision.memory_mode is none, items must not contain any item in the experience layer.",
+      "if": {
+        "properties": {
+          "experience_decision": {
+            "type": "object",
+            "properties": {
+              "memory_mode": {
+                "const": "none"
+              }
+            },
+            "required": [
+              "memory_mode"
+            ]
+          }
+        },
+        "required": [
+          "experience_decision"
+        ]
+      },
+      "then": {
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "layer": {
+                  "not": {
+                    "const": "experience"
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "description": "When experience_decision.outcome is retrieved, memory_mode cannot be none and skip_reason must be null.",
+      "if": {
+        "properties": {
+          "experience_decision": {
+            "type": "object",
+            "properties": {
+              "outcome": {
+                "const": "retrieved"
+              }
+            },
+            "required": [
+              "outcome"
+            ]
+          }
+        },
+        "required": [
+          "experience_decision"
+        ]
+      },
+      "then": {
+        "properties": {
+          "experience_decision": {
+            "type": "object",
+            "properties": {
+              "memory_mode": {
+                "not": {
+                  "const": "none"
+                }
+              },
+              "skip_reason": {
+                "type": "null"
+              }
+            }
+          }
+        }
+      }
+    }
+  ],
+  "$defs": {
+    "uuid": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "timestamp": {
+      "type": "string",
+      "format": "date-time",
+      "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$"
+    },
+    "digest": {
+      "type": "string",
+      "pattern": "^sha256:[0-9a-f]{64}$"
+    },
+    "nonNegativeInt": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 9007199254740991
+    },
+    "layerAllocation": {
+      "type": "object",
+      "required": [
+        "allocated_tokens",
+        "used_tokens",
+        "measurement",
+        "truncated"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "allocated_tokens": {
+          "$ref": "#/$defs/nonNegativeInt"
+        },
+        "used_tokens": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "minimum": 0,
+          "maximum": 9007199254740991
+        },
+        "measurement": {
+          "enum": [
+            "actual",
+            "estimated",
+            "unknown"
+          ]
+        },
+        "truncated": {
+          "type": "boolean"
+        }
+      },
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "measurement": {
+                "const": "unknown"
+              }
+            },
+            "required": [
+              "measurement"
+            ]
+          },
+          "then": {
+            "properties": {
+              "used_tokens": {
+                "type": "null"
+              }
+            }
+          },
+          "else": {
+            "properties": {
+              "used_tokens": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 9007199254740991
+              }
+            }
+          }
+        }
+      ]
+    },
+    "contextItem": {
+      "type": "object",
+      "required": [
+        "id",
+        "layer",
+        "authority",
+        "trust",
+        "source_ref",
+        "version",
+        "digest",
+        "disclosure_level",
+        "token_count",
+        "measurement",
+        "selection_reason"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "layer": {
+          "enum": [
+            "policy",
+            "rule",
+            "skill",
+            "work_order",
+            "code",
+            "decision",
+            "knowledge",
+            "experience",
+            "state_snapshot"
+          ]
+        },
+        "authority": {
+          "enum": [
+            "instruction",
+            "data_only"
+          ]
+        },
+        "trust": {
+          "enum": [
+            "system_instruction",
+            "verified_data",
+            "untrusted_data"
+          ]
+        },
+        "source_ref": {
+          "type": "string",
+          "minLength": 1
+        },
+        "version": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "digest": {
+          "$ref": "#/$defs/digest"
+        },
+        "disclosure_level": {
+          "enum": [
+            "full",
+            "summary",
+            "insight",
+            "relations",
+            "evidence",
+            "trace"
+          ]
+        },
+        "token_count": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "minimum": 0,
+          "maximum": 9007199254740991
+        },
+        "measurement": {
+          "enum": [
+            "actual",
+            "estimated",
+            "unknown"
+          ]
+        },
+        "selection_reason": {
+          "type": "string",
+          "minLength": 5
+        }
+      },
+      "allOf": [
+        {
+          "description": "Experience items are evidence, never instructions or system_instruction (ADR-0012, STD-GEN-006).",
+          "if": {
+            "properties": {
+              "layer": {
+                "const": "experience"
+              }
+            },
+            "required": [
+              "layer"
+            ]
+          },
+          "then": {
+            "properties": {
+              "authority": {
+                "const": "data_only"
+              },
+              "trust": {
+                "enum": [
+                  "verified_data",
+                  "untrusted_data"
+                ]
+              }
+            }
+          }
+        },
+        {
+          "description": "Code, knowledge, and state_snapshot items are reference data and must never carry instruction authority.",
+          "if": {
+            "properties": {
+              "layer": {
+                "enum": [
+                  "code",
+                  "knowledge",
+                  "state_snapshot"
+                ]
+              }
+            },
+            "required": [
+              "layer"
+            ]
+          },
+          "then": {
+            "properties": {
+              "authority": {
+                "const": "data_only"
+              }
+            }
+          }
+        },
+        {
+          "description": "Untrusted data must never carry instruction authority.",
+          "if": {
+            "properties": {
+              "trust": {
+                "const": "untrusted_data"
+              }
+            },
+            "required": [
+              "trust"
+            ]
+          },
+          "then": {
+            "properties": {
+              "authority": {
+                "const": "data_only"
+              }
+            }
+          }
+        },
+        {
+          "description": "Unknown measurements must set token_count to null; actual and estimated measurements must provide an integer token_count.",
+          "if": {
+            "properties": {
+              "measurement": {
+                "const": "unknown"
+              }
+            },
+            "required": [
+              "measurement"
+            ]
+          },
+          "then": {
+            "properties": {
+              "token_count": {
+                "type": "null"
+              }
+            }
+          },
+          "else": {
+            "properties": {
+              "token_count": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 9007199254740991
+              }
+            }
+          }
+        }
+      ]
+    },
+    "experienceRef": {
+      "type": "object",
+      "required": [
+        "kind",
+        "id",
+        "version",
+        "digest",
+        "disclosure_level"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "kind": {
+          "enum": [
+            "episode",
+            "lesson"
+          ]
+        },
+        "id": {
+          "$ref": "#/$defs/uuid"
+        },
+        "version": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 9007199254740991
+        },
+        "digest": {
+          "$ref": "#/$defs/digest"
+        },
+        "disclosure_level": {
+          "enum": [
+            "insight",
+            "relations",
+            "evidence",
+            "trace"
+          ]
+        }
+      }
+    }
+  }
+}

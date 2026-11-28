@@ -1,0 +1,23 @@
+{
+  "schema": "aeos.world-scene/v1",
+  "scene_id": "0193f3a0-0000-7000-8000-000000000511",
+  "version": "1.0.0",
+  "level": "department_workspace",
+  "visual_direction": "illustrated_office",
+  "template_key": "engineering-pod-standard",
+  "scope": {
+    "enterprise_id": "0193f3a0-0000-7000-8000-0000000000aa",
+    "company_id": "0193f3a0-0000-7000-8000-0000000000c1",
+    "company_key": "software",
+    "org_unit_id": null,
+    "org_unit_key": null
+  },
+  "asset_manifest": {
+    "version": "1.0.0",
+    "digest": "sha256:92a3b4c592a3b4c592a3b4c592a3b4c592a3b4c592a3b4c592a3b4c592a3b4c5",
+    "assets": []
+  },
+  "locations": [],
+  "characters": [],
+  "data_origin": "synthetic_fixture"
+}

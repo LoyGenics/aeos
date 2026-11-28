@@ -1,0 +1,42 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:aeos:schema:events:organization.change_applied:v1",
+  "title": "organization.change_applied v1 — data payload",
+  "type": "object",
+  "required": [
+    "proposal_id",
+    "proposal_key",
+    "proposal_type",
+    "state",
+    "change_event_count"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "proposal_id": { "type": "string", "format": "uuid" },
+    "proposal_key": { "type": "string", "pattern": "^OCP-[0-9]+$" },
+    "proposal_type": {
+      "enum": [
+        "temporary_specialist",
+        "temporary_team",
+        "permanent_role",
+        "department_create",
+        "department_merge",
+        "department_retire",
+        "subsidiary_create",
+        "reassignment"
+      ]
+    },
+    "state": {
+      "enum": [
+        "proposed",
+        "review",
+        "pilot",
+        "active",
+        "reassessment",
+        "merged",
+        "retired"
+      ]
+    },
+    "change_event_count": { "type": "integer", "minimum": 0, "maximum": 9007199254740991 }
+  }
+}

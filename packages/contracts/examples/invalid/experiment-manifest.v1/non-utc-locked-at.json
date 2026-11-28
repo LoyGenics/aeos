@@ -1,0 +1,63 @@
+{
+  "schema": "aeos.experiment-manifest/v1",
+  "experiment_id": "EXP-CEB-BAD-2",
+  "version": 1,
+  "locked_at": "2026-04-15T10:00:00+02:00",
+  "protocol_digest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+  "track": "model_capability",
+  "evaluation_mode": "controlled_experience",
+  "research_question": "Does structured pre-action consequence prediction reduce regression rates on held-out tasks?",
+  "hypotheses": [
+    {
+      "id": "H-1",
+      "statement": "Consequence-aware retrieval reduces held-out regression rate compared to baseline.",
+      "primary_metric": "regression_rate",
+      "direction": "decrease"
+    }
+  ],
+  "conditions": [
+    {
+      "key": "no_experience_baseline",
+      "label": "No Persistent Experience",
+      "kind": "baseline",
+      "description": "Model without prior experience retrieval.",
+      "memory_mode": "none",
+      "safety_policies_enforced": true
+    },
+    {
+      "key": "consequence_aware_verified",
+      "label": "Consequence-Aware Verified Experience",
+      "kind": "treatment",
+      "description": "Model with selective verified causal episodes.",
+      "memory_mode": "consequence_aware",
+      "safety_policies_enforced": true
+    }
+  ],
+  "model_config": {
+    "provider": "anthropic",
+    "model_id": "claude-sonnet-4-20250514",
+    "pinned": true
+  },
+  "code_revision": "a1b2c3d4e5f6a7b8c9d0e1f2a3b4c5d6e7f8a9b0",
+  "registry_digest": "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+  "dataset": {
+    "name": "aeos-ceb-rails-sequential",
+    "version": "0.1.0",
+    "dev_task_ids": ["CEB-RAILS-001"],
+    "held_out_task_ids": ["CEB-RAILS-101"]
+  },
+  "budgets": {
+    "currency": "USD",
+    "cost_limit": "75.5",
+    "token_limit": 2500000,
+    "max_wall_clock_minutes": 180
+  },
+  "seeds": [11, 29],
+  "limitations": [
+    "Results represent model performance under the AEOS controlled harness."
+  ],
+  "seal": {
+    "algorithm": "sha256-canonical-json",
+    "digest": "sha256:723aba0ed8f728eb54f34bafd31794b1c8a22bfeb1838696899e98b0a88d1f5a"
+  }
+}

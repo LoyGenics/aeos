@@ -1,0 +1,429 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:aeos:schema:world:world-scene:v1",
+  "title": "AEOS Living World scene definition (aeos.world-scene/v1)",
+  "description": "Declarative spatial scene contract for the AEOS Living World view across zoom levels (enterprise_world, company_interior, department_workspace, agent_detail). Pins versioned visual assets by manifest digest with safe relative asset paths, license and provenance metadata, maps locations to enterprise entities, and assigns accessible character representations without embedding simulated execution state.",
+  "type": "object",
+  "required": [
+    "schema",
+    "scene_id",
+    "version",
+    "level",
+    "visual_direction",
+    "template_key",
+    "scope",
+    "asset_manifest",
+    "locations",
+    "characters",
+    "data_origin"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "schema": {
+      "const": "aeos.world-scene/v1"
+    },
+    "scene_id": {
+      "$ref": "#/$defs/uuid"
+    },
+    "version": {
+      "$ref": "#/$defs/semver"
+    },
+    "level": {
+      "enum": [
+        "enterprise_world",
+        "company_interior",
+        "department_workspace",
+        "agent_detail"
+      ]
+    },
+    "visual_direction": {
+      "enum": [
+        "isometric_2_5d",
+        "illustrated_office",
+        "stylized_low_poly"
+      ]
+    },
+    "template_key": {
+      "$ref": "#/$defs/slug"
+    },
+    "scope": {
+      "type": "object",
+      "required": [
+        "enterprise_id",
+        "company_id",
+        "company_key",
+        "org_unit_id",
+        "org_unit_key"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "enterprise_id": {
+          "$ref": "#/$defs/uuid"
+        },
+        "company_id": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "format": "uuid"
+        },
+        "company_key": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "org_unit_id": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "format": "uuid"
+        },
+        "org_unit_key": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      }
+    },
+    "asset_manifest": {
+      "type": "object",
+      "required": [
+        "version",
+        "digest",
+        "assets"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "version": {
+          "$ref": "#/$defs/semver"
+        },
+        "digest": {
+          "$ref": "#/$defs/digest"
+        },
+        "assets": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": [
+              "asset_key",
+              "kind",
+              "path",
+              "version",
+              "license",
+              "provenance",
+              "dimensions",
+              "lod_levels"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "asset_key": {
+                "$ref": "#/$defs/slug"
+              },
+              "kind": {
+                "enum": [
+                  "building",
+                  "room",
+                  "workstation",
+                  "character_sheet",
+                  "portrait",
+                  "prop"
+                ]
+              },
+              "path": {
+                "$ref": "#/$defs/safeAssetPath"
+              },
+              "version": {
+                "$ref": "#/$defs/semver"
+              },
+              "license": {
+                "type": "string",
+                "minLength": 1
+              },
+              "provenance": {
+                "type": "string",
+                "minLength": 1
+              },
+              "dimensions": {
+                "$ref": "#/$defs/dimensions"
+              },
+              "lod_levels": {
+                "type": "array",
+                "minItems": 1,
+                "uniqueItems": true,
+                "items": {
+                  "enum": [
+                    "overview",
+                    "medium",
+                    "detail"
+                  ]
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "locations": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "location_id",
+          "entity_type",
+          "entity_id",
+          "entity_key",
+          "label",
+          "template_key",
+          "coords",
+          "bounds"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "location_id": {
+            "type": "string",
+            "minLength": 1
+          },
+          "entity_type": {
+            "enum": [
+              "holding",
+              "company",
+              "org_unit",
+              "workstation",
+              "shared_space"
+            ]
+          },
+          "entity_id": {
+            "$ref": "#/$defs/uuid"
+          },
+          "entity_key": {
+            "type": "string",
+            "minLength": 1
+          },
+          "label": {
+            "type": "string",
+            "minLength": 1
+          },
+          "template_key": {
+            "$ref": "#/$defs/slug"
+          },
+          "coords": {
+            "type": "object",
+            "required": [
+              "x",
+              "y",
+              "z"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "x": {
+                "$ref": "#/$defs/safeInteger"
+              },
+              "y": {
+                "$ref": "#/$defs/safeInteger"
+              },
+              "z": {
+                "$ref": "#/$defs/safeInteger"
+              }
+            }
+          },
+          "bounds": {
+            "$ref": "#/$defs/dimensions"
+          }
+        }
+      }
+    },
+    "characters": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "agent_id",
+          "agent_handle",
+          "display_name",
+          "role_key",
+          "character_asset_key",
+          "portrait_asset_key",
+          "home_location_id",
+          "accessible_label"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "agent_id": {
+            "$ref": "#/$defs/uuid"
+          },
+          "agent_handle": {
+            "type": "string",
+            "minLength": 1
+          },
+          "display_name": {
+            "type": "string",
+            "minLength": 1
+          },
+          "role_key": {
+            "type": "string",
+            "minLength": 1
+          },
+          "character_asset_key": {
+            "$ref": "#/$defs/slug"
+          },
+          "portrait_asset_key": {
+            "$ref": "#/$defs/slug"
+          },
+          "home_location_id": {
+            "type": "string",
+            "minLength": 1
+          },
+          "accessible_label": {
+            "type": "string",
+            "minLength": 1
+          }
+        }
+      }
+    },
+    "data_origin": {
+      "enum": [
+        "production",
+        "demo_simulation",
+        "synthetic_fixture"
+      ]
+    }
+  },
+  "allOf": [
+    {
+      "description": "A company_interior scene must specify a non-null scope.company_id.",
+      "if": {
+        "properties": {
+          "level": {
+            "const": "company_interior"
+          }
+        },
+        "required": [
+          "level"
+        ]
+      },
+      "then": {
+        "properties": {
+          "scope": {
+            "type": "object",
+            "properties": {
+              "company_id": {
+                "type": "string"
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "description": "A department_workspace scene must specify non-null scope.company_id and scope.org_unit_id.",
+      "if": {
+        "properties": {
+          "level": {
+            "const": "department_workspace"
+          }
+        },
+        "required": [
+          "level"
+        ]
+      },
+      "then": {
+        "properties": {
+          "scope": {
+            "type": "object",
+            "properties": {
+              "company_id": {
+                "type": "string"
+              },
+              "org_unit_id": {
+                "type": "string"
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "description": "An agent_detail scene must specify non-null scope.company_id and scope.org_unit_id and include at least one character.",
+      "if": {
+        "properties": {
+          "level": {
+            "const": "agent_detail"
+          }
+        },
+        "required": [
+          "level"
+        ]
+      },
+      "then": {
+        "properties": {
+          "scope": {
+            "type": "object",
+            "properties": {
+              "company_id": {
+                "type": "string"
+              },
+              "org_unit_id": {
+                "type": "string"
+              }
+            }
+          },
+          "characters": {
+            "type": "array",
+            "minItems": 1
+          }
+        }
+      }
+    }
+  ],
+  "$defs": {
+    "uuid": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "digest": {
+      "type": "string",
+      "pattern": "^sha256:[0-9a-f]{64}$"
+    },
+    "semver": {
+      "type": "string",
+      "pattern": "^[0-9]+\\.[0-9]+\\.[0-9]+(-[0-9A-Za-z.-]+)?$"
+    },
+    "slug": {
+      "type": "string",
+      "pattern": "^[a-z0-9]+([._-][a-z0-9]+)*$"
+    },
+    "safeAssetPath": {
+      "type": "string",
+      "pattern": "^[a-z0-9][a-z0-9/_-]*\\.[a-z0-9]{2,5}$",
+      "description": "Safe relative asset path with a single extension dot — forbids URL schemes, path traversal ('..'), leading slashes, and query/fragment characters."
+    },
+    "safeInteger": {
+      "type": "integer",
+      "minimum": -9007199254740991,
+      "maximum": 9007199254740991
+    },
+    "dimensions": {
+      "type": "object",
+      "required": [
+        "width",
+        "height"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "width": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 9007199254740991
+        },
+        "height": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 9007199254740991
+        }
+      }
+    }
+  }
+}
