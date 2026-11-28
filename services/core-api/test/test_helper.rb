@@ -29,6 +29,7 @@ module ActiveSupport
     parallelize(workers: 1)
 
     include AeosTestData
+    include AeosContractFixtures
   end
 end
 

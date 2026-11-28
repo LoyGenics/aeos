@@ -1,0 +1,146 @@
+module Api
+  module V1
+    # JSON serializers for Work Orders, Approvals, Execution Backends, Agent
+    # Runs, and sealed Impact Predictions.
+    module OperationsSerializer
+      module_function
+
+      def work_order_summary(wo)
+        {
+          id: wo.id,
+          key: wo.key,
+          title: wo.title,
+          description: wo.description,
+          state: wo.state,
+          parent_work_order_id: wo.parent_work_order_id,
+          company: OrganizationSerializer.company_ref(wo.company),
+          requesting_company: wo.requesting_company && OrganizationSerializer.company_ref(wo.requesting_company),
+          requester_principal_id: wo.requester_principal_id,
+          responsible_org_unit: wo.responsible_org_unit && OrganizationSerializer.org_unit_ref(wo.responsible_org_unit),
+          responsible_agent: wo.responsible_agent && OrganizationSerializer.agent_ref(wo.responsible_agent),
+          required_capabilities: wo.required_capabilities,
+          risk_classification: wo.risk_classification,
+          retries_used: wo.retries_used,
+          rework_cycles_used: wo.rework_cycles_used,
+          delegation_depth: wo.delegation_depth,
+          deadline_at: wo.deadline_at&.utc&.iso8601,
+          created_at: wo.created_at.utc.iso8601,
+          updated_at: wo.updated_at.utc.iso8601
+        }
+      end
+
+      def work_order_detail(wo, transitions:, approvals:, agent_runs:)
+        work_order_summary(wo).merge(
+          requirements: wo.requirements,
+          acceptance_criteria: wo.acceptance_criteria,
+          deliverables: wo.deliverables,
+          dependencies: wo.dependencies,
+          budget: wo.budget,
+          risk: wo.risk,
+          approval_policy: wo.approval_policy,
+          transitions: transitions.map { work_order_transition(_1) },
+          approvals: approvals.map { approval(_1) },
+          agent_runs: agent_runs.map { agent_run_summary(_1) }
+        )
+      end
+
+      def work_order_transition(t)
+        {
+          id: t.id,
+          from_state: t.from_state,
+          to_state: t.to_state,
+          event: t.event,
+          reason: t.reason,
+          actor_principal_id: t.actor_principal_id,
+          actor_display: t.actor_display,
+          correlation_id: t.correlation_id,
+          occurred_at: t.occurred_at.utc.iso8601
+        }
+      end
+
+      def approval(a)
+        {
+          id: a.id,
+          company_id: a.company_id,
+          work_order_id: a.work_order_id,
+          work_order_key: a.work_order&.key,
+          subject_type: a.subject_type,
+          subject_id: a.subject_id,
+          kind: a.kind,
+          status: a.status,
+          independent_review_required: a.independent_review_required,
+          requested_by_principal_id: a.requested_by_principal_id,
+          author_principal_id: a.author_principal_id,
+          resolved_by_principal_id: a.resolved_by_principal_id,
+          resolution_note: a.resolution_note,
+          requested_at: a.requested_at.utc.iso8601,
+          resolved_at: a.resolved_at&.utc&.iso8601
+        }
+      end
+
+      def execution_backend(backend)
+        {
+          id: backend.id,
+          key: backend.key,
+          contract: backend.contract,
+          provider: backend.provider,
+          integration: backend.integration,
+          availability_status: backend.availability_status,
+          unattended_use: backend.unattended_use,
+          credential_boundary: backend.credential_boundary,
+          descriptor: backend.descriptor,
+          created_at: backend.created_at.utc.iso8601,
+          updated_at: backend.updated_at.utc.iso8601
+        }
+      end
+
+      def agent_run_summary(run)
+        {
+          id: run.id,
+          work_order_id: run.work_order_id,
+          work_order_key: run.work_order.key,
+          company: OrganizationSerializer.company_ref(run.company),
+          agent: OrganizationSerializer.agent_ref(run.agent),
+          backend_key: run.execution_backend.key,
+          status: run.status,
+          governing_risk: run.governing_risk,
+          standards_lock_digest: run.standards_lock_digest,
+          context_packet_digest: run.context_packet_digest,
+          execution_metadata_digest: run.execution_metadata_digest,
+          first_mutation_at: run.first_mutation_at&.utc&.iso8601,
+          started_at: run.started_at&.utc&.iso8601,
+          ended_at: run.ended_at&.utc&.iso8601,
+          heartbeat_at: run.heartbeat_at&.utc&.iso8601,
+          last_evidence_event_id: run.last_evidence_event_id,
+          created_at: run.created_at.utc.iso8601
+        }
+      end
+
+      def agent_run_detail(run, predictions:)
+        agent_run_summary(run).merge(
+          context_packet: run.context_packet,
+          request_payload: run.request_payload,
+          result_payload: run.result_payload,
+          execution_metadata: run.execution_metadata,
+          impact_predictions: predictions.map { impact_prediction(_1) }
+        )
+      end
+
+      def impact_prediction(pred)
+        {
+          id: pred.id,
+          prediction_id: pred.prediction_id,
+          agent_run_id: pred.agent_run_id,
+          work_order_id: pred.work_order_id,
+          risk_level: pred.risk_level,
+          depth: pred.depth,
+          digest: pred.digest,
+          supersedes_prediction_id: pred.supersedes_prediction_id,
+          recorded_at: pred.recorded_at.utc.iso8601,
+          received_at: pred.received_at.utc.iso8601,
+          payload: pred.payload
+        }
+      end
+    end
+  end
+end

@@ -1,12 +1,15 @@
 openapi: 3.1.0
 info:
   title: AEOS Core API
-  version: 1.0.0-m1
+  version: 1.0.0-m11
   description: |
     Enterprise Control Plane API (Rails `services/core-api`).
 
-    Milestone 1 surface: identity/session, organization hierarchy, workforce,
-    capability registry, blueprint import history and audit log.
+    Covers identity/session, organization hierarchy, workforce, capability
+    registry, standards & skills registry, work orders, approvals, execution
+    backends, agent runs, sealed pre-action impact predictions, FinOps,
+    experience episodes & lessons, organizational evolution proposals, locked
+    research experiments, and the Living World visual projection.
 
     Conventions:
     - All responses are JSON. Errors use RFC 9457 `application/problem+json`.
@@ -27,6 +30,13 @@ tags:
   - name: Capabilities
   - name: Governance
   - name: Standards
+  - name: WorkManagement
+  - name: Execution
+  - name: FinOps
+  - name: Experience
+  - name: Evolution
+  - name: Research
+  - name: World
 security:
   - sessionCookie: []
   - bearerToken: []
@@ -393,6 +403,696 @@ paths:
                     items: { $ref: "#/components/schemas/RegistryGoldenPath" }
         "401": { $ref: "#/components/responses/Unauthorized" }
         "403": { $ref: "#/components/responses/Forbidden" }
+  /api/v1/capabilities/match:
+    get:
+      tags: [Capabilities]
+      summary: Match requested capabilities to owning units and staffed active agents
+      parameters:
+        - { name: capabilities, in: query, required: true, schema: { type: string }, description: Comma-separated capability keys }
+      responses:
+        "200":
+          description: Capability match result
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data: { $ref: "#/components/schemas/CapabilityMatchResult" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "422": { $ref: "#/components/responses/UnprocessableContent" }
+  /api/v1/work_orders:
+    get:
+      tags: [WorkManagement]
+      summary: List visible Work Orders
+      parameters:
+        - { name: state, in: query, schema: { $ref: "#/components/schemas/WorkOrderState" } }
+        - { name: company, in: query, schema: { type: string } }
+        - { name: page, in: query, schema: { type: integer, minimum: 1, default: 1 } }
+        - { name: per_page, in: query, schema: { type: integer, minimum: 1, maximum: 200, default: 50 } }
+      responses:
+        "200":
+          description: Work Orders page
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data, meta]
+                properties:
+                  data:
+                    type: array
+                    items: { $ref: "#/components/schemas/WorkOrderSummary" }
+                  meta: { $ref: "#/components/schemas/PageMeta" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+    post:
+      tags: [WorkManagement]
+      summary: Create a Work Order (supports idempotency_key)
+      parameters:
+        - $ref: "#/components/parameters/CsrfHeader"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/WorkOrderCreateRequest" }
+      responses:
+        "200":
+          description: Existing Work Order returned for idempotent replay
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data: { $ref: "#/components/schemas/WorkOrderSummary" }
+        "201":
+          description: Created Work Order
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data: { $ref: "#/components/schemas/WorkOrderSummary" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "422": { $ref: "#/components/responses/UnprocessableContent" }
+  /api/v1/work_orders/{key}:
+    get:
+      tags: [WorkManagement]
+      summary: Work Order detail with transition ledger, approvals, and agent runs
+      parameters:
+        - { name: key, in: path, required: true, schema: { type: string }, example: WO-0001 }
+      responses:
+        "200":
+          description: Work Order detail
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data: { $ref: "#/components/schemas/WorkOrderDetail" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "404": { $ref: "#/components/responses/NotFound" }
+  /api/v1/work_orders/{key}/transitions:
+    post:
+      tags: [WorkManagement]
+      summary: Apply a lifecycle transition to a Work Order
+      parameters:
+        - $ref: "#/components/parameters/CsrfHeader"
+        - { name: key, in: path, required: true, schema: { type: string }, example: WO-0001 }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/WorkOrderTransitionRequest" }
+      responses:
+        "200":
+          description: Transition applied
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data:
+                    type: object
+                    required: [work_order, transition]
+                    properties:
+                      work_order: { $ref: "#/components/schemas/WorkOrderSummary" }
+                      transition: { $ref: "#/components/schemas/WorkOrderTransition" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "422": { $ref: "#/components/responses/UnprocessableContent" }
+  /api/v1/approvals:
+    get:
+      tags: [Governance]
+      summary: List visible approvals
+      parameters:
+        - { name: status, in: query, schema: { type: string, enum: [pending, approved, rejected] } }
+        - { name: work_order_key, in: query, schema: { type: string } }
+      responses:
+        "200":
+          description: Approvals
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data:
+                    type: array
+                    items: { $ref: "#/components/schemas/Approval" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+  /api/v1/approvals/{id}/resolve:
+    post:
+      tags: [Governance]
+      summary: Approve or reject a pending approval (enforces independent review)
+      parameters:
+        - $ref: "#/components/parameters/CsrfHeader"
+        - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [status]
+              properties:
+                status: { type: string, enum: [approved, rejected] }
+                resolution_note: { type: [string, "null"] }
+      responses:
+        "200":
+          description: Resolved approval
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data: { $ref: "#/components/schemas/Approval" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "422": { $ref: "#/components/responses/UnprocessableContent" }
+  /api/v1/execution_backends:
+    get:
+      tags: [Execution]
+      summary: List registered execution backends
+      responses:
+        "200":
+          description: Execution backends
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data:
+                    type: array
+                    items: { $ref: "#/components/schemas/ExecutionBackend" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+    post:
+      tags: [Execution]
+      summary: Register a contract-validated execution backend descriptor
+      parameters:
+        - $ref: "#/components/parameters/CsrfHeader"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [descriptor]
+              properties:
+                descriptor: { type: object, additionalProperties: true }
+      responses:
+        "201":
+          description: Registered execution backend
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data: { $ref: "#/components/schemas/ExecutionBackend" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "422": { $ref: "#/components/responses/UnprocessableContent" }
+  /api/v1/agent_runs:
+    get:
+      tags: [Execution]
+      summary: List visible agent runs
+      parameters:
+        - { name: status, in: query, schema: { $ref: "#/components/schemas/AgentRunStatus" } }
+        - { name: work_order_key, in: query, schema: { type: string } }
+        - { name: agent_handle, in: query, schema: { type: string } }
+      responses:
+        "200":
+          description: Agent runs
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data:
+                    type: array
+                    items: { $ref: "#/components/schemas/AgentRunSummary" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+    post:
+      tags: [Execution]
+      summary: Start an agent run on a registered execution backend
+      parameters:
+        - $ref: "#/components/parameters/CsrfHeader"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/AgentRunCreateRequest" }
+      responses:
+        "201":
+          description: Started agent run
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data: { $ref: "#/components/schemas/AgentRunSummary" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "422": { $ref: "#/components/responses/UnprocessableContent" }
+  /api/v1/agent_runs/{id}:
+    get:
+      tags: [Execution]
+      summary: Agent run detail including sealed impact predictions and metadata
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+      responses:
+        "200":
+          description: Agent run detail
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data: { $ref: "#/components/schemas/AgentRunDetail" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "404": { $ref: "#/components/responses/NotFound" }
+  /api/v1/agent_runs/{id}/impact_predictions:
+    post:
+      tags: [Execution]
+      summary: Record a sealed pre-action impact prediction (stamped with control-plane received_at)
+      parameters:
+        - $ref: "#/components/parameters/CsrfHeader"
+        - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [prediction]
+              properties:
+                prediction: { type: object, additionalProperties: true }
+      responses:
+        "201":
+          description: Sealed impact prediction recorded
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data: { $ref: "#/components/schemas/ImpactPredictionRecord" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "422": { $ref: "#/components/responses/UnprocessableContent" }
+  /api/v1/agent_runs/{id}/complete:
+    post:
+      tags: [Execution]
+      summary: Complete an agent run with contract-validated execution metadata and usage events
+      parameters:
+        - $ref: "#/components/parameters/CsrfHeader"
+        - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [status, execution_metadata]
+              properties:
+                status: { type: string, enum: [completed, failed, cancelled, timed_out, blocked] }
+                execution_metadata: { type: object, additionalProperties: true }
+                result_payload: { type: [object, "null"], additionalProperties: true }
+                failure: { type: [object, "null"], additionalProperties: true }
+      responses:
+        "200":
+          description: Completed agent run
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data: { $ref: "#/components/schemas/AgentRunDetail" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "422": { $ref: "#/components/responses/UnprocessableContent" }
+  /api/v1/agent_runs/{id}/cancel:
+    post:
+      tags: [Execution]
+      summary: Cancel an active agent run
+      parameters:
+        - $ref: "#/components/parameters/CsrfHeader"
+        - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                reason: { type: [string, "null"] }
+      responses:
+        "200":
+          description: Cancelled agent run
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data: { $ref: "#/components/schemas/AgentRunSummary" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "422": { $ref: "#/components/responses/UnprocessableContent" }
+  /api/v1/finops/summary:
+    get:
+      tags: [FinOps]
+      summary: External FinOps usage and cost summary separated by measurement provenance and phase
+      parameters:
+        - { name: company, in: query, schema: { type: string } }
+        - { name: work_order_key, in: query, schema: { type: string } }
+      responses:
+        "200":
+          description: FinOps summary
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data: { $ref: "#/components/schemas/FinopsSummary" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+  /api/v1/experience/episodes:
+    get:
+      tags: [Experience]
+      summary: List recorded experience episodes (production and research only)
+      parameters:
+        - { name: work_order_id, in: query, schema: { type: string, format: uuid } }
+        - { name: outcome_status, in: query, schema: { type: string, enum: [accepted, rejected, abandoned, partially_resolved] } }
+        - { name: data_origin, in: query, schema: { type: string, enum: [production, research] } }
+      responses:
+        "200":
+          description: Experience episodes
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data:
+                    type: array
+                    items: { $ref: "#/components/schemas/ExperienceEpisodeRecord" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+    post:
+      tags: [Experience]
+      summary: Record a sealed, invariant-checked experience episode (rejects synthetic_fixture)
+      parameters:
+        - $ref: "#/components/parameters/CsrfHeader"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [episode]
+              properties:
+                episode: { type: object, additionalProperties: true }
+      responses:
+        "201":
+          description: Recorded experience episode
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data: { $ref: "#/components/schemas/ExperienceEpisodeRecord" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "422": { $ref: "#/components/responses/UnprocessableContent" }
+  /api/v1/experience/lessons:
+    get:
+      tags: [Experience]
+      summary: List distilled experience lessons
+      parameters:
+        - { name: status, in: query, schema: { $ref: "#/components/schemas/LessonStatus" } }
+        - { name: distillation_level, in: query, schema: { type: string, enum: [L1, L2, L3] } }
+      responses:
+        "200":
+          description: Experience lessons
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data:
+                    type: array
+                    items: { $ref: "#/components/schemas/ExperienceLesson" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+    post:
+      tags: [Experience]
+      summary: Create a candidate experience lesson
+      parameters:
+        - $ref: "#/components/parameters/CsrfHeader"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/LessonCreateRequest" }
+      responses:
+        "201":
+          description: Created candidate lesson
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data: { $ref: "#/components/schemas/ExperienceLesson" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "422": { $ref: "#/components/responses/UnprocessableContent" }
+  /api/v1/experience/lessons/{id}/transition:
+    post:
+      tags: [Experience]
+      summary: Transition a lesson through the evidence-gated promotion pipeline
+      parameters:
+        - $ref: "#/components/parameters/CsrfHeader"
+        - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [to_status]
+              properties:
+                to_status: { $ref: "#/components/schemas/LessonStatus" }
+                evaluation_evidence: { type: [object, "null"], additionalProperties: true }
+                promoted_registry_item_key: { type: [string, "null"] }
+      responses:
+        "200":
+          description: Transitioned lesson
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data: { $ref: "#/components/schemas/ExperienceLesson" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "422": { $ref: "#/components/responses/UnprocessableContent" }
+  /api/v1/evolution/proposals:
+    get:
+      tags: [Evolution]
+      summary: List organizational change proposals
+      parameters:
+        - { name: state, in: query, schema: { $ref: "#/components/schemas/LifecycleState" } }
+      responses:
+        "200":
+          description: Proposals
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data:
+                    type: array
+                    items: { $ref: "#/components/schemas/OrganizationChangeProposalRecord" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+    post:
+      tags: [Evolution]
+      summary: Submit a contract-validated organizational change proposal
+      parameters:
+        - $ref: "#/components/parameters/CsrfHeader"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [proposal]
+              properties:
+                proposal: { type: object, additionalProperties: true }
+      responses:
+        "201":
+          description: Created proposal with linked approval
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data: { $ref: "#/components/schemas/OrganizationChangeProposalRecord" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "422": { $ref: "#/components/responses/UnprocessableContent" }
+  /api/v1/evolution/proposals/{id}/transition:
+    post:
+      tags: [Evolution]
+      summary: Transition an organizational change proposal
+      parameters:
+        - $ref: "#/components/parameters/CsrfHeader"
+        - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [to_state]
+              properties:
+                to_state: { $ref: "#/components/schemas/LifecycleState" }
+                reviews:
+                  type: array
+                  items: { type: object, additionalProperties: true }
+      responses:
+        "200":
+          description: Transitioned proposal
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data: { $ref: "#/components/schemas/OrganizationChangeProposalRecord" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "422": { $ref: "#/components/responses/UnprocessableContent" }
+  /api/v1/research/experiments:
+    get:
+      tags: [Research]
+      summary: List research experiments
+      parameters:
+        - { name: track, in: query, schema: { type: string, enum: [model_capability, adaptive_agent, organizational] } }
+        - { name: status, in: query, schema: { type: string, enum: [draft, locked, running, completed, archived] } }
+      responses:
+        "200":
+          description: Experiments
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data:
+                    type: array
+                    items: { $ref: "#/components/schemas/ResearchExperimentRecord" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+    post:
+      tags: [Research]
+      summary: Register a sealed experiment manifest
+      parameters:
+        - $ref: "#/components/parameters/CsrfHeader"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [manifest]
+              properties:
+                manifest: { type: object, additionalProperties: true }
+                results: { type: object, additionalProperties: true }
+      responses:
+        "201":
+          description: Created research experiment
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data: { $ref: "#/components/schemas/ResearchExperimentRecord" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "422": { $ref: "#/components/responses/UnprocessableContent" }
+  /api/v1/world/scene:
+    get:
+      tags: [World]
+      summary: Living World spatial scene definition (aeos.world-scene/v1)
+      parameters:
+        - { name: level, in: query, schema: { type: string, enum: [enterprise_world, company_interior, department_workspace, agent_detail], default: enterprise_world } }
+        - { name: company_key, in: query, schema: { type: string } }
+        - { name: org_unit_key, in: query, schema: { type: string } }
+      responses:
+        "200":
+          description: Scene definition
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data: { $ref: "#/components/schemas/WorldScene" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "422": { $ref: "#/components/responses/UnprocessableContent" }
+  /api/v1/world/projection:
+    get:
+      tags: [World]
+      summary: Event-driven Living World visual state projection (aeos.visual-state-projection/v1)
+      parameters:
+        - { name: staleness_threshold_seconds, in: query, schema: { type: integer, minimum: 5, default: 120 } }
+      responses:
+        "200":
+          description: Visual state projection
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data: { $ref: "#/components/schemas/VisualStateProjection" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "422": { $ref: "#/components/responses/UnprocessableContent" }
 components:
   securitySchemes:
     sessionCookie:
@@ -555,6 +1255,7 @@ components:
               properties:
                 roles: { type: array, items: { type: string } }
                 task_types: { type: array, items: { type: string } }
+                risk_levels: { type: array, items: { type: string } }
             evaluation:
               type: object
               required: [method, evaluator, case_count, evidence_count]
@@ -988,3 +1689,506 @@ components:
         data: { type: object, additionalProperties: true }
         correlation_id: { type: [string, "null"] }
         occurred_at: { type: string, format: date-time }
+    RiskLevel:
+      type: string
+      enum: [low, medium, high, critical]
+    WorkOrderState:
+      type: string
+      enum: [draft, clarifying, ready, approved, queued, running, review, rework_required, accepted, delivered, blocked, failed, rejected, cancelled]
+    AgentRunStatus:
+      type: string
+      enum: [queued, running, completed, failed, cancelled, timed_out, blocked]
+    LessonStatus:
+      type: string
+      enum: [candidate, evaluated, verified, promoted, monitored, deprecated, retired]
+    CapabilityMatchResult:
+      type: object
+      required: [requested, matches, unmatched]
+      properties:
+        requested: { type: array, items: { type: string } }
+        unmatched: { type: array, items: { type: string } }
+        matches:
+          type: array
+          items:
+            type: object
+            required: [capability, candidates]
+            properties:
+              capability:
+                type: object
+                required: [key, name, taxonomy_status]
+                properties:
+                  key: { type: string }
+                  name: { type: string }
+                  taxonomy_status: { type: string, enum: [provisional, reviewed] }
+              candidates:
+                type: array
+                items:
+                  type: object
+                  required: [accountability, company, org_unit, agent]
+                  properties:
+                    accountability: { type: string, enum: [owner, contributor] }
+                    company:
+                      type: object
+                      required: [key, name]
+                      properties:
+                        key: { type: string }
+                        name: { type: string }
+                    org_unit:
+                      type: object
+                      required: [key, name]
+                      properties:
+                        key: { type: string }
+                        name: { type: string }
+                    agent:
+                      type: object
+                      required: [id, handle, display_name, role_key]
+                      properties:
+                        id: { type: string, format: uuid }
+                        handle: { type: string }
+                        display_name: { type: string }
+                        role_key: { type: string }
+    WorkOrderCreateRequest:
+      type: object
+      required: [company_key, title]
+      properties:
+        company_key: { type: string }
+        title: { type: string }
+        key: { type: string }
+        description: { type: [string, "null"] }
+        parent_work_order_id: { type: [string, "null"], format: uuid }
+        requesting_company_key: { type: [string, "null"] }
+        responsible_org_unit_key: { type: [string, "null"] }
+        responsible_agent_handle: { type: [string, "null"] }
+        required_capabilities: { type: array, items: { type: string } }
+        requirements: { type: array, items: { type: object, additionalProperties: true } }
+        acceptance_criteria: { type: array, items: { type: object, additionalProperties: true } }
+        deliverables: { type: array, items: { type: object, additionalProperties: true } }
+        dependencies: { type: array, items: { type: object, additionalProperties: true } }
+        budget: { type: object, additionalProperties: true }
+        risk: { type: object, additionalProperties: true }
+        approval_policy: { type: object, additionalProperties: true }
+        deadline_at: { type: [string, "null"], format: date-time }
+        idempotency_key: { type: [string, "null"] }
+    WorkOrderTransitionRequest:
+      type: object
+      required: [event]
+      properties:
+        event: { type: string }
+        to_state: { type: [string, "null"] }
+        reason: { type: [string, "null"] }
+        approval_id: { type: [string, "null"], format: uuid }
+        blocking_approval_id: { type: [string, "null"], format: uuid }
+    WorkOrderSummary:
+      type: object
+      required: [id, key, title, description, state, parent_work_order_id, company, requesting_company, requester_principal_id, responsible_org_unit, responsible_agent, required_capabilities, risk_classification, retries_used, rework_cycles_used, delegation_depth, deadline_at, created_at, updated_at]
+      properties:
+        id: { type: string, format: uuid }
+        key: { type: string }
+        title: { type: string }
+        description: { type: [string, "null"] }
+        state: { $ref: "#/components/schemas/WorkOrderState" }
+        parent_work_order_id: { type: [string, "null"], format: uuid }
+        company: { $ref: "#/components/schemas/CompanyRef" }
+        requesting_company:
+          oneOf:
+            - $ref: "#/components/schemas/CompanyRef"
+            - type: "null"
+        requester_principal_id: { type: string, format: uuid }
+        responsible_org_unit:
+          oneOf:
+            - $ref: "#/components/schemas/OrgUnitRef"
+            - type: "null"
+        responsible_agent:
+          oneOf:
+            - $ref: "#/components/schemas/AgentRef"
+            - type: "null"
+        required_capabilities: { type: array, items: { type: string } }
+        risk_classification: { $ref: "#/components/schemas/RiskLevel" }
+        retries_used: { type: integer }
+        rework_cycles_used: { type: integer }
+        delegation_depth: { type: integer }
+        deadline_at: { type: [string, "null"], format: date-time }
+        created_at: { type: string, format: date-time }
+        updated_at: { type: string, format: date-time }
+    WorkOrderTransition:
+      type: object
+      required: [id, from_state, to_state, event, reason, actor_principal_id, actor_display, correlation_id, occurred_at]
+      properties:
+        id: { type: string, format: uuid }
+        from_state: { $ref: "#/components/schemas/WorkOrderState" }
+        to_state: { $ref: "#/components/schemas/WorkOrderState" }
+        event: { type: string }
+        reason: { type: [string, "null"] }
+        actor_principal_id: { type: [string, "null"], format: uuid }
+        actor_display: { type: string }
+        correlation_id: { type: [string, "null"] }
+        occurred_at: { type: string, format: date-time }
+    Approval:
+      type: object
+      required: [id, company_id, work_order_id, work_order_key, subject_type, subject_id, kind, status, independent_review_required, requested_by_principal_id, author_principal_id, resolved_by_principal_id, resolution_note, requested_at, resolved_at]
+      properties:
+        id: { type: string, format: uuid }
+        company_id: { type: [string, "null"], format: uuid }
+        work_order_id: { type: [string, "null"], format: uuid }
+        work_order_key: { type: [string, "null"] }
+        subject_type: { type: string }
+        subject_id: { type: string, format: uuid }
+        kind: { type: string }
+        status: { type: string, enum: [pending, approved, rejected] }
+        independent_review_required: { type: boolean }
+        requested_by_principal_id: { type: [string, "null"], format: uuid }
+        author_principal_id: { type: [string, "null"], format: uuid }
+        resolved_by_principal_id: { type: [string, "null"], format: uuid }
+        resolution_note: { type: [string, "null"] }
+        requested_at: { type: string, format: date-time }
+        resolved_at: { type: [string, "null"], format: date-time }
+    ExecutionBackend:
+      type: object
+      required: [id, key, contract, provider, integration, availability_status, unattended_use, credential_boundary, descriptor, created_at, updated_at]
+      properties:
+        id: { type: string, format: uuid }
+        key: { type: string }
+        contract: { type: string, enum: [model_execution, agent_session] }
+        provider: { type: string }
+        integration: { type: string }
+        availability_status: { type: string, enum: [available, unavailable, unverified] }
+        unattended_use: { type: string, enum: [permitted, not_permitted, unverified] }
+        credential_boundary: { type: string }
+        descriptor: { type: object, additionalProperties: true }
+        created_at: { type: string, format: date-time }
+        updated_at: { type: string, format: date-time }
+    AgentRunCreateRequest:
+      type: object
+      required: [work_order_key, agent_handle, backend_key]
+      properties:
+        id: { type: string, format: uuid }
+        work_order_key: { type: string }
+        agent_handle: { type: string }
+        backend_key: { type: string }
+        governing_risk: { $ref: "#/components/schemas/RiskLevel" }
+        standards_lock_digest: { type: string }
+        context_packet: { type: object, additionalProperties: true }
+        request_payload: { type: object, additionalProperties: true }
+    AgentRunSummary:
+      type: object
+      required: [id, work_order_id, work_order_key, company, agent, backend_key, status, governing_risk, standards_lock_digest, context_packet_digest, execution_metadata_digest, first_mutation_at, started_at, ended_at, heartbeat_at, last_evidence_event_id, created_at]
+      properties:
+        id: { type: string, format: uuid }
+        work_order_id: { type: string, format: uuid }
+        work_order_key: { type: string }
+        company: { $ref: "#/components/schemas/CompanyRef" }
+        agent: { $ref: "#/components/schemas/AgentRef" }
+        backend_key: { type: string }
+        status: { $ref: "#/components/schemas/AgentRunStatus" }
+        governing_risk: { $ref: "#/components/schemas/RiskLevel" }
+        standards_lock_digest: { type: string }
+        context_packet_digest: { type: [string, "null"] }
+        execution_metadata_digest: { type: [string, "null"] }
+        first_mutation_at: { type: [string, "null"], format: date-time }
+        started_at: { type: [string, "null"], format: date-time }
+        ended_at: { type: [string, "null"], format: date-time }
+        heartbeat_at: { type: [string, "null"], format: date-time }
+        last_evidence_event_id: { type: [string, "null"], format: uuid }
+        created_at: { type: string, format: date-time }
+    ImpactPredictionRecord:
+      type: object
+      required: [id, prediction_id, agent_run_id, work_order_id, risk_level, depth, digest, supersedes_prediction_id, recorded_at, received_at, payload]
+      properties:
+        id: { type: string, format: uuid }
+        prediction_id: { type: string, format: uuid }
+        agent_run_id: { type: string, format: uuid }
+        work_order_id: { type: [string, "null"], format: uuid }
+        risk_level: { $ref: "#/components/schemas/RiskLevel" }
+        depth: { type: string, enum: [light, standard, deep] }
+        digest: { type: string }
+        supersedes_prediction_id: { type: [string, "null"], format: uuid }
+        recorded_at: { type: string, format: date-time }
+        received_at: { type: string, format: date-time }
+        payload: { type: object, additionalProperties: true }
+    AgentRunDetail:
+      allOf:
+        - $ref: "#/components/schemas/AgentRunSummary"
+        - type: object
+          required: [context_packet, request_payload, result_payload, execution_metadata, impact_predictions]
+          properties:
+            context_packet: { type: object, additionalProperties: true }
+            request_payload: { type: object, additionalProperties: true }
+            result_payload: { type: object, additionalProperties: true }
+            execution_metadata: { type: object, additionalProperties: true }
+            impact_predictions:
+              type: array
+              items: { $ref: "#/components/schemas/ImpactPredictionRecord" }
+    WorkOrderDetail:
+      allOf:
+        - $ref: "#/components/schemas/WorkOrderSummary"
+        - type: object
+          required: [requirements, acceptance_criteria, deliverables, dependencies, budget, risk, approval_policy, transitions, approvals, agent_runs]
+          properties:
+            requirements: { type: array, items: { type: object, additionalProperties: true } }
+            acceptance_criteria: { type: array, items: { type: object, additionalProperties: true } }
+            deliverables: { type: array, items: { type: object, additionalProperties: true } }
+            dependencies: { type: array, items: { type: object, additionalProperties: true } }
+            budget: { type: object, additionalProperties: true }
+            risk: { type: object, additionalProperties: true }
+            approval_policy: { type: object, additionalProperties: true }
+            transitions:
+              type: array
+              items: { $ref: "#/components/schemas/WorkOrderTransition" }
+            approvals:
+              type: array
+              items: { $ref: "#/components/schemas/Approval" }
+            agent_runs:
+              type: array
+              items: { $ref: "#/components/schemas/AgentRunSummary" }
+    FinopsBucket:
+      type: object
+      required: [kind, unit, currency, event_count, total]
+      properties:
+        kind: { type: string }
+        unit: { type: string }
+        currency: { type: [string, "null"] }
+        event_count: { type: integer }
+        total: { type: [string, "null"] }
+    FinopsSummary:
+      type: object
+      required: [event_count, internal_chargeback_excluded_count, by_measurement, by_phase]
+      properties:
+        event_count: { type: integer }
+        internal_chargeback_excluded_count: { type: integer }
+        by_measurement:
+          type: object
+          required: [actual, estimated, allocated_subscription, unknown]
+          properties:
+            actual: { type: array, items: { $ref: "#/components/schemas/FinopsBucket" } }
+            estimated: { type: array, items: { $ref: "#/components/schemas/FinopsBucket" } }
+            allocated_subscription: { type: array, items: { $ref: "#/components/schemas/FinopsBucket" } }
+            unknown: { type: array, items: { $ref: "#/components/schemas/FinopsBucket" } }
+        by_phase:
+          type: object
+          additionalProperties:
+            type: object
+            additionalProperties:
+              type: array
+              items: { $ref: "#/components/schemas/FinopsBucket" }
+    ExperienceEpisodeRecord:
+      type: object
+      required: [id, episode_id, version, company_id, work_order_id, data_origin, governing_risk, outcome_status, visibility, classification, digest, recorded_at, payload]
+      properties:
+        id: { type: string, format: uuid }
+        episode_id: { type: string, format: uuid }
+        version: { type: integer }
+        company_id: { type: [string, "null"], format: uuid }
+        work_order_id: { type: [string, "null"], format: uuid }
+        data_origin: { type: string, enum: [production, research] }
+        governing_risk: { $ref: "#/components/schemas/RiskLevel" }
+        outcome_status: { type: string, enum: [accepted, rejected, abandoned, partially_resolved] }
+        visibility: { type: string }
+        classification: { type: string }
+        digest: { type: string }
+        recorded_at: { type: string, format: date-time }
+        payload: { type: object, additionalProperties: true }
+    LessonCreateRequest:
+      type: object
+      required: [key, distillation_level, evidence_level, title, mechanism]
+      properties:
+        company_key: { type: [string, "null"] }
+        source_episode_id: { type: [string, "null"], format: uuid }
+        key: { type: string }
+        version: { type: integer, minimum: 1 }
+        distillation_level: { type: string, enum: [L1, L2, L3] }
+        evidence_level: { type: string, enum: [hypothesis, supported] }
+        title: { type: string }
+        mechanism: { type: string }
+        applicability: { type: object, additionalProperties: true }
+        limitations: { type: array, items: { type: string } }
+        evaluation_evidence: { type: object, additionalProperties: true }
+    ExperienceLesson:
+      type: object
+      required: [id, company_id, source_episode_id, key, version, distillation_level, status, evidence_level, title, mechanism, applicability, limitations, evaluation_evidence, promoted_registry_item_key, created_at, updated_at]
+      properties:
+        id: { type: string, format: uuid }
+        company_id: { type: [string, "null"], format: uuid }
+        source_episode_id: { type: [string, "null"], format: uuid }
+        key: { type: string }
+        version: { type: integer }
+        distillation_level: { type: string, enum: [L1, L2, L3] }
+        status: { $ref: "#/components/schemas/LessonStatus" }
+        evidence_level: { type: string, enum: [hypothesis, supported] }
+        title: { type: string }
+        mechanism: { type: string }
+        applicability: { type: object, additionalProperties: true }
+        limitations: { type: array, items: { type: string } }
+        evaluation_evidence: { type: object, additionalProperties: true }
+        promoted_registry_item_key: { type: [string, "null"] }
+        created_at: { type: string, format: date-time }
+        updated_at: { type: string, format: date-time }
+    OrganizationChangeProposalRecord:
+      type: object
+      required: [id, company_id, key, version, proposal_type, state, title, capability_gap, human_authorization_required, approval_id, approval_status, proposed_by_principal_id, payload, created_at, updated_at]
+      properties:
+        id: { type: string, format: uuid }
+        company_id: { type: [string, "null"], format: uuid }
+        key: { type: string }
+        version: { type: integer }
+        proposal_type: { type: string }
+        state: { $ref: "#/components/schemas/LifecycleState" }
+        title: { type: string }
+        capability_gap: { type: string }
+        human_authorization_required: { type: boolean }
+        approval_id: { type: [string, "null"], format: uuid }
+        approval_status: { type: [string, "null"], enum: [pending, approved, rejected, null] }
+        proposed_by_principal_id: { type: [string, "null"], format: uuid }
+        payload: { type: object, additionalProperties: true }
+        created_at: { type: string, format: date-time }
+        updated_at: { type: string, format: date-time }
+    ResearchExperimentRecord:
+      type: object
+      required: [id, experiment_id, version, track, evaluation_mode, status, manifest_digest, locked_at, manifest, results, created_at, updated_at]
+      properties:
+        id: { type: string, format: uuid }
+        experiment_id: { type: string }
+        version: { type: integer }
+        track: { type: string, enum: [model_capability, adaptive_agent, organizational] }
+        evaluation_mode: { type: string, enum: [end_to_end_evolution, controlled_experience] }
+        status: { type: string, enum: [draft, locked, running, completed, archived] }
+        manifest_digest: { type: string }
+        locked_at: { type: [string, "null"], format: date-time }
+        manifest: { type: object, additionalProperties: true }
+        results: { type: object, additionalProperties: true }
+        created_at: { type: string, format: date-time }
+        updated_at: { type: string, format: date-time }
+    WorldScene:
+      type: object
+      required: [schema, scene_id, version, level, visual_direction, template_key, scope, asset_manifest, locations, characters, data_origin]
+      properties:
+        schema: { type: string, enum: ["aeos.world-scene/v1"] }
+        scene_id: { type: string, format: uuid }
+        version: { type: string }
+        level: { type: string, enum: [enterprise_world, company_interior, department_workspace, agent_detail] }
+        visual_direction: { type: string, enum: [isometric_2_5d, illustrated_office, stylized_low_poly] }
+        template_key: { type: string }
+        scope:
+          type: object
+          required: [enterprise_id, company_id, company_key, org_unit_id, org_unit_key]
+          properties:
+            enterprise_id: { type: string, format: uuid }
+            company_id: { type: [string, "null"], format: uuid }
+            company_key: { type: [string, "null"] }
+            org_unit_id: { type: [string, "null"], format: uuid }
+            org_unit_key: { type: [string, "null"] }
+        asset_manifest:
+          type: object
+          required: [version, digest, assets]
+          properties:
+            version: { type: string }
+            digest: { type: string }
+            assets:
+              type: array
+              items:
+                type: object
+                required: [asset_key, kind, path, version, license, provenance, dimensions, lod_levels]
+                properties:
+                  asset_key: { type: string }
+                  kind: { type: string }
+                  path: { type: string }
+                  version: { type: string }
+                  license: { type: string }
+                  provenance: { type: string }
+                  dimensions:
+                    type: object
+                    required: [width, height]
+                    properties:
+                      width: { type: integer }
+                      height: { type: integer }
+                  lod_levels: { type: array, items: { type: string } }
+        locations:
+          type: array
+          items:
+            type: object
+            required: [location_id, entity_type, entity_id, entity_key, label, template_key, coords, bounds]
+            properties:
+              location_id: { type: string }
+              entity_type: { type: string }
+              entity_id: { type: string, format: uuid }
+              entity_key: { type: string }
+              label: { type: string }
+              template_key: { type: string }
+              coords:
+                type: object
+                required: [x, y, z]
+                properties:
+                  x: { type: integer }
+                  y: { type: integer }
+                  z: { type: integer }
+              bounds:
+                type: object
+                required: [width, height]
+                properties:
+                  width: { type: integer }
+                  height: { type: integer }
+        characters:
+          type: array
+          items:
+            type: object
+            required: [agent_id, agent_handle, display_name, role_key, character_asset_key, portrait_asset_key, home_location_id, accessible_label]
+            properties:
+              agent_id: { type: string, format: uuid }
+              agent_handle: { type: string }
+              display_name: { type: string }
+              role_key: { type: string }
+              character_asset_key: { type: string }
+              portrait_asset_key: { type: string }
+              home_location_id: { type: string }
+              accessible_label: { type: string }
+        data_origin: { type: string, enum: [production, demo_simulation, synthetic_fixture] }
+    VisualStateProjection:
+      type: object
+      required: [schema, enterprise_id, projected_at, stream_cursor, stream_health, staleness_threshold_seconds, data_origin, demo_banner_required, agents, interactions, event_mapping_rules]
+      properties:
+        schema: { type: string, enum: ["aeos.visual-state-projection/v1"] }
+        enterprise_id: { type: string, format: uuid }
+        projected_at: { type: string, format: date-time }
+        stream_cursor: { type: [string, "null"] }
+        stream_health: { type: string, enum: [connected, degraded, stale, disconnected] }
+        staleness_threshold_seconds: { type: integer }
+        data_origin: { type: string, enum: [production, demo_simulation, synthetic_fixture] }
+        demo_banner_required: { type: boolean }
+        agents:
+          type: array
+          items:
+            type: object
+            required: [agent_id, agent_handle, operational_state, visual_state, active_work_order_id, active_execution_id, last_evidence_event_id, last_evidence_at, evidence_stale, location_id]
+            properties:
+              agent_id: { type: string, format: uuid }
+              agent_handle: { type: string }
+              operational_state: { type: string, enum: [no_activity_recorded, idle, running, review, blocked, unavailable, disconnected, stale] }
+              visual_state: { type: string, enum: [idle, working, collaborating, reviewing, awaiting_approval, blocked, learning, offline, stale] }
+              active_work_order_id: { type: [string, "null"], format: uuid }
+              active_execution_id: { type: [string, "null"], format: uuid }
+              last_evidence_event_id: { type: [string, "null"], format: uuid }
+              last_evidence_at: { type: [string, "null"], format: date-time }
+              evidence_stale: { type: boolean }
+              location_id: { type: [string, "null"] }
+        interactions:
+          type: array
+          items:
+            type: object
+            required: [interaction_id, source_agent_id, target_agent_id, work_order_id, kind, started_event_id, started_at, active]
+            properties:
+              interaction_id: { type: string, format: uuid }
+              source_agent_id: { type: string, format: uuid }
+              target_agent_id: { type: string, format: uuid }
+              work_order_id: { type: string, format: uuid }
+              kind: { type: string, enum: [handoff, review, consultation, escalation] }
+              started_event_id: { type: string, format: uuid }
+              started_at: { type: string, format: date-time }
+              active: { type: boolean }
+        event_mapping_rules:
+          type: array
+          items:
+            type: object
+            required: [event_type, target_visual_state, requires_evidence]
+            properties:
+              event_type: { type: string }
+              target_visual_state: { type: string }
+              requires_evidence: { type: boolean }

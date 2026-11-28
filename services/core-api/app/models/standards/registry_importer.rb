@@ -27,6 +27,64 @@ module Standards
       end
     end
 
+    # Strict SemVer 2.0.0 (core + optional prerelease) parser and comparator.
+    # Rejects leading zeros on numeric core and prerelease identifiers and
+    # implements SemVer 2.0.0 §11 precedence rules (unlike Gem::Version).
+    class SemVer
+      include Comparable
+
+      FORMAT = /\A(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(?:-((?:0|[1-9]\d*|\d*[a-zA-Z-][0-9a-zA-Z-]*)(?:\.(?:0|[1-9]\d*|\d*[a-zA-Z-][0-9a-zA-Z-]*))*))?\z/
+      NUMERIC = /\A\d+\z/
+
+      attr_reader :core, :prerelease
+
+      def self.parse(value)
+        return unless value.is_a?(String)
+
+        match = FORMAT.match(value)
+        return unless match
+
+        core = [ match[1].to_i, match[2].to_i, match[3].to_i ]
+        prerelease = match[4] ? match[4].split(".").map { |id| NUMERIC.match?(id) ? id.to_i : id } : []
+        new(core, prerelease)
+      end
+
+      def initialize(core, prerelease)
+        @core = core
+        @prerelease = prerelease
+      end
+
+      def <=>(other)
+        return nil unless other.is_a?(SemVer)
+
+        core_cmp = core <=> other.core
+        return core_cmp unless core_cmp.zero?
+        return 0 if prerelease.empty? && other.prerelease.empty?
+        return 1 if prerelease.empty?
+        return -1 if other.prerelease.empty?
+
+        [ prerelease.length, other.prerelease.length ].min.times do |i|
+          cmp = compare_identifier(prerelease[i], other.prerelease[i])
+          return cmp unless cmp.zero?
+        end
+        prerelease.length <=> other.prerelease.length
+      end
+
+      private
+
+      def compare_identifier(left, right)
+        if left.is_a?(Integer) && right.is_a?(Integer)
+          left <=> right
+        elsif left.is_a?(Integer)
+          -1
+        elsif right.is_a?(Integer)
+          1
+        else
+          left <=> right
+        end
+      end
+    end
+
     Result = Data.define(:registry_import, :stats)
 
     def self.call(path:, enterprise:, actor:)
@@ -82,7 +140,7 @@ module Standards
         errors.concat(content_errors(item).map { "#{label}: #{_1}" })
         errors << "#{label}: status #{item['status'].inspect} does not match its content" unless item["status"] == declared_status(item)
         errors << "#{label}: version does not match its content" unless item["version"] == declared_version(item)
-        errors << "#{label}: invalid version" unless Gem::Version.correct?(item["version"].tr("-", "."))
+        errors << "#{label}: invalid version" unless SemVer.parse(item["version"])
       end
       raise InvalidSnapshot, errors if errors.any?
 
@@ -115,26 +173,41 @@ module Standards
     # rejects forbidden ones before anything is written.
     def plan_changes(snapshot, items)
       errors = []
-      actions = snapshot["items"].map do |entry|
-        item = items[[ entry["type"], entry["key"] ]]
-        label = "#{entry['type']} #{entry['key']}"
-        if item.nil?
-          { action: :create, entry: }
-        elsif (existing = item.versions.find { _1.version == entry["version"] })
-          errors << "#{label}@#{entry['version']}: content changed without a version bump" if existing.digest != entry["digest"]
-          { action: item.retired_at ? :reactivate : :unchanged, entry:, item: }
-        elsif item.current_version && version(entry["version"]) < version(item.current_version.version)
-          errors << "#{label}: version #{entry['version']} is lower than released #{item.current_version.version}"
-          nil
-        else
-          { action: :new_version, entry:, item: }
-        end
-      end.compact
+      actions = snapshot["items"].filter_map do |entry|
+        plan_item(entry, items[[ entry["type"], entry["key"] ]], errors)
+      end
       raise InvalidSnapshot, errors if errors.any?
 
       present = snapshot["items"].map { [ _1["type"], _1["key"] ] }.to_set
       retirements = items.values.select { _1.retired_at.nil? && !present.include?([ _1.item_type, _1.key ]) }
       { actions:, retirements:, changed: actions.any? { _1[:action] != :unchanged } || retirements.any? }
+    end
+
+    def plan_item(entry, item, errors)
+      return { action: :create, entry: } if item.nil?
+
+      label = "#{entry['type']} #{entry['key']}"
+      if item.current_version
+        cmp = semver(entry["version"]) <=> semver(item.current_version.version)
+        if cmp.negative?
+          errors << "#{label}: version #{entry['version']} is lower than released #{item.current_version.version}"
+          return nil
+        elsif cmp.zero?
+          if entry["version"] != item.current_version.version
+            errors << "#{label}: version #{entry['version']} matches released #{item.current_version.version}"
+            return nil
+          end
+          errors << "#{label}@#{entry['version']}: content changed without a version bump" if item.current_version.digest != entry["digest"]
+          return { action: item.retired_at ? :reactivate : :unchanged, entry:, item: }
+        end
+      end
+
+      if (existing = item.versions.find { _1.version == entry["version"] })
+        errors << "#{label}@#{entry['version']}: content changed without a version bump" if existing.digest != entry["digest"]
+        { action: item.retired_at ? :reactivate : :unchanged, entry:, item: }
+      else
+        { action: :new_version, entry:, item: }
+      end
     end
 
     def apply(plan, items, registry_import)
@@ -168,8 +241,8 @@ module Standards
       )
     end
 
-    def version(string)
-      Gem::Version.new(string.tr("-", "."))
+    def semver(string)
+      SemVer.parse(string) || raise(InvalidSnapshot, "invalid version #{string.inspect}")
     end
 
     def display_path

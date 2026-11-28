@@ -71,6 +71,64 @@ module Standards
       assert_match(/lower than released 9.0.0/, error.message)
     end
 
+    test "rejects downgrades back to an already-recorded older version" do
+      import(SNAPSHOT)
+      import(modified_snapshot { |item| item["content"]["version"] = item["version"] = "9.0.0" if item["key"] == "STD-RAILS-001" })
+
+      assert_no_difference("RegistryImport.count") do
+        error = assert_raises(RegistryImporter::InvalidSnapshot) { import(SNAPSHOT) }
+        assert_match(/lower than released 9.0.0/, error.message)
+      end
+      assert_equal "9.0.0", RegistryItem.find_by!(key: "STD-RAILS-001").current_version.version
+    end
+
+    test "rejects prerelease downgrades after a final release" do
+      import(modified_snapshot { |item| item["content"]["version"] = item["version"] = "1.0.0" if item["key"] == "STD-RAILS-001" })
+      prerelease = modified_snapshot { |item| item["content"]["version"] = item["version"] = "1.0.0-1" if item["key"] == "STD-RAILS-001" }
+
+      assert_no_difference("RegistryImport.count") do
+        error = assert_raises(RegistryImporter::InvalidSnapshot) { import(prerelease) }
+        assert_match(/lower than released 1.0.0/, error.message)
+      end
+      assert_equal "1.0.0", RegistryItem.find_by!(key: "STD-RAILS-001").current_version.version
+    end
+
+    test "rejects versions with leading zeros in core or numeric prerelease identifiers" do
+      leading_zero_core = modified_snapshot { |item| item["content"]["version"] = item["version"] = "01.0.0" if item["key"] == "STD-RAILS-001" }
+      error = assert_raises(RegistryImporter::InvalidSnapshot) { import(leading_zero_core) }
+      assert error.errors.any? { _1.include?("STD-RAILS-001@01.0.0: invalid version") }
+
+      leading_zero_pre = modified_snapshot { |item| item["content"]["version"] = item["version"] = "1.0.0-01" if item["key"] == "STD-RAILS-001" }
+      error = assert_raises(RegistryImporter::InvalidSnapshot) { import(leading_zero_pre) }
+      assert error.errors.any? { _1.include?("STD-RAILS-001@1.0.0-01: invalid version") }
+
+      assert_equal 0, RegistryImport.count
+    end
+
+    test "enforces SemVer 2.0.0 prerelease precedence (1.0.0-1 < 1.0.0-alpha.1 < 1.0.0)" do
+      pre_num = modified_snapshot { |item| item["content"]["version"] = item["version"] = "1.0.0-1" if item["key"] == "STD-RAILS-001" }
+      pre_alpha = modified_snapshot { |item| item["content"]["version"] = item["version"] = "1.0.0-alpha.1" if item["key"] == "STD-RAILS-001" }
+      release = modified_snapshot { |item| item["content"]["version"] = item["version"] = "1.0.0" if item["key"] == "STD-RAILS-001" }
+
+      import(pre_num)
+      assert_equal 1, import(pre_alpha).stats["standard_new_version"]
+
+      assert_no_difference("RegistryImport.count") do
+        error = assert_raises(RegistryImporter::InvalidSnapshot) { import(pre_num) }
+        assert_match(/lower than released 1.0.0-alpha.1/, error.message)
+      end
+
+      assert_equal 1, import(release).stats["standard_new_version"]
+
+      assert_no_difference("RegistryImport.count") do
+        error = assert_raises(RegistryImporter::InvalidSnapshot) { import(pre_alpha) }
+        assert_match(/lower than released 1.0.0/, error.message)
+      end
+
+      assert_operator RegistryImporter::SemVer.parse("1.0.0-2"), :<, RegistryImporter::SemVer.parse("1.0.0-10")
+      assert_operator RegistryImporter::SemVer.parse("1.0.0-alpha"), :<, RegistryImporter::SemVer.parse("1.0.0-alpha.1")
+    end
+
     test "retires items that disappear and reactivates them when they return" do
       import(SNAPSHOT)
       result = import(modified_snapshot(drop: "STD-RUST-002"))
