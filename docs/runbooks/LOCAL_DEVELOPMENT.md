@@ -79,6 +79,13 @@ pnpm --filter @aeos/workflow-worker cli start-run --supervised --wait \
   --business-analyst <handle> --architect <handle> --engineer <handle> --qa <handle> \
   --verify "node --test test/" --model sonnet           # terminal 2
 ```
+To start runs from the manager UI instead ("Run with AI agents" on an approved Work
+Order, ADR-0017), register the repositories the UI may target in
+`services/workflow-worker/repositories.local.json` (git-ignored; see
+`repositories.example.json`: absolute path, repository ref, verification commands).
+The running worker picks up requests every 10 s; unknown repository keys are
+rejected with a reason.
+
 Claude Code uses your local CLI login, or `ANTHROPIC_API_KEY` from the worker's
 environment (then `--bare`). After a completed supervised run, record the evidence:
 `cli probe-backends --verified-run <engineer run id> --out …` and register it again.

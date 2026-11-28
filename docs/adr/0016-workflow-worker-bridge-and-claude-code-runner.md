@@ -96,10 +96,9 @@ decided after a spike").
 - Positive: real execution exists end to end with core-api as the system of record;
   every run, outcome, episode and transition is auditable; tests cover the
   activities (fake core-api + fake CLI) and the workflow on a real Temporal server.
-- Known gaps: Business Analyst and Architect calls consume tokens but are not yet
-  recorded as agent runs (their usage is returned in the workflow result only);
-  medium+ risk work orders are refused until the adapter prepares predictions;
-  worktree isolation is a git worktree on the host, not a container, so `Bash` can
+- Known gaps at acceptance, since closed: planning calls are recorded as agent runs,
+  the adapter prepares sealed impact predictions (low to high risk run; critical is
+  refused), and the manager UI starts runs (ADR-0017). Still open: worktree isolation is a git worktree on the host, not a container, so `Bash` can
   still reach the network — egress `denied` only removes WebFetch/WebSearch.
 - The worker removes credentials from `process.env` after loading configuration,
   because verification commands run agent-written code with that environment.

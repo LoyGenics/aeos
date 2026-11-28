@@ -10,7 +10,7 @@
 | Identity & Access | principals, identity_sessions, api_tokens, access_grants | `app/models/identity/`, `app/policies/visibility.rb` | Organizations (enterprise, company scope), Workforce (AI principal → agent), Governance |
 | Standards | registry_imports, registry_items, registry_item_versions | `app/models/standards/`, `app/policies/standards/`, `lib/aeos/canonical_json.rb` | Governance |
 | Work Management | work_orders, work_order_transitions | `app/models/work_management/`, `app/policies/work_management/` | Organizations, Workforce, Governance |
-| Execution | execution_backends, agent_runs, agent_interactions | `app/models/execution/`, `app/policies/execution/` | Work Management, Organizations, Workforce, Capabilities, Experience, Finance, Governance |
+| Execution | execution_backends, agent_runs, agent_interactions, execution_requests | `app/models/execution/`, `app/policies/execution/` | Work Management, Organizations, Workforce, Capabilities, Experience, Finance, Governance |
 | Finance | usage_events | `app/models/finance/`, `app/policies/finance/` | Organizations, Workforce, Work Management, Execution |
 | Experience | impact_predictions, experience_episodes, experience_lessons | `app/models/experience/`, `app/policies/experience/`, `lib/aeos/experience_invariants.rb` | Organizations, Work Management, Execution, Governance |
 | Evolution | organization_change_proposals | `app/models/evolution/`, `app/policies/evolution/` | Organizations, Governance |

@@ -104,6 +104,15 @@ stayed `approved`): core-api's `company_ref` has no `id`. The worker now reads t
 company from `GET /api/v1/companies/:key`, and the test double mirrors the real
 serializer.
 
+## Gaps closed after WO-0001 (2026-11-28)
+
+| Item | Status | Evidence |
+|---|---|---|
+| Business Analyst / Architect calls recorded as agent runs with provider token usage (FinOps complete for planning) | ✅ | `buildStructuredCallMetadata` (`claudeCode.test.ts`), worker `activities.test.ts` |
+| Sealed pre-action impact predictions prepared by Claude Code (read-only, in the engineer worktree) and receipted by core-api; low, medium and high risk Work Orders run, critical refused | ✅ | `claudeCode.test.ts` (prediction, receipt-before-mutation, invalid → blocked), worker high-risk test; fixed the vertical slice disabling the receipt second-boundary wait |
+| Start AI execution from the manager UI (execution requests, operator repository registry, dispatcher with crash recovery) | ✅ | ADR-0017, `execution_requests_api_test.rb`, `dispatcher.test.ts`, manager-web `operations.test.tsx` |
+| Credential scan of tracked files in `bin/check` and CI | ✅ | `pnpm --filter @aeos/contracts scan:secrets` |
+
 ## Milestone 12 — Scale hardening (partial, ADR-0015)
 
 | Item | Status | Evidence |
@@ -130,7 +139,7 @@ serializer.
 
 ## Known limitations / honest open items
 - **WO-0001 awaits acceptance**: it is in `review`; accepting it is the independent reviewer's decision. Unattended-use terms for `claude-code-cli` remain unverified, so every run must be started `--supervised`.
-- **Worker gaps (ADR-0016)**: Business Analyst / Architect calls are not recorded as agent runs (usage only in the workflow result); Work Orders above `low` risk are refused until the Claude adapter can prepare sealed impact predictions; Rails cannot start workflows yet (operator CLI only).
+- **Worker scope (ADR-0016/0017)**: critical-risk Work Orders are refused; agent sessions run in a git worktree on the host (no container/microVM isolation); unattended-use terms are unverified, so runs are always supervised (CLI `--supervised` or a person's request in the UI).
 - **Canonical `ai_enterprise_org_blueprint_v0_3.json`** not supplied; blueprint remains `derived` (ADR-0006).
 - **Live research experiments**: AEOS-CEB harness, manifest locking, leakage checks, and Research Observatory UI are verified on controlled fixtures; no live multi-model empirical benchmark dataset has been executed yet (protocol remains draft until locked for main run).
 - **Real sandbox boundary for hostile code**: `git worktree` isolates working trees (`concurrent_writers: false`) but is not a hostile-code security boundary; microVM/remote sandboxes are required before executing untrusted third-party code (THREAT_MODEL E5).
