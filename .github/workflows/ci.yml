@@ -74,8 +74,14 @@ jobs:
         run: pnpm --filter @aeos/standards check:snapshot
       - name: Skill evaluation cases
         run: pnpm --filter @aeos/standards cli skills eval
-      - name: Compiled agent instructions for core-api are up to date
+      - name: Compiled agent instructions for core-api and manager-web are up to date
         run: pnpm --filter @aeos/standards check:repo
+      - name: context-intelligence lint, typecheck, tests
+        run: pnpm --filter @aeos/context-intelligence lint && pnpm --filter @aeos/context-intelligence typecheck && pnpm --filter @aeos/context-intelligence test
+      - name: execution lint, typecheck, tests
+        run: pnpm --filter @aeos/execution lint && pnpm --filter @aeos/execution typecheck && pnpm --filter @aeos/execution test
+      - name: intelligence lint, typecheck, tests
+        run: pnpm --filter @aeos/intelligence lint && pnpm --filter @aeos/intelligence typecheck && pnpm --filter @aeos/intelligence test
       - name: manager-web lint
         run: pnpm --filter @aeos/manager-web lint
       - name: manager-web typecheck

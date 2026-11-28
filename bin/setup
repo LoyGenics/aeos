@@ -11,7 +11,7 @@ echo "== core-api: gems, database, seeds =="
   bin/rails db:seed
 )
 
-echo "== JS workspaces (manager-web, contracts) =="
+echo "== JS workspaces (manager-web, contracts, standards) =="
 pnpm install --frozen-lockfile
 
 echo
