@@ -1,0 +1,181 @@
+import type { ExecutionBackend } from '@aeos/execution';
+
+/**
+ * Minimal typed client for the core-api endpoints the worker uses. core-api
+ * stays the owner of Work Order and run state; the worker only reports to it.
+ */
+
+export class CoreApiError extends Error {
+  readonly status: number;
+  readonly slug: string | null;
+  readonly detail: string | null;
+
+  constructor(method: string, path: string, status: number, problem: Record<string, unknown> | null) {
+    const title = typeof problem?.['title'] === 'string' ? problem['title'] : 'request failed';
+    const detail = typeof problem?.['detail'] === 'string' ? problem['detail'] : null;
+    super(`core-api ${method} ${path} -> ${status} ${title}${detail ? `: ${detail}` : ''}`);
+    this.name = 'CoreApiError';
+    this.status = status;
+    this.slug = typeof problem?.['type'] === 'string' ? String(problem['type']).split('/').pop() ?? null : null;
+    this.detail = detail;
+  }
+
+  /** 4xx responses (other than 408/429) will not succeed on retry. */
+  get permanent(): boolean {
+    return this.status >= 400 && this.status < 500 && this.status !== 408 && this.status !== 429;
+  }
+}
+
+export interface CompanyRef {
+  id: string;
+  key: string;
+  name?: string;
+}
+
+export interface WorkOrderDetail {
+  id: string;
+  key: string;
+  title: string;
+  description: string | null;
+  state: string;
+  company: CompanyRef;
+  risk_classification: 'low' | 'medium' | 'high' | 'critical';
+  requirements: Array<{ id: string; statement?: string; text?: string }>;
+  acceptance_criteria: Array<{ id: string; statement?: string; text?: string }>;
+}
+
+export interface AgentDetail {
+  id: string;
+  handle: string;
+  display_name: string;
+  status: string;
+  role: { key: string; title: string } | null;
+  company: CompanyRef | null;
+}
+
+export interface AgentRunSummary {
+  id: string;
+  work_order_key: string;
+  backend_key: string;
+  status: 'queued' | 'running' | 'completed' | 'failed' | 'cancelled' | 'timed_out' | 'blocked';
+  governing_risk: 'low' | 'medium' | 'high' | 'critical';
+  standards_lock_digest: string;
+  context_packet_digest: string | null;
+}
+
+export interface ExecutionBackendSummary {
+  key: string;
+  availability_status: string;
+  unattended_use: string;
+  descriptor: ExecutionBackend;
+}
+
+export interface CreateAgentRunBody {
+  id: string;
+  work_order_key: string;
+  agent_handle: string;
+  backend_key: string;
+  governing_risk?: string;
+  standards_lock_digest?: string;
+  context_packet?: unknown;
+}
+
+export interface CompleteAgentRunBody {
+  status: 'completed' | 'failed' | 'cancelled' | 'timed_out' | 'blocked';
+  execution_metadata: unknown;
+  result_payload?: unknown;
+  failure?: unknown;
+}
+
+export type FetchFn = (input: string, init: RequestInit) => Promise<Response>;
+
+export class CoreApiClient {
+  private readonly baseUrl: string;
+  private readonly token: string;
+  private readonly fetchFn: FetchFn;
+
+  constructor(options: { baseUrl: string; token: string; fetchFn?: FetchFn }) {
+    this.baseUrl = options.baseUrl.replace(/\/+$/, '');
+    this.token = options.token;
+    this.fetchFn = options.fetchFn ?? ((input, init) => fetch(input, init));
+  }
+
+  private async request<T>(method: 'GET' | 'POST', path: string, body?: unknown): Promise<T> {
+    const response = await this.fetchFn(`${this.baseUrl}${path}`, {
+      method,
+      headers: {
+        Authorization: `Bearer ${this.token}`,
+        Accept: 'application/json',
+        ...(body === undefined ? {} : { 'Content-Type': 'application/json' }),
+      },
+      ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+      signal: AbortSignal.timeout(30_000),
+    });
+    const text = await response.text();
+    let parsed: unknown = null;
+    if (text.length > 0) {
+      try {
+        parsed = JSON.parse(text);
+      } catch {
+        parsed = null;
+      }
+    }
+    if (!response.ok) {
+      throw new CoreApiError(method, path, response.status, parsed && typeof parsed === 'object' ? (parsed as Record<string, unknown>) : null);
+    }
+    return (parsed as { data: T }).data;
+  }
+
+  getEnterprise(): Promise<{ id: string; key: string; name: string }> {
+    return this.request('GET', '/api/v1/enterprise');
+  }
+
+  getRegistry(): Promise<{ digest: string | null; registry_version: string | null }> {
+    return this.request('GET', '/api/v1/registry');
+  }
+
+  getWorkOrder(key: string): Promise<WorkOrderDetail> {
+    return this.request('GET', `/api/v1/work_orders/${encodeURIComponent(key)}`);
+  }
+
+  getAgent(handle: string): Promise<AgentDetail> {
+    return this.request('GET', `/api/v1/agents/${encodeURIComponent(handle)}`);
+  }
+
+  listExecutionBackends(): Promise<ExecutionBackendSummary[]> {
+    return this.request('GET', '/api/v1/execution_backends');
+  }
+
+  async findAgentRun(id: string): Promise<AgentRunSummary | null> {
+    try {
+      return await this.request<AgentRunSummary>('GET', `/api/v1/agent_runs/${encodeURIComponent(id)}`);
+    } catch (error) {
+      if (error instanceof CoreApiError && error.status === 404) return null;
+      throw error;
+    }
+  }
+
+  createAgentRun(body: CreateAgentRunBody): Promise<AgentRunSummary> {
+    return this.request('POST', '/api/v1/agent_runs', body);
+  }
+
+  completeAgentRun(id: string, body: CompleteAgentRunBody): Promise<AgentRunSummary> {
+    return this.request('POST', `/api/v1/agent_runs/${encodeURIComponent(id)}/complete`, body);
+  }
+
+  cancelAgentRun(id: string, reason: string): Promise<AgentRunSummary> {
+    return this.request('POST', `/api/v1/agent_runs/${encodeURIComponent(id)}/cancel`, { reason });
+  }
+
+  transitionWorkOrder(key: string, event: string, reason: string): Promise<{ work_order: { key: string; state: string } }> {
+    return this.request('POST', `/api/v1/work_orders/${encodeURIComponent(key)}/transitions`, { event, reason });
+  }
+
+  listEpisodes(): Promise<Array<{ episode_id: string; version: number }>> {
+    return this.request('GET', '/api/v1/experience/episodes');
+  }
+
+  createEpisode(episode: unknown): Promise<{ episode_id: string; version: number; digest: string }> {
+    return this.request('POST', '/api/v1/experience/episodes', { episode });
+  }
+}

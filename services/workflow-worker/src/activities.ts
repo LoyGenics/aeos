@@ -1,0 +1,432 @@
+import { execFileSync } from 'node:child_process';
+import { existsSync, statSync } from 'node:fs';
+import { isAbsolute } from 'node:path';
+import { Context } from '@temporalio/activity';
+import { ApplicationFailure } from '@temporalio/common';
+import { assembleContextPacket } from '@aeos/context-intelligence';
+import { digestOf } from '@aeos/contracts';
+import {
+  CLAUDE_CODE_BACKEND_KEY,
+  ClaudeBusinessAnalyst,
+  ClaudeCodeSessionAdapter,
+  ClaudeSolutionArchitect,
+  DETERMINISTIC_LOCAL_RUNNER_DESCRIPTOR,
+  PipelineStageError,
+  runSoftwareCompanyVerticalSlice,
+  type ClaudeStructuredCallOptions,
+  type ExecutionBackend,
+} from '@aeos/execution';
+import type { ClaudeRunnerConfig } from './config.ts';
+import { CoreApiError, type AgentDetail, type CoreApiClient, type WorkOrderDetail } from './coreApi.ts';
+import type {
+  AgentIdentityRef,
+  PlanningCallRecord,
+  PreparedWorkOrder,
+  SliceOutcome,
+  SoftwareWorkOrderInput,
+  SoftwareWorkOrderResult,
+} from './types.ts';
+
+const TERMINAL = new Set(['completed', 'failed', 'cancelled', 'timed_out', 'blocked']);
+const HEARTBEAT_MS = 15_000;
+const DEFAULT_MAX_TURNS = 30;
+const PLANNING_MAX_TURNS = 12;
+const PLANNING_TIMEOUT_MS = 15 * 60_000;
+
+export interface ActivityDeps {
+  coreApi: CoreApiClient;
+  claude: ClaudeRunnerConfig;
+  registryRoot: string;
+  worktreeParentDir?: string;
+  /** Test seam for Claude CLI process creation. */
+  spawnFn?: ClaudeStructuredCallOptions['spawnFn'];
+}
+
+/** Errors that will not succeed on retry fail the activity permanently. */
+function permanent(message: string, type: string): ApplicationFailure {
+  return ApplicationFailure.nonRetryable(message, type);
+}
+
+function rethrowCoreApi(error: unknown): never {
+  if (error instanceof CoreApiError && error.permanent) throw permanent(error.message, 'CoreApiRejection');
+  throw error;
+}
+
+function statementOf(item: { id: string; statement?: string; text?: string }): { id: string; statement: string } {
+  return { id: item.id, statement: item.statement ?? item.text ?? '' };
+}
+
+function identityOf(agent: AgentDetail): AgentIdentityRef {
+  return { agentId: agent.id, handle: agent.handle, roleKey: agent.role?.key ?? agent.handle.split('.').pop() ?? 'agent' };
+}
+
+function validateInput(input: SoftwareWorkOrderInput): void {
+  if (!isAbsolute(input.repoDir) || !existsSync(input.repoDir) || !statSync(input.repoDir).isDirectory()) {
+    throw permanent(`repoDir must be an existing absolute directory: ${input.repoDir}`, 'InvalidInput');
+  }
+  if (input.verificationCommands.length === 0) {
+    throw permanent('At least one operator-approved verification command is required', 'InvalidInput');
+  }
+  for (const command of input.verificationCommands) {
+    if (command.length === 0 || command.some((arg) => typeof arg !== 'string' || arg.length === 0)) {
+      throw permanent(`Verification commands must be non-empty argv arrays: ${JSON.stringify(command)}`, 'InvalidInput');
+    }
+  }
+  const handles = [input.businessAnalystHandle, input.architectHandle, input.engineerHandle, input.qaHandle];
+  if (input.qaHandle === input.engineerHandle) {
+    throw permanent('Independent QA requires a QA agent different from the engineer', 'InvalidInput');
+  }
+  if (new Set(handles).size !== handles.length) {
+    throw permanent('Business analyst, architect, engineer and QA must be four different agents', 'InvalidInput');
+  }
+}
+
+function headRevision(repoDir: string): string {
+  return execFileSync('git', ['rev-parse', 'HEAD'], { cwd: repoDir, encoding: 'utf8' }).trim();
+}
+
+export function createActivities(deps: ActivityDeps) {
+  const { coreApi } = deps;
+
+  async function ensureRun(
+    id: string,
+    body: Parameters<CoreApiClient['createAgentRun']>[0],
+  ): Promise<{ standardsLockDigest: string; contextPacket: unknown }> {
+    const existing = await coreApi.findAgentRun(id);
+    if (existing) {
+      if (existing.work_order_key !== body.work_order_key || existing.backend_key !== body.backend_key) {
+        throw permanent(`Agent run ${id} already exists for a different work order or backend`, 'RunConflict');
+      }
+      return { standardsLockDigest: existing.standards_lock_digest, contextPacket: (existing as { context_packet?: unknown }).context_packet };
+    }
+    const created = await coreApi.createAgentRun(body).catch(rethrowCoreApi);
+    return { standardsLockDigest: created.standards_lock_digest, contextPacket: body.context_packet };
+  }
+
+  return {
+    /**
+     * Validates the request, resolves the work order, agents and backends from
+     * core-api, enforces the supervision gate and registers the engineer and QA
+     * runs (idempotent by run id).
+     */
+    async prepareSoftwareWorkOrder(input: SoftwareWorkOrderInput): Promise<PreparedWorkOrder> {
+      validateInput(input);
+
+      let enterprise: Awaited<ReturnType<CoreApiClient['getEnterprise']>>;
+      let workOrder: WorkOrderDetail;
+      let registry: Awaited<ReturnType<CoreApiClient['getRegistry']>>;
+      let backends: Awaited<ReturnType<CoreApiClient['listExecutionBackends']>>;
+      let agents: AgentDetail[];
+      try {
+        [enterprise, workOrder, registry, backends, agents] = await Promise.all([
+          coreApi.getEnterprise(),
+          coreApi.getWorkOrder(input.workOrderKey),
+          coreApi.getRegistry(),
+          coreApi.listExecutionBackends(),
+          Promise.all(
+            [input.businessAnalystHandle, input.architectHandle, input.engineerHandle, input.qaHandle].map((handle) =>
+              coreApi.getAgent(handle),
+            ),
+          ),
+        ]);
+      } catch (error) {
+        rethrowCoreApi(error);
+      }
+      const [ba, architect, engineer, qa] = agents as [AgentDetail, AgentDetail, AgentDetail, AgentDetail];
+
+      const engineerBackend = backends.find((b) => b.key === CLAUDE_CODE_BACKEND_KEY);
+      if (!engineerBackend) {
+        throw permanent(
+          `Execution backend "${CLAUDE_CODE_BACKEND_KEY}" is not registered. Run \`pnpm --filter @aeos/workflow-worker cli probe-backends --out <file>\` and \`bin/rails "aeos:execution_backends:register[<file>]"\`.`,
+          'BackendNotRegistered',
+        );
+      }
+      if (!backends.some((b) => b.key === DETERMINISTIC_LOCAL_RUNNER_DESCRIPTOR.key)) {
+        throw permanent(`Execution backend "${DETERMINISTIC_LOCAL_RUNNER_DESCRIPTOR.key}" (independent QA) is not registered`, 'BackendNotRegistered');
+      }
+      if (engineerBackend.availability_status === 'unavailable') {
+        throw permanent(`Execution backend "${CLAUDE_CODE_BACKEND_KEY}" is unavailable on this runner`, 'BackendUnavailable');
+      }
+      const unattendedAllowed = engineerBackend.availability_status === 'available' && engineerBackend.unattended_use === 'permitted';
+      if (!unattendedAllowed && !input.supervised) {
+        throw permanent(
+          `Unattended dispatch to "${CLAUDE_CODE_BACKEND_KEY}" is blocked (availability ${engineerBackend.availability_status}, unattended_use ${engineerBackend.unattended_use}). Start the run with --supervised while a person watches it.`,
+          'UnattendedDispatchBlocked',
+        );
+      }
+
+      if (!['approved', 'queued', 'running'].includes(workOrder.state)) {
+        throw permanent(
+          `Work order ${workOrder.key} is "${workOrder.state}"; a person must approve it (state "approved" or "queued") before execution.`,
+          'WorkOrderNotApproved',
+        );
+      }
+
+      const governingRisk = workOrder.risk_classification;
+      if (governingRisk !== 'low') {
+        throw permanent(
+          `Work order ${workOrder.key} is ${governingRisk} risk: the Claude Code adapter cannot yet prepare the sealed impact prediction required above low risk.`,
+          'PredictionUnsupported',
+        );
+      }
+      if (!registry.digest) {
+        throw permanent('No standards registry snapshot is imported in core-api (run bin/rails aeos:standards:import)', 'StandardsMissing');
+      }
+
+      const baseRevision = input.baseRevision ?? headRevision(input.repoDir);
+      const requirements = workOrder.requirements.map(statementOf);
+      const acceptanceCriteria = workOrder.acceptance_criteria.map(statementOf);
+
+      const packet = assembleContextPacket({
+        dataOrigin: input.dataOrigin,
+        scope: {
+          enterprise_id: enterprise.id,
+          company_id: workOrder.company.id,
+          company_key: workOrder.company.key,
+          work_order_id: workOrder.id,
+          execution_id: input.engineerRunId,
+        },
+        taskProfile: { task_type: 'implementation', risk_level: governingRisk, complexity: 'standard', role: identityOf(engineer).roleKey },
+        standards: { registryRoot: deps.registryRoot, lockDigest: registry.digest },
+        workOrder: {
+          id: workOrder.id,
+          title: workOrder.title,
+          objective: input.problemStatement ?? workOrder.description ?? workOrder.title,
+          requirements: requirements.map((r) => ({ id: r.id, text: r.statement })),
+          acceptanceCriteria: acceptanceCriteria.map((a) => ({ id: a.id, text: a.statement })),
+          constraints: input.constraints ?? [],
+          sourceRef: `core-api:work_orders/${workOrder.key}`,
+        },
+        repoDir: input.repoDir,
+        memoryMode: 'none',
+        budget: { modelContextWindow: 200_000, outputReserveTokens: 16_000 },
+      });
+
+      const engineerRun = await ensureRun(input.engineerRunId, {
+        id: input.engineerRunId,
+        work_order_key: workOrder.key,
+        agent_handle: engineer.handle,
+        backend_key: CLAUDE_CODE_BACKEND_KEY,
+        governing_risk: governingRisk,
+        standards_lock_digest: registry.digest,
+        context_packet: packet,
+      });
+      await ensureRun(input.qaRunId, {
+        id: input.qaRunId,
+        work_order_key: workOrder.key,
+        agent_handle: qa.handle,
+        backend_key: DETERMINISTIC_LOCAL_RUNNER_DESCRIPTOR.key,
+        governing_risk: governingRisk,
+        standards_lock_digest: registry.digest,
+      });
+
+      const workflowRef = `workflow software-work-order-${input.engineerRunId}`;
+      if (workOrder.state === 'approved') {
+        await coreApi.transitionWorkOrder(workOrder.key, 'enqueue', `Queued for execution by ${workflowRef}.`).catch(rethrowCoreApi);
+      }
+      if (workOrder.state === 'approved' || workOrder.state === 'queued') {
+        await coreApi.transitionWorkOrder(workOrder.key, 'start', `Execution started by ${workflowRef}.`).catch(rethrowCoreApi);
+      }
+
+      const storedPacket = (engineerRun.contextPacket ?? packet) as { id: string };
+      return {
+        enterpriseId: enterprise.id,
+        company: { id: workOrder.company.id, key: workOrder.company.key },
+        workOrder: { id: workOrder.id, key: workOrder.key, title: workOrder.title, description: workOrder.description, requirements, acceptanceCriteria },
+        governingRisk,
+        standardsLockDigest: engineerRun.standardsLockDigest,
+        baseRevision,
+        contextPacketRef: { id: storedPacket.id, digest: digestOf(storedPacket) },
+        agents: { businessAnalyst: identityOf(ba), architect: identityOf(architect), engineer: identityOf(engineer), qa: identityOf(qa) },
+        engineerBackend: {
+          key: engineerBackend.key,
+          availabilityStatus: engineerBackend.availability_status,
+          unattendedUse: engineerBackend.unattended_use,
+        },
+        engineerRunId: input.engineerRunId,
+        qaRunId: input.qaRunId,
+      };
+    },
+
+    /**
+     * Runs BA → Architect → Engineer → before/after regression check → Independent
+     * QA on the local repository. Not retried: an agent session is not idempotent.
+     */
+    async executeVerticalSlice(input: SoftwareWorkOrderInput, prepared: PreparedWorkOrder): Promise<SliceOutcome> {
+      const context = Context.current();
+      let phase = 'starting';
+      const heartbeat = setInterval(() => context.heartbeat({ phase }), HEARTBEAT_MS);
+      context.heartbeat({ phase });
+
+      const backends = await coreApi.listExecutionBackends().catch(rethrowCoreApi);
+      const descriptor = backends.find((b) => b.key === CLAUDE_CODE_BACKEND_KEY)?.descriptor as ExecutionBackend | undefined;
+      if (!descriptor) throw permanent(`Execution backend "${CLAUDE_CODE_BACKEND_KEY}" disappeared`, 'BackendNotRegistered');
+
+      const model = input.claude?.model ?? undefined;
+      const callOptions: ClaudeStructuredCallOptions = {
+        cwd: input.repoDir,
+        binary: deps.claude.binary,
+        env: deps.claude.env,
+        bare: deps.claude.bare,
+        maxTurns: PLANNING_MAX_TURNS,
+        timeoutMs: PLANNING_TIMEOUT_MS,
+        signal: context.cancellationSignal,
+        ...(model ? { model } : {}),
+        ...(deps.spawnFn ? { spawnFn: deps.spawnFn } : {}),
+      };
+      const brief = prepared.workOrder;
+      const ba = new ClaudeBusinessAnalyst(prepared.agents.businessAnalyst, brief, callOptions);
+      const architect = new ClaudeSolutionArchitect(prepared.agents.architect, input.verificationCommands, callOptions);
+      const engineerAdapter = new ClaudeCodeSessionAdapter({
+        descriptor,
+        binary: deps.claude.binary,
+        env: deps.claude.env,
+        bare: deps.claude.bare,
+        maxTurns: input.claude?.maxTurns ?? DEFAULT_MAX_TURNS,
+        ...(model ? { model } : {}),
+        ...(deps.spawnFn ? { spawnFn: deps.spawnFn } : {}),
+      });
+      const planningCalls = (): PlanningCallRecord[] => [
+        ...ba.calls.map((c) => ({ stage: 'business_analyst' as const, handle: ba.identity.handle, resolvedModel: c.resolvedModel, usage: c.usage })),
+        ...architect.calls.map((c) => ({ stage: 'solution_architect' as const, handle: architect.identity.handle, resolvedModel: c.resolvedModel, usage: c.usage })),
+      ];
+
+      try {
+        const result = await runSoftwareCompanyVerticalSlice({
+          scope: {
+            enterpriseId: prepared.enterpriseId,
+            companyId: prepared.company.id,
+            companyKey: prepared.company.key,
+            projectKey: prepared.workOrder.key.toLowerCase(),
+            workOrderId: prepared.workOrder.id,
+            repositoryRef: input.repositoryRef,
+            repoDir: input.repoDir,
+            baseRevision: prepared.baseRevision,
+          },
+          dataOrigin: input.dataOrigin,
+          governingRisk: prepared.governingRisk,
+          problemStatement: input.problemStatement ?? prepared.workOrder.description ?? prepared.workOrder.title,
+          constraints: input.constraints ?? [],
+          standardsLockDigest: prepared.standardsLockDigest,
+          contextPacketRef: prepared.contextPacketRef,
+          businessAnalyst: ba,
+          solutionArchitect: architect,
+          engineer: { identity: prepared.agents.engineer, adapter: engineerAdapter },
+          qa: { identity: prepared.agents.qa },
+          ...(deps.worktreeParentDir ? { worktreeOptions: { worktreeParentDir: deps.worktreeParentDir } } : {}),
+          signal: context.cancellationSignal,
+          onEvent: (event) => {
+            phase = event.type;
+          },
+          engineerExecutionId: prepared.engineerRunId,
+          qaExecutionId: prepared.qaRunId,
+        });
+        return {
+          kind: 'completed',
+          engineer: { status: result.engineerRun.result.status, metadata: result.engineerRun.metadata, result: result.engineerRun.result },
+          qaMetadata: result.qaMetadata,
+          verdict: result.verificationReport.verdict,
+          regressionsDetected: result.regressionReport.regressionsDetected,
+          episode: result.episode,
+          planningCalls: planningCalls(),
+        };
+      } catch (error) {
+        if (error instanceof PipelineStageError && error.engineerRun) {
+          const run = error.engineerRun;
+          return {
+            kind: 'engineer_unsuccessful',
+            engineer: { status: run.result.status, metadata: run.metadata, result: run.result },
+            message: error.message,
+            planningCalls: planningCalls(),
+          };
+        }
+        if (context.cancellationSignal.aborted) throw error;
+        const message = error instanceof Error ? error.message : String(error);
+        throw permanent(message, error instanceof Error ? error.name : 'VerticalSliceError');
+      } finally {
+        clearInterval(heartbeat);
+      }
+    },
+
+    /** Reports the real outcome to core-api: run completions and the experience episode. */
+    async recordSliceOutcome(prepared: PreparedWorkOrder, outcome: SliceOutcome): Promise<SoftwareWorkOrderResult> {
+      try {
+        const engineerRun = await coreApi.findAgentRun(prepared.engineerRunId);
+        if (engineerRun && !TERMINAL.has(engineerRun.status)) {
+          await coreApi.completeAgentRun(prepared.engineerRunId, {
+            status: outcome.engineer.status,
+            execution_metadata: outcome.engineer.metadata,
+            result_payload: outcome.engineer.result,
+            ...(outcome.engineer.result.failure ? { failure: outcome.engineer.result.failure } : {}),
+          });
+        }
+
+        const qaRun = await coreApi.findAgentRun(prepared.qaRunId);
+        let qaStatus: 'completed' | 'cancelled' = 'cancelled';
+        let episode: SoftwareWorkOrderResult['episode'] = null;
+        if (outcome.kind === 'completed') {
+          qaStatus = 'completed';
+          if (qaRun && !TERMINAL.has(qaRun.status)) {
+            await coreApi.completeAgentRun(prepared.qaRunId, { status: 'completed', execution_metadata: outcome.qaMetadata });
+          }
+          const existing = (await coreApi.listEpisodes()).find((e) => e.episode_id === outcome.episode.id);
+          const recorded = existing ?? (await coreApi.createEpisode(outcome.episode));
+          episode = {
+            episodeId: recorded.episode_id,
+            version: recorded.version,
+            digest: (recorded as { digest?: string }).digest ?? digestOf(outcome.episode),
+          };
+        } else if (qaRun && !TERMINAL.has(qaRun.status)) {
+          await coreApi.cancelAgentRun(
+            prepared.qaRunId,
+            `Independent QA not executed: engineer run ended ${outcome.engineer.status}.`,
+          );
+        }
+
+        const current = await coreApi.getWorkOrder(prepared.workOrder.key);
+        if (current.state === 'running') {
+          if (outcome.kind === 'completed') {
+            await coreApi.transitionWorkOrder(
+              prepared.workOrder.key,
+              'submit_for_review',
+              `Independent QA verdict "${outcome.verdict}" (${outcome.regressionsDetected} regressions detected); experience episode ${episode?.episodeId ?? 'not recorded'}. Acceptance needs an independent reviewer.`,
+            );
+          } else {
+            await coreApi.transitionWorkOrder(prepared.workOrder.key, 'fail', `Engineer run ${prepared.engineerRunId} ended ${outcome.engineer.status}.`);
+          }
+        }
+
+        return {
+          workOrderKey: prepared.workOrder.key,
+          engineerRunId: prepared.engineerRunId,
+          engineerStatus: outcome.engineer.status,
+          qaRunId: prepared.qaRunId,
+          qaStatus,
+          verdict: outcome.kind === 'completed' ? outcome.verdict : null,
+          regressionsDetected: outcome.kind === 'completed' ? outcome.regressionsDetected : null,
+          episode,
+          failure: outcome.engineer.result.failure,
+          planningCalls: outcome.planningCalls,
+        };
+      } catch (error) {
+        rethrowCoreApi(error);
+      }
+    },
+
+    /** Cancels runs left active when the slice could not finish (never deletes them). */
+    async abandonRuns(prepared: PreparedWorkOrder, reason: string): Promise<void> {
+      for (const id of [prepared.engineerRunId, prepared.qaRunId]) {
+        const run = await coreApi.findAgentRun(id);
+        if (run && !TERMINAL.has(run.status)) {
+          await coreApi.cancelAgentRun(id, reason.slice(0, 500)).catch(rethrowCoreApi);
+        }
+      }
+      const workOrder = await coreApi.getWorkOrder(prepared.workOrder.key).catch(rethrowCoreApi);
+      if (workOrder.state === 'running') {
+        await coreApi.transitionWorkOrder(workOrder.key, 'fail', reason.slice(0, 500)).catch(rethrowCoreApi);
+      }
+    },
+  };
+}
+
+export type WorkerActivities = ReturnType<typeof createActivities>;
