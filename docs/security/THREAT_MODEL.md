@@ -32,7 +32,7 @@ credentials, cost ledger, experience records, Living World projections, research
 | R1 | Repudiation of admin actions | Audit events with actor, correlation and request ids | ✅ for M1–M2 actions |
 | I1 | Company-scoped principal reads other companies | `Visibility` + policy scopes; 404 hides existence | ✅ tested |
 | I2 | Membership implies access | Access only via explicit grants; no-grant principals get 403 | ✅ tested |
-| I3 | Secrets in repo | No credentials committed; dev admin password generated into git-ignored file; `master.key` not used | ✅ (add secret scanning in CI ⛔) |
+| I3 | Secrets in repo | No credentials committed; dev admin password generated into git-ignored file; `master.key` not used | ✅ repository scan in `bin/check` and CI (`pnpm --filter @aeos/contracts scan:secrets`: provider tokens, private keys, JWTs, AEOS tokens; fixture paths allowlisted with reasons) |
 | I4 | Sensitive data in telemetry/events | Event envelope has no free-text prompt fields; policy documented | 🟡 enforced by review until M3 telemetry |
 | D1 | Expensive queries | Pagination caps (200), search min length and per-type limits | ✅ |
 | E1 | Privilege escalation via grants | Grants created only by bootstrap/CLI tasks in M1; DB constraints on scoped roles | ✅ (grant-management API will need approval policy ⛔) |

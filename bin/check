@@ -10,6 +10,7 @@ step "core-api: Zeitwerk eager load"; (cd services/core-api && bin/rails zeitwer
 step "core-api: Brakeman";       (cd services/core-api && bin/brakeman --quiet --no-pager --exit-on-warn --exit-on-error)
 step "core-api: bundler-audit";  (cd services/core-api && bin/bundler-audit)
 step "core-api: tests + OpenAPI contract coverage (eager-loaded like CI)"; (cd services/core-api && CI=1 bin/rails test)
+step "repository: no credentials in tracked files"; pnpm --filter @aeos/contracts scan:secrets
 step "contracts: schema, example and lifecycle tests"; pnpm --filter @aeos/contracts test
 step "standards: lint";          pnpm --filter @aeos/standards lint
 step "standards: typecheck";     pnpm --filter @aeos/standards typecheck

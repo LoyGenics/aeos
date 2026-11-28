@@ -11,7 +11,8 @@
   ],
   "scripts": {
     "test": "vitest run",
-    "fixtures": "node scripts/generate-experience-fixtures.ts"
+    "fixtures": "node scripts/generate-experience-fixtures.ts",
+    "scan:secrets": "node scripts/scan-repo-secrets.ts"
   },
   "devDependencies": {
     "ajv": "8.20.0",
