@@ -1093,6 +1093,28 @@ paths:
         "401": { $ref: "#/components/responses/Unauthorized" }
         "403": { $ref: "#/components/responses/Forbidden" }
         "422": { $ref: "#/components/responses/UnprocessableContent" }
+  /api/v1/world/stream:
+    get:
+      tags: [World]
+      summary: Server-Sent Events push of the Living World visual state projection (ADR-0015)
+      description: >-
+        `text/event-stream`. Each `projection` event's `data` is the JSON document
+        `{"data": VisualStateProjection}` — exactly what GET /api/v1/world/projection
+        returns for the same principal. The first event is sent immediately, later
+        events only when the projection changes; comment lines (`: heartbeat`) keep
+        the connection alive. The server closes the stream after a bounded lifetime
+        and sends a `retry:` hint so EventSource reconnects and receives a fresh snapshot.
+      parameters:
+        - { name: staleness_threshold_seconds, in: query, schema: { type: integer, minimum: 5, default: 120 } }
+      responses:
+        "200":
+          description: Event stream of visual state projections
+          content:
+            text/event-stream:
+              schema: { type: string }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "422": { $ref: "#/components/responses/UnprocessableContent" }
 components:
   securitySchemes:
     sessionCookie:

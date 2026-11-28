@@ -69,6 +69,7 @@ Rails.application.routes.draw do
       # Living World Visual Control Plane (Milestone 10–11, ADR-0014)
       get "world/scene", to: "world#scene"
       get "world/projection", to: "world#projection"
+      get "world/stream", to: "world_streams#show"
     end
   end
 end
