@@ -67,6 +67,12 @@ export function getValidator(schemaKey: SchemaKey): ValidateFunction {
   return validate;
 }
 
+/** Returns a fresh copy of a contract JSON Schema document. */
+export function loadContractSchema(schemaKey: SchemaKey): Record<string, unknown> {
+  const schemaPath = resolve(contractsRoot, 'schemas', SCHEMAS[schemaKey]);
+  return JSON.parse(readFileSync(schemaPath, 'utf8')) as Record<string, unknown>;
+}
+
 /** Returns validation error strings (empty array when valid). */
 export function validateSchema(schemaKey: SchemaKey, document: unknown): string[] {
   const validate = getValidator(schemaKey);

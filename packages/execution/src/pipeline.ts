@@ -69,14 +69,18 @@ export class SyntheticFixtureCaptureError extends Error {
 
 export class PipelineStageError extends Error {
   readonly stage: 'business_analyst' | 'solution_architect' | 'engineer' | 'regression_detector' | 'qa' | 'episode_builder';
+  /** The engineer run's real outcome when the engineer stage itself ended unsuccessfully. */
+  readonly engineerRun: LocalRunOutput | null;
 
   constructor(
     stage: 'business_analyst' | 'solution_architect' | 'engineer' | 'regression_detector' | 'qa' | 'episode_builder',
     message: string,
+    engineerRun: LocalRunOutput | null = null,
   ) {
     super(`Pipeline failed at stage "${stage}": ${message}`);
     this.name = 'PipelineStageError';
     this.stage = stage;
+    this.engineerRun = engineerRun;
   }
 }
 
@@ -190,6 +194,10 @@ export interface VerticalSliceInput {
   onEvent?: (event: AgentSessionEvent) => void;
   access?: ExperienceEpisode['access'];
   research?: LocalRunResearchConfig;
+  /** Pre-allocated engineer execution id (lets a control plane register the run first). */
+  engineerExecutionId?: string;
+  /** Pre-allocated independent QA execution id. */
+  qaExecutionId?: string;
 }
 
 export interface VerticalSliceResult {
@@ -410,7 +418,7 @@ export async function runSoftwareCompanyVerticalSlice(
   const planDigest = digestOf(architecturalPlan);
 
   // ---------------------------------------------------------------- Stage 3: Engineer (LocalRunner)
-  const engineerExecutionId = randomUUID();
+  const engineerExecutionId = input.engineerExecutionId ?? randomUUID();
   const requestId = randomUUID();
   const contextPacketRef = input.contextPacketRef ?? {
     id: randomUUID(),
@@ -492,6 +500,7 @@ export async function runSoftwareCompanyVerticalSlice(
     throw new PipelineStageError(
       'engineer',
       `Engineer run finished with status "${engineerRun.result.status}": ${engineerRun.result.failure?.message ?? engineerRun.result.verified_summary}`,
+      engineerRun,
     );
   }
 
@@ -514,7 +523,7 @@ export async function runSoftwareCompanyVerticalSlice(
   });
 
   // ---------------------------------------------------------------- Stage 5: Independent QA (read-only worktree)
-  const qaExecutionId = randomUUID();
+  const qaExecutionId = input.qaExecutionId ?? randomUUID();
   const qaStartedAt = toUtcSecondTimestamp(clock());
   const qaStartWallMs = Date.now();
   const qaCommandResults = new Map<string, WorkspaceCommandResult[]>();

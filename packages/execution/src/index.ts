@@ -55,6 +55,7 @@ export {
   contractsRoot,
   formatAjvErrors,
   getValidator,
+  loadContractSchema,
   repoRoot,
   SCHEMAS,
   SchemaValidationError,
@@ -83,6 +84,24 @@ export {
   ExecutionBackendRegistry,
   probeInstalledCliBackends,
 } from './adapters.ts';
+export {
+  buildClaudeCodeArgs,
+  buildClaudeCodePrompt,
+  CLAUDE_CODE_BACKEND_KEY,
+  claudeToolRules,
+  ClaudeCodeSessionAdapter,
+  usageFromResult,
+} from './claudeCode.ts';
+export type { ClaudeCodeAdapterOptions } from './claudeCode.ts';
+export {
+  ClaudeBusinessAnalyst,
+  ClaudeSolutionArchitect,
+  ClaudeStructuredCallError,
+  planFromArchitectOutput,
+  runClaudeStructured,
+  toModelSchema,
+} from './claudeAgents.ts';
+export type { ClaudeStructuredCallOptions, ClaudeStructuredResult, WorkOrderBrief } from './claudeAgents.ts';
 export type {
   AgentSessionAdapter,
   AgentSessionContext,
