@@ -28,6 +28,14 @@ Rails.application.routes.draw do
       # Work Management & Governance Approvals (Milestone 3)
       resources :work_orders, only: %i[index show create], param: :key, format: false, constraints: { key: %r{[^/]+} } do
         post :transitions, on: :member
+        resources :execution_requests, only: :create
+      end
+      resources :execution_requests, only: :index do
+        member do
+          post :claim
+          post :start
+          post :reject
+        end
       end
       resources :approvals, only: :index do
         post :resolve, on: :member

@@ -94,6 +94,26 @@ module Api
         }
       end
 
+      def execution_request(req)
+        {
+          id: req.id,
+          company: OrganizationSerializer.company_ref(req.company),
+          work_order_id: req.work_order_id,
+          work_order_key: req.work_order.key,
+          status: req.status,
+          repository_key: req.repository_key,
+          agents: req.agents.slice(*Execution::ExecutionRequest::AGENT_ROLES),
+          model: req.model,
+          requested_by_principal_id: req.requested_by_principal_id,
+          claimed_by_principal_id: req.claimed_by_principal_id,
+          claimed_at: req.claimed_at&.utc&.iso8601,
+          workflow_id: req.workflow_id,
+          started_at: req.started_at&.utc&.iso8601,
+          status_reason: req.status_reason,
+          created_at: req.created_at.utc.iso8601
+        }
+      end
+
       def agent_run_summary(run)
         {
           id: run.id,

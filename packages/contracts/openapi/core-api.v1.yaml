@@ -579,6 +579,134 @@ paths:
         "403": { $ref: "#/components/responses/Forbidden" }
         "404": { $ref: "#/components/responses/NotFound" }
         "422": { $ref: "#/components/responses/UnprocessableContent" }
+  /api/v1/work_orders/{key}/execution_requests:
+    post:
+      tags: [Execution]
+      summary: Ask for an approved Work Order to be executed by AI agents (people only; ADR-0017)
+      parameters:
+        - $ref: "#/components/parameters/CsrfHeader"
+        - { name: key, in: path, required: true, schema: { type: string } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [repository_key, agents]
+              properties:
+                repository_key:
+                  type: string
+                  pattern: "^[a-z0-9][a-z0-9._-]{0,62}$"
+                  description: Key of a repository registered on the workflow worker (never a path or command).
+                agents: { $ref: "#/components/schemas/ExecutionRequestAgents" }
+                model: { type: [string, "null"] }
+      responses:
+        "201":
+          description: Queued execution request
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data: { $ref: "#/components/schemas/ExecutionRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "422": { $ref: "#/components/responses/UnprocessableContent" }
+  /api/v1/execution_requests:
+    get:
+      tags: [Execution]
+      summary: List visible execution requests
+      parameters:
+        - { name: status, in: query, schema: { type: string, enum: [queued, claimed, started, rejected] } }
+        - { name: work_order_key, in: query, schema: { type: string } }
+      responses:
+        "200":
+          description: Execution requests (newest first, at most 200)
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data:
+                    type: array
+                    items: { $ref: "#/components/schemas/ExecutionRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+  /api/v1/execution_requests/{id}/claim:
+    post:
+      tags: [Execution]
+      summary: Claim a queued request (workflow worker service principals only)
+      parameters:
+        - $ref: "#/components/parameters/CsrfHeader"
+        - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+      responses:
+        "200":
+          description: Updated execution request
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data: { $ref: "#/components/schemas/ExecutionRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "422": { $ref: "#/components/responses/UnprocessableContent" }
+  /api/v1/execution_requests/{id}/start:
+    post:
+      tags: [Execution]
+      summary: Mark a claimed request as started (the claiming worker only)
+      parameters:
+        - $ref: "#/components/parameters/CsrfHeader"
+        - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+      responses:
+        "200":
+          description: Updated execution request
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data: { $ref: "#/components/schemas/ExecutionRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "422": { $ref: "#/components/responses/UnprocessableContent" }
+  /api/v1/execution_requests/{id}/reject:
+    post:
+      tags: [Execution]
+      summary: Reject a queued or claimed request with a reason (workflow worker)
+      parameters:
+        - $ref: "#/components/parameters/CsrfHeader"
+        - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [reason]
+              properties:
+                reason: { type: string, minLength: 1 }
+      responses:
+        "200":
+          description: Updated execution request
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data: { $ref: "#/components/schemas/ExecutionRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "422": { $ref: "#/components/responses/UnprocessableContent" }
   /api/v1/execution_backends:
     get:
       tags: [Execution]
@@ -1864,6 +1992,34 @@ components:
         resolution_note: { type: [string, "null"] }
         requested_at: { type: string, format: date-time }
         resolved_at: { type: [string, "null"], format: date-time }
+    ExecutionRequestAgents:
+      type: object
+      required: [business_analyst, architect, engineer, qa]
+      additionalProperties: false
+      properties:
+        business_analyst: { type: string, minLength: 1 }
+        architect: { type: string, minLength: 1 }
+        engineer: { type: string, minLength: 1 }
+        qa: { type: string, minLength: 1 }
+    ExecutionRequest:
+      type: object
+      required: [id, company, work_order_id, work_order_key, status, repository_key, agents, model, requested_by_principal_id, claimed_by_principal_id, claimed_at, workflow_id, started_at, status_reason, created_at]
+      properties:
+        id: { type: string, format: uuid }
+        company: { $ref: "#/components/schemas/CompanyRef" }
+        work_order_id: { type: string, format: uuid }
+        work_order_key: { type: string }
+        status: { type: string, enum: [queued, claimed, started, rejected] }
+        repository_key: { type: string }
+        agents: { $ref: "#/components/schemas/ExecutionRequestAgents" }
+        model: { type: [string, "null"] }
+        requested_by_principal_id: { type: string, format: uuid }
+        claimed_by_principal_id: { type: [string, "null"], format: uuid }
+        claimed_at: { type: [string, "null"], format: date-time }
+        workflow_id: { type: [string, "null"] }
+        started_at: { type: [string, "null"], format: date-time }
+        status_reason: { type: [string, "null"] }
+        created_at: { type: string, format: date-time }
     ExecutionBackend:
       type: object
       required: [id, key, contract, provider, integration, availability_status, unattended_use, credential_boundary, descriptor, created_at, updated_at]

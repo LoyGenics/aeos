@@ -10,7 +10,7 @@
 #
 # It's strongly recommended that you check this file into your version control system.
 
-ActiveRecord::Schema[8.1].define(version: 2026_11_26_000001) do
+ActiveRecord::Schema[8.1].define(version: 2026_11_28_000001) do
   # These are extensions that must be enabled in order to support this database
   enable_extension "pg_catalog.plpgsql"
 
@@ -255,6 +255,30 @@ ActiveRecord::Schema[8.1].define(version: 2026_11_26_000001) do
     t.check_constraint "availability_status::text = ANY (ARRAY['available'::character varying, 'unavailable'::character varying, 'unverified'::character varying]::text[])", name: "execution_backends_availability_check"
     t.check_constraint "contract::text = ANY (ARRAY['model_execution'::character varying, 'agent_session'::character varying]::text[])", name: "execution_backends_contract_check"
     t.check_constraint "unattended_use::text = ANY (ARRAY['permitted'::character varying, 'not_permitted'::character varying, 'unverified'::character varying]::text[])", name: "execution_backends_unattended_use_check"
+  end
+
+  create_table "execution_requests", id: :uuid, default: -> { "uuidv7()" }, force: :cascade do |t|
+    t.uuid "enterprise_id", null: false
+    t.uuid "company_id", null: false
+    t.uuid "work_order_id", null: false
+    t.uuid "requested_by_principal_id", null: false
+    t.string "status", default: "queued", null: false
+    t.string "repository_key", null: false
+    t.jsonb "agents", default: {}, null: false
+    t.string "model"
+    t.uuid "claimed_by_principal_id"
+    t.datetime "claimed_at"
+    t.string "workflow_id"
+    t.datetime "started_at"
+    t.text "status_reason"
+    t.datetime "created_at", null: false
+    t.datetime "updated_at", null: false
+    t.index ["enterprise_id", "status"], name: "index_execution_requests_on_enterprise_id_and_status"
+    t.index ["id", "enterprise_id"], name: "index_execution_requests_on_id_and_enterprise_id", unique: true
+    t.index ["work_order_id"], name: "index_execution_requests_one_active_per_work_order", unique: true, where: "((status)::text = ANY ((ARRAY['queued'::character varying, 'claimed'::character varying])::text[]))"
+    t.check_constraint "repository_key::text ~ '^[a-z0-9][a-z0-9._-]{0,62}$'::text", name: "execution_requests_repository_key_format"
+    t.check_constraint "status::text = 'queued'::text OR claimed_by_principal_id IS NOT NULL OR status::text = 'rejected'::text", name: "execution_requests_claimed_has_claimer"
+    t.check_constraint "status::text = ANY (ARRAY['queued'::character varying, 'claimed'::character varying, 'started'::character varying, 'rejected'::character varying]::text[])", name: "execution_requests_status_check"
   end
 
   create_table "experience_episodes", id: :uuid, default: -> { "uuidv7()" }, force: :cascade do |t|
@@ -695,6 +719,11 @@ ActiveRecord::Schema[8.1].define(version: 2026_11_26_000001) do
   add_foreign_key "companies", "companies", column: ["parent_company_id", "enterprise_id"], primary_key: ["id", "enterprise_id"]
   add_foreign_key "companies", "enterprises"
   add_foreign_key "execution_backends", "enterprises"
+  add_foreign_key "execution_requests", "companies", column: ["company_id", "enterprise_id"], primary_key: ["id", "enterprise_id"]
+  add_foreign_key "execution_requests", "enterprises"
+  add_foreign_key "execution_requests", "principals", column: ["claimed_by_principal_id", "enterprise_id"], primary_key: ["id", "enterprise_id"]
+  add_foreign_key "execution_requests", "principals", column: ["requested_by_principal_id", "enterprise_id"], primary_key: ["id", "enterprise_id"]
+  add_foreign_key "execution_requests", "work_orders", column: ["work_order_id", "enterprise_id"], primary_key: ["id", "enterprise_id"]
   add_foreign_key "experience_episodes", "companies", column: ["company_id", "enterprise_id"], primary_key: ["id", "enterprise_id"]
   add_foreign_key "experience_episodes", "enterprises"
   add_foreign_key "experience_episodes", "work_orders", column: ["work_order_id", "enterprise_id"], primary_key: ["id", "enterprise_id"]
