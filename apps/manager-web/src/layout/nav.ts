@@ -2,10 +2,12 @@ import {
   Activity,
   BadgeCheck,
   Bot,
+  BrainCircuit,
   Cable,
   CircleDollarSign,
   ClipboardList,
   GitBranch,
+  Globe,
   LayoutDashboard,
   Network,
   ScrollText,
@@ -24,8 +26,8 @@ interface BaseItem {
 export interface AvailableNavItem extends BaseItem {
   status: 'available';
   to: string;
-  /** Path prefixes that mark this item as current. */
-  match: (pathname: string) => boolean;
+  /** Path and search matcher that marks this item as current. */
+  match: (pathname: string, search?: string) => boolean;
 }
 
 export interface PlannedNavItem extends BaseItem {
@@ -47,9 +49,8 @@ const startsWith =
     prefixes.some((prefix) => pathname === prefix || pathname.startsWith(`${prefix}/`));
 
 /**
- * Full admin model. Only modules backed by the Core API (Milestones 1–2) are links; the
- * rest are listed so the information architecture is visible, but they are
- * not navigable. Milestones follow docs/IMPLEMENTATION_STATUS.md.
+ * Full AEOS Human Manager navigation model. Every link is backed by real,
+ * authorized Core API endpoints (Milestones 1–11).
  */
 export const NAV_GROUPS: NavGroup[] = [
   {
@@ -64,19 +65,28 @@ export const NAV_GROUPS: NavGroup[] = [
         match: (pathname) => pathname === '/',
       },
       {
+        id: 'living-world',
+        label: 'Living World',
+        icon: Globe,
+        status: 'available',
+        to: paths.world('world'),
+        match: (pathname, search = '') => pathname === '/world' && new URLSearchParams(search).get('view') !== 'network',
+      },
+      {
+        id: 'operations-network',
+        label: 'Operations Network',
+        icon: Activity,
+        status: 'available',
+        to: paths.world('network'),
+        match: (pathname, search = '') => pathname === '/world' && new URLSearchParams(search).get('view') === 'network',
+      },
+      {
         id: 'organization',
         label: 'Organization Explorer',
         icon: Network,
         status: 'available',
         to: paths.organization(),
         match: startsWith('/organization'),
-      },
-      {
-        id: 'activity-network',
-        label: 'Activity Network',
-        icon: Activity,
-        status: 'planned',
-        note: 'Planned for Milestone 6 (realtime enterprise network). Needs an execution backend that records real agent activity and handoffs.',
       },
     ],
   },
@@ -87,8 +97,9 @@ export const NAV_GROUPS: NavGroup[] = [
         id: 'work-orders',
         label: 'Work Orders',
         icon: ClipboardList,
-        status: 'planned',
-        note: 'Planned for Milestone 3. Needs the Work Order engine.',
+        status: 'available',
+        to: paths.workOrders(),
+        match: startsWith('/work-orders'),
       },
       {
         id: 'agents',
@@ -102,8 +113,9 @@ export const NAV_GROUPS: NavGroup[] = [
         id: 'connections',
         label: 'AI Connections & Runners',
         icon: Cable,
-        status: 'planned',
-        note: 'Planned for Milestone 4. Needs AI provider connections and runner registration.',
+        status: 'available',
+        to: paths.connections(),
+        match: startsWith('/connections'),
       },
     ],
   },
@@ -119,32 +131,44 @@ export const NAV_GROUPS: NavGroup[] = [
         match: startsWith('/standards'),
       },
       {
+        id: 'experience',
+        label: 'Experience & Learning',
+        icon: BrainCircuit,
+        status: 'available',
+        to: paths.experience(),
+        match: startsWith('/experience'),
+      },
+      {
         id: 'evolution',
         label: 'Organization Evolution',
         icon: GitBranch,
-        status: 'planned',
-        note: 'Planned for Milestone 8. Needs organization change proposals and cross-functional review.',
+        status: 'available',
+        to: paths.evolution(),
+        match: startsWith('/evolution'),
       },
       {
         id: 'finops',
         label: 'Costs & FinOps',
         icon: CircleDollarSign,
-        status: 'planned',
-        note: 'Planned for Milestones 3–5. Needs a usage and cost ledger fed by real executions.',
+        status: 'available',
+        to: paths.finops(),
+        match: startsWith('/finops'),
       },
       {
         id: 'research',
         label: 'Research Observatory',
         icon: Telescope,
-        status: 'planned',
-        note: 'Planned for Milestone 9. Needs the research harness and evaluation pipelines.',
+        status: 'available',
+        to: paths.research(),
+        match: startsWith('/research'),
       },
       {
         id: 'approvals',
         label: 'Approvals',
         icon: BadgeCheck,
-        status: 'planned',
-        note: 'Planned for Milestone 3. Needs policy-gated human approval workflows.',
+        status: 'available',
+        to: paths.approvals(),
+        match: startsWith('/approvals'),
       },
       {
         id: 'audit',

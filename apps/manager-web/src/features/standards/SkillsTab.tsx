@@ -91,8 +91,12 @@ export function EvidenceNote({ skill }: { skill: RegistrySkill }) {
 
 function SkillCard({ skill }: { skill: RegistrySkill }) {
   const titleId = useId();
+  const shippedFilesId = useId();
+  const evalFilesId = useId();
   const status = skillStatusMeta[skill.status];
   const trust = skillTrustMeta[skill.trust];
+  const shippedFiles = skill.files.filter((file) => !file.startsWith('evals/'));
+  const evalFiles = skill.files.filter((file) => file.startsWith('evals/'));
   return (
     <article className={styles.card} aria-labelledby={titleId}>
       <header className={styles.cardHeader}>
@@ -153,12 +157,14 @@ function SkillCard({ skill }: { skill: RegistrySkill }) {
       </div>
 
       <div>
-        <h4 className={styles.sectionTitle}>Shipped files</h4>
-        {skill.files.length === 0 ? (
+        <h4 id={shippedFilesId} className={styles.sectionTitle}>
+          Shipped files
+        </h4>
+        {shippedFiles.length === 0 ? (
           <p className={styles.muted}>No files listed.</p>
         ) : (
-          <ul role="list" className={styles.chips}>
-            {skill.files.map((file) => (
+          <ul role="list" className={styles.chips} aria-labelledby={shippedFilesId}>
+            {shippedFiles.map((file) => (
               <li key={file} className={[styles.chip, styles.chipMono].join(' ')}>
                 {file}
               </li>
@@ -166,6 +172,21 @@ function SkillCard({ skill }: { skill: RegistrySkill }) {
           </ul>
         )}
       </div>
+
+      {evalFiles.length > 0 ? (
+        <div>
+          <h4 id={evalFilesId} className={styles.sectionTitle}>
+            Evaluation files (not shipped to workspaces)
+          </h4>
+          <ul role="list" className={styles.chips} aria-labelledby={evalFilesId}>
+            {evalFiles.map((file) => (
+              <li key={file} className={[styles.chip, styles.chipMono].join(' ')}>
+                {file}
+              </li>
+            ))}
+          </ul>
+        </div>
+      ) : null}
 
       <VersionHistory versions={skill.versions} current={skill.version} />
     </article>

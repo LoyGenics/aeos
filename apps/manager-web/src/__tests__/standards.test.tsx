@@ -1,5 +1,7 @@
 import { screen, waitFor, within } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
+import { goldenPathStatusMeta } from '../features/standards/registryFormat';
+import { registrySkills } from '../test/fixtures';
 import { problem } from '../test/mockApi';
 import { installDefaultApi, renderApp } from '../test/renderApp';
 
@@ -123,6 +125,39 @@ describe('standards & compliance', () => {
     expect(within(tabs).getByRole('link', { name: /Standards/ })).not.toHaveAttribute('aria-current');
   });
 
+  it('separates shipped skill files from evaluation files not shipped to workspaces', async () => {
+    const api = installDefaultApi();
+    api.on('get', '/api/v1/registry/skills', {
+      data: registrySkills.map((skill) =>
+        skill.key === 'independent-verification'
+          ? {
+              ...skill,
+              files: ['SKILL.md', 'references/report-example.json', 'evals/accepted.json', 'evals/rejected.json'],
+            }
+          : skill,
+      ),
+    });
+    renderApp('/standards/skills');
+
+    const candidate = await screen.findByRole('article', { name: 'Independent verification' });
+    const shipped = within(candidate).getByRole('list', { name: 'Shipped files' });
+    expect(within(shipped).getByText('SKILL.md')).toBeInTheDocument();
+    expect(within(shipped).getByText('references/report-example.json')).toBeInTheDocument();
+    expect(within(shipped).queryByText('evals/accepted.json')).not.toBeInTheDocument();
+    expect(within(shipped).queryByText('evals/rejected.json')).not.toBeInTheDocument();
+
+    const evals = within(candidate).getByRole('list', { name: 'Evaluation files (not shipped to workspaces)' });
+    expect(within(evals).getByText('evals/accepted.json')).toBeInTheDocument();
+    expect(within(evals).getByText('evals/rejected.json')).toBeInTheDocument();
+    expect(within(evals).queryByText('SKILL.md')).not.toBeInTheDocument();
+
+    const verified = screen.getByRole('article', { name: 'Requirements analysis' });
+    expect(within(verified).getByRole('list', { name: 'Shipped files' })).toHaveTextContent('SKILL.md');
+    expect(
+      within(verified).queryByRole('heading', { name: 'Evaluation files (not shipped to workspaces)' }),
+    ).not.toBeInTheDocument();
+  });
+
   it('links golden path standards to their row on the Standards tab', async () => {
     installDefaultApi();
     const { user, router } = renderApp('/standards/golden-paths');
@@ -170,6 +205,24 @@ describe('golden path verification commands', () => {
     installDefaultApi();
     renderApp('/standards/golden-paths');
     expect(await screen.findByText('RAILS_ENV=test bin/rails test')).toBeInTheDocument();
+  });
+
+  it('renders a golden path status legend based on CI verification, not real agent outputs', async () => {
+    installDefaultApi();
+    renderApp('/standards/golden-paths');
+
+    const goldenPath = await screen.findByRole('article', { name: 'Rails 8.1 JSON API on PostgreSQL' });
+    const legend = screen.getByLabelText('Golden path status legend');
+    expect(legend).toHaveTextContent(goldenPathStatusMeta.candidate.meaning);
+    expect(legend).toHaveTextContent(goldenPathStatusMeta.verified.meaning);
+    expect(legend).toHaveTextContent(goldenPathStatusMeta.deprecated.meaning);
+    expect(legend).toHaveTextContent(
+      'Not yet verified in CI. Becomes verified after its initialization and verification checks pass in CI.',
+    );
+    expect(legend).toHaveTextContent('Verified by passing initialization and all verification checks in CI.');
+    expect(legend).toHaveTextContent('Kept for history; do not use for new projects.');
+    expect(legend).not.toHaveTextContent(/real agent outputs/i);
+    expect(within(goldenPath).getByText('Candidate')).toHaveAttribute('title', goldenPathStatusMeta.candidate.meaning);
   });
 });
 

@@ -812,6 +812,1260 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/capabilities/match": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Match requested capabilities to owning units and staffed active agents */
+        get: {
+            parameters: {
+                query: {
+                    /** @description Comma-separated capability keys */
+                    capabilities: string;
+                };
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Capability match result */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            data: components["schemas"]["CapabilityMatchResult"];
+                        };
+                    };
+                };
+                401: components["responses"]["Unauthorized"];
+                403: components["responses"]["Forbidden"];
+                422: components["responses"]["UnprocessableContent"];
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/work_orders": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List visible Work Orders */
+        get: {
+            parameters: {
+                query?: {
+                    state?: components["schemas"]["WorkOrderState"];
+                    company?: string;
+                    page?: number;
+                    per_page?: number;
+                };
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Work Orders page */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            data: components["schemas"]["WorkOrderSummary"][];
+                            meta: components["schemas"]["PageMeta"];
+                        };
+                    };
+                };
+                401: components["responses"]["Unauthorized"];
+                403: components["responses"]["Forbidden"];
+            };
+        };
+        put?: never;
+        /** Create a Work Order (supports idempotency_key) */
+        post: {
+            parameters: {
+                query?: never;
+                header?: {
+                    /** @description Required for cookie-authenticated, state-changing requests. */
+                    "X-CSRF-Token"?: components["parameters"]["CsrfHeader"];
+                };
+                path?: never;
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["WorkOrderCreateRequest"];
+                };
+            };
+            responses: {
+                /** @description Existing Work Order returned for idempotent replay */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            data: components["schemas"]["WorkOrderSummary"];
+                        };
+                    };
+                };
+                /** @description Created Work Order */
+                201: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            data: components["schemas"]["WorkOrderSummary"];
+                        };
+                    };
+                };
+                401: components["responses"]["Unauthorized"];
+                403: components["responses"]["Forbidden"];
+                422: components["responses"]["UnprocessableContent"];
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/work_orders/{key}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Work Order detail with transition ledger, approvals, and agent runs */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    /** @example WO-0001 */
+                    key: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Work Order detail */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            data: components["schemas"]["WorkOrderDetail"];
+                        };
+                    };
+                };
+                401: components["responses"]["Unauthorized"];
+                404: components["responses"]["NotFound"];
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/work_orders/{key}/transitions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Apply a lifecycle transition to a Work Order */
+        post: {
+            parameters: {
+                query?: never;
+                header?: {
+                    /** @description Required for cookie-authenticated, state-changing requests. */
+                    "X-CSRF-Token"?: components["parameters"]["CsrfHeader"];
+                };
+                path: {
+                    /** @example WO-0001 */
+                    key: string;
+                };
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["WorkOrderTransitionRequest"];
+                };
+            };
+            responses: {
+                /** @description Transition applied */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            data: {
+                                work_order: components["schemas"]["WorkOrderSummary"];
+                                transition: components["schemas"]["WorkOrderTransition"];
+                            };
+                        };
+                    };
+                };
+                401: components["responses"]["Unauthorized"];
+                403: components["responses"]["Forbidden"];
+                404: components["responses"]["NotFound"];
+                422: components["responses"]["UnprocessableContent"];
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/approvals": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List visible approvals */
+        get: {
+            parameters: {
+                query?: {
+                    status?: "pending" | "approved" | "rejected";
+                    work_order_key?: string;
+                };
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Approvals */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            data: components["schemas"]["Approval"][];
+                        };
+                    };
+                };
+                401: components["responses"]["Unauthorized"];
+                403: components["responses"]["Forbidden"];
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/approvals/{id}/resolve": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Approve or reject a pending approval (enforces independent review) */
+        post: {
+            parameters: {
+                query?: never;
+                header?: {
+                    /** @description Required for cookie-authenticated, state-changing requests. */
+                    "X-CSRF-Token"?: components["parameters"]["CsrfHeader"];
+                };
+                path: {
+                    id: string;
+                };
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": {
+                        /** @enum {string} */
+                        status: "approved" | "rejected";
+                        resolution_note?: string | null;
+                    };
+                };
+            };
+            responses: {
+                /** @description Resolved approval */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            data: components["schemas"]["Approval"];
+                        };
+                    };
+                };
+                401: components["responses"]["Unauthorized"];
+                403: components["responses"]["Forbidden"];
+                404: components["responses"]["NotFound"];
+                422: components["responses"]["UnprocessableContent"];
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/execution_backends": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List registered execution backends */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Execution backends */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            data: components["schemas"]["ExecutionBackend"][];
+                        };
+                    };
+                };
+                401: components["responses"]["Unauthorized"];
+                403: components["responses"]["Forbidden"];
+            };
+        };
+        put?: never;
+        /** Register a contract-validated execution backend descriptor */
+        post: {
+            parameters: {
+                query?: never;
+                header?: {
+                    /** @description Required for cookie-authenticated, state-changing requests. */
+                    "X-CSRF-Token"?: components["parameters"]["CsrfHeader"];
+                };
+                path?: never;
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": {
+                        descriptor: {
+                            [key: string]: unknown;
+                        };
+                    };
+                };
+            };
+            responses: {
+                /** @description Registered execution backend */
+                201: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            data: components["schemas"]["ExecutionBackend"];
+                        };
+                    };
+                };
+                401: components["responses"]["Unauthorized"];
+                403: components["responses"]["Forbidden"];
+                422: components["responses"]["UnprocessableContent"];
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/agent_runs": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List visible agent runs */
+        get: {
+            parameters: {
+                query?: {
+                    status?: components["schemas"]["AgentRunStatus"];
+                    work_order_key?: string;
+                    agent_handle?: string;
+                };
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Agent runs */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            data: components["schemas"]["AgentRunSummary"][];
+                        };
+                    };
+                };
+                401: components["responses"]["Unauthorized"];
+                403: components["responses"]["Forbidden"];
+            };
+        };
+        put?: never;
+        /** Start an agent run on a registered execution backend */
+        post: {
+            parameters: {
+                query?: never;
+                header?: {
+                    /** @description Required for cookie-authenticated, state-changing requests. */
+                    "X-CSRF-Token"?: components["parameters"]["CsrfHeader"];
+                };
+                path?: never;
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["AgentRunCreateRequest"];
+                };
+            };
+            responses: {
+                /** @description Started agent run */
+                201: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            data: components["schemas"]["AgentRunSummary"];
+                        };
+                    };
+                };
+                401: components["responses"]["Unauthorized"];
+                403: components["responses"]["Forbidden"];
+                422: components["responses"]["UnprocessableContent"];
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/agent_runs/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Agent run detail including sealed impact predictions and metadata */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    id: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Agent run detail */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            data: components["schemas"]["AgentRunDetail"];
+                        };
+                    };
+                };
+                401: components["responses"]["Unauthorized"];
+                404: components["responses"]["NotFound"];
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/agent_runs/{id}/impact_predictions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Record a sealed pre-action impact prediction (stamped with control-plane received_at) */
+        post: {
+            parameters: {
+                query?: never;
+                header?: {
+                    /** @description Required for cookie-authenticated, state-changing requests. */
+                    "X-CSRF-Token"?: components["parameters"]["CsrfHeader"];
+                };
+                path: {
+                    id: string;
+                };
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": {
+                        prediction: {
+                            [key: string]: unknown;
+                        };
+                    };
+                };
+            };
+            responses: {
+                /** @description Sealed impact prediction recorded */
+                201: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            data: components["schemas"]["ImpactPredictionRecord"];
+                        };
+                    };
+                };
+                401: components["responses"]["Unauthorized"];
+                403: components["responses"]["Forbidden"];
+                404: components["responses"]["NotFound"];
+                422: components["responses"]["UnprocessableContent"];
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/agent_runs/{id}/complete": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Complete an agent run with contract-validated execution metadata and usage events */
+        post: {
+            parameters: {
+                query?: never;
+                header?: {
+                    /** @description Required for cookie-authenticated, state-changing requests. */
+                    "X-CSRF-Token"?: components["parameters"]["CsrfHeader"];
+                };
+                path: {
+                    id: string;
+                };
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": {
+                        /** @enum {string} */
+                        status: "completed" | "failed" | "cancelled" | "timed_out" | "blocked";
+                        execution_metadata: {
+                            [key: string]: unknown;
+                        };
+                        result_payload?: {
+                            [key: string]: unknown;
+                        } | null;
+                        failure?: {
+                            [key: string]: unknown;
+                        } | null;
+                    };
+                };
+            };
+            responses: {
+                /** @description Completed agent run */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            data: components["schemas"]["AgentRunDetail"];
+                        };
+                    };
+                };
+                401: components["responses"]["Unauthorized"];
+                403: components["responses"]["Forbidden"];
+                404: components["responses"]["NotFound"];
+                422: components["responses"]["UnprocessableContent"];
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/agent_runs/{id}/cancel": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Cancel an active agent run */
+        post: {
+            parameters: {
+                query?: never;
+                header?: {
+                    /** @description Required for cookie-authenticated, state-changing requests. */
+                    "X-CSRF-Token"?: components["parameters"]["CsrfHeader"];
+                };
+                path: {
+                    id: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: {
+                content: {
+                    "application/json": {
+                        reason?: string | null;
+                    };
+                };
+            };
+            responses: {
+                /** @description Cancelled agent run */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            data: components["schemas"]["AgentRunSummary"];
+                        };
+                    };
+                };
+                401: components["responses"]["Unauthorized"];
+                403: components["responses"]["Forbidden"];
+                404: components["responses"]["NotFound"];
+                422: components["responses"]["UnprocessableContent"];
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/finops/summary": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** External FinOps usage and cost summary separated by measurement provenance and phase */
+        get: {
+            parameters: {
+                query?: {
+                    company?: string;
+                    work_order_key?: string;
+                };
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description FinOps summary */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            data: components["schemas"]["FinopsSummary"];
+                        };
+                    };
+                };
+                401: components["responses"]["Unauthorized"];
+                403: components["responses"]["Forbidden"];
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/experience/episodes": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List recorded experience episodes (production and research only) */
+        get: {
+            parameters: {
+                query?: {
+                    work_order_id?: string;
+                    outcome_status?: "accepted" | "rejected" | "abandoned" | "partially_resolved";
+                    data_origin?: "production" | "research";
+                };
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Experience episodes */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            data: components["schemas"]["ExperienceEpisodeRecord"][];
+                        };
+                    };
+                };
+                401: components["responses"]["Unauthorized"];
+                403: components["responses"]["Forbidden"];
+            };
+        };
+        put?: never;
+        /** Record a sealed, invariant-checked experience episode (rejects synthetic_fixture) */
+        post: {
+            parameters: {
+                query?: never;
+                header?: {
+                    /** @description Required for cookie-authenticated, state-changing requests. */
+                    "X-CSRF-Token"?: components["parameters"]["CsrfHeader"];
+                };
+                path?: never;
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": {
+                        episode: {
+                            [key: string]: unknown;
+                        };
+                    };
+                };
+            };
+            responses: {
+                /** @description Recorded experience episode */
+                201: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            data: components["schemas"]["ExperienceEpisodeRecord"];
+                        };
+                    };
+                };
+                401: components["responses"]["Unauthorized"];
+                403: components["responses"]["Forbidden"];
+                422: components["responses"]["UnprocessableContent"];
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/experience/lessons": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List distilled experience lessons */
+        get: {
+            parameters: {
+                query?: {
+                    status?: components["schemas"]["LessonStatus"];
+                    distillation_level?: "L1" | "L2" | "L3";
+                };
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Experience lessons */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            data: components["schemas"]["ExperienceLesson"][];
+                        };
+                    };
+                };
+                401: components["responses"]["Unauthorized"];
+                403: components["responses"]["Forbidden"];
+            };
+        };
+        put?: never;
+        /** Create a candidate experience lesson */
+        post: {
+            parameters: {
+                query?: never;
+                header?: {
+                    /** @description Required for cookie-authenticated, state-changing requests. */
+                    "X-CSRF-Token"?: components["parameters"]["CsrfHeader"];
+                };
+                path?: never;
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["LessonCreateRequest"];
+                };
+            };
+            responses: {
+                /** @description Created candidate lesson */
+                201: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            data: components["schemas"]["ExperienceLesson"];
+                        };
+                    };
+                };
+                401: components["responses"]["Unauthorized"];
+                403: components["responses"]["Forbidden"];
+                422: components["responses"]["UnprocessableContent"];
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/experience/lessons/{id}/transition": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Transition a lesson through the evidence-gated promotion pipeline */
+        post: {
+            parameters: {
+                query?: never;
+                header?: {
+                    /** @description Required for cookie-authenticated, state-changing requests. */
+                    "X-CSRF-Token"?: components["parameters"]["CsrfHeader"];
+                };
+                path: {
+                    id: string;
+                };
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": {
+                        to_status: components["schemas"]["LessonStatus"];
+                        evaluation_evidence?: {
+                            [key: string]: unknown;
+                        } | null;
+                        promoted_registry_item_key?: string | null;
+                    };
+                };
+            };
+            responses: {
+                /** @description Transitioned lesson */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            data: components["schemas"]["ExperienceLesson"];
+                        };
+                    };
+                };
+                401: components["responses"]["Unauthorized"];
+                403: components["responses"]["Forbidden"];
+                404: components["responses"]["NotFound"];
+                422: components["responses"]["UnprocessableContent"];
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/evolution/proposals": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List organizational change proposals */
+        get: {
+            parameters: {
+                query?: {
+                    state?: components["schemas"]["LifecycleState"];
+                };
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Proposals */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            data: components["schemas"]["OrganizationChangeProposalRecord"][];
+                        };
+                    };
+                };
+                401: components["responses"]["Unauthorized"];
+                403: components["responses"]["Forbidden"];
+            };
+        };
+        put?: never;
+        /** Submit a contract-validated organizational change proposal */
+        post: {
+            parameters: {
+                query?: never;
+                header?: {
+                    /** @description Required for cookie-authenticated, state-changing requests. */
+                    "X-CSRF-Token"?: components["parameters"]["CsrfHeader"];
+                };
+                path?: never;
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": {
+                        proposal: {
+                            [key: string]: unknown;
+                        };
+                    };
+                };
+            };
+            responses: {
+                /** @description Created proposal with linked approval */
+                201: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            data: components["schemas"]["OrganizationChangeProposalRecord"];
+                        };
+                    };
+                };
+                401: components["responses"]["Unauthorized"];
+                403: components["responses"]["Forbidden"];
+                422: components["responses"]["UnprocessableContent"];
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/evolution/proposals/{id}/transition": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Transition an organizational change proposal */
+        post: {
+            parameters: {
+                query?: never;
+                header?: {
+                    /** @description Required for cookie-authenticated, state-changing requests. */
+                    "X-CSRF-Token"?: components["parameters"]["CsrfHeader"];
+                };
+                path: {
+                    id: string;
+                };
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": {
+                        to_state: components["schemas"]["LifecycleState"];
+                        reviews?: {
+                            [key: string]: unknown;
+                        }[];
+                    };
+                };
+            };
+            responses: {
+                /** @description Transitioned proposal */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            data: components["schemas"]["OrganizationChangeProposalRecord"];
+                        };
+                    };
+                };
+                401: components["responses"]["Unauthorized"];
+                403: components["responses"]["Forbidden"];
+                404: components["responses"]["NotFound"];
+                422: components["responses"]["UnprocessableContent"];
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/research/experiments": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List research experiments */
+        get: {
+            parameters: {
+                query?: {
+                    track?: "model_capability" | "adaptive_agent" | "organizational";
+                    status?: "draft" | "locked" | "running" | "completed" | "archived";
+                };
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Experiments */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            data: components["schemas"]["ResearchExperimentRecord"][];
+                        };
+                    };
+                };
+                401: components["responses"]["Unauthorized"];
+                403: components["responses"]["Forbidden"];
+            };
+        };
+        put?: never;
+        /** Register a sealed experiment manifest */
+        post: {
+            parameters: {
+                query?: never;
+                header?: {
+                    /** @description Required for cookie-authenticated, state-changing requests. */
+                    "X-CSRF-Token"?: components["parameters"]["CsrfHeader"];
+                };
+                path?: never;
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": {
+                        manifest: {
+                            [key: string]: unknown;
+                        };
+                        results?: {
+                            [key: string]: unknown;
+                        };
+                    };
+                };
+            };
+            responses: {
+                /** @description Created research experiment */
+                201: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            data: components["schemas"]["ResearchExperimentRecord"];
+                        };
+                    };
+                };
+                401: components["responses"]["Unauthorized"];
+                403: components["responses"]["Forbidden"];
+                422: components["responses"]["UnprocessableContent"];
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/world/scene": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Living World spatial scene definition (aeos.world-scene/v1) */
+        get: {
+            parameters: {
+                query?: {
+                    level?: "enterprise_world" | "company_interior" | "department_workspace" | "agent_detail";
+                    company_key?: string;
+                    org_unit_key?: string;
+                };
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Scene definition */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            data: components["schemas"]["WorldScene"];
+                        };
+                    };
+                };
+                401: components["responses"]["Unauthorized"];
+                403: components["responses"]["Forbidden"];
+                404: components["responses"]["NotFound"];
+                422: components["responses"]["UnprocessableContent"];
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/world/projection": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Event-driven Living World visual state projection (aeos.visual-state-projection/v1) */
+        get: {
+            parameters: {
+                query?: {
+                    staleness_threshold_seconds?: number;
+                };
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Visual state projection */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            data: components["schemas"]["VisualStateProjection"];
+                        };
+                    };
+                };
+                401: components["responses"]["Unauthorized"];
+                403: components["responses"]["Forbidden"];
+                422: components["responses"]["UnprocessableContent"];
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -900,6 +2154,7 @@ export interface components {
             applies_when: {
                 roles?: string[];
                 task_types?: string[];
+                risk_levels?: string[];
             } & {
                 [key: string]: unknown;
             };
@@ -1234,6 +2489,557 @@ export interface components {
             correlation_id: string | null;
             /** Format: date-time */
             occurred_at: string;
+        };
+        /** @enum {string} */
+        RiskLevel: "low" | "medium" | "high" | "critical";
+        /** @enum {string} */
+        WorkOrderState: "draft" | "clarifying" | "ready" | "approved" | "queued" | "running" | "review" | "rework_required" | "accepted" | "delivered" | "blocked" | "failed" | "rejected" | "cancelled";
+        /** @enum {string} */
+        AgentRunStatus: "queued" | "running" | "completed" | "failed" | "cancelled" | "timed_out" | "blocked";
+        /** @enum {string} */
+        LessonStatus: "candidate" | "evaluated" | "verified" | "promoted" | "monitored" | "deprecated" | "retired";
+        CapabilityMatchResult: {
+            requested: string[];
+            unmatched: string[];
+            matches: {
+                capability: {
+                    key: string;
+                    name: string;
+                    /** @enum {string} */
+                    taxonomy_status: "provisional" | "reviewed";
+                };
+                candidates: {
+                    /** @enum {string} */
+                    accountability: "owner" | "contributor";
+                    company: {
+                        key: string;
+                        name: string;
+                    };
+                    org_unit: {
+                        key: string;
+                        name: string;
+                    };
+                    agent: {
+                        /** Format: uuid */
+                        id: string;
+                        handle: string;
+                        display_name: string;
+                        role_key: string;
+                    };
+                }[];
+            }[];
+        };
+        WorkOrderCreateRequest: {
+            company_key: string;
+            title: string;
+            key?: string;
+            description?: string | null;
+            /** Format: uuid */
+            parent_work_order_id?: string | null;
+            requesting_company_key?: string | null;
+            responsible_org_unit_key?: string | null;
+            responsible_agent_handle?: string | null;
+            required_capabilities?: string[];
+            requirements?: {
+                [key: string]: unknown;
+            }[];
+            acceptance_criteria?: {
+                [key: string]: unknown;
+            }[];
+            deliverables?: {
+                [key: string]: unknown;
+            }[];
+            dependencies?: {
+                [key: string]: unknown;
+            }[];
+            budget?: {
+                [key: string]: unknown;
+            };
+            risk?: {
+                [key: string]: unknown;
+            };
+            approval_policy?: {
+                [key: string]: unknown;
+            };
+            /** Format: date-time */
+            deadline_at?: string | null;
+            idempotency_key?: string | null;
+        };
+        WorkOrderTransitionRequest: {
+            event: string;
+            to_state?: string | null;
+            reason?: string | null;
+            /** Format: uuid */
+            approval_id?: string | null;
+            /** Format: uuid */
+            blocking_approval_id?: string | null;
+        };
+        WorkOrderSummary: {
+            /** Format: uuid */
+            id: string;
+            key: string;
+            title: string;
+            description: string | null;
+            state: components["schemas"]["WorkOrderState"];
+            /** Format: uuid */
+            parent_work_order_id: string | null;
+            company: components["schemas"]["CompanyRef"];
+            requesting_company: components["schemas"]["CompanyRef"] | null;
+            /** Format: uuid */
+            requester_principal_id: string;
+            responsible_org_unit: components["schemas"]["OrgUnitRef"] | null;
+            responsible_agent: components["schemas"]["AgentRef"] | null;
+            required_capabilities: string[];
+            risk_classification: components["schemas"]["RiskLevel"];
+            retries_used: number;
+            rework_cycles_used: number;
+            delegation_depth: number;
+            /** Format: date-time */
+            deadline_at: string | null;
+            /** Format: date-time */
+            created_at: string;
+            /** Format: date-time */
+            updated_at: string;
+        };
+        WorkOrderTransition: {
+            /** Format: uuid */
+            id: string;
+            from_state: components["schemas"]["WorkOrderState"];
+            to_state: components["schemas"]["WorkOrderState"];
+            event: string;
+            reason: string | null;
+            /** Format: uuid */
+            actor_principal_id: string | null;
+            actor_display: string;
+            correlation_id: string | null;
+            /** Format: date-time */
+            occurred_at: string;
+        };
+        Approval: {
+            /** Format: uuid */
+            id: string;
+            /** Format: uuid */
+            company_id: string | null;
+            /** Format: uuid */
+            work_order_id: string | null;
+            work_order_key: string | null;
+            subject_type: string;
+            /** Format: uuid */
+            subject_id: string;
+            kind: string;
+            /** @enum {string} */
+            status: "pending" | "approved" | "rejected";
+            independent_review_required: boolean;
+            /** Format: uuid */
+            requested_by_principal_id: string | null;
+            /** Format: uuid */
+            author_principal_id: string | null;
+            /** Format: uuid */
+            resolved_by_principal_id: string | null;
+            resolution_note: string | null;
+            /** Format: date-time */
+            requested_at: string;
+            /** Format: date-time */
+            resolved_at: string | null;
+        };
+        ExecutionBackend: {
+            /** Format: uuid */
+            id: string;
+            key: string;
+            /** @enum {string} */
+            contract: "model_execution" | "agent_session";
+            provider: string;
+            integration: string;
+            /** @enum {string} */
+            availability_status: "available" | "unavailable" | "unverified";
+            /** @enum {string} */
+            unattended_use: "permitted" | "not_permitted" | "unverified";
+            credential_boundary: string;
+            descriptor: {
+                [key: string]: unknown;
+            };
+            /** Format: date-time */
+            created_at: string;
+            /** Format: date-time */
+            updated_at: string;
+        };
+        AgentRunCreateRequest: {
+            /** Format: uuid */
+            id?: string;
+            work_order_key: string;
+            agent_handle: string;
+            backend_key: string;
+            governing_risk?: components["schemas"]["RiskLevel"];
+            standards_lock_digest?: string;
+            context_packet?: {
+                [key: string]: unknown;
+            };
+            request_payload?: {
+                [key: string]: unknown;
+            };
+        };
+        AgentRunSummary: {
+            /** Format: uuid */
+            id: string;
+            /** Format: uuid */
+            work_order_id: string;
+            work_order_key: string;
+            company: components["schemas"]["CompanyRef"];
+            agent: components["schemas"]["AgentRef"];
+            backend_key: string;
+            status: components["schemas"]["AgentRunStatus"];
+            governing_risk: components["schemas"]["RiskLevel"];
+            standards_lock_digest: string;
+            context_packet_digest: string | null;
+            execution_metadata_digest: string | null;
+            /** Format: date-time */
+            first_mutation_at: string | null;
+            /** Format: date-time */
+            started_at: string | null;
+            /** Format: date-time */
+            ended_at: string | null;
+            /** Format: date-time */
+            heartbeat_at: string | null;
+            /** Format: uuid */
+            last_evidence_event_id: string | null;
+            /** Format: date-time */
+            created_at: string;
+        };
+        ImpactPredictionRecord: {
+            /** Format: uuid */
+            id: string;
+            /** Format: uuid */
+            prediction_id: string;
+            /** Format: uuid */
+            agent_run_id: string;
+            /** Format: uuid */
+            work_order_id: string | null;
+            risk_level: components["schemas"]["RiskLevel"];
+            /** @enum {string} */
+            depth: "light" | "standard" | "deep";
+            digest: string;
+            /** Format: uuid */
+            supersedes_prediction_id: string | null;
+            /** Format: date-time */
+            recorded_at: string;
+            /** Format: date-time */
+            received_at: string;
+            payload: {
+                [key: string]: unknown;
+            };
+        };
+        AgentRunDetail: components["schemas"]["AgentRunSummary"] & {
+            context_packet: {
+                [key: string]: unknown;
+            };
+            request_payload: {
+                [key: string]: unknown;
+            };
+            result_payload: {
+                [key: string]: unknown;
+            };
+            execution_metadata: {
+                [key: string]: unknown;
+            };
+            impact_predictions: components["schemas"]["ImpactPredictionRecord"][];
+        };
+        WorkOrderDetail: components["schemas"]["WorkOrderSummary"] & {
+            requirements: {
+                [key: string]: unknown;
+            }[];
+            acceptance_criteria: {
+                [key: string]: unknown;
+            }[];
+            deliverables: {
+                [key: string]: unknown;
+            }[];
+            dependencies: {
+                [key: string]: unknown;
+            }[];
+            budget: {
+                [key: string]: unknown;
+            };
+            risk: {
+                [key: string]: unknown;
+            };
+            approval_policy: {
+                [key: string]: unknown;
+            };
+            transitions: components["schemas"]["WorkOrderTransition"][];
+            approvals: components["schemas"]["Approval"][];
+            agent_runs: components["schemas"]["AgentRunSummary"][];
+        };
+        FinopsBucket: {
+            kind: string;
+            unit: string;
+            currency: string | null;
+            event_count: number;
+            total: string | null;
+        };
+        FinopsSummary: {
+            event_count: number;
+            internal_chargeback_excluded_count: number;
+            by_measurement: {
+                actual: components["schemas"]["FinopsBucket"][];
+                estimated: components["schemas"]["FinopsBucket"][];
+                allocated_subscription: components["schemas"]["FinopsBucket"][];
+                unknown: components["schemas"]["FinopsBucket"][];
+            };
+            by_phase: {
+                [key: string]: {
+                    [key: string]: components["schemas"]["FinopsBucket"][];
+                };
+            };
+        };
+        ExperienceEpisodeRecord: {
+            /** Format: uuid */
+            id: string;
+            /** Format: uuid */
+            episode_id: string;
+            version: number;
+            /** Format: uuid */
+            company_id: string | null;
+            /** Format: uuid */
+            work_order_id: string | null;
+            /** @enum {string} */
+            data_origin: "production" | "research";
+            governing_risk: components["schemas"]["RiskLevel"];
+            /** @enum {string} */
+            outcome_status: "accepted" | "rejected" | "abandoned" | "partially_resolved";
+            visibility: string;
+            classification: string;
+            digest: string;
+            /** Format: date-time */
+            recorded_at: string;
+            payload: {
+                [key: string]: unknown;
+            };
+        };
+        LessonCreateRequest: {
+            company_key?: string | null;
+            /** Format: uuid */
+            source_episode_id?: string | null;
+            key: string;
+            version?: number;
+            /** @enum {string} */
+            distillation_level: "L1" | "L2" | "L3";
+            /** @enum {string} */
+            evidence_level: "hypothesis" | "supported";
+            title: string;
+            mechanism: string;
+            applicability?: {
+                [key: string]: unknown;
+            };
+            limitations?: string[];
+            evaluation_evidence?: {
+                [key: string]: unknown;
+            };
+        };
+        ExperienceLesson: {
+            /** Format: uuid */
+            id: string;
+            /** Format: uuid */
+            company_id: string | null;
+            /** Format: uuid */
+            source_episode_id: string | null;
+            key: string;
+            version: number;
+            /** @enum {string} */
+            distillation_level: "L1" | "L2" | "L3";
+            status: components["schemas"]["LessonStatus"];
+            /** @enum {string} */
+            evidence_level: "hypothesis" | "supported";
+            title: string;
+            mechanism: string;
+            applicability: {
+                [key: string]: unknown;
+            };
+            limitations: string[];
+            evaluation_evidence: {
+                [key: string]: unknown;
+            };
+            promoted_registry_item_key: string | null;
+            /** Format: date-time */
+            created_at: string;
+            /** Format: date-time */
+            updated_at: string;
+        };
+        OrganizationChangeProposalRecord: {
+            /** Format: uuid */
+            id: string;
+            /** Format: uuid */
+            company_id: string | null;
+            key: string;
+            version: number;
+            proposal_type: string;
+            state: components["schemas"]["LifecycleState"];
+            title: string;
+            capability_gap: string;
+            human_authorization_required: boolean;
+            /** Format: uuid */
+            approval_id: string | null;
+            /** @enum {string|null} */
+            approval_status: "pending" | "approved" | "rejected" | null;
+            /** Format: uuid */
+            proposed_by_principal_id: string | null;
+            payload: {
+                [key: string]: unknown;
+            };
+            /** Format: date-time */
+            created_at: string;
+            /** Format: date-time */
+            updated_at: string;
+        };
+        ResearchExperimentRecord: {
+            /** Format: uuid */
+            id: string;
+            experiment_id: string;
+            version: number;
+            /** @enum {string} */
+            track: "model_capability" | "adaptive_agent" | "organizational";
+            /** @enum {string} */
+            evaluation_mode: "end_to_end_evolution" | "controlled_experience";
+            /** @enum {string} */
+            status: "draft" | "locked" | "running" | "completed" | "archived";
+            manifest_digest: string;
+            /** Format: date-time */
+            locked_at: string | null;
+            manifest: {
+                [key: string]: unknown;
+            };
+            results: {
+                [key: string]: unknown;
+            };
+            /** Format: date-time */
+            created_at: string;
+            /** Format: date-time */
+            updated_at: string;
+        };
+        WorldScene: {
+            /** @enum {string} */
+            schema: "aeos.world-scene/v1";
+            /** Format: uuid */
+            scene_id: string;
+            version: string;
+            /** @enum {string} */
+            level: "enterprise_world" | "company_interior" | "department_workspace" | "agent_detail";
+            /** @enum {string} */
+            visual_direction: "isometric_2_5d" | "illustrated_office" | "stylized_low_poly";
+            template_key: string;
+            scope: {
+                /** Format: uuid */
+                enterprise_id: string;
+                /** Format: uuid */
+                company_id: string | null;
+                company_key: string | null;
+                /** Format: uuid */
+                org_unit_id: string | null;
+                org_unit_key: string | null;
+            };
+            asset_manifest: {
+                version: string;
+                digest: string;
+                assets: {
+                    asset_key: string;
+                    kind: string;
+                    path: string;
+                    version: string;
+                    license: string;
+                    provenance: string;
+                    dimensions: {
+                        width: number;
+                        height: number;
+                    };
+                    lod_levels: string[];
+                }[];
+            };
+            locations: {
+                location_id: string;
+                entity_type: string;
+                /** Format: uuid */
+                entity_id: string;
+                entity_key: string;
+                label: string;
+                template_key: string;
+                coords: {
+                    x: number;
+                    y: number;
+                    z: number;
+                };
+                bounds: {
+                    width: number;
+                    height: number;
+                };
+            }[];
+            characters: {
+                /** Format: uuid */
+                agent_id: string;
+                agent_handle: string;
+                display_name: string;
+                role_key: string;
+                character_asset_key: string;
+                portrait_asset_key: string;
+                home_location_id: string;
+                accessible_label: string;
+            }[];
+            /** @enum {string} */
+            data_origin: "production" | "demo_simulation" | "synthetic_fixture";
+        };
+        VisualStateProjection: {
+            /** @enum {string} */
+            schema: "aeos.visual-state-projection/v1";
+            /** Format: uuid */
+            enterprise_id: string;
+            /** Format: date-time */
+            projected_at: string;
+            stream_cursor: string | null;
+            /** @enum {string} */
+            stream_health: "connected" | "degraded" | "stale" | "disconnected";
+            staleness_threshold_seconds: number;
+            /** @enum {string} */
+            data_origin: "production" | "demo_simulation" | "synthetic_fixture";
+            demo_banner_required: boolean;
+            agents: {
+                /** Format: uuid */
+                agent_id: string;
+                agent_handle: string;
+                /** @enum {string} */
+                operational_state: "no_activity_recorded" | "idle" | "running" | "review" | "blocked" | "unavailable" | "disconnected" | "stale";
+                /** @enum {string} */
+                visual_state: "idle" | "working" | "collaborating" | "reviewing" | "awaiting_approval" | "blocked" | "learning" | "offline" | "stale";
+                /** Format: uuid */
+                active_work_order_id: string | null;
+                /** Format: uuid */
+                active_execution_id: string | null;
+                /** Format: uuid */
+                last_evidence_event_id: string | null;
+                /** Format: date-time */
+                last_evidence_at: string | null;
+                evidence_stale: boolean;
+                location_id: string | null;
+            }[];
+            interactions: {
+                /** Format: uuid */
+                interaction_id: string;
+                /** Format: uuid */
+                source_agent_id: string;
+                /** Format: uuid */
+                target_agent_id: string;
+                /** Format: uuid */
+                work_order_id: string;
+                /** @enum {string} */
+                kind: "handoff" | "review" | "consultation" | "escalation";
+                /** Format: uuid */
+                started_event_id: string;
+                /** Format: date-time */
+                started_at: string;
+                active: boolean;
+            }[];
+            event_mapping_rules: {
+                event_type: string;
+                target_visual_state: string;
+                requires_evidence: boolean;
+            }[];
         };
     };
     responses: {

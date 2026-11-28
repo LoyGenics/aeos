@@ -10,13 +10,21 @@ import {
 import { api, ApiError, type QueryParams } from './client';
 import { fetchSession, signIn, signOut, type SignInCredentials } from './session';
 import type {
+  AgentRunCreateRequest,
+  Approval,
   Capability,
+  LessonCreateRequest,
+  LessonStatus,
+  LifecycleState,
   RegistryGoldenPath,
   RegistrySkill,
   RegistryStandard,
   Role,
   SearchResult,
   SessionResponse,
+  WorkOrderCreateRequest,
+  WorkOrderSummary,
+  WorkOrderTransitionRequest,
 } from './types';
 
 export const queryKeys = {
@@ -29,6 +37,7 @@ export const queryKeys = {
   agent: (handle: string) => ['agents', 'detail', handle] as const,
   roles: (params: RolesParams) => ['roles', params] as const,
   capabilities: (params: CapabilitiesParams) => ['capabilities', params] as const,
+  capabilityMatch: (capabilities: string) => ['capabilities', 'match', capabilities] as const,
   search: (q: string) => ['search', q] as const,
   blueprintImports: ['blueprint-imports'] as const,
   auditEvents: ['audit-events'] as const,
@@ -36,12 +45,35 @@ export const queryKeys = {
   registryStandards: (params: RegistryStandardsParams) => ['registry', 'standards', params] as const,
   registrySkills: ['registry', 'skills'] as const,
   registryGoldenPaths: ['registry', 'golden-paths'] as const,
+  workOrders: (params: WorkOrdersParams) => ['work-orders', 'list', params] as const,
+  workOrder: (key: string) => ['work-orders', 'detail', key] as const,
+  approvals: (params: ApprovalsParams) => ['approvals', params] as const,
+  executionBackends: ['execution-backends'] as const,
+  agentRuns: (params: AgentRunsParams) => ['agent-runs', 'list', params] as const,
+  agentRun: (id: string) => ['agent-runs', 'detail', id] as const,
+  finops: (params: FinopsParams) => ['finops', params] as const,
+  episodes: (params: EpisodesParams) => ['experience', 'episodes', params] as const,
+  lessons: (params: LessonsParams) => ['experience', 'lessons', params] as const,
+  proposals: (params: ProposalsParams) => ['evolution', 'proposals', params] as const,
+  experiments: (params: ExperimentsParams) => ['research', 'experiments', params] as const,
+  worldScene: (params: WorldSceneParams) => ['world', 'scene', params] as const,
+  worldProjection: (params: WorldProjectionParams) => ['world', 'projection', params] as const,
 };
 
 export type AgentsParams = QueryParams<'/api/v1/agents'>;
 export type RolesParams = QueryParams<'/api/v1/roles'>;
 export type CapabilitiesParams = QueryParams<'/api/v1/capabilities'>;
 export type RegistryStandardsParams = QueryParams<'/api/v1/registry/standards'>;
+export type WorkOrdersParams = QueryParams<'/api/v1/work_orders'>;
+export type ApprovalsParams = QueryParams<'/api/v1/approvals'>;
+export type AgentRunsParams = QueryParams<'/api/v1/agent_runs'>;
+export type FinopsParams = QueryParams<'/api/v1/finops/summary'>;
+export type EpisodesParams = QueryParams<'/api/v1/experience/episodes'>;
+export type LessonsParams = QueryParams<'/api/v1/experience/lessons'>;
+export type ProposalsParams = QueryParams<'/api/v1/evolution/proposals'>;
+export type ExperimentsParams = QueryParams<'/api/v1/research/experiments'>;
+export type WorldSceneParams = QueryParams<'/api/v1/world/scene'>;
+export type WorldProjectionParams = QueryParams<'/api/v1/world/projection'>;
 
 export const SEARCH_MIN_LENGTH = 2;
 export const AGENTS_PER_PAGE = 50;
@@ -251,5 +283,255 @@ export function useRegistryGoldenPaths() {
     queryKey: queryKeys.registryGoldenPaths,
     queryFn: ({ signal }): Promise<RegistryGoldenPath[]> =>
       api.get('/api/v1/registry/golden_paths', { signal }).then((r) => r.data),
+  });
+}
+
+// ---------------------------------------------------------------------------
+// Work Orders, Approvals, Execution Backends & Agent Runs (Milestones 3–6)
+// ---------------------------------------------------------------------------
+
+export function useWorkOrders(params: WorkOrdersParams = {}) {
+  return useQuery({
+    queryKey: queryKeys.workOrders(params),
+    queryFn: ({ signal }): Promise<WorkOrderSummary[]> =>
+      api.get('/api/v1/work_orders', { query: params, signal }).then((r) => r.data),
+    placeholderData: keepPreviousData,
+  });
+}
+
+export function useWorkOrder(key: string | undefined) {
+  return useQuery({
+    queryKey: queryKeys.workOrder(key ?? ''),
+    queryFn: ({ signal }) =>
+      api.get('/api/v1/work_orders/{key}', { path: { key: key ?? '' }, signal }).then((r) => r.data),
+    enabled: Boolean(key),
+  });
+}
+
+export function useCreateWorkOrder() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (body: WorkOrderCreateRequest) => api.post('/api/v1/work_orders', { body }).then((r) => r.data),
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: ['work-orders'] });
+    },
+  });
+}
+
+export function useTransitionWorkOrder(key: string) {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (body: WorkOrderTransitionRequest) =>
+      api.post('/api/v1/work_orders/{key}/transitions', { path: { key }, body }).then((r) => r.data),
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: ['work-orders'] });
+      void queryClient.invalidateQueries({ queryKey: ['approvals'] });
+      void queryClient.invalidateQueries({ queryKey: ['world'] });
+    },
+  });
+}
+
+export function useApprovals(params: ApprovalsParams = {}) {
+  return useQuery({
+    queryKey: queryKeys.approvals(params),
+    queryFn: ({ signal }): Promise<Approval[]> =>
+      api.get('/api/v1/approvals', { query: params, signal }).then((r) => r.data),
+    placeholderData: keepPreviousData,
+  });
+}
+
+export function useResolveApproval() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: ({
+      id,
+      status,
+      decision,
+      resolution_note,
+    }: {
+      id: string;
+      status?: 'approved' | 'rejected';
+      decision?: 'approved' | 'rejected';
+      resolution_note?: string | null;
+    }) =>
+      api
+        .post('/api/v1/approvals/{id}/resolve', {
+          path: { id },
+          body: { status: status ?? decision ?? 'approved', resolution_note },
+        })
+        .then((r) => r.data),
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: ['approvals'] });
+      void queryClient.invalidateQueries({ queryKey: ['work-orders'] });
+      void queryClient.invalidateQueries({ queryKey: ['evolution'] });
+    },
+  });
+}
+
+export function useExecutionBackends() {
+  return useQuery({
+    queryKey: queryKeys.executionBackends,
+    queryFn: ({ signal }) => api.get('/api/v1/execution_backends', { signal }).then((r) => r.data),
+  });
+}
+
+export function useRegisterExecutionBackend() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (descriptor: Record<string, unknown>) =>
+      api.post('/api/v1/execution_backends', { body: { descriptor } }).then((r) => r.data),
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: queryKeys.executionBackends });
+    },
+  });
+}
+
+export function useCapabilityMatch(capabilities: string) {
+  const trimmed = capabilities.trim();
+  return useQuery({
+    queryKey: queryKeys.capabilityMatch(trimmed),
+    queryFn: ({ signal }) =>
+      api.get('/api/v1/capabilities/match', { query: { capabilities: trimmed }, signal }).then((r) => r.data),
+    enabled: trimmed.length > 0,
+  });
+}
+
+export function useAgentRuns(params: AgentRunsParams = {}) {
+  return useQuery({
+    queryKey: queryKeys.agentRuns(params),
+    queryFn: ({ signal }) => api.get('/api/v1/agent_runs', { query: params, signal }).then((r) => r.data),
+  });
+}
+
+export function useCreateAgentRun() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (body: AgentRunCreateRequest) => api.post('/api/v1/agent_runs', { body }).then((r) => r.data),
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: ['agent-runs'] });
+      void queryClient.invalidateQueries({ queryKey: ['work-orders'] });
+      void queryClient.invalidateQueries({ queryKey: ['world'] });
+    },
+  });
+}
+
+export function useCancelAgentRun() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: ({ id, reason }: { id: string; reason?: string }) =>
+      api.post('/api/v1/agent_runs/{id}/cancel', { path: { id }, body: { reason } }).then((r) => r.data),
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: ['agent-runs'] });
+      void queryClient.invalidateQueries({ queryKey: ['work-orders'] });
+      void queryClient.invalidateQueries({ queryKey: ['world'] });
+    },
+  });
+}
+
+// ---------------------------------------------------------------------------
+// FinOps, Experience (CEE/VED), Evolution (OCP) & Research (Milestones 7–11)
+// ---------------------------------------------------------------------------
+
+export function useFinopsSummary(params: FinopsParams = {}) {
+  return useQuery({
+    queryKey: queryKeys.finops(params),
+    queryFn: ({ signal }) => api.get('/api/v1/finops/summary', { query: params, signal }).then((r) => r.data),
+  });
+}
+
+export function useExperienceEpisodes(params: EpisodesParams = {}) {
+  return useQuery({
+    queryKey: queryKeys.episodes(params),
+    queryFn: ({ signal }) => api.get('/api/v1/experience/episodes', { query: params, signal }).then((r) => r.data),
+  });
+}
+
+export function useExperienceLessons(params: LessonsParams = {}) {
+  return useQuery({
+    queryKey: queryKeys.lessons(params),
+    queryFn: ({ signal }) => api.get('/api/v1/experience/lessons', { query: params, signal }).then((r) => r.data),
+  });
+}
+
+export function useCreateLesson() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (body: LessonCreateRequest) => api.post('/api/v1/experience/lessons', { body }).then((r) => r.data),
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: ['experience', 'lessons'] });
+    },
+  });
+}
+
+export function useTransitionLesson() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: ({
+      id,
+      to_status,
+      evaluation_evidence,
+      promoted_registry_item_key,
+    }: {
+      id: string;
+      to_status: LessonStatus;
+      evaluation_evidence?: Record<string, unknown>;
+      promoted_registry_item_key?: string;
+    }) =>
+      api
+        .post('/api/v1/experience/lessons/{id}/transition', {
+          path: { id },
+          body: { to_status, evaluation_evidence, promoted_registry_item_key },
+        })
+        .then((r) => r.data),
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: ['experience', 'lessons'] });
+    },
+  });
+}
+
+export function useEvolutionProposals(params: ProposalsParams = {}) {
+  return useQuery({
+    queryKey: queryKeys.proposals(params),
+    queryFn: ({ signal }) => api.get('/api/v1/evolution/proposals', { query: params, signal }).then((r) => r.data),
+  });
+}
+
+export function useTransitionProposal() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: ({ id, to_state, reviews }: { id: string; to_state: LifecycleState; reviews?: Record<string, unknown>[] }) =>
+      api
+        .post('/api/v1/evolution/proposals/{id}/transition', { path: { id }, body: { to_state, reviews } })
+        .then((r) => r.data),
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: ['evolution', 'proposals'] });
+    },
+  });
+}
+
+export function useResearchExperiments(params: ExperimentsParams = {}) {
+  return useQuery({
+    queryKey: queryKeys.experiments(params),
+    queryFn: ({ signal }) => api.get('/api/v1/research/experiments', { query: params, signal }).then((r) => r.data),
+  });
+}
+
+// ---------------------------------------------------------------------------
+// AI Living World & Operations Network Dual-View (ADR-0014)
+// ---------------------------------------------------------------------------
+
+export function useWorldScene(params: WorldSceneParams = {}) {
+  return useQuery({
+    queryKey: queryKeys.worldScene(params),
+    queryFn: ({ signal }) => api.get('/api/v1/world/scene', { query: params, signal }).then((r) => r.data),
+  });
+}
+
+export function useWorldProjection(params: WorldProjectionParams = {}) {
+  return useQuery({
+    queryKey: queryKeys.worldProjection(params),
+    queryFn: ({ signal }) => api.get('/api/v1/world/projection', { query: params, signal }).then((r) => r.data),
+    staleTime: 10_000,
+    refetchInterval: 15_000,
   });
 }

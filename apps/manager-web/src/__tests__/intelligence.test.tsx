@@ -1,0 +1,541 @@
+import { QueryClientProvider } from '@tanstack/react-query';
+import { render, screen, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { createMemoryRouter, RouterProvider } from 'react-router';
+import { describe, expect, it } from 'vitest';
+import { createQueryClient } from '../api/queries';
+import type {
+  ExperienceEpisodeRecord,
+  ExperienceLesson,
+  FinopsSummary,
+  LessonCreateRequest,
+  LessonStatus,
+  LifecycleState,
+  OrganizationChangeProposalRecord,
+  ResearchExperimentRecord,
+} from '../api/types';
+import { EvolutionPage } from '../features/evolution/EvolutionPage';
+import { ExperiencePage } from '../features/experience/ExperiencePage';
+import { FinopsPage } from '../features/finops/FinopsPage';
+import { ResearchPage } from '../features/research/ResearchPage';
+import { companies } from '../test/fixtures';
+import { installMockApi, problem } from '../test/mockApi';
+
+function renderIntelligenceRoute(initialPath: string) {
+  const queryClient = createQueryClient();
+  queryClient.setDefaultOptions({
+    queries: { ...queryClient.getDefaultOptions().queries, retry: false },
+  });
+
+  const router = createMemoryRouter(
+    [
+      { path: '/experience', Component: ExperiencePage },
+      { path: '/evolution', Component: EvolutionPage },
+      { path: '/finops', Component: FinopsPage },
+      { path: '/research', Component: ResearchPage },
+    ],
+    { initialEntries: [initialPath] },
+  );
+
+  const user = userEvent.setup();
+  const view = render(
+    <QueryClientProvider client={queryClient}>
+      <RouterProvider router={router} />
+    </QueryClientProvider>,
+  );
+
+  return { ...view, router, queryClient, user };
+}
+
+const EPISODE_DIGEST_1 = 'sha256:a1b2c3d4e5f6a1b2c3d4e5f6a1b2c3d4e5f6a1b2c3d4e5f6a1b2c3d4e5f6a1b2';
+const EPISODE_DIGEST_2 = 'sha256:9988776655443322110099887766554433221100998877665544332211009988';
+const MANIFEST_DIGEST_1 = 'sha256:1122334455667788990011223344556677889900112233445566778899001122';
+const MANIFEST_DIGEST_2 = 'sha256:ffeeddccbbaa99887766554433221100ffeeddccbbaa99887766554433221100';
+
+const episodesFixture: ExperienceEpisodeRecord[] = [
+  {
+    id: '10000000-0000-4000-8000-000000000001',
+    episode_id: '20000000-0000-4000-8000-000000000001',
+    version: 1,
+    company_id: '30000000-0000-4000-8000-000000000001',
+    work_order_id: '40000000-0000-4000-8000-000000000001',
+    data_origin: 'production',
+    governing_risk: 'medium',
+    outcome_status: 'accepted',
+    visibility: 'company',
+    classification: 'internal',
+    digest: EPISODE_DIGEST_1,
+    recorded_at: '2026-11-24T14:30:00Z',
+    payload: {},
+  },
+  {
+    id: '10000000-0000-4000-8000-000000000002',
+    episode_id: '20000000-0000-4000-8000-000000000002',
+    version: 2,
+    company_id: '30000000-0000-4000-8000-000000000001',
+    work_order_id: null,
+    data_origin: 'research',
+    governing_risk: 'high',
+    outcome_status: 'rejected',
+    visibility: 'enterprise',
+    classification: 'restricted',
+    digest: EPISODE_DIGEST_2,
+    recorded_at: '2026-11-25T09:15:00Z',
+    payload: {},
+  },
+];
+
+const initialLessonsFixture: ExperienceLesson[] = [
+  {
+    id: '50000000-0000-4000-8000-000000000001',
+    company_id: null,
+    source_episode_id: episodesFixture[0]!.id,
+    key: 'LES-001',
+    version: 1,
+    distillation_level: 'L2',
+    status: 'candidate',
+    evidence_level: 'supported',
+    title: 'Validate composite tenant foreign keys before migration rollout',
+    mechanism: 'Schema checks catch missing enterprise_id composite FKs prior to CI migration failures.',
+    applicability: { domains: ['rails-api'] },
+    limitations: ['Verified only for PostgreSQL 16 migrations.'],
+    evaluation_evidence: {},
+    promoted_registry_item_key: null,
+    created_at: '2026-11-24T15:00:00Z',
+    updated_at: '2026-11-24T15:00:00Z',
+  },
+  {
+    id: '50000000-0000-4000-8000-000000000002',
+    company_id: null,
+    source_episode_id: null,
+    key: 'LES-002',
+    version: 1,
+    distillation_level: 'L3',
+    status: 'evaluated',
+    evidence_level: 'supported',
+    title: 'Deterministic schema fixture verification check',
+    mechanism: 'Running Ajv and Ruby json_schemer checks in tandem prevents cross-validator drift.',
+    applicability: {},
+    limitations: [],
+    evaluation_evidence: {},
+    promoted_registry_item_key: null,
+    created_at: '2026-11-25T10:00:00Z',
+    updated_at: '2026-11-25T10:00:00Z',
+  },
+];
+
+describe('ExperiencePage', () => {
+  it('renders episodes tab, switches to lessons tab, creates a candidate lesson, and transitions lifecycle', async () => {
+    const api = installMockApi();
+    let lessonsStore = initialLessonsFixture.map((item) => ({ ...item }));
+
+    api
+      .on('get', '/api/v1/csrf', { csrf_token: 'csrf-test-1' })
+      .on('get', '/api/v1/experience/episodes', ({ query }) => ({
+        data: episodesFixture.filter(
+          (ep) =>
+            (!query.get('outcome_status') || ep.outcome_status === query.get('outcome_status')) &&
+            (!query.get('data_origin') || ep.data_origin === query.get('data_origin')),
+        ),
+      }))
+      .on('get', '/api/v1/experience/lessons', ({ query }) => ({
+        data: lessonsStore.filter(
+          (lesson) =>
+            (!query.get('status') || lesson.status === query.get('status')) &&
+            (!query.get('distillation_level') || lesson.distillation_level === query.get('distillation_level')),
+        ),
+      }))
+      .on('post', '/api/v1/experience/lessons', ({ body }) => {
+        const req = body as LessonCreateRequest;
+        const created: ExperienceLesson = {
+          id: '50000000-0000-4000-8000-000000000099',
+          company_id: null,
+          source_episode_id: null,
+          key: req.key,
+          version: 1,
+          distillation_level: req.distillation_level,
+          status: 'candidate',
+          evidence_level: req.evidence_level,
+          title: req.title,
+          mechanism: req.mechanism,
+          applicability: req.applicability ?? {},
+          limitations: req.limitations ?? [],
+          evaluation_evidence: {},
+          promoted_registry_item_key: null,
+          created_at: '2026-11-26T05:00:00Z',
+          updated_at: '2026-11-26T05:00:00Z',
+        };
+        lessonsStore = [created, ...lessonsStore];
+        return { data: created };
+      })
+      .on(
+        'post',
+        '/api/v1/experience/lessons/{id}/transition',
+        ({ params, body }) => {
+          const payload = body as { to_status: LessonStatus };
+          if (params.id === '50000000-0000-4000-8000-000000000002' && payload.to_status === 'verified') {
+            return problem(422, 'Experience lesson operation rejected', {
+              detail:
+                'held-out evaluation evidence (held_out_cases >= 1, passed: true, regressions: 0, valid report_digest) is required before verifying a lesson',
+            });
+          }
+          const updated = lessonsStore.find((item) => item.id === params.id);
+          if (!updated) return problem(404, 'Not Found');
+          const next: ExperienceLesson = { ...updated, status: payload.to_status };
+          lessonsStore = lessonsStore.map((item) => (item.id === params.id ? next : item));
+          return { data: next };
+        },
+        { status: 200 },
+      );
+
+    const { user } = renderIntelligenceRoute('/experience');
+
+    // Episodes tab rendered by default with production & research episodes
+    expect(await screen.findByRole('heading', { level: 1, name: /Experience & learning/i })).toBeInTheDocument();
+    const episodesTable = await screen.findByRole('table');
+    expect(within(episodesTable).getByText('sha256:a1b2c3d4e5f6…')).toBeInTheDocument();
+    expect(within(episodesTable).getByText('Accepted')).toBeInTheDocument();
+    expect(within(episodesTable).getByText('Medium risk')).toBeInTheDocument();
+    expect(within(episodesTable).getByText('company')).toBeInTheDocument();
+    expect(within(episodesTable).getByText('internal')).toBeInTheDocument();
+    expect(within(episodesTable).getByText('v1 · Production')).toBeInTheDocument();
+    expect(within(episodesTable).getByText('v2 · Research')).toBeInTheDocument();
+
+    // Filter episodes by data_origin
+    await user.selectOptions(screen.getByRole('combobox', { name: 'Data origin' }), 'research');
+    await waitFor(() => expect(api.calls('/api/v1/experience/episodes').at(-1)?.query.get('data_origin')).toBe('research'));
+    expect(screen.queryByText('v1 · Production')).not.toBeInTheDocument();
+    expect(screen.getByText('v2 · Research')).toBeInTheDocument();
+
+    // Switch to Distilled Lessons (VED L1–L3) tab
+    await user.click(screen.getByRole('tab', { name: 'Distilled Lessons (VED L1–L3)' }));
+    const notes = await screen.findAllByRole('note');
+    expect(notes.some((el) => /verified\+.*eligible for retrieval/i.test(el.textContent ?? ''))).toBe(true);
+    expect(notes.some((el) => /Standards Registry/i.test(el.textContent ?? ''))).toBe(true);
+    expect(await screen.findByRole('article', { name: 'Validate composite tenant foreign keys before migration rollout' })).toBeInTheDocument();
+
+    // Create a candidate lesson via POST /api/v1/experience/lessons
+    await user.type(screen.getByLabelText('Lesson key'), 'LES-003');
+    await user.type(screen.getByLabelText('Title'), 'Pin toolchain versions before benchmark lock');
+    await user.selectOptions(screen.getByRole('combobox', { name: 'Distillation level' }), 'L1');
+    await user.selectOptions(screen.getByRole('combobox', { name: 'Evidence level' }), 'hypothesis');
+    await user.type(screen.getByLabelText('Mechanism'), 'Prevents unattributed drift between harness runs.');
+    await user.click(screen.getByRole('button', { name: 'Record candidate lesson' }));
+
+    await waitFor(() => expect(api.calls('/api/v1/experience/lessons', 'POST')).toHaveLength(1));
+    expect(api.calls('/api/v1/experience/lessons', 'POST')[0]?.body).toMatchObject({
+      key: 'LES-003',
+      title: 'Pin toolchain versions before benchmark lock',
+      distillation_level: 'L1',
+      evidence_level: 'hypothesis',
+      mechanism: 'Prevents unattributed drift between harness runs.',
+    });
+    expect(await screen.findByRole('article', { name: 'Pin toolchain versions before benchmark lock' })).toBeInTheDocument();
+
+    // Trigger lifecycle transition candidate -> evaluated
+    const les1 = screen.getByRole('article', { name: 'Validate composite tenant foreign keys before migration rollout' });
+    await user.click(within(les1).getByRole('button', { name: 'Mark evaluated' }));
+    await waitFor(() => expect(api.calls('/api/v1/experience/lessons/{id}/transition', 'POST')).toHaveLength(1));
+    expect(api.calls('/api/v1/experience/lessons/{id}/transition', 'POST')[0]?.body).toMatchObject({
+      to_status: 'evaluated',
+    });
+    await waitFor(() => expect(within(les1).getByText('Evaluated')).toBeInTheDocument());
+
+    // Verify RFC 9457 error is surfaced when verifying without held-out evidence
+    const les2 = screen.getByRole('article', { name: 'Deterministic schema fixture verification check' });
+    await user.click(within(les2).getByRole('button', { name: 'Verify with held-out evidence' }));
+    const alert = await within(les2).findByRole('alert');
+    expect(alert).toHaveTextContent('Experience lesson operation rejected (HTTP 422)');
+    expect(alert).toHaveTextContent(/held-out evaluation evidence/i);
+  });
+
+  it('renders an honest empty state when no episodes have been captured yet', async () => {
+    const api = installMockApi();
+    api.on('get', '/api/v1/experience/episodes', { data: [] });
+
+    renderIntelligenceRoute('/experience');
+    expect(await screen.findByText('No experience episodes recorded yet')).toBeInTheDocument();
+  });
+});
+
+describe('EvolutionPage', () => {
+  it('lists OCPs with human-authorization badge, transitions state, and surfaces RFC 9457 approval errors', async () => {
+    const api = installMockApi();
+    let proposalsStore: OrganizationChangeProposalRecord[] = [
+      {
+        id: '60000000-0000-4000-8000-000000000001',
+        company_id: null,
+        key: 'OCP-101',
+        version: 1,
+        proposal_type: 'subsidiary_create',
+        state: 'proposed',
+        title: 'Establish Security Assurance Subsidiary',
+        capability_gap: 'Sustained cross-subsidiary penetration testing and compliance audit demand exceeds temporary team capacity.',
+        human_authorization_required: true,
+        approval_id: '70000000-0000-4000-8000-000000000001',
+        approval_status: 'pending',
+        proposed_by_principal_id: null,
+        payload: {},
+        created_at: '2026-11-24T12:00:00Z',
+        updated_at: '2026-11-24T12:00:00Z',
+      },
+      {
+        id: '60000000-0000-4000-8000-000000000002',
+        company_id: '30000000-0000-4000-8000-000000000001',
+        key: 'OCP-102',
+        version: 1,
+        proposal_type: 'temporary_specialist',
+        state: 'review',
+        title: 'Temporary Performance Tuning Specialist',
+        capability_gap: 'Short-term PostgreSQL query optimization needed during Q4 launch window.',
+        human_authorization_required: false,
+        approval_id: '70000000-0000-4000-8000-000000000002',
+        approval_status: 'pending',
+        proposed_by_principal_id: null,
+        payload: {},
+        created_at: '2026-11-25T08:00:00Z',
+        updated_at: '2026-11-25T08:00:00Z',
+      },
+    ];
+
+    api
+      .on('get', '/api/v1/csrf', { csrf_token: 'csrf-test-2' })
+      .on('get', '/api/v1/evolution/proposals', ({ query }) => ({
+        data: proposalsStore.filter((item) => !query.get('state') || item.state === query.get('state')),
+      }))
+      .on(
+        'post',
+        '/api/v1/evolution/proposals/{id}/transition',
+        ({ params, body }) => {
+          const payload = body as { to_state: LifecycleState };
+          if (params.id === '60000000-0000-4000-8000-000000000002' && payload.to_state === 'pilot') {
+            return problem(422, 'Organization change proposal rejected', {
+              detail: "proposal requires an approved Governance::Approval before transitioning to 'pilot'",
+            });
+          }
+          const found = proposalsStore.find((item) => item.id === params.id);
+          if (!found) return problem(404, 'Not Found');
+          const next: OrganizationChangeProposalRecord = { ...found, state: payload.to_state };
+          proposalsStore = proposalsStore.map((item) => (item.id === params.id ? next : item));
+          return { data: next };
+        },
+        { status: 200 },
+      );
+
+    const { user } = renderIntelligenceRoute('/evolution');
+
+    expect(await screen.findByRole('heading', { level: 1, name: /Organization evolution/i })).toBeInTheDocument();
+    expect(screen.getByText(/never auto-creating agents/i)).toBeInTheDocument();
+
+    const subsidiaryCard = await screen.findByRole('article', { name: 'Establish Security Assurance Subsidiary' });
+    expect(within(subsidiaryCard).getByText('OCP-101')).toBeInTheDocument();
+    expect(within(subsidiaryCard).getByText('Human authorization required')).toBeInTheDocument();
+    expect(within(subsidiaryCard).getByText('Approval: Pending')).toBeInTheDocument();
+    expect(within(subsidiaryCard).getByText(/Sustained cross-subsidiary penetration testing/)).toBeInTheDocument();
+
+    // Submit OCP-101 for review
+    await user.click(within(subsidiaryCard).getByRole('button', { name: 'Submit for review' }));
+    await waitFor(() => expect(api.calls('/api/v1/evolution/proposals/{id}/transition', 'POST')).toHaveLength(1));
+    expect(api.calls('/api/v1/evolution/proposals/{id}/transition', 'POST')[0]?.body).toEqual({
+      to_state: 'review',
+    });
+    await waitFor(() => expect(within(subsidiaryCard).getByText('In review')).toBeInTheDocument());
+
+    // Attempt transitioning OCP-102 to pilot without approval -> RFC 9457 error shown
+    const specialistCard = screen.getByRole('article', { name: 'Temporary Performance Tuning Specialist' });
+    await user.click(within(specialistCard).getByRole('button', { name: 'Start pilot' }));
+    const alert = await within(specialistCard).findByRole('alert');
+    expect(alert).toHaveTextContent('Organization change proposal rejected (HTTP 422)');
+    expect(alert).toHaveTextContent(/requires an approved Governance::Approval/i);
+
+    // Filter by state
+    await user.selectOptions(screen.getByRole('combobox', { name: 'Lifecycle state' }), 'review');
+    await waitFor(() => expect(api.calls('/api/v1/evolution/proposals').at(-1)?.query.get('state')).toBe('review'));
+  });
+});
+
+describe('FinopsPage', () => {
+  it('separates actual, estimated, allocated_subscription, and unknown provenances and shows excluded internal chargebacks', async () => {
+    const api = installMockApi();
+    const summaryFixture: FinopsSummary = {
+      event_count: 9,
+      internal_chargeback_excluded_count: 4,
+      by_measurement: {
+        actual: [
+          { kind: 'model_inference_cost', unit: 'usd', currency: 'USD', event_count: 3, total: '18.75' },
+        ],
+        estimated: [
+          { kind: 'retrieval_embedding_cost', unit: 'usd', currency: 'USD', event_count: 2, total: '2.40' },
+        ],
+        allocated_subscription: [
+          { kind: 'byor_seat_quota', unit: 'credits', currency: null, event_count: 2, total: '150' },
+        ],
+        unknown: [
+          { kind: 'cli_session_usage', unit: 'usd', currency: 'USD', event_count: 2, total: null },
+        ],
+      },
+      by_phase: {
+        execution: {
+          actual: [{ kind: 'model_inference_cost', unit: 'usd', currency: 'USD', event_count: 3, total: '18.75' }],
+          unknown: [{ kind: 'cli_session_usage', unit: 'usd', currency: 'USD', event_count: 2, total: null }],
+        },
+        retrieval: {
+          estimated: [{ kind: 'retrieval_embedding_cost', unit: 'usd', currency: 'USD', event_count: 2, total: '2.40' }],
+        },
+        validation: {
+          allocated_subscription: [{ kind: 'byor_seat_quota', unit: 'credits', currency: null, event_count: 2, total: '150' }],
+        },
+      },
+    };
+
+    const emptySummary: FinopsSummary = {
+      event_count: 0,
+      internal_chargeback_excluded_count: 2,
+      by_measurement: { actual: [], estimated: [], allocated_subscription: [], unknown: [] },
+      by_phase: {},
+    };
+
+    api
+      .on('get', '/api/v1/companies', { data: companies })
+      .on('get', '/api/v1/finops/summary', ({ query }) => ({
+        data: query.get('company') === 'holding' ? emptySummary : summaryFixture,
+      }));
+
+    const { user } = renderIntelligenceRoute('/finops');
+
+    expect(await screen.findByRole('heading', { level: 1, name: 'Costs & FinOps' })).toBeInTheDocument();
+
+    // Explicit internal chargeback exclusion count
+    const summaryStats = await screen.findByLabelText('FinOps ledger summary');
+    expect(within(summaryStats).getByText('Internal chargebacks excluded').closest('div')).toHaveTextContent('4');
+    expect(within(summaryStats).getByText('External usage events').closest('div')).toHaveTextContent('9');
+
+    // 4 strictly separated Measurement Provenance panels
+    const actualPanel = screen.getByRole('region', { name: 'Actual' });
+    expect(within(actualPanel).getByText('Provider telemetry')).toBeInTheDocument();
+    expect(within(actualPanel).getByText('18.75 USD')).toBeInTheDocument();
+    expect(within(actualPanel).queryByText('2.40 USD')).not.toBeInTheDocument();
+
+    const estimatedPanel = screen.getByRole('region', { name: 'Estimated' });
+    expect(within(estimatedPanel).getByText('Rate-card estimates')).toBeInTheDocument();
+    expect(within(estimatedPanel).getByText('2.40 USD')).toBeInTheDocument();
+    expect(within(estimatedPanel).queryByText('18.75 USD')).not.toBeInTheDocument();
+
+    const allocatedPanel = screen.getByRole('region', { name: 'Allocated Subscription' });
+    expect(within(allocatedPanel).getByText('BYOR quota/subscription allocation')).toBeInTheDocument();
+    expect(within(allocatedPanel).getByText('150 credits')).toBeInTheDocument();
+
+    const unknownPanel = screen.getByRole('region', { name: 'Unknown' });
+    expect(within(unknownPanel).getByText(/Unexposed telemetry/)).toBeInTheDocument();
+    expect(within(unknownPanel).getByText('Unexposed (not reported)')).toBeInTheDocument();
+    expect(within(unknownPanel).queryByText(/\$0|0 USD/)).not.toBeInTheDocument();
+
+    // Cost by phase table includes all 6 canonical phases
+    const phasePanel = screen.getByRole('region', { name: 'Cost by phase' });
+    for (const phase of ['execution', 'retrieval', 'validation', 'learning', 'rework', 'storage']) {
+      expect(within(phasePanel).getByText(phase)).toBeInTheDocument();
+    }
+
+    // Company filter transitions to honest empty state when event_count === 0
+    await user.selectOptions(screen.getByRole('combobox', { name: 'Company scope' }), 'holding');
+    await waitFor(() => expect(api.calls('/api/v1/finops/summary').at(-1)?.query.get('company')).toBe('holding'));
+    expect(await screen.findByText('No external usage events recorded')).toBeInTheDocument();
+    expect(screen.getByText(/2 internal chargeback events were excluded/)).toBeInTheDocument();
+  });
+});
+
+describe('ResearchPage', () => {
+  it('renders AEOS-CEB tracks, separated evaluation modes, locked manifest digests, and filters by track', async () => {
+    const api = installMockApi();
+    const experimentsFixture: ResearchExperimentRecord[] = [
+      {
+        id: '80000000-0000-4000-8000-000000000001',
+        experiment_id: 'EXP-CEB-001',
+        version: 1,
+        track: 'model_capability',
+        evaluation_mode: 'controlled_experience',
+        status: 'locked',
+        manifest_digest: MANIFEST_DIGEST_1,
+        locked_at: '2026-11-24T10:00:00Z',
+        manifest: {
+          title: 'Pinned Model Baseline under Fixed Verification Harness',
+          hypothesis: 'Model A improves acceptance rate under identical harness constraints.',
+        },
+        results: {
+          pass_rate: '0.84',
+          held_out_tasks: 50,
+        },
+        created_at: '2026-11-24T09:00:00Z',
+        updated_at: '2026-11-24T10:00:00Z',
+      },
+      {
+        id: '80000000-0000-4000-8000-000000000002',
+        experiment_id: 'EXP-CEB-002',
+        version: 2,
+        track: 'adaptive_agent',
+        evaluation_mode: 'end_to_end_evolution',
+        status: 'completed',
+        manifest_digest: MANIFEST_DIGEST_2,
+        locked_at: '2026-11-25T11:00:00Z',
+        manifest: {
+          title: 'Adaptive Agent System Retrieval & Distillation Study',
+          hypothesis: 'Verified L2 lessons reduce rework cycles over 30 work orders.',
+        },
+        results: {
+          rework_delta: '-0.22',
+          work_orders_evaluated: 30,
+        },
+        created_at: '2026-11-25T10:00:00Z',
+        updated_at: '2026-11-25T16:00:00Z',
+      },
+    ];
+
+    api.on('get', '/api/v1/research/experiments', ({ query }) => ({
+      data: experimentsFixture.filter(
+        (exp) =>
+          (!query.get('track') || exp.track === query.get('track')) &&
+          (!query.get('status') || exp.status === query.get('status')),
+      ),
+    }));
+
+    const { user } = renderIntelligenceRoute('/research');
+
+    expect(await screen.findByRole('heading', { level: 1, name: /Research observatory/i })).toBeInTheDocument();
+
+    // Honest scientific integrity banner
+    const integrity = screen.getByRole('note', { name: 'Scientific integrity notice' });
+    expect(integrity).toHaveTextContent(/pinned models under a fixed harness/i);
+    expect(integrity).toHaveTextContent(/system-level performance/i);
+    expect(integrity).toHaveTextContent(/never a pure foundation-model ranking/i);
+    expect(integrity).toHaveTextContent(/End-to-End Evolution is always reported separately from Controlled Experience Evaluation/i);
+
+    // Evaluation modes are rendered in separate sections
+    const controlledHeading = await screen.findByRole('heading', { level: 2, name: 'Controlled Experience Evaluation' });
+    const evolutionHeading = screen.getByRole('heading', { level: 2, name: 'End-to-End Evolution' });
+    expect(controlledHeading).toBeInTheDocument();
+    expect(evolutionHeading).toBeInTheDocument();
+
+    // Experiment details, digests, and results summary keys
+    const exp1 = screen.getByRole('article', { name: 'Pinned Model Baseline under Fixed Verification Harness' });
+    expect(within(exp1).getByText('EXP-CEB-001')).toBeInTheDocument();
+    expect(within(exp1).getByText('Model Capability Track')).toBeInTheDocument();
+    expect(within(exp1).getByText('sha256:112233445566…')).toBeInTheDocument();
+    expect(within(exp1).getByText('pass rate')).toBeInTheDocument();
+    expect(within(exp1).getByText('0.84')).toBeInTheDocument();
+    expect(within(exp1).getByText('held out tasks')).toBeInTheDocument();
+    expect(within(exp1).getByText('50')).toBeInTheDocument();
+
+    const exp2 = screen.getByRole('article', { name: 'Adaptive Agent System Retrieval & Distillation Study' });
+    expect(within(exp2).getByText('EXP-CEB-002')).toBeInTheDocument();
+    expect(within(exp2).getByText('Adaptive Agent Track')).toBeInTheDocument();
+    expect(within(exp2).getByText('sha256:ffeeddccbbaa…')).toBeInTheDocument();
+    expect(within(exp2).getByText('rework delta')).toBeInTheDocument();
+    expect(within(exp2).getByText('-0.22')).toBeInTheDocument();
+
+    // Filter by AEOS-CEB Track
+    await user.selectOptions(screen.getByRole('combobox', { name: 'AEOS-CEB Track' }), 'adaptive_agent');
+    await waitFor(() => expect(api.calls('/api/v1/research/experiments').at(-1)?.query.get('track')).toBe('adaptive_agent'));
+    expect(screen.queryByRole('article', { name: 'Pinned Model Baseline under Fixed Verification Harness' })).not.toBeInTheDocument();
+    expect(screen.getByRole('article', { name: 'Adaptive Agent System Retrieval & Distillation Study' })).toBeInTheDocument();
+  });
+});

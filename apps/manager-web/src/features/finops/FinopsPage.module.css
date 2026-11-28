@@ -1,0 +1,192 @@
+/* Styles for Costs & FinOps. */
+
+.page {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-5);
+}
+
+.filterPanel {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: var(--space-4);
+  padding: var(--space-4) var(--space-5);
+  border-radius: var(--radius-lg);
+  border: 1px solid var(--color-border);
+  background: var(--color-surface);
+  box-shadow: var(--shadow-xs);
+}
+
+.filterField {
+  flex: 0 1 280px;
+}
+
+.integrityBadge {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  padding: var(--space-2) var(--space-3);
+  border-radius: var(--radius-md);
+  border: 1px solid var(--color-border-subtle);
+  background: var(--color-surface-sunken);
+  font-size: var(--text-sm);
+  color: var(--color-text-secondary);
+}
+
+.integrityBadge strong {
+  color: var(--color-text);
+  font-variant-numeric: tabular-nums;
+}
+
+.note {
+  display: flex;
+  gap: var(--space-3);
+  align-items: flex-start;
+  padding: var(--space-3) var(--space-4);
+  border-radius: var(--radius-md);
+  border: 1px dashed var(--color-border-strong);
+  background: var(--color-surface-sunken);
+  font-size: var(--text-sm);
+  color: var(--color-text-secondary);
+}
+
+.note svg {
+  margin-top: 2px;
+  color: var(--color-text-muted);
+}
+
+.noteTitle {
+  font-weight: var(--weight-semibold);
+  color: var(--color-text);
+}
+
+/* 4 strictly separated measurement provenance panels */
+.provenanceSection {
+  display: grid;
+  gap: var(--space-3);
+}
+
+.sectionHeading {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+
+.sectionHeading h2 {
+  font-size: var(--text-lg);
+}
+
+.sectionSubtitle {
+  font-size: var(--text-sm);
+  color: var(--color-text-muted);
+}
+
+.provenanceGrid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(300px, 1fr));
+  gap: var(--space-4);
+}
+
+.provenancePanel {
+  height: 100%;
+}
+
+.bucketList {
+  display: grid;
+  gap: var(--space-2);
+}
+
+.bucketRow {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--space-3);
+  padding: var(--space-2) var(--space-3);
+  border-radius: var(--radius-md);
+  border: 1px solid var(--color-border-subtle);
+  background: var(--color-surface-sunken);
+}
+
+.bucketInfo {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+}
+
+.bucketKind {
+  font-size: var(--text-sm);
+  font-weight: var(--weight-medium);
+  color: var(--color-text);
+}
+
+.bucketMeta {
+  font-size: var(--text-xs);
+  color: var(--color-text-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.bucketAmount {
+  font-size: var(--text-md);
+  font-weight: var(--weight-semibold);
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+  white-space: nowrap;
+}
+
+.bucketUnknown {
+  font-size: var(--text-xs);
+  font-weight: var(--weight-medium);
+  color: var(--color-warning);
+  text-align: right;
+}
+
+.emptyProvenance {
+  font-size: var(--text-sm);
+  color: var(--color-text-muted);
+}
+
+/* Phase cell stack */
+.phaseCellList {
+  display: grid;
+  gap: var(--space-1);
+}
+
+.phaseCellLine {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--space-2);
+  font-size: var(--text-xs);
+}
+
+.phaseCellKind {
+  color: var(--color-text-muted);
+}
+
+.phaseCellVal {
+  font-weight: var(--weight-medium);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.phaseCellUnknown {
+  font-weight: var(--weight-medium);
+  color: var(--color-warning);
+  white-space: nowrap;
+}
+
+.phaseName {
+  font-weight: var(--weight-medium);
+  color: var(--color-text);
+}
+
+.phaseKey {
+  display: block;
+  margin-top: 2px;
+  font-size: var(--text-xs);
+  color: var(--color-text-muted);
+}

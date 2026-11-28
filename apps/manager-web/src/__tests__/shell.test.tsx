@@ -4,40 +4,36 @@ import { problem } from '../test/mockApi';
 import { installDefaultApi, renderApp } from '../test/renderApp';
 
 describe('app shell', () => {
-  it('renders planned modules as unavailable items, not links', async () => {
+  it('renders all API-backed AEOS Human Manager modules as active navigation links', async () => {
     installDefaultApi();
     renderApp('/');
     const nav = await screen.findByRole('navigation', { name: 'Primary' });
 
-    for (const name of [
-      'Enterprise Overview',
-      'Organization Explorer',
-      'Agents & Skills',
-      'Standards & Compliance',
-      'Audit & Security',
-    ]) {
-      expect(within(nav).getByRole('link', { name })).toBeInTheDocument();
+    const activeLinks: [string, string][] = [
+      ['Enterprise Overview', '/'],
+      ['Living World', '/world?view=world'],
+      ['Operations Network', '/world?view=network'],
+      ['Organization Explorer', '/organization'],
+      ['Work Orders', '/work-orders'],
+      ['Agents & Skills', '/agents'],
+      ['AI Connections & Runners', '/connections'],
+      ['Standards & Compliance', '/standards'],
+      ['Experience & Learning', '/experience'],
+      ['Organization Evolution', '/evolution'],
+      ['Costs & FinOps', '/finops'],
+      ['Research Observatory', '/research'],
+      ['Approvals', '/approvals'],
+      ['Audit & Security', '/audit'],
+    ];
+
+    for (const [name, href] of activeLinks) {
+      const link = within(nav).getByRole('link', { name });
+      expect(link).toBeInTheDocument();
+      expect(link).toHaveAttribute('href', href);
     }
 
-    const planned = [
-      'Activity Network',
-      'Work Orders',
-      'AI Connections & Runners',
-      'Organization Evolution',
-      'Costs & FinOps',
-      'Research Observatory',
-      'Approvals',
-    ];
-    for (const name of planned) {
-      expect(within(nav).queryByRole('link', { name: new RegExp(name) })).not.toBeInTheDocument();
-      const item = within(nav).getByText(name).closest('[aria-disabled="true"]');
-      expect(item).not.toBeNull();
-      expect(item!.tagName).not.toBe('A');
-      expect(item).toHaveAttribute('title', expect.stringMatching(/Planned for Milestones? \d/));
-      expect(item).toHaveTextContent('Planned');
-    }
+    expect(within(nav).queryByText('Planned')).not.toBeInTheDocument();
     expect(within(nav).getByRole('link', { name: 'Enterprise Overview' })).toHaveAttribute('aria-current', 'page');
-    expect(within(nav).getByRole('link', { name: 'Standards & Compliance' })).toHaveAttribute('href', '/standards');
   });
 
   it('shows enterprise identity, derived blueprint provenance and structural counts', async () => {

@@ -35,7 +35,12 @@ export type SuccessData<P extends keyof paths, M extends HttpMethod> =
 type Parameters_<O> = O extends { parameters: infer X } ? X : never;
 type QueryOf<O> = Parameters_<O> extends { query?: infer Q } ? NonNullable<Q> : never;
 type PathParamsOf<O> = Parameters_<O> extends { path: infer X } ? NonNullable<X> : never;
-type BodyOf<O> = O extends { requestBody: { content: { 'application/json': infer B } } } ? B : never;
+type BodyOf<O> = O extends { requestBody?: { content: { 'application/json': infer B } } }
+  ? B
+  : O extends { requestBody: { content: { 'application/json': infer B } } }
+    ? B
+    : never;
+type BodyOptional<O> = O extends { requestBody: { content: { 'application/json': unknown } } } ? false : true;
 
 export type QueryParams<P extends keyof paths, M extends HttpMethod = 'get'> = QueryOf<Operation<P, M>>;
 
@@ -45,7 +50,11 @@ export type RequestOptions<P extends keyof paths, M extends HttpMethod> = ([
   ? { path?: undefined }
   : { path: PathParamsOf<Operation<P, M>> }) &
   ([QueryOf<Operation<P, M>>] extends [never] ? { query?: undefined } : { query?: QueryOf<Operation<P, M>> }) &
-  ([BodyOf<Operation<P, M>>] extends [never] ? { body?: undefined } : { body: BodyOf<Operation<P, M>> }) & {
+  ([BodyOf<Operation<P, M>>] extends [never]
+    ? { body?: undefined }
+    : BodyOptional<Operation<P, M>> extends true
+      ? { body?: BodyOf<Operation<P, M>> }
+      : { body: BodyOf<Operation<P, M>> }) & {
     signal?: AbortSignal;
   };
 

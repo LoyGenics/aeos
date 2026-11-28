@@ -1,0 +1,115 @@
+.statsSection {
+  margin-bottom: var(--space-6);
+}
+
+.createPanel {
+  margin-bottom: var(--space-6);
+}
+
+.form {
+  display: grid;
+  gap: var(--space-4);
+}
+
+.formGrid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+  gap: var(--space-4);
+}
+
+.textarea {
+  width: 100%;
+  min-height: 84px;
+  padding: var(--space-2) var(--space-3);
+  border-radius: var(--radius-md);
+  border: 1px solid var(--color-border-strong);
+  background: var(--color-surface);
+  color: var(--color-text);
+  font-size: var(--text-md);
+  resize: vertical;
+  transition: border-color var(--duration-fast) var(--ease-standard);
+}
+
+.textarea:hover {
+  border-color: var(--color-text-disabled);
+}
+
+.textarea:focus-visible {
+  outline: var(--focus-ring-width) solid var(--color-focus);
+  outline-offset: 0;
+  border-color: var(--color-focus);
+}
+
+.hint {
+  font-size: var(--text-xs);
+  color: var(--color-text-muted);
+}
+
+.formActions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.alert {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-2);
+  padding: var(--space-3);
+  border-radius: var(--radius-md);
+  border: 1px solid var(--color-danger);
+  background: var(--color-danger-subtle);
+  color: var(--color-danger);
+  font-size: var(--text-sm);
+}
+
+.alertBody {
+  display: grid;
+  gap: var(--space-1);
+  min-width: 0;
+}
+
+.alertTitle {
+  font-weight: var(--weight-semibold);
+}
+
+.alertList {
+  margin: 0;
+  padding-left: var(--space-4);
+}
+
+.keyLink {
+  display: inline-flex;
+  align-items: center;
+  font-weight: var(--weight-medium);
+}
+
+.companyCell {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.capList {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1);
+  margin-top: var(--space-1);
+}
+
+.capChip {
+  display: inline-flex;
+  padding: 1px 6px;
+  border-radius: var(--radius-xs);
+  border: 1px solid var(--color-border);
+  background: var(--color-surface-sunken);
+  font-family: var(--font-mono);
+  font-size: var(--text-2xs);
+  color: var(--color-text-secondary);
+}
+
+.updating {
+  opacity: 0.65;
+  transition: opacity var(--duration-fast) var(--ease-standard);
+}

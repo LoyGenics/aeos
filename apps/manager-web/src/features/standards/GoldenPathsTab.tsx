@@ -13,6 +13,8 @@ import styles from './Registry.module.css';
 import { VersionHistory } from './RegistryParts';
 import { formatCommand, goldenPathStatusMeta, standardStatusMeta } from './registryFormat';
 
+const GOLDEN_PATH_STATUSES: RegistryGoldenPath['status'][] = ['candidate', 'verified', 'deprecated'];
+
 export function GoldenPathsTab() {
   useDocumentTitle('Golden paths');
   const goldenPaths = useRegistryGoldenPaths();
@@ -22,6 +24,16 @@ export function GoldenPathsTab() {
 
   return (
     <Panel flush>
+      <dl className={styles.legend} aria-label="Golden path status legend">
+        {GOLDEN_PATH_STATUSES.map((value) => (
+          <div key={value} className={styles.legendItem}>
+            <dt>
+              <Badge tone={goldenPathStatusMeta[value].tone}>{goldenPathStatusMeta[value].label}</Badge>
+            </dt>
+            <dd>{goldenPathStatusMeta[value].meaning}</dd>
+          </div>
+        ))}
+      </dl>
       {goldenPaths.isPending ? (
         <LoadingState label="Loading golden paths" rows={6} />
       ) : goldenPaths.isError ? (
@@ -57,7 +69,9 @@ function GoldenPathCard({
       <header className={styles.cardHeader}>
         <div className={styles.cardIds}>
           <KeyText>{goldenPath.key}</KeyText>
-          <Badge tone={status.tone}>{status.label}</Badge>
+          <Badge tone={status.tone} title={status.meaning}>
+            {status.label}
+          </Badge>
           {goldenPath.retired ? <Badge tone="warning">Retired</Badge> : null}
           <span className={styles.cardVersion}>v{goldenPath.version}</span>
         </div>

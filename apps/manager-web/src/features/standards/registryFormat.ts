@@ -1,4 +1,5 @@
 import type {
+  RegistryGoldenPath,
   RegistryStandard,
   SkillStatus,
   SkillTrust,
@@ -50,7 +51,26 @@ export const skillTrustMeta: Record<SkillTrust, { label: string; tone: BadgeTone
   external_untrusted: { label: 'External · untrusted', tone: 'danger' },
 };
 
-export const goldenPathStatusMeta = skillStatusMeta;
+export const goldenPathStatusMeta: Record<
+  RegistryGoldenPath['status'],
+  { label: string; tone: BadgeTone; meaning: string }
+> = {
+  candidate: {
+    label: 'Candidate',
+    tone: 'outline',
+    meaning: 'Not yet verified in CI. Becomes verified after its initialization and verification checks pass in CI.',
+  },
+  verified: {
+    label: 'Verified',
+    tone: 'success',
+    meaning: 'Verified by passing initialization and all verification checks in CI.',
+  },
+  deprecated: {
+    label: 'Deprecated',
+    tone: 'warning',
+    meaning: 'Kept for history; do not use for new projects.',
+  },
+};
 
 /** `sha256:1acdf02fbeb7…` — algorithm prefix kept, hex shortened. */
 export function shortDigest(digest: string, length = 12): string {
