@@ -2,7 +2,7 @@
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { parseArgs } from 'node:util';
-import { compileStandards, driftedFiles, writeCompiled } from './compile.ts';
+import { compileStandards, driftedFiles, LOCK_PATH, writeCompiled } from './compile.ts';
 import { detectRepository } from './detect.ts';
 import { GoldenPathError, initGoldenPath, verifyGoldenPathProject } from './goldenPath.ts';
 import { snapshotPath } from './paths.ts';
@@ -31,6 +31,17 @@ Context options:
   --include <STD-ID>   repeatable; force-include a standard
   --exclude <STD-ID>   repeatable; exclude a rule (policies cannot be excluded)
 `;
+
+interface LockContextDefaults {
+  task_types?: string[];
+  role?: string | null;
+  risk_level?: RiskLevel;
+}
+
+interface ExistingLock {
+  golden_path: { key: string; version: string } | null;
+  context?: LockContextDefaults;
+}
 
 export function main(rawArgv: string[]): number {
   // `pnpm run cli -- <args>` forwards the separator; without stripping it,
@@ -62,15 +73,15 @@ export function main(rawArgv: string[]): number {
   }
 
   const registry = loadRegistry();
-  const contextFor = (dir: string): ResolveContext => {
+  const contextFor = (dir: string, defaults?: LockContextDefaults): ResolveContext => {
     const facts = detectRepository(dir);
-    const risk = (values.risk ?? 'low') as RiskLevel;
+    const risk = (values.risk ?? defaults?.risk_level ?? 'low') as RiskLevel;
     if (!RISK_LEVELS.includes(risk)) throw new Error(`--risk must be one of ${RISK_LEVELS.join(', ')}`);
     return {
       technologies: facts.technologies,
       projectTypes: facts.projectTypes,
-      taskTypes: values['task-type'] ?? [],
-      role: values.role ?? null,
+      taskTypes: values['task-type'] ?? defaults?.task_types ?? [],
+      role: values.role ?? defaults?.role ?? null,
       riskLevel: risk,
       include: values.include ?? [],
       exclude: values.exclude ?? [],
@@ -131,9 +142,11 @@ export function main(rawArgv: string[]): number {
     }
     case 'compile': {
       const dir = resolve(required(sub, 'dir'));
-      const lockPath = resolve(dir, '.aeos/standards.lock.json');
-      const lock = existsSync(lockPath) ? (JSON.parse(readFileSync(lockPath, 'utf8')) as { golden_path?: { key: string; version: string } | null }) : null;
-      const result = compileStandards(registry, resolveStandards(registry, contextFor(dir)), { targetDir: dir, goldenPath: lock?.golden_path ?? null });
+      const lock = readExistingLock(resolve(dir, LOCK_PATH));
+      const result = compileStandards(registry, resolveStandards(registry, contextFor(dir, lock?.context)), {
+        targetDir: dir,
+        goldenPath: lock?.golden_path ?? null,
+      });
       for (const warning of result.warnings) process.stderr.write(`warning: ${warning}\n`);
       if (values.check) {
         const drift = driftedFiles(dir, result);
@@ -192,6 +205,45 @@ export function main(rawArgv: string[]): number {
   }
   process.stderr.write(USAGE);
   return 1;
+}
+
+function readExistingLock(lockPath: string): ExistingLock | null {
+  if (!existsSync(lockPath)) return null;
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(readFileSync(lockPath, 'utf8'));
+  } catch {
+    return null;
+  }
+  if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return null;
+  const record = parsed as Record<string, unknown>;
+
+  let goldenPath: { key: string; version: string } | null = null;
+  const rawGoldenPath = record['golden_path'];
+  if (rawGoldenPath && typeof rawGoldenPath === 'object' && !Array.isArray(rawGoldenPath)) {
+    const gp = rawGoldenPath as Record<string, unknown>;
+    if (typeof gp['key'] === 'string' && typeof gp['version'] === 'string') {
+      goldenPath = { key: gp['key'], version: gp['version'] };
+    }
+  }
+
+  let context: LockContextDefaults | undefined;
+  const rawContext = record['context'];
+  if (rawContext && typeof rawContext === 'object' && !Array.isArray(rawContext)) {
+    const ctx = rawContext as Record<string, unknown>;
+    context = {};
+    if (Array.isArray(ctx['task_types']) && ctx['task_types'].every((t): t is string => typeof t === 'string')) {
+      context.task_types = ctx['task_types'];
+    }
+    if (typeof ctx['role'] === 'string' || ctx['role'] === null) {
+      context.role = ctx['role'];
+    }
+    if (typeof ctx['risk_level'] === 'string' && RISK_LEVELS.includes(ctx['risk_level'] as RiskLevel)) {
+      context.risk_level = ctx['risk_level'] as RiskLevel;
+    }
+  }
+
+  return { golden_path: goldenPath, context };
 }
 
 function required(value: string | undefined, name: string): string {

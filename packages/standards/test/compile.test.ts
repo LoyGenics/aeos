@@ -91,5 +91,69 @@ describe('Standards Compiler', () => {
     expect(existsSync(join(dir, '.claude/skills/team-notes/SKILL.md'))).toBe(true);
     expect(driftedFiles(dir, compileInto(dir))).toEqual([]);
   });
+
+  it('removes previously locked skills deleted from the registry while ignoring invalid keys and project skills', () => {
+    const dir = tempDir();
+    writeCompiled(dir, compileInto(dir));
+
+    for (const root of ['.claude/skills', '.agents/skills']) {
+      mkdirSync(join(dir, root, 'deleted-skill/references'), { recursive: true });
+      writeFileSync(join(dir, root, 'deleted-skill/SKILL.md'), '---\nname: deleted-skill\ndescription: Removed from registry.\n---\n');
+      writeFileSync(join(dir, root, 'deleted-skill/references/note.txt'), 'old reference\n');
+    }
+    mkdirSync(join(dir, '.claude/skills/team-notes'), { recursive: true });
+    writeFileSync(join(dir, '.claude/skills/team-notes/SKILL.md'), '---\nname: team-notes\ndescription: Project skill.\n---\n');
+
+    const lockPath = join(dir, '.aeos/standards.lock.json');
+    const lock = JSON.parse(readFileSync(lockPath, 'utf8')) as { skills: { key: string; version: string; status: string }[] };
+    lock.skills.push(
+      { key: 'deleted-skill', version: '0.1.0', status: 'candidate' },
+      { key: '../team-notes', version: '0.1.0', status: 'candidate' },
+    );
+    writeFileSync(lockPath, `${JSON.stringify(lock, null, 2)}\n`);
+
+    const recompiled = compileInto(dir);
+    expect(recompiled.stale).toEqual([
+      '.agents/skills/deleted-skill/SKILL.md',
+      '.agents/skills/deleted-skill/references/note.txt',
+      '.claude/skills/deleted-skill/SKILL.md',
+      '.claude/skills/deleted-skill/references/note.txt',
+    ]);
+    expect(driftedFiles(dir, recompiled)).toEqual(expect.arrayContaining([
+      '.agents/skills/deleted-skill/SKILL.md',
+      '.claude/skills/deleted-skill/SKILL.md',
+    ]));
+
+    writeCompiled(dir, recompiled);
+    expect(existsSync(join(dir, '.claude/skills/deleted-skill'))).toBe(false);
+    expect(existsSync(join(dir, '.agents/skills/deleted-skill'))).toBe(false);
+    expect(existsSync(join(dir, '.claude/skills/team-notes/SKILL.md'))).toBe(true);
+    expect(driftedFiles(dir, compileInto(dir))).toEqual([]);
+
+    // Corrupt lock JSON must not break recompilation.
+    writeFileSync(lockPath, '{not-json');
+    expect(() => compileInto(dir)).not.toThrow();
+  });
+
+  it('ignores stray regular files at stale skill paths and removes empty stale skill directories', () => {
+    const dir = tempDir();
+    writeCompiled(dir, compileInto(dir));
+
+    // A stray regular file at a non-emitted managed skill path must not throw ENOTDIR.
+    writeFileSync(join(dir, '.claude/skills/impact-analysis'), 'stray file\n');
+    expect(() => compileInto(dir)).not.toThrow();
+    expect(existsSync(join(dir, '.claude/skills/impact-analysis'))).toBe(true);
+
+    // An empty stale skill directory (including nested empty dirs) is removed cleanly.
+    mkdirSync(join(dir, '.agents/skills/impact-analysis/references'), { recursive: true });
+    const recompiled = compileInto(dir);
+    expect(recompiled.stale).toEqual([]);
+    expect(recompiled.staleDirs).toEqual(['.agents/skills/impact-analysis']);
+    expect(driftedFiles(dir, recompiled)).toEqual(['.agents/skills/impact-analysis']);
+
+    writeCompiled(dir, recompiled);
+    expect(existsSync(join(dir, '.agents/skills/impact-analysis'))).toBe(false);
+    expect(driftedFiles(dir, compileInto(dir))).toEqual([]);
+  });
 });
 

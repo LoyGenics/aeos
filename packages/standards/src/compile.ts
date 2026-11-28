@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { dirname, join, relative } from 'node:path';
 import { listFiles } from './registry.ts';
 import { sha256Hex } from './canonical.ts';
@@ -23,6 +23,7 @@ export const LOCK_PATH = '.aeos/standards.lock.json';
  */
 export const CLAUDE_MD = '@AGENTS.md\n';
 const SKILL_ROOTS = ['.claude/skills', '.agents/skills'] as const;
+const SKILL_KEY_PATTERN = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
 const AGENTS_MD_MAX_BYTES = 32 * 1024;
 const AGENTS_MD_TARGET_LINES = 200;
 
@@ -39,6 +40,7 @@ export interface CompiledFile {
 export interface CompileResult {
   files: CompiledFile[]; // every file to write, including the lock
   stale: string[]; // previously generated registry-skill files that must be removed
+  staleDirs: string[]; // stale managed skill root directories to remove (including empty ones)
   lock: Record<string, unknown>;
   warnings: string[];
 }
@@ -107,26 +109,40 @@ export function compileStandards(registry: Registry, resolution: Resolution, opt
   if (lockErrors.length > 0) throw new CompileError(`generated lock is invalid: ${lockErrors.join('; ')}`);
   files.push({ path: LOCK_PATH, content: `${JSON.stringify(lock, null, 2)}\n` });
 
-  // Registry skills that no longer apply leave their generated directories
+  // Registry skills that no longer apply (or were deleted from the registry
+  // since the prior lock was written) leave their generated directories
   // behind; remove them so agents cannot read a skill that was withdrawn.
-  // Only directories named after registry skills are touched, never a
-  // project's own skills.
+  // Only directories named after registry skills or previously locked skills
+  // are touched, never a project's own skills.
   const emitted = new Set(resolution.skills.map(({ skill }) => skill.manifest.key));
+  const managedKeys = new Set([
+    ...registry.skills.map((skill) => skill.manifest.key),
+    ...priorLockedSkillKeys(options.targetDir),
+  ]);
   const stale: string[] = [];
-  for (const skill of registry.skills) {
-    if (emitted.has(skill.manifest.key)) continue;
+  const staleDirs: string[] = [];
+  for (const key of managedKeys) {
+    if (emitted.has(key)) continue;
     for (const root of SKILL_ROOTS) {
-      const dir = join(options.targetDir, root, skill.manifest.key);
-      if (existsSync(dir)) stale.push(...listFiles(dir).map((file) => relative(options.targetDir, file)));
+      const dir = join(options.targetDir, root, key);
+      if (existsSync(dir) && statSync(dir).isDirectory()) {
+        staleDirs.push(relative(options.targetDir, dir));
+        stale.push(...listFiles(dir).map((file) => relative(options.targetDir, file)));
+      }
     }
   }
 
-  return { files, stale: stale.sort(), lock, warnings };
+  return { files, stale: stale.sort(), staleDirs: staleDirs.sort(), lock, warnings };
 }
 
 export function writeCompiled(targetDir: string, result: CompileResult): void {
   for (const path of result.stale) rmSync(join(targetDir, path), { force: true });
-  for (const dir of new Set(result.stale.map((path) => dirname(join(targetDir, path))))) rmSync(dir, { recursive: true, force: true });
+  for (const dir of new Set([
+    ...result.staleDirs.map((path) => join(targetDir, path)),
+    ...result.stale.map((path) => dirname(join(targetDir, path))),
+  ])) {
+    rmSync(dir, { recursive: true, force: true });
+  }
   for (const file of result.files) {
     const path = join(targetDir, file.path);
     mkdirSync(dirname(path), { recursive: true });
@@ -136,13 +152,14 @@ export function writeCompiled(targetDir: string, result: CompileResult): void {
 
 /** Paths whose on-disk content differs from the compiled result. */
 export function driftedFiles(targetDir: string, result: CompileResult): string[] {
+  const emptyStaleDirs = result.staleDirs.filter((dir) => !result.stale.some((file) => file.startsWith(`${dir}/`)));
   return result.files
     .filter((file) => {
       const path = join(targetDir, file.path);
       return !existsSync(path) || readFileSync(path, 'utf8') !== file.content;
     })
     .map((file) => file.path)
-    .concat(result.stale);
+    .concat(result.stale, emptyStaleDirs);
 }
 
 function mergeBlock(existing: string | null, block: string): string {
@@ -211,4 +228,25 @@ function qualityGates(resolution: Resolution): string[] {
     for (const check of standard.quality_checks) if (check.runs_in_ci && !gates.includes(check.command)) gates.push(check.command);
   }
   return gates;
+}
+
+function priorLockedSkillKeys(targetDir: string): string[] {
+  const lockPath = join(targetDir, LOCK_PATH);
+  if (!existsSync(lockPath)) return [];
+  try {
+    const parsed: unknown = JSON.parse(readFileSync(lockPath, 'utf8'));
+    if (!parsed || typeof parsed !== 'object' || !('skills' in parsed)) return [];
+    const { skills } = parsed as { skills?: unknown };
+    if (!Array.isArray(skills)) return [];
+    const keys: string[] = [];
+    for (const entry of skills) {
+      if (entry && typeof entry === 'object' && 'key' in entry) {
+        const { key } = entry as { key?: unknown };
+        if (typeof key === 'string' && SKILL_KEY_PATTERN.test(key)) keys.push(key);
+      }
+    }
+    return keys;
+  } catch {
+    return [];
+  }
 }
