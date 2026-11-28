@@ -1387,6 +1387,129 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/standing_approval_policies": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List visible standing approval policies (ADR-0018) */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Standing approval policies (newest first, at most 200) */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            data: components["schemas"]["StandingApprovalPolicy"][];
+                        };
+                    };
+                };
+                401: components["responses"]["Unauthorized"];
+                403: components["responses"]["Forbidden"];
+            };
+        };
+        put?: never;
+        /** Pre-authorize before-execution approvals of low-risk Work Orders of one company for up to 90 days (people only) */
+        post: {
+            parameters: {
+                query?: never;
+                header?: {
+                    /** @description Required for cookie-authenticated, state-changing requests. */
+                    "X-CSRF-Token"?: components["parameters"]["CsrfHeader"];
+                };
+                path?: never;
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": {
+                        company_key: string;
+                        expires_in_days: number;
+                        note?: string | null;
+                    };
+                };
+            };
+            responses: {
+                /** @description Active standing approval policy */
+                201: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            data: components["schemas"]["StandingApprovalPolicy"];
+                        };
+                    };
+                };
+                401: components["responses"]["Unauthorized"];
+                403: components["responses"]["Forbidden"];
+                422: components["responses"]["UnprocessableContent"];
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/standing_approval_policies/{id}/revoke": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Revoke a standing approval policy (its author or an enterprise admin) */
+        post: {
+            parameters: {
+                query?: never;
+                header?: {
+                    /** @description Required for cookie-authenticated, state-changing requests. */
+                    "X-CSRF-Token"?: components["parameters"]["CsrfHeader"];
+                };
+                path: {
+                    id: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Revoked policy */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            data: components["schemas"]["StandingApprovalPolicy"];
+                        };
+                    };
+                };
+                401: components["responses"]["Unauthorized"];
+                403: components["responses"]["Forbidden"];
+                404: components["responses"]["NotFound"];
+                422: components["responses"]["UnprocessableContent"];
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/execution_backends": {
         parameters: {
             query?: never;
@@ -2926,6 +3049,11 @@ export interface components {
             author_principal_id: string | null;
             /** Format: uuid */
             resolved_by_principal_id: string | null;
+            /**
+             * Format: uuid
+             * @description Standing approval policy that resolved this approval (ADR-0018); the authorizing person is resolved_by_principal_id.
+             */
+            resolved_by_policy_id: string | null;
             resolution_note: string | null;
             /** Format: date-time */
             requested_at: string;
@@ -2960,6 +3088,28 @@ export interface components {
             /** Format: date-time */
             started_at: string | null;
             status_reason: string | null;
+            /** Format: date-time */
+            created_at: string;
+        };
+        StandingApprovalPolicy: {
+            /** Format: uuid */
+            id: string;
+            company: components["schemas"]["CompanyRef"];
+            /** @enum {string} */
+            approval_kind: "before_execution";
+            /** @enum {string} */
+            max_risk: "low";
+            note: string | null;
+            /** Format: uuid */
+            created_by_principal_id: string;
+            created_by_display: string;
+            /** Format: date-time */
+            expires_at: string;
+            /** Format: date-time */
+            revoked_at: string | null;
+            /** Format: uuid */
+            revoked_by_principal_id: string | null;
+            active: boolean;
             /** Format: date-time */
             created_at: string;
         };

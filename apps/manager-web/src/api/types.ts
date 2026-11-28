@@ -78,4 +78,5 @@ export type ResearchExperimentRecord = Schemas['ResearchExperimentRecord'];
 export type WorldScene = Schemas['WorldScene'];
 export type VisualStateProjection = Schemas['VisualStateProjection'];
 export type ExecutionRequest = Schemas['ExecutionRequest'];
+export type StandingApprovalPolicy = Schemas['StandingApprovalPolicy'];
 export type ExecutionRequestAgents = Schemas['ExecutionRequestAgents'];

@@ -16,6 +16,7 @@ import { paths } from '../../lib/routes';
 import { useDocumentTitle } from '../../lib/useDocumentTitle';
 import { useSearchParamSetter } from '../../lib/useSearchParamState';
 import styles from './ApprovalsPage.module.css';
+import { StandingPoliciesPanel } from './StandingPoliciesPanel';
 
 type ApprovalFilter = 'pending' | 'approved' | 'rejected' | 'all';
 
@@ -86,6 +87,8 @@ export function ApprovalsPage() {
         title="Approvals"
         description="Authorization gates for Work Orders and organizational change proposals. Approvals marked for independent review enforce the non-self-approval rule."
       />
+
+      <StandingPoliciesPanel />
 
       <div className={styles.filterBar}>
         <div className={styles.tabs} role="group" aria-label="Filter approvals by status">
@@ -174,6 +177,7 @@ function ApprovalCard({ approval }: { approval: Approval }) {
           <div className={styles.badges}>
             <Badge tone={statusTone(approval.status)}>{statusLabel[approval.status]}</Badge>
             <Badge tone="outline">{approval.kind}</Badge>
+            {approval.resolved_by_policy_id ? <Badge tone="accent">Standing policy</Badge> : null}
             {approval.independent_review_required ? (
               <Badge tone="warning">
                 <ShieldAlert aria-hidden size={12} />

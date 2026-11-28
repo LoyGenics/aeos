@@ -11,6 +11,7 @@ import type {
   CapabilityMatchResult,
   ExecutionBackend,
   ExecutionRequest,
+  StandingApprovalPolicy,
   WorkOrderDetail,
   WorkOrderSummary,
   WorkOrderTransition,
@@ -423,6 +424,7 @@ describe('operations UI (Work Orders, Approvals, AI Connections & Runners)', () 
         requested_by_principal_id: '22222222-2222-4222-8222-222222222221',
         author_principal_id: '22222222-2222-4222-8222-222222222221',
         resolved_by_principal_id: null,
+      resolved_by_policy_id: null,
         resolution_note: null,
         requested_at: T0,
         resolved_at: null,
@@ -440,6 +442,7 @@ describe('operations UI (Work Orders, Approvals, AI Connections & Runners)', () 
         requested_by_principal_id: '22222222-2222-4222-8222-222222222299',
         author_principal_id: '22222222-2222-4222-8222-222222222299',
         resolved_by_principal_id: null,
+      resolved_by_policy_id: null,
         resolution_note: null,
         requested_at: T1,
         resolved_at: null,
@@ -704,5 +707,57 @@ describe('AI execution requests on the Work Order detail', () => {
     renderOperations('/work-orders/WO-0003');
     expect(await screen.findByText(/once a person has approved this Work Order/)).toBeInTheDocument();
     expect(screen.queryByRole('form', { name: 'Request AI execution' })).not.toBeInTheDocument();
+  });
+});
+
+describe('Standing approval policies on the Approvals page', () => {
+  it('creates, lists and revokes a policy, and marks approvals it resolved', async () => {
+    const api = installMockApi();
+    let policies: StandingApprovalPolicy[] = [];
+    let created: { company_key: string; expires_in_days: number; note: string | null } | null = null;
+    const policyApproval = {
+      id: '88888888-8888-4888-8888-888888888801', company_id: null, work_order_id: null, work_order_key: 'WO-0009',
+      subject_type: 'WorkManagement::WorkOrder', subject_id: '88888888-8888-4888-8888-888888888802', kind: 'before_execution',
+      status: 'approved', independent_review_required: true, requested_by_principal_id: null, author_principal_id: null,
+      resolved_by_principal_id: '22222222-2222-4222-8222-222222222222', resolved_by_policy_id: '99999999-9999-4999-8999-999999999901',
+      resolution_note: 'Approved by standing approval policy 99999999-9999-4999-8999-999999999901.', requested_at: T0, resolved_at: T0,
+    } as Approval;
+    api
+      .on('get', '/api/v1/csrf', { csrf_token: 'csrf-policy' })
+      .on('get', '/api/v1/companies', { data: fx.companies })
+      .on('get', '/api/v1/approvals', () => ({ data: [policyApproval] }))
+      .on('get', '/api/v1/standing_approval_policies', () => ({ data: policies }))
+      .on('post', '/api/v1/standing_approval_policies', ({ body }) => {
+        created = body as typeof created;
+        const policy = {
+          id: '99999999-9999-4999-8999-999999999901', company: fx.companyRefs.software, approval_kind: 'before_execution', max_risk: 'low',
+          note: created?.note ?? null, created_by_principal_id: '22222222-2222-4222-8222-222222222222', created_by_display: 'Independent Reviewer',
+          expires_at: '2026-12-28T09:00:00Z', revoked_at: null, revoked_by_principal_id: null, active: true, created_at: T0,
+        } as StandingApprovalPolicy;
+        policies = [policy];
+        return { data: policy };
+      })
+      .on('post', '/api/v1/standing_approval_policies/{id}/revoke', () => {
+        policies = policies.map((p) => ({ ...p, active: false, revoked_at: T1, revoked_by_principal_id: p.created_by_principal_id }));
+        return { data: policies[0] as StandingApprovalPolicy };
+      });
+
+    const { user } = renderOperations('/approvals?status=all');
+    expect(await screen.findByText('Standing policy')).toBeInTheDocument();
+
+    const form = await screen.findByRole('form', { name: 'Create standing approval policy' });
+    await waitFor(() => expect(within(form).getByLabelText('Company')).not.toHaveValue(''));
+    await user.selectOptions(within(form).getByLabelText('Company'), fx.companyRefs.software.key);
+    await user.selectOptions(within(form).getByLabelText('Valid for'), '30');
+    await user.type(within(form).getByLabelText('Note (optional)'), 'sandbox repositories');
+    await user.click(within(form).getByRole('button', { name: /Create policy/ }));
+
+    const list = await screen.findByRole('list', { name: 'Standing approval policies' });
+    expect(within(list).getByText('Active')).toBeInTheDocument();
+    expect(created).toEqual({ company_key: fx.companyRefs.software.key, expires_in_days: 30, note: 'sandbox repositories' });
+
+    await user.click(within(list).getByRole('button', { name: 'Revoke' }));
+    expect(await within(list).findByText('Revoked')).toBeInTheDocument();
+    expect(within(list).queryByRole('button', { name: 'Revoke' })).not.toBeInTheDocument();
   });
 });

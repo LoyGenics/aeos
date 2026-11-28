@@ -178,3 +178,50 @@
   opacity: 0.65;
   transition: opacity var(--duration-fast) var(--ease-standard);
 }
+
+/* Standing approval policies (ADR-0018) */
+.policyRules {
+  margin: 0 0 12px;
+  padding-left: 18px;
+  color: var(--text-muted, inherit);
+  font-size: 0.875rem;
+  line-height: 1.5;
+}
+
+.policyList {
+  list-style: none;
+  margin: 0 0 16px;
+  padding: 0;
+  display: grid;
+  gap: 8px;
+}
+
+.policyItem {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 10px 12px;
+  border: 1px solid var(--border, rgba(127, 127, 127, 0.25));
+  border-radius: 8px;
+}
+
+.policyNote {
+  margin-top: 4px;
+  font-size: 0.8125rem;
+  opacity: 0.8;
+}
+
+.policyForm {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+  gap: 12px;
+  align-items: end;
+}
+
+.policyError {
+  grid-column: 1 / -1;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}

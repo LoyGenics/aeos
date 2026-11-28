@@ -15,6 +15,7 @@ import type {
   Approval,
   ExecutionRequest,
   ExecutionRequestAgents,
+  StandingApprovalPolicy,
   Capability,
   LessonCreateRequest,
   LessonStatus,
@@ -52,6 +53,7 @@ export const queryKeys = {
   workOrder: (key: string) => ['work-orders', 'detail', key] as const,
   approvals: (params: ApprovalsParams) => ['approvals', params] as const,
   executionRequests: (workOrderKey: string) => ['execution-requests', workOrderKey] as const,
+  standingApprovalPolicies: ['standing-approval-policies'] as const,
   executionBackends: ['execution-backends'] as const,
   agentRuns: (params: AgentRunsParams) => ['agent-runs', 'list', params] as const,
   agentRun: (id: string) => ['agent-runs', 'detail', id] as const,
@@ -331,6 +333,37 @@ export function useTransitionWorkOrder(key: string) {
       void queryClient.invalidateQueries({ queryKey: ['work-orders'] });
       void queryClient.invalidateQueries({ queryKey: ['approvals'] });
       void queryClient.invalidateQueries({ queryKey: ['world'] });
+    },
+  });
+}
+
+// Standing approval policies (ADR-0018): bounded, revocable pre-authorization.
+export function useStandingApprovalPolicies() {
+  return useQuery({
+    queryKey: queryKeys.standingApprovalPolicies,
+    queryFn: ({ signal }): Promise<StandingApprovalPolicy[]> =>
+      api.get('/api/v1/standing_approval_policies', { signal }).then((r) => r.data),
+  });
+}
+
+export function useCreateStandingApprovalPolicy() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (body: { company_key: string; expires_in_days: number; note: string | null }) =>
+      api.post('/api/v1/standing_approval_policies', { body }).then((r) => r.data),
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: ['standing-approval-policies'] });
+    },
+  });
+}
+
+export function useRevokeStandingApprovalPolicy() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (id: string) =>
+      api.post('/api/v1/standing_approval_policies/{id}/revoke', { path: { id } }).then((r) => r.data),
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: ['standing-approval-policies'] });
     },
   });
 }
