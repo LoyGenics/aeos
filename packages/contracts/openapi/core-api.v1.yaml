@@ -707,6 +707,74 @@ paths:
         "403": { $ref: "#/components/responses/Forbidden" }
         "404": { $ref: "#/components/responses/NotFound" }
         "422": { $ref: "#/components/responses/UnprocessableContent" }
+  /api/v1/standing_approval_policies:
+    get:
+      tags: [Governance]
+      summary: List visible standing approval policies (ADR-0018)
+      responses:
+        "200":
+          description: Standing approval policies (newest first, at most 200)
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data:
+                    type: array
+                    items: { $ref: "#/components/schemas/StandingApprovalPolicy" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+    post:
+      tags: [Governance]
+      summary: Pre-authorize before-execution approvals of low-risk Work Orders of one company for up to 90 days (people only)
+      parameters:
+        - $ref: "#/components/parameters/CsrfHeader"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [company_key, expires_in_days]
+              properties:
+                company_key: { type: string }
+                expires_in_days: { type: integer, minimum: 1, maximum: 90 }
+                note: { type: [string, "null"], maxLength: 500 }
+      responses:
+        "201":
+          description: Active standing approval policy
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data: { $ref: "#/components/schemas/StandingApprovalPolicy" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "422": { $ref: "#/components/responses/UnprocessableContent" }
+  /api/v1/standing_approval_policies/{id}/revoke:
+    post:
+      tags: [Governance]
+      summary: Revoke a standing approval policy (its author or an enterprise admin)
+      parameters:
+        - $ref: "#/components/parameters/CsrfHeader"
+        - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+      responses:
+        "200":
+          description: Revoked policy
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data: { $ref: "#/components/schemas/StandingApprovalPolicy" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "422": { $ref: "#/components/responses/UnprocessableContent" }
   /api/v1/execution_backends:
     get:
       tags: [Execution]
@@ -1975,7 +2043,7 @@ components:
         occurred_at: { type: string, format: date-time }
     Approval:
       type: object
-      required: [id, company_id, work_order_id, work_order_key, subject_type, subject_id, kind, status, independent_review_required, requested_by_principal_id, author_principal_id, resolved_by_principal_id, resolution_note, requested_at, resolved_at]
+      required: [id, company_id, work_order_id, work_order_key, subject_type, subject_id, kind, status, independent_review_required, requested_by_principal_id, author_principal_id, resolved_by_principal_id, resolved_by_policy_id, resolution_note, requested_at, resolved_at]
       properties:
         id: { type: string, format: uuid }
         company_id: { type: [string, "null"], format: uuid }
@@ -1989,6 +2057,10 @@ components:
         requested_by_principal_id: { type: [string, "null"], format: uuid }
         author_principal_id: { type: [string, "null"], format: uuid }
         resolved_by_principal_id: { type: [string, "null"], format: uuid }
+        resolved_by_policy_id:
+          type: [string, "null"]
+          format: uuid
+          description: Standing approval policy that resolved this approval (ADR-0018); the authorizing person is resolved_by_principal_id.
         resolution_note: { type: [string, "null"] }
         requested_at: { type: string, format: date-time }
         resolved_at: { type: [string, "null"], format: date-time }
@@ -2019,6 +2091,22 @@ components:
         workflow_id: { type: [string, "null"] }
         started_at: { type: [string, "null"], format: date-time }
         status_reason: { type: [string, "null"] }
+        created_at: { type: string, format: date-time }
+    StandingApprovalPolicy:
+      type: object
+      required: [id, company, approval_kind, max_risk, note, created_by_principal_id, created_by_display, expires_at, revoked_at, revoked_by_principal_id, active, created_at]
+      properties:
+        id: { type: string, format: uuid }
+        company: { $ref: "#/components/schemas/CompanyRef" }
+        approval_kind: { type: string, enum: [before_execution] }
+        max_risk: { type: string, enum: [low] }
+        note: { type: [string, "null"] }
+        created_by_principal_id: { type: string, format: uuid }
+        created_by_display: { type: string }
+        expires_at: { type: string, format: date-time }
+        revoked_at: { type: [string, "null"], format: date-time }
+        revoked_by_principal_id: { type: [string, "null"], format: uuid }
+        active: { type: boolean }
         created_at: { type: string, format: date-time }
     ExecutionBackend:
       type: object

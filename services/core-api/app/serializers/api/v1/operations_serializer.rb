@@ -72,6 +72,7 @@ module Api
           requested_by_principal_id: a.requested_by_principal_id,
           author_principal_id: a.author_principal_id,
           resolved_by_principal_id: a.resolved_by_principal_id,
+          resolved_by_policy_id: a.resolved_by_policy_id,
           resolution_note: a.resolution_note,
           requested_at: a.requested_at.utc.iso8601,
           resolved_at: a.resolved_at&.utc&.iso8601
@@ -91,6 +92,23 @@ module Api
           descriptor: backend.descriptor,
           created_at: backend.created_at.utc.iso8601,
           updated_at: backend.updated_at.utc.iso8601
+        }
+      end
+
+      def standing_approval_policy(policy)
+        {
+          id: policy.id,
+          company: OrganizationSerializer.company_ref(policy.company),
+          approval_kind: policy.approval_kind,
+          max_risk: policy.max_risk,
+          note: policy.note,
+          created_by_principal_id: policy.created_by_principal_id,
+          created_by_display: policy.created_by.display_name,
+          expires_at: policy.expires_at.utc.iso8601,
+          revoked_at: policy.revoked_at&.utc&.iso8601,
+          revoked_by_principal_id: policy.revoked_by_principal_id,
+          active: policy.active?,
+          created_at: policy.created_at.utc.iso8601
         }
       end
 

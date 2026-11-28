@@ -10,7 +10,7 @@
 #
 # It's strongly recommended that you check this file into your version control system.
 
-ActiveRecord::Schema[8.1].define(version: 2026_11_28_000001) do
+ActiveRecord::Schema[8.1].define(version: 2026_11_28_000002) do
   # These are extensions that must be enabled in order to support this database
   enable_extension "pg_catalog.plpgsql"
 
@@ -124,6 +124,7 @@ ActiveRecord::Schema[8.1].define(version: 2026_11_28_000001) do
     t.uuid "requested_by_principal_id"
     t.uuid "author_principal_id"
     t.uuid "resolved_by_principal_id"
+    t.uuid "resolved_by_policy_id"
     t.text "resolution_note"
     t.datetime "requested_at", null: false
     t.datetime "resolved_at"
@@ -133,6 +134,7 @@ ActiveRecord::Schema[8.1].define(version: 2026_11_28_000001) do
     t.index ["id", "enterprise_id"], name: "index_approvals_on_id_and_enterprise_id", unique: true
     t.index ["subject_type", "subject_id"], name: "index_approvals_on_subject_type_and_subject_id"
     t.index ["work_order_id", "status"], name: "index_approvals_on_work_order_id_and_status"
+    t.check_constraint "resolved_by_policy_id IS NULL OR status::text = 'approved'::text AND resolved_by_principal_id IS NOT NULL", name: "approvals_policy_resolution_names_authorizer"
     t.check_constraint "NOT (independent_review_required AND resolved_by_principal_id IS NOT NULL AND author_principal_id IS NOT NULL AND resolved_by_principal_id = author_principal_id)", name: "approvals_independent_review_no_self_approval"
     t.check_constraint "status::text = ANY (ARRAY['pending'::character varying, 'approved'::character varying, 'rejected'::character varying]::text[])", name: "approvals_status_check"
   end
@@ -611,6 +613,26 @@ ActiveRecord::Schema[8.1].define(version: 2026_11_28_000001) do
     t.check_constraint "source::text = ANY (ARRAY['blueprint'::character varying, 'role_catalog'::character varying]::text[])", name: "roles_source_check"
   end
 
+  create_table "standing_approval_policies", id: :uuid, default: -> { "uuidv7()" }, force: :cascade do |t|
+    t.uuid "enterprise_id", null: false
+    t.uuid "company_id", null: false
+    t.uuid "created_by_principal_id", null: false
+    t.string "approval_kind", default: "before_execution", null: false
+    t.string "max_risk", default: "low", null: false
+    t.text "note"
+    t.datetime "expires_at", null: false
+    t.datetime "revoked_at"
+    t.uuid "revoked_by_principal_id"
+    t.datetime "created_at", null: false
+    t.datetime "updated_at", null: false
+    t.index ["enterprise_id", "company_id"], name: "idx_on_enterprise_id_company_id_a457e540ee"
+    t.index ["id", "enterprise_id"], name: "index_standing_approval_policies_on_id_and_enterprise_id", unique: true
+    t.check_constraint "(revoked_at IS NULL) = (revoked_by_principal_id IS NULL)", name: "standing_approval_policies_revocation_complete"
+    t.check_constraint "approval_kind::text = 'before_execution'::text", name: "standing_approval_policies_kind_check"
+    t.check_constraint "expires_at <= (created_at + 'P90D'::interval)", name: "standing_approval_policies_bounded"
+    t.check_constraint "max_risk::text = 'low'::text", name: "standing_approval_policies_low_risk_only"
+  end
+
   create_table "usage_events", id: :uuid, default: -> { "uuidv7()" }, force: :cascade do |t|
     t.uuid "enterprise_id", null: false
     t.uuid "company_id", null: false
@@ -710,6 +732,7 @@ ActiveRecord::Schema[8.1].define(version: 2026_11_28_000001) do
   add_foreign_key "approvals", "principals", column: ["requested_by_principal_id", "enterprise_id"], primary_key: ["id", "enterprise_id"]
   add_foreign_key "approvals", "principals", column: ["resolved_by_principal_id", "enterprise_id"], primary_key: ["id", "enterprise_id"]
   add_foreign_key "approvals", "work_orders", column: ["work_order_id", "enterprise_id"], primary_key: ["id", "enterprise_id"]
+  add_foreign_key "approvals", "standing_approval_policies", column: ["resolved_by_policy_id", "enterprise_id"], primary_key: ["id", "enterprise_id"]
   add_foreign_key "audit_events", "enterprises"
   add_foreign_key "blueprint_imports", "enterprises"
   add_foreign_key "capabilities", "enterprises"
@@ -765,6 +788,10 @@ ActiveRecord::Schema[8.1].define(version: 2026_11_28_000001) do
   add_foreign_key "reporting_lines", "positions", column: ["position_id", "enterprise_id"], primary_key: ["id", "enterprise_id"]
   add_foreign_key "research_experiments", "enterprises"
   add_foreign_key "roles", "enterprises"
+  add_foreign_key "standing_approval_policies", "companies", column: ["company_id", "enterprise_id"], primary_key: ["id", "enterprise_id"]
+  add_foreign_key "standing_approval_policies", "enterprises"
+  add_foreign_key "standing_approval_policies", "principals", column: ["created_by_principal_id", "enterprise_id"], primary_key: ["id", "enterprise_id"]
+  add_foreign_key "standing_approval_policies", "principals", column: ["revoked_by_principal_id", "enterprise_id"], primary_key: ["id", "enterprise_id"]
   add_foreign_key "usage_events", "agent_runs", column: ["agent_run_id", "enterprise_id"], primary_key: ["id", "enterprise_id"]
   add_foreign_key "usage_events", "agents", column: ["agent_id", "enterprise_id"], primary_key: ["id", "enterprise_id"]
   add_foreign_key "usage_events", "companies", column: ["company_id", "enterprise_id"], primary_key: ["id", "enterprise_id"]

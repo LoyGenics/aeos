@@ -171,7 +171,13 @@ module WorkManagement
         )
 
         if target_state == "ready"
-          ensure_before_execution_approval!(work_order, actor:)
+          approval = ensure_before_execution_approval!(work_order, actor:)
+          # A standing approval policy (ADR-0018) may already have approved it: advance as the policy.
+          if approval&.status_approved? && approval.resolved_by_policy_id.present?
+            transition!(work_order:, event: "approve", approval_id: approval.id,
+                        actor: Governance::Actor.system("standing-approval-policy:#{approval.resolved_by_policy_id}"),
+                        reason: approval.resolution_note)
+          end
         end
 
         if target_state == "blocked"
@@ -263,7 +269,7 @@ module WorkManagement
     private_class_method :enforce_independent_reviewer!
 
     def ensure_before_execution_approval!(work_order, actor:)
-      return if work_order.approvals.where(kind: "before_execution", status: %w[pending approved]).exists?
+      return nil if work_order.approvals.where(kind: "before_execution", status: %w[pending approved]).exists?
 
       Governance::ApprovalResolver.request!(
         enterprise: work_order.enterprise,

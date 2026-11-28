@@ -40,6 +40,9 @@ Rails.application.routes.draw do
       resources :approvals, only: :index do
         post :resolve, on: :member
       end
+      resources :standing_approval_policies, only: %i[index create] do
+        post :revoke, on: :member
+      end
 
       # Execution Backends & Agent Runs (Milestones 3–4)
       resources :execution_backends, only: %i[index create]

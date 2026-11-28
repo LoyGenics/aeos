@@ -51,6 +51,37 @@ module Governance
           }
         )
 
+        policy = StandingApprovalPolicies.matching(approval)
+        resolve_by_policy!(approval:, policy:) if policy
+        approval
+      end
+    end
+
+    # Resolves a pending approval under a standing approval policy (ADR-0018). The
+    # authorizing person is recorded as resolver, next to the policy.
+    def resolve_by_policy!(approval:, policy:)
+      reason = policy.refusal_reason(approval)
+      raise Error, "standing approval policy cannot approve: #{reason}" if reason
+
+      now = Time.current
+      actor = Actor.system("standing-approval-policy:#{policy.id}")
+      note = "Approved by standing approval policy #{policy.id} (authorized by #{policy.created_by.display_name} " \
+             "on #{policy.created_at.utc.to_date.iso8601}, expires #{policy.expires_at.utc.to_date.iso8601})."
+      Approval.transaction do
+        approval.lock!
+        raise Error, "approval is already resolved (#{approval.status})" unless approval.status_pending?
+
+        approval.update!(status: "approved", resolved_by_principal_id: policy.created_by_principal_id,
+                         resolved_by_policy_id: policy.id, resolution_note: note, resolved_at: now)
+        AuditEvent.record!(enterprise: approval.enterprise, action: "approval.resolved", actor:, subject: approval,
+                           subject_key: approval.work_order&.key,
+                           data: { status: "approved", resolution_note: note, standing_approval_policy_id: policy.id }, occurred_at: now)
+        Events.publish!(
+          event_type: "approval.resolved", enterprise: approval.enterprise, subject: approval, company_id: approval.company_id,
+          work_order_id: approval.work_order_id, actor:, occurred_at: now,
+          data: { approval_id: approval.id, work_order_id: approval.work_order_id, status: "approved",
+                  resolved_by_principal_id: policy.created_by_principal_id, resolution_note: note }
+        )
         approval
       end
     end
