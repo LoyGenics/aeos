@@ -10,7 +10,9 @@ Rails.application.routes.draw do
       resource :enterprise, only: :show
       resources :companies, only: %i[index show], param: :key
       resources :org_units, only: :show, param: :key, format: false, constraints: { key: %r{[^/]+} }
-      resources :agents, only: %i[index show], param: :handle, format: false, constraints: { handle: %r{[^/]+} }
+      resources :agents, only: %i[index show], param: :handle, format: false, constraints: { handle: %r{[^/]+} } do
+        get :performance, on: :member
+      end
       resources :roles, only: :index
       resources :capabilities, only: :index do
         collection { get :match }
@@ -83,8 +85,14 @@ Rails.application.routes.draw do
       # Organizational Evolution (Milestone 8)
       namespace :evolution do
         resources :proposals, only: %i[index create] do
-          post :transition, on: :member
+          member do
+            post :transition
+            post :apply
+            post :revert
+          end
         end
+        get "capability_gaps", to: "capability_gaps#index"
+        get "performance", to: "performance#index"
       end
 
       # Research Platform (Milestone 9)

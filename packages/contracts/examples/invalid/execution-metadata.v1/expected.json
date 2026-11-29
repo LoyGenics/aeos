@@ -10,5 +10,12 @@
   "skip-experience-with-refs.json": "/harness/experience_refs",
   "research-without-experiment.json": "/research/experiment_id",
   "model-capability-unpinned.json": "/model/pinned",
-  "seed-beyond-safe-integer.json": "/research/seed"
+  "seed-beyond-safe-integer.json": "/research/seed",
+  "runtime-limit-without-mechanism.json": "/enforcement/limits/4/mechanism",
+  "advisory-limit-with-mechanism.json": "/enforcement/limits/4/mechanism",
+  "host-commands-presented-as-container.json": "/enforcement/commands/image",
+  "container-without-image-digest.json": "/enforcement/commands/image_digest",
+  "container-forwarding-host-environment.json": "/enforcement/commands/resources/host_environment_forwarded",
+  "host-commands-without-reason.json": "/enforcement/commands/host_execution_reason",
+  "sandboxed-shell-without-mechanism.json": "/enforcement/agent_session/shell_sandbox"
 }

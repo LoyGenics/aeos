@@ -1,14 +1,24 @@
-import { spawn } from 'node:child_process';
 import {
   checkExecutionMetadata,
   checkPrediction,
   digestOf,
   sealDigest,
-  sha256Hex,
   type InvariantProblem,
 } from '@aeos/contracts';
 import type { AgentSessionAdapter, AgentSessionEvent, AgentSessionOutcome } from './adapters.ts';
+import { harnessContextFields, type SuppliedModelContext } from './modelContext.ts';
 import { redactSecrets } from './redactor.ts';
+import {
+  advisoryLimit,
+  commandTimeoutLimit,
+  HostCommandSandbox,
+  mergeLimits,
+  NO_COMMANDS_ENFORCEMENT,
+  runtimeLimit,
+  type CommandSandbox,
+  type WorkspaceAccess,
+  type WorkspaceCommandResult,
+} from './sandbox.ts';
 import {
   assertAgentRunRequest,
   assertAgentRunResult,
@@ -141,139 +151,46 @@ export class InMemoryPredictionReceiptStore implements ImpactPredictionReceiptSt
 
 // ------------------------------------------------------------------ No-shell command runner
 
-export interface WorkspaceCommandResult {
-  command: string;
-  binary: string;
-  exitCode: number;
-  passed: boolean;
-  outputDigest: string;
-  capturedAt: string;
-  output: string;
-  aborted: boolean;
-  timedOut: boolean;
-  durationMs: number;
-}
+export type { WorkspaceCommandResult } from './sandbox.ts';
 
 export interface RunCommandOptions {
   signal?: AbortSignal;
   timeoutMs?: number;
+  /**
+   * Exact environment for an unsandboxed host run (only used without `sandbox`);
+   * defaults to a minimal environment, never the runner's full `process.env`.
+   */
   env?: Record<string, string>;
   clock?: () => Date;
-}
-
-function formatArgvForLog(argv: ReadonlyArray<string>): string {
-  return argv
-    .map((arg) => (/[\s"'\\]/.test(arg) ? JSON.stringify(arg) : arg))
-    .join(' ');
+  /** Boundary the command runs in (ADR-0021). Without one the command runs on the host. */
+  sandbox?: CommandSandbox;
+  /** Workspace access inside the sandbox (default `read_write`). */
+  access?: WorkspaceAccess;
 }
 
 /**
- * Executes a verification command inside a workspace WITHOUT invoking a shell
- * (`shell: false`), honoring AbortSignal and timeout, and redacting both the
- * command string and captured output.
+ * Executes a verification command WITHOUT a shell (`shell: false`) inside the
+ * given command sandbox (container by default in the worker, ADR-0021), honoring
+ * AbortSignal and timeout, and redacting both the command string and output.
+ * Without a sandbox it runs on the host with a minimal environment and records
+ * `isolation.mode: host`.
  */
 export async function runCommandInWorkspace(
   workspaceDir: string,
   argv: ReadonlyArray<string>,
   options: RunCommandOptions = {},
 ): Promise<WorkspaceCommandResult> {
-  const binary = argv[0];
-  if (!binary || binary.trim().length === 0) {
-    throw new Error('Command argv must contain at least one element');
-  }
-  const args = argv.slice(1);
-  const clock = options.clock ?? (() => new Date());
-  const redactedCommand = redactSecrets(formatArgvForLog(argv));
-  const startMs = Date.now();
-
-  if (options.signal?.aborted) {
-    const output = '';
-    return {
-      command: redactedCommand,
-      binary,
-      exitCode: -1,
-      passed: false,
-      outputDigest: `sha256:${sha256Hex(output)}`,
-      capturedAt: toUtcSecondTimestamp(clock()),
-      output,
-      aborted: true,
-      timedOut: false,
-      durationMs: 0,
-    };
-  }
-
-  return new Promise<WorkspaceCommandResult>((resolvePromise, rejectPromise) => {
-    const child = spawn(binary, args, {
-      cwd: workspaceDir,
-      shell: false,
-      stdio: ['ignore', 'pipe', 'pipe'],
-      env: options.env ?? process.env,
+  const sandbox =
+    options.sandbox ??
+    new HostCommandSandbox({
+      reason: 'runCommandInWorkspace called without a command sandbox',
+      ...(options.env ? { env: options.env } : {}),
     });
-
-    const chunks: Buffer[] = [];
-    let aborted = false;
-    let timedOut = false;
-    let settled = false;
-
-    const killChild = () => {
-      if (child.killed || child.exitCode !== null) return;
-      child.kill('SIGTERM');
-      const forceTimer = setTimeout(() => {
-        if (child.exitCode === null) child.kill('SIGKILL');
-      }, 1500);
-      forceTimer.unref();
-    };
-
-    const onAbort = () => {
-      aborted = true;
-      killChild();
-    };
-
-    options.signal?.addEventListener('abort', onAbort, { once: true });
-
-    let timeoutHandle: ReturnType<typeof setTimeout> | undefined;
-    if (options.timeoutMs !== undefined && options.timeoutMs > 0) {
-      timeoutHandle = setTimeout(() => {
-        timedOut = true;
-        killChild();
-      }, options.timeoutMs);
-    }
-
-    const cleanup = () => {
-      options.signal?.removeEventListener('abort', onAbort);
-      if (timeoutHandle !== undefined) clearTimeout(timeoutHandle);
-    };
-
-    child.stdout.on('data', (chunk: Buffer) => chunks.push(chunk));
-    child.stderr.on('data', (chunk: Buffer) => chunks.push(chunk));
-
-    child.on('error', (error) => {
-      if (settled) return;
-      settled = true;
-      cleanup();
-      rejectPromise(error);
-    });
-
-    child.on('close', (code) => {
-      if (settled) return;
-      settled = true;
-      cleanup();
-      const rawOutput = Buffer.concat(chunks).toString('utf8');
-      const redactedOutput = redactSecrets(rawOutput);
-      const exitCode = code ?? (aborted || timedOut ? -1 : 1);
-      resolvePromise({
-        command: redactedCommand,
-        binary,
-        exitCode,
-        passed: !aborted && !timedOut && exitCode === 0,
-        outputDigest: `sha256:${sha256Hex(redactedOutput)}`,
-        capturedAt: toUtcSecondTimestamp(clock()),
-        output: redactedOutput,
-        aborted,
-        timedOut,
-        durationMs: Math.max(0, Date.now() - startMs),
-      });
-    });
+  return sandbox.run(workspaceDir, argv, {
+    access: options.access ?? 'read_write',
+    ...(options.signal ? { signal: options.signal } : {}),
+    ...(options.timeoutMs !== undefined ? { timeoutMs: options.timeoutMs } : {}),
+    ...(options.clock ? { clock: options.clock } : {}),
   });
 }
 
@@ -299,6 +216,11 @@ export interface LocalRunOptions {
   predictionReceipt?: ImpactPredictionReceipt;
   receiptStore?: ImpactPredictionReceiptStore;
   verificationCommands?: ReadonlyArray<ReadonlyArray<string>>;
+  /**
+   * Boundary for verification commands (ADR-0021); they get read-write access to
+   * the worktree. Without one they run on the host and metadata records `host`.
+   */
+  commandSandbox?: CommandSandbox;
   failOnVerificationFailure?: boolean;
   commitChangesOnComplete?: boolean;
   gitAuthor?: GitCommitAuthor;
@@ -307,6 +229,8 @@ export interface LocalRunOptions {
   timeoutMs?: number;
   onEvent?: (event: AgentSessionEvent) => void;
   research?: LocalRunResearchConfig;
+  /** Context supplied to the agent's model input; recorded in the harness metadata (ADR-0019). */
+  suppliedContext?: SuppliedModelContext | null;
 }
 
 export interface LocalRunOutput {
@@ -424,6 +348,10 @@ export class LocalRunner {
     const startWallMs = Date.now();
     const commandResults: WorkspaceCommandResult[] = [];
     const predictionProblems: InvariantProblem[] = [];
+    const commandSandbox: CommandSandbox =
+      options.commandSandbox ??
+      new HostCommandSandbox({ reason: 'LocalRunner was given no command sandbox; verification commands ran on the host.' });
+    const commandAccess: WorkspaceAccess = 'read_write';
 
     const finalize = (params: {
       status: RunStatus;
@@ -439,6 +367,7 @@ export class LocalRunner {
       model: AgentSessionOutcome['model'];
       toolCalls: number;
       adapterUsage?: UsageItem[];
+      adapterEnforcement?: AgentSessionOutcome['enforcement'];
       validationMs: number;
     }): LocalRunOutput => {
       const completedDate = this.now();
@@ -531,9 +460,7 @@ export class LocalRunner {
           version: this.harnessVersion,
           prompt_template_digest: null,
           tools: [...request.tool_policy.allowed_tools],
-          memory_mode: 'none',
-          experience_refs: [],
-          skip_experience: true,
+          ...harnessContextFields(options.suppliedContext),
           standards_lock_digest: params.standardsLockDigest ?? request.standards_lock_digest,
         },
         repository: {
@@ -561,6 +488,25 @@ export class LocalRunner {
           condition: researchConfig.condition,
           track: researchConfig.track,
           seed: researchConfig.seed,
+        },
+        enforcement: {
+          agent_session: params.adapterEnforcement?.agentSession ?? null,
+          commands: commandResults.length > 0 ? commandSandbox.describe(commandAccess) : { ...NO_COMMANDS_ENFORCEMENT },
+          limits: mergeLimits(
+            [
+              advisoryLimit('cost_limit', request.budgets.cost_limit),
+              advisoryLimit('token_limit', request.budgets.token_limit),
+              advisoryLimit('max_tool_calls', request.budgets.max_tool_calls),
+              runtimeLimit(
+                'max_wall_clock_minutes',
+                formatNormalizedDecimal(effectiveTimeoutMs / 60_000, 4),
+                'aeos-local-runner run timer: aborts the agent session and its commands',
+              ),
+              advisoryLimit('max_retries', request.budgets.max_retries),
+            ],
+            params.adapterEnforcement?.limits ?? [],
+            commandResults.length > 0 ? [commandTimeoutLimit(commandSandbox)] : [],
+          ),
         },
       };
 
@@ -986,19 +932,18 @@ export class LocalRunner {
           workspaceDir: lease.worktreeDir,
         });
 
-        const execRace = await raceWithAbort(
-          adapter.execute({
-            request,
-            workspaceDir: lease.worktreeDir,
-            baseRevision: lease.baseRevision,
-            allowedTools: request.tool_policy.allowed_tools,
-            approvalRequiredTools: request.tool_policy.approval_required_tools,
-            networkEgress: request.tool_policy.network_egress,
-            signal: runController.signal,
-            onEvent: emit,
-          }),
-          runController.signal,
-        );
+        const sessionContext = {
+          request,
+          workspaceDir: lease.worktreeDir,
+          baseRevision: lease.baseRevision,
+          allowedTools: request.tool_policy.allowed_tools,
+          approvalRequiredTools: request.tool_policy.approval_required_tools,
+          networkEgress: request.tool_policy.network_egress,
+          signal: runController.signal,
+          onEvent: emit,
+        };
+        const plannedEnforcement = adapter.describeEnforcement?.(sessionContext);
+        const execRace = await raceWithAbort(adapter.execute(sessionContext), runController.signal);
 
         if (execRace.aborted) {
           const status = getAbortStatus();
@@ -1025,6 +970,7 @@ export class LocalRunner {
             baseRevision: lease.baseRevision,
             model: defaultModel,
             toolCalls: 0,
+            adapterEnforcement: plannedEnforcement,
             validationMs: 0,
           });
         }
@@ -1052,10 +998,26 @@ export class LocalRunner {
               break;
             }
 
-            const cmdRes = await runCommandInWorkspace(lease.worktreeDir, argv, {
-              signal: runController.signal,
-              clock: this.clock,
-            });
+            let cmdRes: WorkspaceCommandResult;
+            try {
+              cmdRes = await runCommandInWorkspace(lease.worktreeDir, argv, {
+                signal: runController.signal,
+                clock: this.clock,
+                sandbox: commandSandbox,
+                access: commandAccess,
+              });
+            } catch (error) {
+              // The boundary itself failed (e.g. Docker went away): fail closed, never fall back to the host.
+              finalStatus = 'failed';
+              finalFailure = {
+                code: 'isolation.command_sandbox_failed',
+                message: redactSecrets(
+                  `Verification commands could not run in the ${commandSandbox.mode} sandbox: ${error instanceof Error ? error.message : String(error)}`,
+                ).slice(0, 500),
+                retryable: true,
+              };
+              break;
+            }
             commandResults.push(cmdRes);
             validationMs += cmdRes.durationMs;
             emit({
@@ -1124,6 +1086,7 @@ export class LocalRunner {
           model: adapterOutcome.model,
           toolCalls: adapterOutcome.toolCalls,
           adapterUsage: adapterOutcome.usage,
+          adapterEnforcement: adapterOutcome.enforcement ?? plannedEnforcement,
           validationMs,
         });
       } finally {

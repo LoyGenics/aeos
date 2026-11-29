@@ -16,6 +16,13 @@ module Evolution
       can_manage_company?(record.company_id)
     end
 
+    # Applying or reverting changes the real organization; the same people who
+    # may move the proposal through its lifecycle may do it, subject to the
+    # governance checks in Evolution::Interventions (human-only high impact,
+    # independent reviews, approval by someone other than the proposer).
+    def apply? = transition?
+    def revert? = transition?
+
     class Scope < ApplicationPolicy::Scope
       def resolve
         base = scope.where(enterprise_id: principal.enterprise_id)

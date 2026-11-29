@@ -10,7 +10,7 @@
 #
 # It's strongly recommended that you check this file into your version control system.
 
-ActiveRecord::Schema[8.1].define(version: 2026_11_29_060001) do
+ActiveRecord::Schema[8.1].define(version: 2026_11_29_070001) do
   # These are extensions that must be enabled in order to support this database
   enable_extension "pg_catalog.plpgsql"
 
@@ -477,6 +477,7 @@ ActiveRecord::Schema[8.1].define(version: 2026_11_29_060001) do
     t.datetime "retired_at"
     t.datetime "created_at", null: false
     t.datetime "updated_at", null: false
+    t.datetime "expires_at"
     t.index ["company_id", "parent_id", "sort_order"], name: "index_org_units_on_company_id_and_parent_id_and_sort_order"
     t.index ["company_id"], name: "index_org_units_one_root_per_company", unique: true, where: "((kind)::text = 'company_root'::text)"
     t.index ["enterprise_id", "key"], name: "index_org_units_on_enterprise_id_and_key", unique: true
@@ -484,9 +485,35 @@ ActiveRecord::Schema[8.1].define(version: 2026_11_29_060001) do
     t.index ["id", "enterprise_id"], name: "index_org_units_on_id_and_enterprise_id", unique: true
     t.index ["parent_id"], name: "index_org_units_on_parent_id"
     t.check_constraint "(kind::text = 'company_root'::text) = (parent_id IS NULL)", name: "org_units_root_has_no_parent"
+    t.check_constraint "kind::text <> 'temporary_team'::text OR expires_at IS NOT NULL", name: "org_units_temporary_team_expires"
     t.check_constraint "kind::text = ANY (ARRAY['company_root'::character varying, 'executive_domain'::character varying, 'office'::character varying, 'department'::character varying, 'team'::character varying, 'temporary_team'::character varying]::text[])", name: "org_units_kind_check"
     t.check_constraint "lifecycle_state::text = ANY (ARRAY['proposed'::character varying, 'review'::character varying, 'pilot'::character varying, 'active'::character varying, 'reassessment'::character varying, 'merged'::character varying, 'retired'::character varying]::text[])", name: "org_units_lifecycle_state_check"
     t.check_constraint "parent_id IS NULL OR parent_id <> id", name: "org_units_not_own_parent"
+  end
+
+  create_table "organization_change_applications", id: :uuid, default: -> { "uuidv7()" }, force: :cascade do |t|
+    t.uuid "enterprise_id", null: false
+    t.uuid "organization_change_proposal_id", null: false
+    t.string "kind", null: false
+    t.uuid "reverses_application_id"
+    t.uuid "actor_principal_id"
+    t.string "actor_display", null: false
+    t.string "impact", null: false
+    t.string "interventions_digest", null: false
+    t.jsonb "interventions", default: [], null: false
+    t.jsonb "effects", default: [], null: false
+    t.integer "change_event_count", default: 0, null: false
+    t.text "reason"
+    t.datetime "occurred_at", null: false
+    t.datetime "created_at", null: false
+    t.index ["id", "enterprise_id"], name: "index_organization_change_applications_on_id_and_enterprise_id", unique: true
+    t.index ["organization_change_proposal_id"], name: "index_org_change_applications_one_apply_per_proposal", unique: true, where: "((kind)::text = 'apply'::text)"
+    t.index ["reverses_application_id"], name: "index_org_change_applications_one_revert_per_apply", unique: true, where: "(reverses_application_id IS NOT NULL)"
+    t.check_constraint "(kind::text = 'revert'::text) = (reverses_application_id IS NOT NULL)", name: "org_change_applications_revert_names_apply"
+    t.check_constraint "impact::text = ANY (ARRAY['low'::character varying, 'high'::character varying]::text[])", name: "org_change_applications_impact_check"
+    t.check_constraint "interventions_digest::text ~ '^sha256:[0-9a-f]{64}$'::text", name: "org_change_applications_digest_format"
+    t.check_constraint "kind::text = 'apply'::text OR reason IS NOT NULL", name: "org_change_applications_revert_has_reason"
+    t.check_constraint "kind::text = ANY (ARRAY['apply'::character varying, 'revert'::character varying]::text[])", name: "org_change_applications_kind_check"
   end
 
   create_table "organization_change_events", id: :uuid, default: -> { "uuidv7()" }, force: :cascade do |t|
@@ -503,8 +530,10 @@ ActiveRecord::Schema[8.1].define(version: 2026_11_29_060001) do
     t.datetime "occurred_at", null: false
     t.datetime "created_at", null: false
     t.datetime "updated_at", null: false
+    t.uuid "organization_change_application_id"
     t.index ["blueprint_import_id"], name: "index_organization_change_events_on_blueprint_import_id"
     t.index ["enterprise_id", "occurred_at"], name: "idx_on_enterprise_id_occurred_at_8e14bb6dbc"
+    t.index ["organization_change_application_id"], name: "index_org_change_events_on_application"
     t.index ["subject_type", "subject_id", "occurred_at"], name: "index_org_change_events_on_subject"
   end
 
@@ -556,10 +585,12 @@ ActiveRecord::Schema[8.1].define(version: 2026_11_29_060001) do
     t.datetime "ended_at"
     t.datetime "created_at", null: false
     t.datetime "updated_at", null: false
+    t.datetime "expires_at"
     t.index ["agent_id", "started_at"], name: "index_position_assignments_on_agent_id_and_started_at"
     t.index ["agent_id"], name: "index_position_assignments_one_current_primary", unique: true, where: "((ended_at IS NULL) AND \"primary\")"
     t.index ["position_id"], name: "index_position_assignments_one_current_occupant", unique: true, where: "(ended_at IS NULL)"
     t.check_constraint "ended_at IS NULL OR ended_at >= started_at", name: "position_assignments_valid_period"
+    t.check_constraint "expires_at IS NULL OR expires_at > started_at", name: "position_assignments_expiry_after_start"
   end
 
   create_table "positions", id: :uuid, default: -> { "uuidv7()" }, force: :cascade do |t|
@@ -575,6 +606,7 @@ ActiveRecord::Schema[8.1].define(version: 2026_11_29_060001) do
     t.datetime "retired_at"
     t.datetime "created_at", null: false
     t.datetime "updated_at", null: false
+    t.datetime "expires_at"
     t.index ["enterprise_id", "key"], name: "index_positions_on_enterprise_id_and_key", unique: true
     t.index ["id", "enterprise_id"], name: "index_positions_on_id_and_enterprise_id", unique: true
     t.index ["org_unit_id", "sort_order"], name: "index_positions_on_org_unit_id_and_sort_order"
@@ -701,9 +733,10 @@ ActiveRecord::Schema[8.1].define(version: 2026_11_29_060001) do
     t.string "source", null: false
     t.datetime "created_at", null: false
     t.datetime "updated_at", null: false
+    t.datetime "retired_at"
     t.index ["enterprise_id", "key"], name: "index_roles_on_enterprise_id_and_key", unique: true
     t.index ["id", "enterprise_id"], name: "index_roles_on_id_and_enterprise_id", unique: true
-    t.check_constraint "source::text = ANY (ARRAY['blueprint'::character varying, 'role_catalog'::character varying]::text[])", name: "roles_source_check"
+    t.check_constraint "source::text = ANY (ARRAY['blueprint'::character varying, 'role_catalog'::character varying, 'org_change'::character varying]::text[])", name: "roles_source_check"
   end
 
   create_table "standing_approval_policies", id: :uuid, default: -> { "uuidv7()" }, force: :cascade do |t|
@@ -892,8 +925,13 @@ ActiveRecord::Schema[8.1].define(version: 2026_11_29_060001) do
   add_foreign_key "org_units", "enterprises"
   add_foreign_key "org_units", "org_units", column: ["parent_id", "enterprise_id"], primary_key: ["id", "enterprise_id"]
   add_foreign_key "org_units", "positions", column: ["head_position_id", "enterprise_id"], primary_key: ["id", "enterprise_id"]
+  add_foreign_key "organization_change_applications", "enterprises"
+  add_foreign_key "organization_change_applications", "organization_change_applications", column: ["reverses_application_id", "enterprise_id"], primary_key: ["id", "enterprise_id"]
+  add_foreign_key "organization_change_applications", "organization_change_proposals", column: ["organization_change_proposal_id", "enterprise_id"], primary_key: ["id", "enterprise_id"]
+  add_foreign_key "organization_change_applications", "principals", column: ["actor_principal_id", "enterprise_id"], primary_key: ["id", "enterprise_id"]
   add_foreign_key "organization_change_events", "blueprint_imports"
   add_foreign_key "organization_change_events", "enterprises"
+  add_foreign_key "organization_change_events", "organization_change_applications", column: ["organization_change_application_id", "enterprise_id"], primary_key: ["id", "enterprise_id"]
   add_foreign_key "organization_change_events", "organization_change_proposals", column: ["organization_change_proposal_id", "enterprise_id"], primary_key: ["id", "enterprise_id"]
   add_foreign_key "organization_change_proposals", "approvals", column: ["approval_id", "enterprise_id"], primary_key: ["id", "enterprise_id"]
   add_foreign_key "organization_change_proposals", "companies", column: ["company_id", "enterprise_id"], primary_key: ["id", "enterprise_id"]

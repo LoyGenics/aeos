@@ -105,7 +105,7 @@ module Organizations
       enterprise = result.blueprint_import.enterprise
       software = Company.find_by!(enterprise:, key: "software")
       pilot_team = OrgUnit.create!(enterprise:, company: software, parent: software.root_unit, kind: "temporary_team",
-                                   key: "software.pilot-team", name: "Pilot Team", blueprint_key: nil)
+                                   key: "software.pilot-team", name: "Pilot Team", blueprint_key: nil, expires_at: 30.days.from_now)
 
       import_blueprint(modified_blueprint { |doc| doc["version"] = "1.1.0" })
 

@@ -115,4 +115,19 @@ describe('execution request dispatcher', () => {
     writeFileSync(file, JSON.stringify({ relative: { ...registry['invoice-utils'], path: 'repos/x' } }));
     expect(() => loadRepositoryRegistry(file)).toThrow(/Invalid repository registry entry/);
   });
+
+  it('takes the container policy only from the operator registry, validated (ADR-0021)', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'aeos-registry-'));
+    dirs.push(dir);
+    const file = join(dir, 'repositories.local.json');
+    const sandbox = { image: 'node:22-bookworm-slim', allowNetworkEgress: false, memory: '1g', cpus: '1', pidsLimit: 256, commandTimeoutMinutes: 5 };
+    writeFileSync(file, JSON.stringify({ 'invoice-utils': { ...registry['invoice-utils'], sandbox } }));
+    const loaded = loadRepositoryRegistry(file);
+    expect(loaded['invoice-utils']?.sandbox).toEqual(sandbox);
+    expect(inputForRequest(request('r9', 'invoice-utils'), loaded['invoice-utils'] as RepositoryRegistry[string]).sandbox).toEqual(sandbox);
+    for (const bad of [{ image: '--privileged' }, { allowNetworkEgress: 'yes' }, { memory: 'lots' }, { pidsLimit: 0 }, { privileged: true }]) {
+      writeFileSync(file, JSON.stringify({ 'invoice-utils': { ...registry['invoice-utils'], sandbox: bad } }));
+      expect(() => loadRepositoryRegistry(file), JSON.stringify(bad)).toThrow(/Invalid repository registry entry/);
+    }
+  });
 });

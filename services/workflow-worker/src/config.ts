@@ -10,6 +10,70 @@ export interface ClaudeRunnerConfig {
   /** Only these variables reach the CLI besides PATH/HOME/LANG/TMPDIR/USER. */
   env: Record<string, string>;
   bare: boolean;
+  /**
+   * Bash boundary of engineer sessions (ADR-0021): `native` (default) runs Bash in
+   * Claude Code's sandbox and fails closed without it; `remove` drops Bash from
+   * egress-denied sessions (for hosts where the sandbox is unavailable).
+   */
+  bashSandbox?: 'native' | 'remove';
+  /** Paths sandboxed Bash may not read (the worker's secrets), besides the built-in credential list. */
+  sandboxDenyReadPaths?: string[];
+}
+
+/** Where agent-written commands run (ADR-0021). */
+export interface CommandIsolationConfig {
+  dockerBinary: string;
+  /** Host execution when Docker is unusable — only for supervised runs, only with this operator opt-in. */
+  allowSupervisedHost: boolean;
+  memory: string;
+  cpus: string;
+  pidsLimit: number;
+  commandTimeoutMs: number;
+  /** Default image per detected stack; the repository registry's `sandbox.image` overrides it. */
+  images: { node: string; ruby: string };
+}
+
+export const DEFAULT_COMMAND_ISOLATION: Readonly<CommandIsolationConfig> = Object.freeze({
+  dockerBinary: 'docker',
+  allowSupervisedHost: false,
+  memory: '2g',
+  cpus: '2',
+  pidsLimit: 512,
+  commandTimeoutMs: 10 * 60_000,
+  images: { node: 'node:22-bookworm-slim', ruby: 'ruby:3.3-slim' },
+});
+
+/** Worker secrets inside the AEOS checkout that sandboxed Bash must never read. */
+export function workerSecretPaths(root: string = AEOS_REPO_ROOT): string[] {
+  return [
+    resolve(root, 'services/workflow-worker/.env.local'),
+    resolve(root, 'services/core-api/tmp'),
+    resolve(root, 'services/core-api/config/master.key'),
+    resolve(root, 'services/core-api/config/credentials'),
+  ];
+}
+
+function positiveInt(value: string | undefined, fallback: number, name: string): number {
+  if (value === undefined || value.trim() === '') return fallback;
+  const parsed = Number(value);
+  if (!Number.isInteger(parsed) || parsed <= 0) throw new ConfigError(`${name} must be a positive integer`);
+  return parsed;
+}
+
+export function loadCommandIsolation(env: NodeJS.ProcessEnv = process.env): CommandIsolationConfig {
+  return {
+    dockerBinary: env['AEOS_DOCKER_BINARY'] || DEFAULT_COMMAND_ISOLATION.dockerBinary,
+    allowSupervisedHost: env['AEOS_ALLOW_SUPERVISED_HOST_EXECUTION'] === '1',
+    memory: env['AEOS_SANDBOX_MEMORY'] || DEFAULT_COMMAND_ISOLATION.memory,
+    cpus: env['AEOS_SANDBOX_CPUS'] || DEFAULT_COMMAND_ISOLATION.cpus,
+    pidsLimit: positiveInt(env['AEOS_SANDBOX_PIDS_LIMIT'], DEFAULT_COMMAND_ISOLATION.pidsLimit, 'AEOS_SANDBOX_PIDS_LIMIT'),
+    commandTimeoutMs:
+      positiveInt(env['AEOS_SANDBOX_COMMAND_TIMEOUT_MINUTES'], DEFAULT_COMMAND_ISOLATION.commandTimeoutMs / 60_000, 'AEOS_SANDBOX_COMMAND_TIMEOUT_MINUTES') * 60_000,
+    images: {
+      node: env['AEOS_SANDBOX_NODE_IMAGE'] || DEFAULT_COMMAND_ISOLATION.images.node,
+      ruby: env['AEOS_SANDBOX_RUBY_IMAGE'] || DEFAULT_COMMAND_ISOLATION.images.ruby,
+    },
+  };
 }
 
 export interface WorkerConfig {
@@ -21,6 +85,8 @@ export interface WorkerConfig {
   registryRoot: string;
   worktreeParentDir: string | undefined;
   claude: ClaudeRunnerConfig;
+  /** Command isolation (ADR-0021). */
+  isolation: CommandIsolationConfig;
   /** Operator-local registry of repositories the manager UI may target (ADR-0017). */
   repositoriesFile: string;
   /** How often queued execution requests are polled; 0 disables the dispatcher. */
@@ -47,6 +113,11 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): WorkerConfig {
     );
   }
   const anthropicKey = env['ANTHROPIC_API_KEY']?.trim();
+  const bashSandbox = env['AEOS_CLAUDE_BASH_SANDBOX'] ?? 'native';
+  if (bashSandbox !== 'native' && bashSandbox !== 'remove') {
+    throw new ConfigError('AEOS_CLAUDE_BASH_SANDBOX must be "native" or "remove"');
+  }
+  const repositoriesFile = env['AEOS_REPOSITORIES_FILE'] ?? resolve(AEOS_REPO_ROOT, 'services/workflow-worker/repositories.local.json');
   return {
     coreApiUrl: (env['AEOS_CORE_API_URL'] ?? 'http://127.0.0.1:3000').replace(/\/+$/, ''),
     apiToken,
@@ -55,12 +126,15 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): WorkerConfig {
     taskQueue: env['AEOS_TASK_QUEUE'] ?? DEFAULT_TASK_QUEUE,
     registryRoot: env['AEOS_REGISTRY_ROOT'] ?? AEOS_REPO_ROOT,
     worktreeParentDir: env['AEOS_WORKTREE_PARENT_DIR'] || undefined,
-    repositoriesFile: env['AEOS_REPOSITORIES_FILE'] ?? resolve(AEOS_REPO_ROOT, 'services/workflow-worker/repositories.local.json'),
+    repositoriesFile,
     dispatchIntervalMs: Number(env['AEOS_DISPATCH_INTERVAL_MS'] ?? '10000'),
     claude: {
       binary: env['AEOS_CLAUDE_BINARY'] ?? 'claude',
       env: anthropicKey ? { ANTHROPIC_API_KEY: anthropicKey } : {},
       bare: Boolean(anthropicKey),
+      bashSandbox,
+      sandboxDenyReadPaths: [...new Set([...workerSecretPaths(), repositoriesFile])],
     },
+    isolation: loadCommandIsolation(env),
   };
 }
