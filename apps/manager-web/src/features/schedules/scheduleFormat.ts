@@ -105,6 +105,7 @@ export function describeTarget(schedule: Pick<Schedule, 'target_kind' | 'target'
     const repository = typeof schedule.target.repository_key === 'string' ? schedule.target.repository_key : '—';
     return `Technology Radar scan of ${repository}`;
   }
+  if (schedule.target_kind === 'evolution_expire_temporary') return 'Expiry of temporary organizational structure';
   const title = typeof schedule.target.title === 'string' ? schedule.target.title : 'untitled';
   return `Work Order “${title}”`;
 }

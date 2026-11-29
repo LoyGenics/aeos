@@ -277,6 +277,26 @@ module Execution
       end
     end
 
+    # Liveness from the worker executing an active run: moves heartbeat_at, the
+    # evidence time the world projection and activity snapshots read, so a long
+    # run is `stale` only when heartbeats stop. Beats closer together than
+    # HEARTBEAT_MIN_INTERVAL are coalesced (bounded write rate). Not an outbox
+    # or audit event: it records no output, only that the executor is alive.
+    HEARTBEAT_MIN_INTERVAL = 5.seconds
+
+    def heartbeat!(agent_run:, now: Time.current)
+      now = now.utc.change(usec: 0)
+      AgentRun.transaction do
+        agent_run.lock!
+        raise Error, "agent run is already terminal (#{agent_run.status}); heartbeats are only accepted for active runs" if agent_run.terminal?
+
+        if agent_run.heartbeat_at.nil? || agent_run.heartbeat_at <= now - HEARTBEAT_MIN_INTERVAL
+          agent_run.update!(heartbeat_at: now)
+        end
+        agent_run
+      end
+    end
+
     def cancel!(agent_run:, actor:, reason: nil)
       now = Time.current.utc.change(usec: 0)
       AgentRun.transaction do

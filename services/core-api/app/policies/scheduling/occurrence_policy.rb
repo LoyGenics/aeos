@@ -12,6 +12,11 @@ module Scheduling
       principal.service? && same_enterprise? && can_manage_company?(record.company_id)
     end
 
+    # The only path by which a service principal runs a core-api operation such
+    # as the expiry sweep: through an occurrence it leased (the lease and the
+    # target kind are checked by Scheduling::Dispatcher.run_operation!).
+    alias run_operation? process?
+
     class Scope < ApplicationPolicy::Scope
       def resolve
         scope.where(enterprise_id: principal.enterprise_id, company_id: visibility.company_ids)

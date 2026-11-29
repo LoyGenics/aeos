@@ -127,6 +127,37 @@ describe('scheduler', () => {
     expect(calls.find((c) => c.path.endsWith('/o4/fail'))?.body['error']).toBe('Target kind "refresh_research_sources" is not supported by this workflow worker.');
   });
 
+  it('runs the expiry sweep through core-api for its leased attempt, never locally', async () => {
+    const sweep = occurrence('o10', 'evolution_expire_temporary', { target: {}, attempts: 2 });
+    const { coreApi, calls } = fakeCoreApi([sweep], {
+      '/api/v1/schedule_occurrences/o10/operation': (body) =>
+        json(200, {
+          data: occurrence('o10', 'evolution_expire_temporary', {
+            status: 'succeeded',
+            attempts: Number(body['attempt']),
+            target: {},
+            result: { operation: 'evolution_expire_temporary', units_retired: 1, positions_retired: 1, assignments_ended: 2, agents_retired: 1 },
+          }),
+        }),
+    });
+    const logs: string[] = [];
+    const scheduler = createScheduler({ coreApi, scanRadar: async (o) => scanFor(o), log: (m) => logs.push(m) });
+    expect(await scheduler.tick()).toEqual({ fired: ['o10'], failed: [], errors: [] });
+    const operation = calls.find((c) => c.path === '/api/v1/schedule_occurrences/o10/operation');
+    expect(operation).toMatchObject({ method: 'POST', body: { attempt: 2 } });
+    expect(calls.map((c) => c.path)).toEqual(['/api/v1/schedule_occurrences/claim', '/api/v1/schedule_occurrences/o10/operation']);
+    expect(logs.at(-1)).toContain('units_retired=1, positions_retired=1, assignments_ended=2, agents_retired=1');
+  });
+
+  it('reports a refused expiry sweep as a failed attempt', async () => {
+    const { coreApi, calls } = fakeCoreApi([occurrence('o11', 'evolution_expire_temporary', { target: {} })], {
+      '/api/v1/schedule_occurrences/o11/operation': () => json(503, { title: 'Service Unavailable' }),
+    });
+    const scheduler = createScheduler({ coreApi, scanRadar: async (o) => scanFor(o) });
+    expect((await scheduler.tick()).failed).toEqual(['o11']);
+    expect(calls.find((c) => c.path.endsWith('/o11/fail'))?.body).toMatchObject({ attempt: 1, error: expect.stringContaining('503 Service Unavailable') });
+  });
+
   it('treats 422 on fire and on fail as a lost lease or stale attempt and keeps going', async () => {
     const stale = () => json(422, { type: 'urn:aeos:problem:schedule-occurrence-error', title: 'Schedule occurrence rejected', detail: 'attempt 1 is stale' });
     const { coreApi, calls } = fakeCoreApi([occurrence('o5', 'work_order_template'), occurrence('o6', 'work_order_template')], {

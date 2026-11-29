@@ -126,3 +126,23 @@ lesson's author — for a contradiction, the author of either lesson — with th
 codes `rollback.is_author` and `contradiction.is_author`. `ved.ts` (`rollbackLesson`,
 `resolveContradiction`) applies the same rule with the same problem codes (error code
 `self_verification_forbidden`), tested in `packages/intelligence/test/ved.test.ts`.
+
+## Amendment (2026-11-29, W12): lesson management UI
+
+The follow-up "UI for revise/rollback/outcomes" is built: `/experience/lessons/:id`
+(`LessonDetailPage`, linked from each lesson card) shows the current version and digest,
+sources, every version (digest, change kind, stored document), every evaluation with its
+cases and learning cost (unknown amounts shown as unknown, never 0), outcomes,
+contradictions (with links to the counterpart) and the event log. It offers the existing
+endpoints only: held-out evaluation (checkboxes over recorded episodes of the lesson's
+data origin, excluding its sources and their Work Orders), verify, promote (item type →
+registry item → released version from the Standards registry endpoints, the version's
+own digest, target level L2/L3 allowed for the type), start monitoring, reject,
+deprecate, retire, roll back (only versions that were verified with a passed evaluation
+or carried by a registry version), revise (only changed fields are sent) and resolve
+contradiction (note required). Verify, promote, roll back and resolve are offered only
+when the session principal is a person; every refusal, including the QA1 author rules
+(`rollback.is_author`, `contradiction.is_author`), is shown as returned (title, HTTP
+status, detail, problem codes). The UI mirrors the transition table to decide what to
+offer; core-api remains the only judge. Recording outcomes stays the worker's job
+(ADR-0019), so the page lists outcomes without a form.

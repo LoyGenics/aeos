@@ -104,6 +104,30 @@ on a host without it set `AEOS_CLAUDE_BASH_SANDBOX=remove`. After upgrading Clau
 Code, re-run `AEOS_CLAUDE_SANDBOX_E2E=1 pnpm --filter @aeos/execution test` (one
 small supervised session); `AEOS_DOCKER_E2E=1` runs the container negative tests.
 
+**Liveness.** While a slice runs, the worker posts a heartbeat for each of its active
+runs every `AEOS_RUN_HEARTBEAT_MS` (default 30000, allowed 10000–60000) to
+`POST /api/v1/agent_runs/:id/heartbeat`; the Living World and Operations views show a
+run as `stale` only after no heartbeat for the staleness threshold (120 s).
+
+**Daily expiry of temporary structure (ADR-0024).** Nothing is scheduled
+automatically. An enterprise admin creates the schedule once, in the manager UI:
+Scheduled Operations → New schedule → Company: one the worker manages (the default
+provisioning grants `software`; use `COMPANIES=holding,software` to host it on the
+holding) → Recurring, cron `0 3 * * *`, time zone e.g. `UTC` → Operation "Expire
+temporary teams, positions and agents" → schedule budget `0` → Create. Or with an
+admin API token:
+```bash
+curl -sS -X POST http://127.0.0.1:3000/api/v1/schedules \
+  -H "Authorization: Bearer $AEOS_ADMIN_TOKEN" -H 'Content-Type: application/json' \
+  -d '{"company_key":"software","name":"Daily expiry of temporary structure","trigger_kind":"cron",
+       "cron_expression":"0 3 * * *","timezone":"UTC","target_kind":"evolution_expire_temporary",
+       "target":{},"budget_limit_usd":"0","notify_on":["failed","skipped"]}'
+```
+The worker's scheduler claims each occurrence and asks core-api to run the sweep
+(`POST /api/v1/schedule_occurrences/:id/operation`); the counts are in the
+occurrence's result and the audit log. `bin/rails aeos:evolution:expire_temporary`
+still runs it by hand.
+
 Claude Code uses your local CLI login, or `ANTHROPIC_API_KEY` from the worker's
 environment (then `--bare`). After a completed supervised run, record the evidence:
 `cli probe-backends --verified-run <engineer run id> --out …` and register it again.

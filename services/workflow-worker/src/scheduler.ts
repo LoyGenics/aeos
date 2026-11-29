@@ -75,6 +75,17 @@ export function createScheduler(deps: SchedulerDeps) {
         );
         return;
       }
+      case 'evolution_expire_temporary': {
+        // A deterministic core-api operation (ADR-0024): the worker only triggers it through
+        // the occurrence it leased; core-api runs it on behalf of the schedule's owner.
+        const done = await deps.coreApi.runScheduledOperation(occurrence.id, occurrence.attempts);
+        const counts = Object.entries(done.result)
+          .filter(([key]) => key !== 'operation')
+          .map(([key, value]) => `${key}=${String(value)}`)
+          .join(', ');
+        log(`occurrence ${occurrence.id} (${occurrence.schedule_name}) ran ${occurrence.target_kind}: ${counts || 'no result'}`);
+        return;
+      }
       default:
         throw new UnsupportedTargetError(occurrence.target_kind);
     }

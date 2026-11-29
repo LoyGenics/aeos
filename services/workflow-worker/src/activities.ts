@@ -47,6 +47,7 @@ import {
 } from './coreApi.ts';
 import { candidateLessonBodies, recordCandidateLessons, reportLessonOutcomes, type CandidateRecordResult } from './lessonRecorder.ts';
 import { decideMemory, screenLessons, type MemoryPolicyInput } from './memoryPolicy.ts';
+import { startRunHeartbeat } from './runHeartbeat.ts';
 import type {
   AgentIdentityRef,
   PlanningCallRecord,
@@ -73,6 +74,8 @@ export interface ActivityDeps {
   isolation?: CommandIsolationConfig;
   /** Test seam for Claude CLI process creation. */
   spawnFn?: ClaudeStructuredCallOptions['spawnFn'];
+  /** Interval of run heartbeats to core-api while the slice executes (default 30 s; see runHeartbeat.ts). */
+  runHeartbeatMs?: number;
 }
 
 /** Isolation gate (ADR-0021): resolve where commands run, failing closed with a non-retryable error. */
@@ -422,6 +425,13 @@ export function createActivities(deps: ActivityDeps) {
       let phase = 'starting';
       const heartbeat = setInterval(() => context.heartbeat({ phase }), HEARTBEAT_MS);
       context.heartbeat({ phase });
+      // Liveness for core-api, so the Living World shows these runs live until heartbeats stop.
+      const runHeartbeat = startRunHeartbeat({
+        coreApi,
+        runIds: [prepared.businessAnalystRunId, prepared.architectRunId, prepared.engineerRunId, prepared.qaRunId],
+        ...(deps.runHeartbeatMs ? { intervalMs: deps.runHeartbeatMs } : {}),
+        log: (message) => context.log.warn(message),
+      });
 
       const engineerKey = prepared.engineerBackend.key;
       const planningKey = prepared.planningBackend?.key ?? CLAUDE_CODE_BACKEND_KEY;
@@ -435,6 +445,7 @@ export function createActivities(deps: ActivityDeps) {
         if (!descriptor) throw permanent(`Execution backend "${engineerKey}" disappeared`, 'BackendNotRegistered');
       } catch (error) {
         clearInterval(heartbeat);
+        runHeartbeat.stop();
         throw error;
       }
 
@@ -472,6 +483,7 @@ export function createActivities(deps: ActivityDeps) {
         );
       } catch (error) {
         clearInterval(heartbeat);
+        runHeartbeat.stop();
         throw error;
       }
       // Read-only prediction inside the engineer's worktree, before any change, on the engineer's backend (same context).
@@ -563,6 +575,7 @@ export function createActivities(deps: ActivityDeps) {
         throw permanent(message, error instanceof Error ? error.name : 'VerticalSliceError');
       } finally {
         clearInterval(heartbeat);
+        runHeartbeat.stop();
       }
     },
 

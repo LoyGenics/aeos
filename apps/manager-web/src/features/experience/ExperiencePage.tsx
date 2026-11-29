@@ -1,6 +1,6 @@
-import { BookOpen, CircleAlert, Info, Plus, Sparkles } from 'lucide-react';
+import { BookOpen, ExternalLink, Info, Plus, Sparkles } from 'lucide-react';
 import { useId, useState, type FormEvent } from 'react';
-import { isApiError } from '../../api/client';
+import { Link } from 'react-router';
 import {
   useCreateLesson,
   useExperienceEpisodes,
@@ -25,31 +25,30 @@ import { SelectField } from '../../components/SelectField';
 import { EmptyState, ErrorState, LoadingState } from '../../components/States';
 import tableStyles from '../../components/Table.module.css';
 import { formatDateTime, formatNumber, shortHash } from '../../lib/format';
+import { paths } from '../../lib/routes';
 import { useDocumentTitle } from '../../lib/useDocumentTitle';
+import {
+  DISTILLATION_LEVELS,
+  distillationMeta,
+  evidenceLevelLabel,
+  LESSON_STATUSES,
+  lessonStatusMeta,
+  shortDigest,
+  type DistillationLevel,
+  type EvidenceLevel,
+  type RegistryItemType,
+} from './lessonFormat';
+import { LessonProblemAlert as ProblemAlert } from './LessonProblemAlert';
 import styles from './ExperiencePage.module.css';
 
 type ExperienceTab = 'episodes' | 'lessons';
 type EpisodeOutcome = ExperienceEpisodeRecord['outcome_status'];
 type EpisodeOrigin = ExperienceEpisodeRecord['data_origin'];
-type DistillationLevel = ExperienceLesson['distillation_level'];
 type CreateLevel = LessonCreateRequest['distillation_level'];
-type EvidenceLevel = ExperienceLesson['evidence_level'];
 type RecommendationAction = NonNullable<LessonCreateRequest['recommendation']>['action'];
-type RegistryItemType = 'standard' | 'skill' | 'golden_path';
 
 const EPISODE_OUTCOMES: readonly EpisodeOutcome[] = ['accepted', 'partially_resolved', 'rejected', 'abandoned'];
 const EPISODE_ORIGINS: readonly EpisodeOrigin[] = ['production', 'research'];
-const LESSON_STATUSES: readonly LessonStatus[] = [
-  'candidate',
-  'evaluated',
-  'verified',
-  'promoted',
-  'monitored',
-  'deprecated',
-  'retired',
-  'rejected',
-];
-const DISTILLATION_LEVELS: readonly DistillationLevel[] = ['L0', 'L1', 'L2', 'L3'];
 const CREATE_LEVELS: readonly CreateLevel[] = ['L0', 'L1'];
 const RECOMMENDATION_ACTIONS: readonly RecommendationAction[] = ['prefer', 'require', 'avoid', 'forbid'];
 
@@ -71,92 +70,6 @@ const riskMeta: Record<RiskLevel, { label: string; tone: BadgeTone }> = {
   high: { label: 'High risk', tone: 'danger' },
   critical: { label: 'Critical risk', tone: 'danger' },
 };
-
-const distillationMeta: Record<DistillationLevel, { shortLabel: string; label: string; meaning: string; tone: BadgeTone }> = {
-  L0: {
-    shortLabel: 'L0 · Raw Trace',
-    label: 'L0 — Raw Episode Trace',
-    meaning: 'Pointer to recorded episode evidence; distilled into an L1 insight before it can be verified.',
-    tone: 'outline',
-  },
-  L1: {
-    shortLabel: 'L1 · Verified Insight',
-    label: 'L1 — Verified Insight',
-    meaning: 'Diagnostic or causal finding, verified on held-out episodes from other Work Orders.',
-    tone: 'neutral',
-  },
-  L2: {
-    shortLabel: 'L2 · Procedural Intelligence',
-    label: 'L2 — Procedural Intelligence',
-    meaning: 'Repeatable procedure carried by a released Standards registry version (standard or skill).',
-    tone: 'accent',
-  },
-  L3: {
-    shortLabel: 'L3 · Executable Capability',
-    label: 'L3 — Executable Capability',
-    meaning: 'Executable skill or golden path carried by a released Standards registry version.',
-    tone: 'success',
-  },
-};
-
-const lessonStatusMeta: Record<LessonStatus, { label: string; tone: BadgeTone; retrievable: boolean }> = {
-  candidate: { label: 'Candidate', tone: 'outline', retrievable: false },
-  evaluated: { label: 'Evaluated', tone: 'warning', retrievable: false },
-  verified: { label: 'Verified', tone: 'success', retrievable: true },
-  promoted: { label: 'Promoted', tone: 'accent', retrievable: true },
-  monitored: { label: 'Monitored', tone: 'success', retrievable: true },
-  deprecated: { label: 'Deprecated', tone: 'warning', retrievable: false },
-  retired: { label: 'Retired', tone: 'neutral', retrievable: false },
-  rejected: { label: 'Rejected', tone: 'danger', retrievable: false },
-};
-
-const evidenceLevelLabel: Record<EvidenceLevel, string> = {
-  hypothesis: 'Hypothesis',
-  supported: 'Supported',
-};
-
-function shortDigest(digest: string, length = 12): string {
-  const [algorithm, hex] = digest.includes(':') ? digest.split(':', 2) : [null, digest];
-  const raw = hex ?? '';
-  const shortened = raw.length > length ? `${raw.slice(0, length)}…` : raw;
-  return algorithm ? `${algorithm}:${shortened}` : shortened;
-}
-
-function ProblemAlert({ error, label }: { error: unknown; label: string }) {
-  if (!error) return null;
-  if (isApiError(error)) {
-    const fieldErrors = error.problem.errors ? Object.entries(error.problem.errors) : [];
-    return (
-      <div className={styles.problemAlert} role="alert" aria-label={label}>
-        <CircleAlert aria-hidden size={16} />
-        <div>
-          <p className={styles.problemTitle}>
-            {error.problem.title} (HTTP {error.status})
-          </p>
-          {error.problem.detail ? <p className={styles.problemDetail}>{error.problem.detail}</p> : null}
-          {fieldErrors.length > 0 ? (
-            <ul className={styles.problemList}>
-              {fieldErrors.map(([field, messages]) => (
-                <li key={field}>
-                  <strong>{field}:</strong> {messages.join('; ')}
-                </li>
-              ))}
-            </ul>
-          ) : null}
-        </div>
-      </div>
-    );
-  }
-  return (
-    <div className={styles.problemAlert} role="alert" aria-label={label}>
-      <CircleAlert aria-hidden size={16} />
-      <div>
-        <p className={styles.problemTitle}>Operation failed</p>
-        <p className={styles.problemDetail}>{error instanceof Error ? error.message : 'An unexpected error occurred.'}</p>
-      </div>
-    </div>
-  );
-}
 
 export function ExperiencePage() {
   useDocumentTitle('Experience & Learning');
@@ -894,6 +807,10 @@ function LessonCard({ lesson }: { lesson: ExperienceLesson }) {
           </Button>
         ) : null}
         {lesson.status === 'retired' ? <span className={styles.muted}>Retired — preserved for audit history.</span> : null}
+        <Link className={styles.manageLink} to={paths.lesson(lesson.id)} aria-label={`Manage lesson ${lesson.key}`}>
+          <ExternalLink aria-hidden size={14} />
+          History &amp; all actions
+        </Link>
       </div>
     </article>
   );

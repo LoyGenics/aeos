@@ -84,6 +84,7 @@ export async function runWorker(): Promise<void> {
         registryRoot: config.registryRoot,
         isolation: config.isolation,
         ...(config.worktreeParentDir ? { worktreeParentDir: config.worktreeParentDir } : {}),
+        runHeartbeatMs: config.runHeartbeatMs,
       }),
       // One agent session at a time per worker keeps subscription quota and the host predictable.
       maxConcurrentActivityTaskExecutions: 2,

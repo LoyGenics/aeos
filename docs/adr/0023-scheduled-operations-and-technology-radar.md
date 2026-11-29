@@ -197,3 +197,22 @@ QA1 proved four defects with failing tests (`qa1_scheduler_radar_test.rb`):
 - **Radar scan replay.** A replay returned the scan recorded for an occurrence before
   checking its company, so another company's worker read it. A replay is now answered
   only within the scan's company; otherwise 422 ("belongs to another company").
+
+## Amendment (2026-11-29, W12): core-api operations as targets
+
+- **Target `evolution_expire_temporary`** (ADR-0024 amendment): a deterministic operation
+  core-api executes itself. Its target is `{}`; it commits 0 against the budget (no paid
+  calls). Schedules of core-api operations (`Schedule::CORE_OPERATIONS`) act on the whole
+  enterprise, so only enterprise admins manage them; owner checks at claim and run time
+  use the same rule ("no longer an enterprise admin").
+- **`POST /api/v1/schedule_occurrences/:id/operation`** (`attempt`): the leasing worker
+  asks core-api to run the operation; the lease and attempt are verified, the schedule and
+  owner are re-checked as for Work Order templates (refusal → occurrence ended, 422), the
+  operation runs in the transaction that completes the occurrence, its counts are stored
+  in `result` and audited as `schedule.operation_executed`. A repeat of the same attempt
+  by the lease holder returns the recorded occurrence (200); Work Order templates and
+  radar scans are refused here (422) and keep their own endpoints. Policy: the same
+  `OccurrencePolicy#process?` rule (service principal managing the occurrence's company).
+- **Worker**: `scheduler.ts` maps the target kind to that endpoint; it never runs the
+  operation locally. A refused or failed call is reported as a failed attempt as before.
+- Migration `20261129151201` widens `schedules_target_kind_check`.

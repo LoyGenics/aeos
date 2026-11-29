@@ -26,6 +26,7 @@ export const paths = {
   approvals: () => '/approvals',
   connections: () => '/connections',
   experience: () => '/experience',
+  lesson: (id: string) => `/experience/lessons/${encodeURIComponent(id)}`,
   evolution: () => '/evolution',
   finops: () => '/finops',
   research: () => '/research',

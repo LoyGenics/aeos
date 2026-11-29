@@ -163,6 +163,8 @@ export function claudeDescriptor(): ExecutionBackend {
 
 interface StoredRun {
   id: string;
+  /** Heartbeats received while active (POST /agent_runs/:id/heartbeat). */
+  heartbeats?: number;
   work_order_key: string;
   backend_key: string;
   agent_handle: string;
@@ -389,12 +391,16 @@ export function fakeCoreApi(
       runs.set(run.id, run);
       return json(201, { data: run });
     }
-    const runMatch = pathname.match(/^\/api\/v1\/agent_runs\/([^/]+)(?:\/(complete|cancel|impact_predictions))?$/);
+    const runMatch = pathname.match(/^\/api\/v1\/agent_runs\/([^/]+)(?:\/(complete|cancel|impact_predictions|heartbeat))?$/);
     if (runMatch) {
       const run = runs.get(runMatch[1] as string);
       if (!run) return problem(404, 'not-found');
       if (method === 'GET' && !runMatch[2]) return json(200, { data: run });
       if (['completed', 'failed', 'cancelled', 'blocked', 'timed_out'].includes(run.status)) return problem(422, 'agent-run-error');
+      if (runMatch[2] === 'heartbeat') {
+        run.heartbeats = (run.heartbeats ?? 0) + 1;
+        return json(200, { data: run });
+      }
       if (runMatch[2] === 'impact_predictions') {
         const prediction = body.prediction;
         const errors = [...validateImpactPrediction(prediction), ...checkPrediction(prediction).map((p) => p.code)];

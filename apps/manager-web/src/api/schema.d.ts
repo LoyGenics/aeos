@@ -2833,6 +2833,60 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/agent_runs/{id}/heartbeat": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Report that the worker executing an active run is alive (workflow worker service principals only)
+         * @description Liveness, not output: sets `heartbeat_at`, which the Living World and Operations views read as the run's latest evidence time, so a long run is projected as `stale` only when heartbeats stop for longer than the staleness threshold. Heartbeats closer together than 5 seconds are coalesced (the earlier time is kept). Terminal runs are refused (422), so a worker stops beating a run a person cancelled. No outbox or audit event is written per heartbeat.
+         */
+        post: {
+            parameters: {
+                query?: never;
+                header?: {
+                    /** @description Required for cookie-authenticated, state-changing requests. */
+                    "X-CSRF-Token"?: components["parameters"]["CsrfHeader"];
+                };
+                path: {
+                    id: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: {
+                content: {
+                    "application/json": Record<string, never>;
+                };
+            };
+            responses: {
+                /** @description The run with its (possibly unchanged) heartbeat time */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            data: components["schemas"]["AgentRunSummary"];
+                        };
+                    };
+                };
+                401: components["responses"]["Unauthorized"];
+                403: components["responses"]["Forbidden"];
+                404: components["responses"]["NotFound"];
+                422: components["responses"]["UnprocessableContent"];
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/schedules": {
         parameters: {
             query?: never;
@@ -3278,6 +3332,62 @@ export interface paths {
             };
             responses: {
                 /** @description Succeeded occurrence */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            data: components["schemas"]["ScheduleOccurrence"];
+                        };
+                    };
+                };
+                401: components["responses"]["Unauthorized"];
+                403: components["responses"]["Forbidden"];
+                404: components["responses"]["NotFound"];
+                422: components["responses"]["UnprocessableContent"];
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/schedule_occurrences/{id}/operation": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Run the deterministic core-api operation of a leased occurrence and complete it (claiming worker only)
+         * @description For targets core-api executes itself (today only `evolution_expire_temporary`: the enterprise-wide sweep of expired temporary structure, ADR-0024). The operation runs in the transaction that completes the occurrence; its counts are stored in `result` and audited. It is idempotent: a repeat of the same request by the lease holder returns the recorded occurrence, and the sweep itself retires nothing twice. Work Order templates and radar scans have their own endpoints and are refused here.
+         */
+        post: {
+            parameters: {
+                query?: never;
+                header?: {
+                    /** @description Required for cookie-authenticated, state-changing requests. */
+                    "X-CSRF-Token"?: components["parameters"]["CsrfHeader"];
+                };
+                path: {
+                    id: string;
+                };
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": {
+                        attempt: number;
+                    };
+                };
+            };
+            responses: {
+                /** @description Succeeded occurrence with the operation's result */
                 200: {
                     headers: {
                         [name: string]: unknown;
@@ -6350,7 +6460,7 @@ export interface components {
         /** @enum {string} */
         ScheduleTriggerKind: "once" | "cron" | "event";
         /** @enum {string} */
-        ScheduleTargetKind: "work_order_template" | "technology_radar_scan";
+        ScheduleTargetKind: "work_order_template" | "technology_radar_scan" | "evolution_expire_temporary";
         /** @enum {string} */
         ScheduleOverlapPolicy: "skip" | "queue" | "allow";
         /** @enum {string} */
@@ -6381,7 +6491,7 @@ export interface components {
             event_type?: string | null;
             event_filter?: components["schemas"]["ScheduleEventFilter"];
             target_kind: components["schemas"]["ScheduleTargetKind"];
-            /** @description work_order_template: { title (may contain {{date}}), description?, risk?: { classification, domains }, budget?: { limit, currency }, requirements?, acceptance_criteria?, required_capabilities?, submit_for_approval? }. technology_radar_scan: { repository_key }. */
+            /** @description work_order_template: { title (may contain {{date}}), description?, risk?: { classification, domains }, budget?: { limit, currency }, requirements?, acceptance_criteria?, required_capabilities?, submit_for_approval? }. technology_radar_scan: { repository_key }. evolution_expire_temporary: {} — retires expired temporary structure across the enterprise (ADR-0024); only enterprise admins create and manage it. */
             target: {
                 [key: string]: unknown;
             };

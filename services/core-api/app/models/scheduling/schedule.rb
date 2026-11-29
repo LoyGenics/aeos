@@ -10,7 +10,11 @@ module Scheduling
 
     STATUSES = %w[active paused cancelled completed].freeze
     TRIGGER_KINDS = %w[once cron event].freeze
-    TARGET_KINDS = %w[work_order_template technology_radar_scan].freeze
+    TARGET_KINDS = %w[work_order_template technology_radar_scan evolution_expire_temporary].freeze
+    # Deterministic operations core-api executes itself when the leasing worker
+    # asks (POST /schedule_occurrences/:id/operation). They act on the whole
+    # enterprise, so only enterprise admins create or manage such schedules.
+    CORE_OPERATIONS = %w[evolution_expire_temporary].freeze
     OVERLAP_POLICIES = %w[skip queue allow].freeze
     BUDGET_PERIODS = %w[day week month].freeze
     NOTIFY_ON = %w[succeeded failed skipped].freeze
@@ -57,6 +61,10 @@ module Scheduling
 
     def zone
       CronExpression.time_zone!(timezone)
+    end
+
+    def core_operation?
+      CORE_OPERATIONS.include?(target_kind)
     end
 
     # First run time after `time` for time-based triggers.
@@ -178,6 +186,8 @@ module Scheduling
       when "technology_radar_scan"
         errors.add(:target, "repository_key must match #{REPOSITORY_KEY_FORMAT.source}") unless target["repository_key"].to_s.match?(REPOSITORY_KEY_FORMAT)
         errors.add(:target, "only repository_key is allowed for a radar scan") if (target.keys - %w[repository_key]).any?
+      when "evolution_expire_temporary"
+        errors.add(:target, "must be an empty object for the expiry sweep (it always covers the whole enterprise)") if target.any?
       when "work_order_template"
         validate_work_order_template
       end
