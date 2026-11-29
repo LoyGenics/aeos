@@ -9,19 +9,21 @@ Living World Dual-View architecture
 ([ADR-0014](adr/0014-living-world-and-dual-view-architecture.md)) in dependency
 order. Nothing below is implemented unless IMPLEMENTATION_STATUS says so.
 
-Contracts already prepared (contract-level only, no runtime producers yet):
-Work Order + lifecycle (`work-order.v1`, `work-order-lifecycle.v1`), execution
-backend descriptor (`execution-backend.v1`), portable agent run handoff
-(`agent-run-request.v1`, `agent-run-result.v1`), Context Intelligence packet
-(`context-packet.v1`), standards lock, experience contracts
-(`impact-prediction.v1`, `execution-metadata.v1`, `experience-episode.v1` with
-the shared contract-level checker in `@aeos/contracts` and violation fixtures),
-and Living World contracts (`world-scene.v1`, `visual-state-projection.v1`).
-Gap analysis: [CONSTITUTION_V3_GAP_ANALYSIS.md](architecture/CONSTITUTION_V3_GAP_ANALYSIS.md).
+**Status at `3e8bdac` (2026-11-29):** Milestones 3–11 each have working code; the
+status line under each milestone heading says what is built and what is not, with the
+terms defined in IMPLEMENTATION_STATUS (designed, implemented, integrated, tested,
+independently verified, live verified, scientifically validated). The bullet lists
+below are the original plan and are kept as written; they are not a statement of built
+state. Requirement-level status: [TRACEABILITY.md](TRACEABILITY.md),
+[GAP_REGISTER.md](GAP_REGISTER.md). Workstream merge record:
+[EXECUTION_LEDGER.md](EXECUTION_LEDGER.md). The 2026-11-26 baseline gap analysis is kept
+as history in [CONSTITUTION_V3_GAP_ANALYSIS.md](architecture/CONSTITUTION_V3_GAP_ANALYSIS.md).
 Requirement texts: [PROJECT_CONSTITUTION.md](PROJECT_CONSTITUTION.md),
 [requirements/](requirements/).
 
 ## Milestone 3 — Work Orders, Execution Foundations & Minimal Context Intelligence
+
+**Status: integrated and tested.** Work Orders with the 14-state lifecycle, approvals, capability matching, backend registry, durable workflows through ADR-0016, agent runs, sealed predictions with the control-plane receipt, the Ruby invariant port and the minimal context assembler are built. The outbox is written but no relay process runs (consumers read the table). The Temporal workflow test uses a real Temporal dev server with a fake core-api and fake CLI.
 Depends on: M1 (organization, grants), M2 (registry, standards lock).
 - Work Order tables and lifecycle enforcement from `work-order-lifecycle.v1`;
   dependencies, budgets, retry/rework/delegation limits; approvals with
@@ -40,7 +42,7 @@ Depends on: M1 (organization, grants), M2 (registry, standards lock).
   (exact/symbol/dependency/test/git search), Context Budget Planner with
   non-compressible policy/safety layers, and `data_only` framing for untrusted
   content.
-- **Experience (NEXT — ADR-0012):** AgentRuns store finalized
+- **Experience (built — ADR-0012):** AgentRuns store finalized
   `execution-metadata.v1`; sealed `impact-prediction.v1` records are accepted
   for medium+ governing risk (STD-GEN-007), stored append-only exactly as
   received (jsonb), stamped with a control-plane `received_at`, and announced
@@ -66,6 +68,8 @@ Acceptance:
   codes as Vitest.
 
 ## Milestone 4 — First real AI execution
+
+**Status: live verified (supervised).** Claude Code ran WO-0001 and WO-0002 on a sandbox repository (2026-11-28/29); episodes are captured and redacted. Skill evaluators are not run on live outputs. Codex and Gemini adapters exist and are tested with fake CLIs; neither is runnable on this host (see PROVIDER_VERIFICATION.md).
 Depends on: M3.
 - At least one provider-supported real AI backend end to end
   (`ModelExecutionAdapter` and/or `AgentSessionAdapter` via BYOR local runner
@@ -75,7 +79,7 @@ Depends on: M3.
   attribution (`UsageEvent` / cost ledger foundation).
 - Provider-aware prompt caching where officially supported (stable prefix
   separation; never fabricating CLI cache telemetry).
-- **Experience (NEXT):** capture real `experience-episode.v1` records
+- **Experience (built):** capture real `experience-episode.v1` records
   (actions, patches, test evidence, outcomes, usage) from real runs; redaction
   before persistence; `Experience::` tables; `experience.episode_recorded`
   event; first skill evidence (`requirements-analysis`,
@@ -92,12 +96,14 @@ Acceptance:
   (`data_origin`).
 
 ## Milestone 5 — Software company vertical slice
+
+**Status: live verified for the pipeline; retrieval integrated, not live in production.** BA → Architect → Engineer → QA runs on real repositories with before/after regression detection. Selective retrieval and context delivery are integrated (ADR-0019) and were observed in the CEB pilot's research runs. There is no Planner stage; delivery is a recorded act (ADR-0025), and accepted revisions are merged by hand.
 Depends on: M4.
 - Software Company production pipeline: Customer Request → Business Analyst →
   Solution Architect → Planner → Engineer → Independent QA → Delivery with real
   repository operations, checkpoint compaction preserving evidence links, and
   compact structured handoff packages (no full conversation transcripts).
-- **Experience (NEXT):** regression detection (before/after test comparison
+- **Experience (built):** regression detection (before/after test comparison
   against the base revision, recorded as `before_after_test` evidence with
   paired runs); minimal experience retrieval scoped by tenant and visibility,
   with `skip_experience` and progressive disclosure, **restricted to relations
@@ -117,6 +123,8 @@ Acceptance:
   and can return `skip_experience` (tested).
 
 ## Milestone 6 — Multi-company collaboration
+
+**Status: integrated and tested in core-api, not live.** Cross-company plans, `requesting_company`, parent/child Work Orders and dependency edges work through the API and UI (ADR-0025). No real two-company deliverable has run, chargebacks are never produced, and there is no formal artifact handoff.
 Depends on: M5.
 - Cross-company capability discovery, inter-company parent/child Work Orders,
   delegation, formal artifact handoffs, resource ownership, and economic cost
@@ -131,6 +139,8 @@ Acceptance:
   without an approved share (tested).
 
 ## Milestone 7 — Human Manager, Operations Network & AI Living World Dual-View (+ Lesson Validation)
+
+**Status: integrated and tested.** Living World (Concept A, SSE) and the Operations Network (four graphs, Work Order trace and replay, investigation; ADR-0026) read one projection; the lesson lifecycle with held-out evaluation is built (ADR-0020) with a management UI. React Flow and ELK.js were not adopted. No lesson has been verified by an independent person yet.
 Depends on: M3–M6 events (plus human review of Living World Concepts A/B/C in
 [LIVING_WORLD_CONCEPTS.md](design/LIVING_WORLD_CONCEPTS.md) prior to renderer
 install and sprite production).
@@ -162,6 +172,8 @@ Acceptance:
   reproducible tasks; retrieval returns no lesson below `verified` (tested).
 
 ## Milestone 8 — Causal Experience Engine (CEE) pilot
+
+**Status: partly integrated.** Capture, before/after evidence, prediction scoring from stored predictions (Ruby) and an Experience graph projection exist. Patch reversal, controlled replay and counterfactuals are not built, and the Experience Graph has no PostgreSQL edge tables (ADR-0026).
 Depends on: M5–M7.
 - Action/consequence capture and causal validation (before/after comparison,
   reproduction, patch reversal, isolated replay where feasible) preserving
@@ -181,6 +193,8 @@ Acceptance:
   records by `execution_id`.
 
 ## Milestone 9 — Verified Experience Distillation (L0–L4) & Learning Economics
+
+**Status: lifecycle integrated; AI Academy not started at this commit.** L0–L3 lessons with versions, evaluations, contradictions, outcomes, rollback and registry promotion are built (ADR-0020); the worker distils candidates (ADR-0019). Technology Radar version freshness is built and was scanned live once (ADR-0023); relevance, advisory and cost evaluation are not. Learning ROI is recorded as learning cost per evaluation only.
 Depends on: M7–M8.
 - **VED distillation pipeline (v3.0 §12):** candidate extraction → evidence
   assessment → mechanism analysis → applicability assessment → independent
@@ -208,6 +222,8 @@ Acceptance:
   deprecated with history preserved.
 
 ## Milestone 10 — Organizational evolution
+
+**Status: integrated and tested in core-api, not live.** Gap detection from work, apply and revert of interventions with independent reviews, expiry sweep (schedulable) and verified-contribution performance are built (ADR-0024). No intervention has been applied to the real organization, and anti-sprawl measurement exists only in `@aeos/intelligence`.
 Depends on: M5–M9.
 - Capability-gap detection and 10-step alternatives evaluation (reuse → skill →
   train → borrow → collaborate → temporary specialist → temporary team →
@@ -231,6 +247,8 @@ Acceptance:
   across merges or retirements.
 
 ## Milestone 11 — Research Lab and AEOS-CEB
+
+**Status: platform executable; one pilot; protocol not locked.** `@aeos/research` runs datasets, hidden oracles, four memory arms and analysis through the real pipeline; results are validated and sealed by core-api (ADR-0027). CEB-PILOT-001 (n = 2 paired units) is inconclusive. The experiment protocol is still a draft, there is no literature review, the Model Capability track needs a pinned model, and the Organizational track has no runnable condition. See research/READINESS.md.
 Depends on: M3–M10 (scientific instrumentation runs in parallel from M3).
 - Locked, versioned, hashed experimental protocol
   ([EXPERIMENT_PROTOCOL.md](research/EXPERIMENT_PROTOCOL.md)), isolated
@@ -276,9 +294,11 @@ Depends on: M3–M11 measurements.
   model-level learning experiments (SFT / LoRA / distillation) strictly where
   model licences and APIs permit training.
 
-Status 2026-11-28 (ADR-0015): SSE push of the Living World projection, route-level
+Status 2026-11-29 (ADR-0015): SSE push of the Living World projection, route-level
 code splitting, and a 347-agent profiling pass (0 long tasks, ≤ 1.3k DOM nodes; no
-PixiJS) are done. Everything else in this milestone is not started.
+PixiJS) are done. Everything else in this milestone is not started; the work gated here
+(federation, non-software domain standards, learned routing, L4) still waits for
+measurements.
 
 Acceptance:
 - Scaling and architecture expansions are backed by reproducible measurements

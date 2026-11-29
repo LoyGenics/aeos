@@ -1,8 +1,10 @@
 # Research protocol (draft — not locked)
 
-> No experiments have been run. This document defines how they will be run so
-> that results cannot be shaped after the fact. It must be locked (versioned,
-> dated, hashed) before the main experiment (Milestone 11).
+> No main experiment has been run. One feasibility pilot exists (CEB-PILOT-001,
+> 2026-11-29, n = 2 paired units, inconclusive; see [READINESS.md](READINESS.md)); it
+> locked its own manifest but not this protocol. This document defines how the main
+> experiments will be run so that results cannot be shaped after the fact. It must be
+> locked (versioned, dated, hashed) before the main experiment (Milestone 11).
 
 ## Question
 Does evidence-guided organizational adaptation improve long-horizon multi-agent

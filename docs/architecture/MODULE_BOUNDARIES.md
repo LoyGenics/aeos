@@ -13,9 +13,9 @@
 | Customer Intake | customer_requests, customer_request_plans, customer_request_events | `app/models/customer_intake/`, `app/policies/customer_intake/` | Organizations, Identity, Capabilities, Work Management (via `CustomerIntake::Planning` / `Delivery`), Governance; reads Execution for blockers ([ADR-0025](../adr/0025-enterprise-operations-lifecycle.md)) |
 | Execution | execution_backends, agent_runs, agent_interactions, execution_requests, ai_connections (ADR-0022) | `app/models/execution/`, `app/policies/execution/` | Work Management, Organizations, Workforce, Capabilities, Experience, Finance, Governance |
 | Finance | usage_events | `app/models/finance/`, `app/policies/finance/` | Organizations, Workforce, Work Management, Execution |
-| Experience | impact_predictions, experience_episodes, experience_lessons | `app/models/experience/`, `app/policies/experience/`, `lib/aeos/experience_invariants.rb` | Organizations, Work Management, Execution, Governance |
+| Experience | impact_predictions, experience_episodes, experience_lessons, experience_lesson_versions, experience_lesson_sources, experience_lesson_evaluations, experience_lesson_evaluation_cases, experience_lesson_events, experience_lesson_outcomes, experience_lesson_contradictions | `app/models/experience/`, `app/policies/experience/`, `lib/aeos/experience_invariants.rb`, `lib/aeos/lesson_gates.rb` | Organizations, Work Management, Execution, Finance (learning cost), Standards (registry refs), Governance (audit log) |
 | Evolution | organization_change_proposals, organization_change_applications | `app/models/evolution/`, `app/policies/evolution/` | Organizations, Workforce, Capabilities, Work Management (via `InterventionApplier`), Governance; reads Execution and Experience for gap detection |
-| Research | research_experiments | `app/models/research/`, `app/policies/research/` | Organizations, Governance |
+| Research | research_experiments (manifest and write-once, validated result) | `app/models/research/`, `app/policies/research/` | Organizations, Governance |
 | Scheduling | schedules, schedule_occurrences | `app/models/scheduling/`, `app/policies/scheduling/` | Organizations, Identity (owner re-authorization), Work Management (via `Dispatcher`), Technology Radar (scan link), Governance (reads the outbox for event triggers) |
 | Technology Radar | radar_sources, radar_scans, radar_entries | `app/models/technology_radar/`, `app/policies/technology_radar/` | Organizations, Scheduling (completes the occurrence of a scheduled scan), Governance |
 | World | — (read-only projection over Organizations, Workforce, Execution, Work Management) | `app/models/world/`, `app/policies/world_policy.rb` | Organizations, Workforce, Execution, Work Management |
@@ -46,7 +46,15 @@ Rules
      Orders, always through `WorkManagement::Lifecycle` and
      `WorkManagement::Dependencies` with the deciding person as actor (ADR-0025).
    - `Evolution::ExpirySweeper` — retires expired temporary structure created
-     by organization change (operator task).
+     by organization change; run by an enterprise admin's schedule through
+     `POST /api/v1/schedule_occurrences/:id/operation` (ADR-0024 amendment) or by hand
+     with `bin/rails aeos:evolution:expire_temporary`.
+   - `Experience::LessonManager` — creates, revises, evaluates, transitions, promotes,
+     rolls back and monitors lessons; reads episodes, runs, usage, the audit log and
+     released registry versions as facts (`Experience::LessonEvidence`) and writes only
+     Experience tables (ADR-0020).
+   - `Research::ResultRecorder` — validates and stores a sealed `experiment-result.v1`
+     against its experiment's manifest; write-once (ADR-0027).
    - `Scheduling::Dispatcher` — creates the Work Order of a scheduled
      occurrence through `WorkManagement::Lifecycle` (requested by the schedule
      owner; approval still required) and completes occurrences (ADR-0023).
@@ -70,29 +78,41 @@ writes only `governance/registry.snapshot.json` (in this repo) or compiled files
 inside a target project. core-api never re-implements resolution; it imports
 the snapshot.
 
-Planned contexts (not yet created): Work Management, Finance & Metering,
-Knowledge Registry, Federation, Delivery & Acceptance (delivery and customer
-acceptance of requests currently live in Customer Intake, ADR-0025),
-Organizational Evolution, **Experience** (CEE + VED, [ADR-0012](../adr/0012-continual-experiential-intelligence.md)).
-They will follow the same layout.
+Contexts not created: Knowledge Registry and Federation (no feature needs them yet;
+Federation is deferred by the Constitution until measurements exist). Delivery and
+customer acceptance of requests live in Customer Intake (ADR-0025). Every other context
+named in the Constitution exists as a namespace above.
 
-Experience is a logical bounded context, not a service: persistence,
-authorization, lifecycle and retrieval in core-api (`Experience::`, from
-Milestone 3–4); capture of predictions, actions, evidence and usage in the
-runner / agent runtime, which submits records through the API. Lessons reach
-agents as rules or skills only via the standards registry (ADR-0011 path);
-Organizational Evolution may read verified experience but never writes it.
+Experience is a logical bounded context, not a service: persistence, authorization,
+lifecycle and the lesson evidence gates in core-api (`Experience::`); capture of
+predictions, actions, evidence and usage in the runner / agent runtime, which submits
+records through the API. The worker selects verified lessons for a run itself (ADR-0019)
+and posts outcomes; it never transitions a lesson. Lessons reach agents as rules or skills
+only via the standards registry (ADR-0011 path) once promoted; before that, verified
+lessons reach agents only as `data_only` experience. Organizational Evolution may read
+verified experience but never writes it.
 
 Shared invariants: the contract-level checker for experience documents
 (`checkPrediction`, `checkExecutionMetadata`, `checkEpisode`) and the canonical
 JSON implementation live in `@aeos/contracts` (`packages/contracts/src/`), which
 depends on nothing else in the repo; `@aeos/standards` imports them (no package
-cycle). core-api gets a Ruby port in Milestone 3, held to the same violation
-fixtures.
+cycle). core-api has a Ruby port (`Aeos::ExperienceInvariants`) held to the same
+violation fixtures. The lesson gates exist twice, in Ruby (`Aeos::LessonGates`) and
+TypeScript (`@aeos/intelligence`), held to the shared vectors in
+`packages/contracts/test-vectors/lesson-gates.json`; the worker's lesson requests are
+replayed against core-api from `workflow-worker-lesson-requests.json`.
 
 `services/workflow-worker` (`@aeos/workflow-worker`, ADR-0016) owns no tables. It
 runs Temporal workflows and activities that drive execution through
 `@aeos/execution` and `@aeos/context-intelligence`, and changes control-plane state
 only through the core-api HTTP API with a `service` principal token
 (company_manager grants). Workflow history is execution evidence; core-api remains
-the system of record for Work Orders, runs and episodes.
+the system of record for Work Orders, runs and episodes. It also runs the
+schedule claimer (`scheduler.ts`), Technology Radar scans (`radar/`), the execution
+request dispatcher and per-run heartbeats; none of these write core-api tables
+directly.
+
+`packages/research` (`@aeos/research`, ADR-0027) owns no tables. It runs the AEOS-CEB
+harness through `@aeos/execution` against datasets in `packages/research/datasets`, and
+its results are validated and stored by core-api (`Research::ResultRecorder`). Research
+episodes and lessons are never written to production experience tables.
