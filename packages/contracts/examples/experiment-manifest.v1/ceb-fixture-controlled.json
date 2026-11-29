@@ -1,0 +1,119 @@
+{
+  "schema": "aeos.experiment-manifest/v1",
+  "experiment_id": "CEB-FIXTURE-001",
+  "version": 1,
+  "track": "adaptive_agent",
+  "evaluation_mode": "controlled_experience",
+  "research_question": "Test fixture: does the harness execute, record and analyse every planned run?",
+  "hypotheses": [
+    {
+      "id": "H-1",
+      "statement": "Fixture hypothesis used only to exercise the harness.",
+      "primary_metric": "oracle_accepted_rate",
+      "direction": "exploratory"
+    }
+  ],
+  "conditions": [
+    {
+      "key": "no-memory",
+      "label": "No prior experience (baseline)",
+      "kind": "baseline",
+      "description": "Memory policy disabled; skip_experience.",
+      "memory_mode": "none",
+      "safety_policies_enforced": true,
+      "arm": "no_memory"
+    },
+    {
+      "key": "static-instructions",
+      "label": "Static generic instructions",
+      "kind": "ablation",
+      "description": "Fixed generic maintenance instructions as work-order constraints; no experience.",
+      "memory_mode": "none",
+      "safety_policies_enforced": true,
+      "arm": "static_instructions"
+    },
+    {
+      "key": "episodic",
+      "label": "Ordinary episodic retrieval",
+      "kind": "ablation",
+      "description": "Recorded episodes retrieved by term overlap.",
+      "memory_mode": "episodic",
+      "safety_policies_enforced": true,
+      "arm": "episodic"
+    },
+    {
+      "key": "consequence-aware",
+      "label": "Verified consequence-aware experience",
+      "kind": "treatment",
+      "description": "Verified lessons selected by the worker memory policy.",
+      "memory_mode": "consequence_aware",
+      "safety_policies_enforced": true,
+      "arm": "consequence_aware"
+    }
+  ],
+  "model_config": {
+    "provider": "aeos",
+    "model_id": "deterministic-local@0.1.0",
+    "pinned": true
+  },
+  "dataset": {
+    "name": "ceb-ledger",
+    "version": "1.0.0",
+    "dev_task_ids": [
+      "T1",
+      "T3"
+    ],
+    "held_out_task_ids": [
+      "T2",
+      "T4"
+    ],
+    "digest": "sha256:b714e878117c2c816c21aa84058b1c1c8eee2c1b40eb559473f7bbbb94b1da7f",
+    "memory_source_task_ids": [
+      "T1",
+      "T3"
+    ],
+    "transfer_task_ids": [
+      "T4"
+    ]
+  },
+  "budgets": {
+    "currency": "USD",
+    "cost_limit": "1",
+    "token_limit": null,
+    "max_wall_clock_minutes": 30
+  },
+  "seeds": [
+    7
+  ],
+  "limitations": [
+    "Deterministic test fixture: not a finding."
+  ],
+  "run_plan": {
+    "harness": "@aeos/research",
+    "harness_version": "0.1.0",
+    "executor": "deterministic_fixture",
+    "planning": "dataset_fixed",
+    "task_ids": [
+      "T2",
+      "T4"
+    ],
+    "governing_risk": "medium",
+    "max_turns": 5,
+    "run_cost_limit": "1",
+    "command_isolation": "host",
+    "container_image": null,
+    "research_tenant": {
+      "enterprise_id": "0198f0a0-0000-7000-8000-00000000ce01",
+      "company_id": "0198f0a0-0000-7000-8000-00000000ce02",
+      "company_key": "research-ceb"
+    }
+  },
+  "locked_at": "2026-11-29T12:00:00Z",
+  "protocol_digest": "sha256:e20a6ded29c562e067492e0513446a8c2c7c1d40e1de7fcbb438abdf183f4464",
+  "code_revision": "0123456789abcdef0123456789abcdef01234567",
+  "registry_digest": "sha256:30ab8a51eed3ad5a24b7c0fc32f47bfa1d91425172f56d291ecbfa856b7937e0",
+  "seal": {
+    "algorithm": "sha256-canonical-json",
+    "digest": "sha256:3f4310daf46c09e13268dd36ac4f3ff5a35140202ba3dd55348c045bc41e281d"
+  }
+}

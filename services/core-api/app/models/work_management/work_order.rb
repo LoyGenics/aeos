@@ -12,6 +12,7 @@ module WorkManagement
     ].freeze
 
     RISK_CLASSIFICATIONS = %w[low medium high critical].freeze
+    INDEPENDENCE_REQUIRED_RISKS = %w[medium high critical].freeze
     KEY_FORMAT = /\AWO-[0-9]{4,}\z/
 
     DEFAULT_BUDGET = {
@@ -60,6 +61,7 @@ module WorkManagement
     validates :retries_used, :rework_cycles_used, :delegation_depth, numericality: { only_integer: true, greater_than_or_equal_to: 0 }
     validate { validate_same_enterprise(:parent_work_order, :company, :requesting_company, :requester_principal, :responsible_org_unit, :responsible_agent) }
     validate :validate_structured_fields
+    validate :validate_independence_waiver, on: :create
 
     def self.next_key(enterprise)
       max_number = where(enterprise:).pluck(:key).filter_map { |k| k[/\AWO-([0-9]+)\z/, 1]&.to_i }.max || 0
@@ -82,7 +84,12 @@ module WorkManagement
       Integer((budget || {}).fetch("max_delegation_depth", DEFAULT_BUDGET["max_delegation_depth"]))
     end
 
+    # Independent review can be waived only for low-risk work: from medium risk
+    # up it is always required, whatever the stored approval policy says (rows
+    # written before that rule included).
     def independent_review_required?
+      return true if INDEPENDENCE_REQUIRED_RISKS.include?(risk_classification)
+
       (approval_policy || {}).fetch("independent_review_required", true) != false
     end
 
@@ -93,6 +100,14 @@ module WorkManagement
       self.risk = DEFAULT_RISK.merge((risk || {}).stringify_keys)
       self.approval_policy = DEFAULT_APPROVAL_POLICY.merge((approval_policy || {}).stringify_keys)
       self.delegation_depth = parent_work_order ? parent_work_order.delegation_depth + 1 : 0
+    end
+
+    # Rows written before this rule keep their stored policy; independent_review_required?
+    # still forces independence for them.
+    def validate_independence_waiver
+      return unless INDEPENDENCE_REQUIRED_RISKS.include?(risk_classification) && (approval_policy || {})["independent_review_required"] == false
+
+      errors.add(:approval_policy, "cannot waive independent review for #{risk_classification}-risk work (only low-risk work may)")
     end
 
     def validate_structured_fields

@@ -1,0 +1,16 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:aeos:schema:events:customer_request.state_changed:v1",
+  "title": "customer_request.state_changed v1 — data payload",
+  "type": "object",
+  "required": ["customer_request_id", "customer_request_key", "from_state", "to_state", "event", "reason"],
+  "additionalProperties": false,
+  "properties": {
+    "customer_request_id": { "type": "string", "format": "uuid" },
+    "customer_request_key": { "type": "string", "pattern": "^CR-[0-9]{4,}$" },
+    "from_state": { "enum": ["received", "analyzing", "planned", "in_delivery", "delivered", "declined"] },
+    "to_state": { "enum": ["received", "analyzing", "planned", "in_delivery", "delivered", "declined"] },
+    "event": { "enum": ["start_analysis", "decline", "approve_plan", "start_delivery", "deliver", "request_revision"] },
+    "reason": { "type": ["string", "null"], "maxLength": 2000 }
+  }
+}

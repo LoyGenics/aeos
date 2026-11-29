@@ -166,3 +166,34 @@ sources, evaluation by evidence and risk, and no automatic adoption.
 - Security advisory feeds (e.g. GitHub Advisory Database, RubySec) or research
   sources are authorized for the radar.
 - An organization needs backfill semantics or per-schedule catch-up windows.
+
+## Amendment (2026-11-29, QA1 review): firing-time checks, event cursor, exact rate limit
+
+QA1 proved four defects with failing tests (`qa1_scheduler_radar_test.rb`):
+
+- **Cancellation and owner rights at firing time.** `fire_work_order!` checked only the
+  lease, so an occurrence claimed before a cancellation, or before its owner lost manage
+  rights, still created a Work Order. Firing now re-reads the schedule: not active → the
+  occurrence ends (`cancelled` for a cancelled schedule, `skipped` otherwise) and the
+  report is refused (422); owner inactive or unable to manage → `skipped` with the
+  `owner_unauthorized` notification, refused. Cancelling a schedule also ends its
+  *claimed* occurrences, so a worker still holding a lease is told it is not leased (422).
+- **Event cursor.** The cursor followed `occurred_at`, but `agent_run.completed` carries
+  the worker-reported end time, earlier than the report, so runs reported after the
+  cursor passed their end time never fired. The cursor now follows
+  `outbox_events.created_at` (when the event was recorded) and leaves events recorded in
+  the last 5 s for the next claim, so a transaction that commits shortly after writing
+  its event is not passed over. Occurrence keys keep re-reads harmless. `created_at` is
+  not indexed with `(enterprise_id, event_type)`; add that index if event schedules slow
+  down.
+- **Five-minute floor.** The check sampled the next 12 run times, so
+  `0,5,…,55,56 * * * *` created at 06:57 passed. `CronExpression#min_interval_seconds`
+  now also derives the smallest gap from the expression (consecutive minutes; the last
+  minute of an hour to the first of the next when adjacent hours — or 23 and 0, treated
+  conservatively — match) and checks the runs around each daylight-saving transition of
+  the zone in the next two years, where a skipped hour shortens a gap (e.g.
+  `0,58 1,3 * * *` in Europe/Berlin). It is computed when the expression or time zone is
+  set, not on every save.
+- **Radar scan replay.** A replay returned the scan recorded for an occurrence before
+  checking its company, so another company's worker read it. A replay is now answered
+  only within the scan's company; otherwise 422 ("belongs to another company").

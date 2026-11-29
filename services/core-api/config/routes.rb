@@ -31,6 +31,8 @@ Rails.application.routes.draw do
       resources :work_orders, only: %i[index show create], param: :key, format: false, constraints: { key: %r{[^/]+} } do
         post :transitions, on: :member
         resources :execution_requests, only: :create
+        resources :dependencies, only: %i[index create], controller: "work_order_dependencies"
+        resource :assignment, only: :create, controller: "work_order_assignments"
       end
       resources :execution_requests, only: :index do
         member do
@@ -45,6 +47,19 @@ Rails.application.routes.draw do
       resources :standing_approval_policies, only: %i[index create] do
         post :revoke, on: :member
       end
+
+      # Enterprise operations lifecycle: customer requests, plans, delivery (ADR-0025)
+      resources :customer_requests, only: %i[index show create], param: :key, format: false, constraints: { key: %r{[^/]+} } do
+        member do
+          post :transitions
+          post :delivery
+          post :customer_acceptance
+        end
+        resources :plans, only: :create, controller: "customer_request_plans", param: :version do
+          post :decision, on: :member
+        end
+      end
+      get "allocation/suggestions", to: "allocation_suggestions#index"
 
       # Execution Backends & Agent Runs (Milestones 3–4)
       resources :execution_backends, only: %i[index create]
@@ -113,6 +128,7 @@ Rails.application.routes.draw do
         resources :proposals, only: %i[index create] do
           member do
             post :transition
+            post :reviews
             post :apply
             post :revert
           end
@@ -123,13 +139,23 @@ Rails.application.routes.draw do
 
       # Research Platform (Milestone 9)
       namespace :research do
-        resources :experiments, only: %i[index create]
+        resources :experiments, only: %i[index create] do
+          post :results, on: :member, action: :record_results
+        end
       end
 
       # Living World Visual Control Plane (Milestone 10–11, ADR-0014)
       get "world/scene", to: "world#scene"
       get "world/projection", to: "world#projection"
       get "world/stream", to: "world_streams#show"
+
+      # Operations Network graphs, traces, investigations and history (ADR-0026)
+      get "operations/work_graph", to: "operations_network#work_graph"
+      get "operations/interaction_graph", to: "operations_network#interaction_graph"
+      get "operations/experience_graph", to: "operations_network#experience_graph"
+      get "operations/organization_changes", to: "operations_network#organization_changes"
+      get "operations/work_orders/:key/trace", to: "operations_network#trace", format: false, constraints: { key: %r{[^/]+} }
+      get "operations/work_orders/:key/investigation", to: "operations_network#investigation", format: false, constraints: { key: %r{[^/]+} }
     end
   end
 end

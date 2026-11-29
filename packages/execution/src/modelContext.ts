@@ -20,6 +20,24 @@ export interface SuppliedModelContext {
   experience_refs: ExecutionMetadata['harness']['experience_refs'];
 }
 
+/** Every line break a model or parser may honour, not only `\n`. */
+const LINE_BREAK = /\r\n|[\n\r\v\f\u0085\u2028\u2029]/;
+
+/**
+ * Request text placed in a prompt outside the verified context block (objective,
+ * constraints, Work Order fields — possibly a customer's own words, ADR-0025):
+ * continuation lines start with `| ` and runs of `<<<`/`>>>` are escaped as
+ * `\u003c`/`\u003e`, so the text can neither open nor close an AEOS context block nor
+ * start a line of the prompt (ADR-0021 amendment 1). Single-line text without such runs
+ * is unchanged.
+ */
+export function quoteRequestText(text: string): string {
+  return text
+    .split(LINE_BREAK)
+    .map((line, index) => `${index === 0 ? '' : '| '}${line.replace(/<{3,}|>{3,}/g, (run) => run.replace(/</g, '\\u003c').replace(/>/g, '\\u003e'))}`)
+    .join('\n');
+}
+
 export class ModelContextError extends Error {
   constructor(message: string) {
     super(message);

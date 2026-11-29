@@ -7,6 +7,9 @@
   "engines": {
     "node": ">=24.11"
   },
+  "exports": {
+    "./memory-policy": "./src/memoryPolicy.ts"
+  },
   "scripts": {
     "lint": "eslint . --max-warnings=0",
     "typecheck": "tsc --noEmit",

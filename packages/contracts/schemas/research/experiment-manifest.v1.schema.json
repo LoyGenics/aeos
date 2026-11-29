@@ -141,6 +141,10 @@
           },
           "safety_policies_enforced": {
             "const": true
+          },
+          "arm": {
+            "description": "Experience arm the AEOS-CEB runner applies (required when run_plan is present): no prior experience, fixed generic instructions, ordinary episodic retrieval, or verified consequence-aware lessons through the worker memory policy.",
+            "enum": ["no_memory", "static_instructions", "episodic", "consequence_aware"]
           }
         }
       }
@@ -227,6 +231,118 @@
             "type": "string",
             "minLength": 1
           }
+        },
+        "digest": {
+          "description": "Canonical digest of every dataset file (tasks, hidden oracles, reference solutions, experience corpus); the runner refuses a dataset that does not match.",
+          "$ref": "#/$defs/digest"
+        },
+        "memory_source_task_ids": {
+          "description": "Tasks whose experience may be injected in Controlled Experience Evaluation; never a held-out task.",
+          "type": "array",
+          "uniqueItems": true,
+          "items": {
+            "type": "string",
+            "minLength": 1
+          }
+        },
+        "transfer_task_ids": {
+          "description": "Held-out tasks whose task family no memory-source task shares (Transfer Gain units).",
+          "type": "array",
+          "uniqueItems": true,
+          "items": {
+            "type": "string",
+            "minLength": 1
+          }
+        }
+      }
+    },
+    "run_plan": {
+      "description": "How the AEOS-CEB runner executes the experiment through the software Work Order pipeline (optional; manifests without it describe protocols that no runner executes).",
+      "type": "object",
+      "required": [
+        "harness",
+        "harness_version",
+        "executor",
+        "planning",
+        "task_ids",
+        "governing_risk",
+        "max_turns",
+        "run_cost_limit",
+        "command_isolation",
+        "container_image",
+        "research_tenant"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "harness": {
+          "const": "@aeos/research"
+        },
+        "harness_version": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64
+        },
+        "executor": {
+          "description": "claude_code_cli runs real agent sessions; deterministic_fixture is a test double whose results are never findings.",
+          "enum": ["claude_code_cli", "deterministic_fixture"]
+        },
+        "planning": {
+          "description": "dataset_fixed holds requirements analysis and plan constant across arms; claude uses the read-only planning agents.",
+          "enum": ["dataset_fixed", "claude"]
+        },
+        "task_ids": {
+          "description": "Tasks the runner executes, in stream order for end_to_end_evolution.",
+          "type": "array",
+          "minItems": 1,
+          "uniqueItems": true,
+          "items": {
+            "type": "string",
+            "minLength": 1
+          }
+        },
+        "governing_risk": {
+          "enum": ["low", "medium", "high"]
+        },
+        "max_turns": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 200
+        },
+        "run_cost_limit": {
+          "description": "Per engineer session cost cap (USD), enforced by the runtime where the backend supports it.",
+          "$ref": "#/$defs/decimal"
+        },
+        "command_isolation": {
+          "enum": ["container", "host"]
+        },
+        "container_image": {
+          "type": ["string", "null"],
+          "minLength": 1,
+          "maxLength": 255
+        },
+        "research_tenant": {
+          "description": "Tenant scope every research run, context packet and episode carries; research data never enters a production tenant.",
+          "type": "object",
+          "required": ["enterprise_id", "company_id", "company_key"],
+          "additionalProperties": false,
+          "properties": {
+            "enterprise_id": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "company_id": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "company_key": {
+              "type": "string",
+              "pattern": "^[a-z0-9][a-z0-9_-]{1,63}$"
+            }
+          }
+        },
+        "e2e_admission_rule": {
+          "description": "End-to-end evolution only: distilled_candidates admits every candidate lesson the deterministic distiller produced from the condition's own earlier episodes (evidence level unchanged) for retrieval later in the stream.",
+          "enum": ["distilled_candidates"]
         }
       }
     },
@@ -278,6 +394,37 @@
     }
   },
   "allOf": [
+    {
+      "description": "An executable manifest pins the dataset digest and memory sources and gives every condition an arm.",
+      "if": {
+        "properties": {
+          "run_plan": { "type": "object" }
+        },
+        "required": ["run_plan"]
+      },
+      "then": {
+        "properties": {
+          "dataset": {
+            "type": "object",
+            "properties": {
+              "digest": true,
+              "memory_source_task_ids": true
+            },
+            "required": ["digest", "memory_source_task_ids"]
+          },
+          "conditions": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "arm": true
+              },
+              "required": ["arm"]
+            }
+          }
+        }
+      }
+    },
     {
       "description": "The Model Capability track requires a pinned immutable model version (v3.0 §22.2).",
       "if": {

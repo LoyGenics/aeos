@@ -1,0 +1,13 @@
+{
+  "summary": "Acceptance criterion without evidence to inspect.",
+  "items": [
+    {
+      "ref": "build",
+      "title": "Build the thing",
+      "required_capabilities": ["software.product"],
+      "acceptance_criteria": [
+        { "id": "AC-1", "statement": "It is built", "verification": { "method": "build" } }
+      ]
+    }
+  ]
+}

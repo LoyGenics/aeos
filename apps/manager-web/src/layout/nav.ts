@@ -9,6 +9,7 @@ import {
   ClipboardList,
   GitBranch,
   Globe,
+  Inbox,
   LayoutDashboard,
   Network,
   Radar,
@@ -102,6 +103,14 @@ export const NAV_GROUPS: NavGroup[] = [
         status: 'available',
         to: paths.workOrders(),
         match: startsWith('/work-orders'),
+      },
+      {
+        id: 'customer-requests',
+        label: 'Customer Requests',
+        icon: Inbox,
+        status: 'available',
+        to: paths.customerRequests(),
+        match: startsWith('/customer-requests'),
       },
       {
         id: 'agents',

@@ -1,0 +1,19 @@
+{
+  "id": "T4",
+  "title": "Report refunds in the daily revenue",
+  "description": "Refunds are printed with a leading minus sign, for example \"-$5.00\", and must reduce the daily revenue. Add negative amounts to formatAmount and let dailyRevenue subtract printed refunds.",
+  "requirements": [
+    { "id": "REQ-1", "statement": "formatAmount prints negative cents with a leading minus sign before the dollar sign (-500 gives \"-$5.00\", -5 gives \"-$0.05\")." },
+    { "id": "REQ-2", "statement": "dailyRevenue accepts printed refund totals such as \"-$5.00\" and subtracts them." }
+  ],
+  "acceptance_criteria": [
+    { "id": "AC-1", "statement": "formatAmount(-500) returns \"-$5.00\".", "requirement_ids": ["REQ-1"] },
+    { "id": "AC-2", "statement": "dailyRevenue([\"$10.00\", \"-$5.00\"]) returns 5.", "requirement_ids": ["REQ-2"] },
+    { "id": "AC-3", "statement": "The repository test suite passes (npm test).", "requirement_ids": ["REQ-1", "REQ-2"] }
+  ],
+  "constraints": [
+    "Do not add dependencies.",
+    "Public functions not named in the requirements keep their observable behaviour (inputs and outputs)."
+  ],
+  "risk": "medium"
+}

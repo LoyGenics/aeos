@@ -1,14 +1,17 @@
 import {
   ArrowRight,
+  BrainCircuit,
   ChevronDown,
   ChevronRight,
   GitBranch,
+  History,
   Network,
   Share2,
   Workflow,
 } from 'lucide-react';
 import { useMemo, useState } from 'react';
 import { Link } from 'react-router';
+import { useExperienceGraph, useInteractionGraph, useWorkGraph } from '../../api/queries';
 import type {
   CompanySummary,
   VisualStateProjection,
@@ -16,12 +19,18 @@ import type {
   WorldScene,
 } from '../../api/types';
 import { Badge } from '../../components/Badge';
+import { Button } from '../../components/Button';
 import { CompanySwatch } from '../../components/CompanySwatch';
 import { KeyText } from '../../components/Identity';
-import { EmptyState } from '../../components/States';
+import { SelectField } from '../../components/SelectField';
+import { EmptyState, ErrorState, LoadingState } from '../../components/States';
 import { formatDateTime, formatNumber } from '../../lib/format';
 import { paths } from '../../lib/routes';
+import { NetworkGraphCanvas } from './NetworkGraphCanvas';
+import opStyles from './OperationsNetwork.module.css';
+import { OrganizationHistoryPanel } from './OrganizationHistoryPanel';
 import styles from './WorldDualView.module.css';
+import { WorkOrderTracePanel } from './WorkOrderTracePanel';
 import {
   WORK_ORDER_LANES,
   findWorkOrderById,
@@ -46,8 +55,12 @@ interface OperationsNetworkViewProps {
   activeCompanyKey: string;
   selectedAgentHandle: string | null;
   searchQuery: string;
+  /** Work Order whose trace panel is open (URL `work_order`, ADR-0014 shared state). */
+  tracedWorkOrderKey: string | null;
   onChangeGraph: (graph: NetworkGraphKind) => void;
   onSelectAgent: (agentHandle: string) => void;
+  onTraceWorkOrder: (workOrderKey: string) => void;
+  onCloseTrace: () => void;
 }
 
 interface UnifiedAgentNode {
@@ -86,6 +99,12 @@ const GRAPH_TABS: ReadonlyArray<{
     note: 'Evidence-backed live and recent agent-to-agent handoffs, reviews, consultations, and escalations.',
     icon: Share2,
   },
+  {
+    key: 'experience',
+    label: 'Experience Graph',
+    note: 'Episodes, lessons, sealed predictions and the Work Orders they relate to — statuses and evidence levels as recorded.',
+    icon: BrainCircuit,
+  },
 ];
 
 export function OperationsNetworkView({
@@ -97,8 +116,11 @@ export function OperationsNetworkView({
   activeCompanyKey,
   selectedAgentHandle,
   searchQuery,
+  tracedWorkOrderKey,
   onChangeGraph,
   onSelectAgent,
+  onTraceWorkOrder,
+  onCloseTrace,
 }: OperationsNetworkViewProps) {
   const activeTabMeta = GRAPH_TABS.find((t) => t.key === graph) ?? GRAPH_TABS[0]!;
 
@@ -183,35 +205,273 @@ export function OperationsNetworkView({
       </div>
 
       {graph === 'organization' ? (
-        <OrganizationGraphPanel
-          companies={companies}
-          agents={unifiedAgents}
-          streamHealth={projection.stream_health}
-          activeCompanyKey={activeCompanyKey}
-          selectedAgentHandle={selectedAgentHandle}
-          searchQuery={searchQuery}
-          onSelectAgent={onSelectAgent}
-        />
+        <>
+          <OrganizationGraphPanel
+            companies={companies}
+            agents={unifiedAgents}
+            streamHealth={projection.stream_health}
+            activeCompanyKey={activeCompanyKey}
+            selectedAgentHandle={selectedAgentHandle}
+            searchQuery={searchQuery}
+            onSelectAgent={onSelectAgent}
+          />
+          <OrganizationHistoryToggle companies={companies} />
+        </>
       ) : null}
 
       {graph === 'work' ? (
-        <WorkDependencyGraphPanel
+        <WorkGraphTab
           workOrders={workOrders}
+          companies={companies}
           searchQuery={searchQuery}
           onSelectAgent={onSelectAgent}
+          onTraceWorkOrder={onTraceWorkOrder}
         />
       ) : null}
 
       {graph === 'interaction' ? (
-        <InteractionGraphPanel
-          projection={projection}
-          agents={unifiedAgents}
-          workOrders={workOrders}
-          selectedAgentHandle={selectedAgentHandle}
+        <>
+          <InteractionGraphPanel
+            projection={projection}
+            agents={unifiedAgents}
+            workOrders={workOrders}
+            selectedAgentHandle={selectedAgentHandle}
+            searchQuery={searchQuery}
+            onSelectAgent={onSelectAgent}
+          />
+          <RecordedInteractionsPanel
+            companies={companies}
+            searchQuery={searchQuery}
+            onSelectAgent={onSelectAgent}
+            onTraceWorkOrder={onTraceWorkOrder}
+          />
+        </>
+      ) : null}
+
+      {graph === 'experience' ? (
+        <ExperienceGraphPanel
+          companies={companies}
           searchQuery={searchQuery}
+          onSelectAgent={onSelectAgent}
+          onTraceWorkOrder={onTraceWorkOrder}
+        />
+      ) : null}
+
+      {tracedWorkOrderKey ? (
+        <WorkOrderTracePanel
+          key={tracedWorkOrderKey}
+          workOrderKey={tracedWorkOrderKey}
+          streamCursor={projection.stream_cursor}
+          onClose={onCloseTrace}
           onSelectAgent={onSelectAgent}
         />
       ) : null}
+    </div>
+  );
+}
+
+// ---------------------------------------------------------------------------
+// Server graph projections (ADR-0026)
+// ---------------------------------------------------------------------------
+
+function CompanyFilter({
+  companies,
+  value,
+  onChange,
+}: {
+  companies: readonly CompanySummary[];
+  value: string;
+  onChange: (value: string) => void;
+}) {
+  return (
+    <SelectField label="Company" value={value} onChange={(event) => onChange(event.target.value)}>
+      <option value="">All visible companies</option>
+      {companies.map((company) => (
+        <option key={company.key} value={company.key}>
+          {company.name}
+        </option>
+      ))}
+    </SelectField>
+  );
+}
+
+interface ServerGraphPanelProps {
+  companies: readonly CompanySummary[];
+  searchQuery: string;
+  onSelectAgent: (handle: string) => void;
+  onTraceWorkOrder: (key: string) => void;
+}
+
+function WorkGraphTab({
+  workOrders,
+  companies,
+  searchQuery,
+  onSelectAgent,
+  onTraceWorkOrder,
+}: ServerGraphPanelProps & { workOrders: readonly WorkOrderSummary[] }) {
+  const [layout, setLayout] = useState<'lanes' | 'graph'>('lanes');
+  const [company, setCompany] = useState('');
+  const [root, setRoot] = useState<string | null>(null);
+  const [depth, setDepth] = useState(2);
+
+  return (
+    <>
+      <div className={opStyles.filterBar}>
+        <div className={opStyles.segmented} role="group" aria-label="Work dependency layout">
+          <button type="button" aria-pressed={layout === 'lanes'} onClick={() => setLayout('lanes')}>
+            Lifecycle lanes
+          </button>
+          <button type="button" aria-pressed={layout === 'graph'} onClick={() => setLayout('graph')}>
+            Dependency graph
+          </button>
+        </div>
+        {layout === 'graph' ? (
+          root ? (
+            <>
+              <SelectField label="Depth" value={String(depth)} onChange={(event) => setDepth(Number(event.target.value))}>
+                {[1, 2, 3, 4, 5].map((d) => (
+                  <option key={d} value={d}>
+                    {d} {d === 1 ? 'hop' : 'hops'}
+                  </option>
+                ))}
+              </SelectField>
+              <Badge tone="accent" size="sm">
+                Dependencies of {root}
+              </Badge>
+              <Button size="sm" variant="ghost" onClick={() => setRoot(null)}>
+                Show all Work Orders
+              </Button>
+            </>
+          ) : (
+            <CompanyFilter companies={companies} value={company} onChange={setCompany} />
+          )
+        ) : null}
+      </div>
+      {layout === 'lanes' ? (
+        <WorkDependencyGraphPanel
+          workOrders={workOrders}
+          searchQuery={searchQuery}
+          onSelectAgent={onSelectAgent}
+          onTraceWorkOrder={onTraceWorkOrder}
+        />
+      ) : (
+        <WorkGraphCanvasPanel
+          params={root ? { root, depth } : { company: company || undefined }}
+          searchQuery={searchQuery}
+          onSelectAgent={onSelectAgent}
+          onTraceWorkOrder={onTraceWorkOrder}
+          onTraverseWorkOrder={setRoot}
+        />
+      )}
+    </>
+  );
+}
+
+function WorkGraphCanvasPanel({
+  params,
+  searchQuery,
+  onSelectAgent,
+  onTraceWorkOrder,
+  onTraverseWorkOrder,
+}: {
+  params: { root?: string; depth?: number; company?: string };
+  searchQuery: string;
+  onSelectAgent: (handle: string) => void;
+  onTraceWorkOrder: (key: string) => void;
+  onTraverseWorkOrder: (key: string) => void;
+}) {
+  const query = useWorkGraph(params);
+  if (query.isPending) return <LoadingState label="Loading work dependency graph" rows={4} />;
+  if (query.error) {
+    return <ErrorState error={query.error} resource="Work dependency graph" onRetry={() => void query.refetch()} compact />;
+  }
+  return (
+    <NetworkGraphCanvas
+      title="Work dependency graph"
+      graph={query.data}
+      layout="layered"
+      searchQuery={searchQuery}
+      emptyTitle="No Work Orders recorded yet"
+      emptyDescription="Work Orders and their parent, dependency and cross-company links appear once they exist."
+      onSelectAgent={onSelectAgent}
+      onTraceWorkOrder={onTraceWorkOrder}
+      onTraverseWorkOrder={onTraverseWorkOrder}
+    />
+  );
+}
+
+function RecordedInteractionsPanel({ companies, searchQuery, onSelectAgent, onTraceWorkOrder }: ServerGraphPanelProps) {
+  const [company, setCompany] = useState('');
+  const query = useInteractionGraph({ company: company || undefined });
+  return (
+    <section className={opStyles.levelGroup} aria-label="Recorded interaction history">
+      <div className={opStyles.panelHeader}>
+        <h3 className={opStyles.subTitle}>Recorded interaction history</h3>
+        <CompanyFilter companies={companies} value={company} onChange={setCompany} />
+      </div>
+      <p className={opStyles.honestyNote}>
+        Built from recorded interactions, the order of agent runs on the same Work Order (an observed sequence, not a
+        message), independent verifications named in experience episodes, and cross-company Work Orders.
+      </p>
+      {query.isPending ? (
+        <LoadingState label="Loading interaction history" rows={3} />
+      ) : query.error ? (
+        <ErrorState error={query.error} resource="Interaction history" onRetry={() => void query.refetch()} compact />
+      ) : (
+        <NetworkGraphCanvas
+          title="Agent interaction graph"
+          graph={query.data}
+          layout="layered"
+          searchQuery={searchQuery}
+          emptyTitle="No agent interactions recorded yet"
+          emptyDescription="Edges appear only when runs, recorded interactions or episodes link two agents."
+          onSelectAgent={onSelectAgent}
+          onTraceWorkOrder={onTraceWorkOrder}
+        />
+      )}
+    </section>
+  );
+}
+
+function ExperienceGraphPanel({ companies, searchQuery, onSelectAgent, onTraceWorkOrder }: ServerGraphPanelProps) {
+  const [company, setCompany] = useState('');
+  const query = useExperienceGraph({ company: company || undefined });
+  return (
+    <section className={opStyles.levelGroup} aria-label="Experience graph panel">
+      <div className={opStyles.filterBar}>
+        <CompanyFilter companies={companies} value={company} onChange={setCompany} />
+      </div>
+      {query.isPending ? (
+        <LoadingState label="Loading experience graph" rows={4} />
+      ) : query.error ? (
+        <ErrorState error={query.error} resource="Experience graph" onRetry={() => void query.refetch()} compact />
+      ) : (
+        <NetworkGraphCanvas
+          title="Experience graph"
+          graph={query.data}
+          layout="typed"
+          searchQuery={searchQuery}
+          emptyTitle="No experience recorded yet"
+          emptyDescription="Episodes, lessons and sealed predictions appear once real runs record them."
+          onSelectAgent={onSelectAgent}
+          onTraceWorkOrder={onTraceWorkOrder}
+        />
+      )}
+    </section>
+  );
+}
+
+function OrganizationHistoryToggle({ companies }: { companies: readonly CompanySummary[] }) {
+  const [open, setOpen] = useState(false);
+  return (
+    <div className={opStyles.levelGroup}>
+      <div>
+        <Button size="sm" aria-expanded={open} onClick={() => setOpen((value) => !value)}>
+          <History size={14} aria-hidden />
+          <span>{open ? 'Hide organization history' : 'Show organization history'}</span>
+        </Button>
+      </div>
+      {open ? <OrganizationHistoryPanel companies={companies} /> : null}
     </div>
   );
 }
@@ -421,12 +681,14 @@ interface WorkDependencyGraphPanelProps {
   workOrders: readonly WorkOrderSummary[];
   searchQuery: string;
   onSelectAgent: (handle: string) => void;
+  onTraceWorkOrder: (key: string) => void;
 }
 
 function WorkDependencyGraphPanel({
   workOrders,
   searchQuery,
   onSelectAgent,
+  onTraceWorkOrder,
 }: WorkDependencyGraphPanelProps) {
   const filtered = useMemo(
     () =>
@@ -527,6 +789,11 @@ function WorkDependencyGraphPanel({
                           </button>
                         </div>
                       ) : null}
+                      <div>
+                        <Button size="sm" variant="ghost" onClick={() => onTraceWorkOrder(wo.key)}>
+                          Trace {wo.key}
+                        </Button>
+                      </div>
                     </article>
                   );
                 })

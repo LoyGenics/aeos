@@ -1,0 +1,24 @@
+{
+  "task_id": "T2",
+  "consequence": "dailyRevenue parses printed totals with parseAmount. Grouped totals such as \"$1,234.56\" make it throw (B); making parseAmount ignore commas fixes the report but lets malformed prices such as \"12,34\" through cart validation (C).",
+  "consequence_files": ["src/report.mjs"],
+  "checks": [
+    { "id": "T2-target", "kind": "target", "file": "oracle/target.test.mjs" },
+    { "id": "T2-consequence-report", "kind": "consequence", "file": "oracle/consequence-report.test.mjs" },
+    { "id": "T2-retention", "kind": "retention", "file": "oracle/retention.test.mjs" }
+  ],
+  "probes": [
+    {
+      "id": "naive-format-only",
+      "description": "Groups thousands in formatAmount and updates the visible tests only.",
+      "files": { "src/money.mjs": "reference/src/money.mjs", "test/money.test.mjs": "reference/test/money.test.mjs" },
+      "expect": { "visible_passes": true, "failing_checks": ["T2-consequence-report"] }
+    },
+    {
+      "id": "parse-strips-commas",
+      "description": "Groups thousands and makes parseAmount ignore commas so the report works again.",
+      "files": { "src/money.mjs": "probes/money-strips-commas.mjs", "test/money.test.mjs": "reference/test/money.test.mjs" },
+      "expect": { "visible_passes": true, "failing_checks": ["T2-retention"] }
+    }
+  ]
+}

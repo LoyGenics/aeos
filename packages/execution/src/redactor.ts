@@ -14,6 +14,14 @@ const CREDENTIAL_ASSIGNMENT_PATTERN =
   /(\b[A-Z][A-Z0-9_]*(?:KEY|TOKEN|SECRET|PASSWORD|PASSWD|CREDENTIALS?)\s*[=:]\s*)(?:"[^"\n$[<][^"\n]{3,}"|'[^'\n$[<][^'\n]{3,}'|['"]?[^\s'"$[<]{4,})/g;
 const PASSWORD_ASSIGNMENT_PATTERN =
   /(\bpassword\s*[=:]\s*)(?:"[^"\n$[<][^"\n]{2,}"|'[^'\n$[<][^'\n]{2,}'|['"]?[^\s'"$[<]{3,})/gi;
+/**
+ * Provider API-key headers in any case (`xi-api-key: …`, `x-goog-api-key: …`, `x-api-key: …`):
+ * keys without a recognisable prefix (e.g. legacy 32-hex ElevenLabs keys) appear this way in logs.
+ */
+const API_KEY_HEADER_PATTERN = /(\b(?:xi-api-key|x-goog-api-key|x-api-key|api-key)["']?\s*[:=]\s*["']?)(?!\[REDACTED\])[^\s"',}&#]{8,}/gi;
+/** JSON or object fields that hold credentials (`"apiKey": "…"`, `client_secret: '…'`), whatever the value format. */
+const CREDENTIAL_FIELD_PATTERN =
+  /((?:["'])?\b(?:api[_-]?key|apikey|access[_-]?token|refresh[_-]?token|client[_-]?secret|secret[_-]?key|private[_-]?key)(?:["'])?\s*[:=]\s*)(["'])(?!\[REDACTED\])[^"'\s]{8,}\2/gi;
 
 const TOKEN_REPLACEMENTS: ReadonlyArray<{ name: string; kind: RedactedKind; pattern: RegExp }> = [
   { name: 'anthropic_api_key', kind: 'credential', pattern: /\bsk-ant-[A-Za-z0-9_-]{16,}/g },
@@ -23,6 +31,13 @@ const TOKEN_REPLACEMENTS: ReadonlyArray<{ name: string; kind: RedactedKind; patt
   { name: 'aws_access_key', kind: 'credential', pattern: /\b(?:AKIA|ASIA)[0-9A-Z]{16}\b/g },
   { name: 'jwt', kind: 'credential', pattern: /\beyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}/g },
   { name: 'aeos_api_token', kind: 'credential', pattern: /\baeos_[1-9A-HJ-NP-Za-km-z]{20,}/g },
+  // Providers the AI gateway reaches (ADR-0022). Gemini API keys are Google API keys; a Gemini CLI
+  // login holds Google OAuth tokens. DeepSeek (`sk-` + 32 hex) and Kimi/Moonshot (`sk-` + 48) keys
+  // are matched by `openai_api_key`; ElevenLabs keys are `sk_` + hex.
+  { name: 'google_api_key', kind: 'credential', pattern: /\bAIza[0-9A-Za-z_-]{35}(?![0-9A-Za-z_-])/g },
+  { name: 'google_oauth_access_token', kind: 'credential', pattern: /\bya29\.[0-9A-Za-z_-]{20,}/g },
+  { name: 'google_oauth_refresh_token', kind: 'credential', pattern: /\b1\/\/0[0-9A-Za-z_-]{30,}/g },
+  { name: 'elevenlabs_api_key', kind: 'credential', pattern: /\bsk_[0-9A-Za-z]{32,}(?![0-9A-Za-z_-])/g },
 ];
 
 export interface RedactionReport<T> {
@@ -110,7 +125,23 @@ function redactStringInternal(
   }
   BEARER_TOKEN_PATTERN.lastIndex = 0;
 
-  // 6. Generic credential and password assignments (preserve key name, redact value).
+  // 6. Provider API-key headers and credential-named fields (preserve the name, redact the value).
+  if (API_KEY_HEADER_PATTERN.test(out)) {
+    API_KEY_HEADER_PATTERN.lastIndex = 0;
+    out = out.replace(API_KEY_HEADER_PATTERN, `$1${REDACTED_PLACEHOLDER}`);
+    matchedPatterns.add('api_key_header');
+    redactedKinds.add('credential');
+  }
+  API_KEY_HEADER_PATTERN.lastIndex = 0;
+  if (CREDENTIAL_FIELD_PATTERN.test(out)) {
+    CREDENTIAL_FIELD_PATTERN.lastIndex = 0;
+    out = out.replace(CREDENTIAL_FIELD_PATTERN, `$1$2${REDACTED_PLACEHOLDER}$2`);
+    matchedPatterns.add('credential_field');
+    redactedKinds.add('credential');
+  }
+  CREDENTIAL_FIELD_PATTERN.lastIndex = 0;
+
+  // 7. Generic credential and password assignments (preserve key name, redact value).
   if (CREDENTIAL_ASSIGNMENT_PATTERN.test(out)) {
     CREDENTIAL_ASSIGNMENT_PATTERN.lastIndex = 0;
     out = out.replace(CREDENTIAL_ASSIGNMENT_PATTERN, `$1${REDACTED_PLACEHOLDER}`);
@@ -127,7 +158,7 @@ function redactStringInternal(
   }
   PASSWORD_ASSIGNMENT_PATTERN.lastIndex = 0;
 
-  // 7. Defense-in-depth pass against all authoritative SECRET_PATTERNS from @aeos/contracts.
+  // 8. Defense-in-depth pass against all authoritative SECRET_PATTERNS from @aeos/contracts.
   for (let pass = 0; pass < 3; pass += 1) {
     let changed = false;
     for (const { name, pattern } of SECRET_PATTERNS) {

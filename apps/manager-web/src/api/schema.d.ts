@@ -948,7 +948,15 @@ export interface paths {
             };
         };
         put?: never;
-        /** Create a Work Order (supports idempotency_key) */
+        /**
+         * Create a Work Order (supports idempotency_key)
+         * @description Replaying an `idempotency_key` returns the existing Work Order only when it belongs to the
+         *     same company; a key already used in another company is refused (422,
+         *     `urn:aeos:problem:idempotency-key-conflict`) without revealing that Work Order.
+         *     `parent_work_order_id` and `responsible_agent_handle` must name records the caller can see
+         *     (otherwise they are unknown, 422); the agent must hold a position in the Work Order's company.
+         *     `approval_policy.independent_review_required: false` is accepted for low-risk work only.
+         */
         post: {
             parameters: {
                 query?: never;
@@ -1223,6 +1231,11 @@ export interface paths {
                         repository_key: string;
                         agents: components["schemas"]["ExecutionRequestAgents"];
                         model?: string | null;
+                        /**
+                         * @description Run without prior experience (memory "none"); lessons are not even read (ADR-0019).
+                         * @default false
+                         */
+                        skip_experience?: boolean;
                     };
                 };
             };
@@ -1548,6 +1561,636 @@ export interface paths {
                     content: {
                         "application/json": {
                             data: components["schemas"]["StandingApprovalPolicy"];
+                        };
+                    };
+                };
+                401: components["responses"]["Unauthorized"];
+                403: components["responses"]["Forbidden"];
+                404: components["responses"]["NotFound"];
+                422: components["responses"]["UnprocessableContent"];
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/work_orders/{key}/dependencies": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Dependency edges of a Work Order (ADR-0025); edges to Work Orders the principal cannot see are omitted */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    key: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Edges this Work Order depends on and edges that depend on it, including retired ones */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            data: {
+                                depends_on: components["schemas"]["WorkOrderDependency"][];
+                                dependents: components["schemas"]["WorkOrderDependency"][];
+                            };
+                        };
+                    };
+                };
+                401: components["responses"]["Unauthorized"];
+                404: components["responses"]["NotFound"];
+            };
+        };
+        put?: never;
+        /**
+         * Add a dependency edge; rejected when it would close a cycle (ADR-0025)
+         * @description A `blocks` edge keeps this Work Order from being queued or started until the dependency is accepted or delivered.
+         */
+        post: {
+            parameters: {
+                query?: never;
+                header?: {
+                    /** @description Required for cookie-authenticated, state-changing requests. */
+                    "X-CSRF-Token"?: components["parameters"]["CsrfHeader"];
+                };
+                path: {
+                    key: string;
+                };
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": {
+                        depends_on_key: string;
+                        /**
+                         * @default blocks
+                         * @enum {string}
+                         */
+                        kind?: "blocks" | "informs";
+                    };
+                };
+            };
+            responses: {
+                /** @description The same active edge already existed */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            data: components["schemas"]["WorkOrderDependency"];
+                        };
+                    };
+                };
+                /** @description Edge added */
+                201: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            data: components["schemas"]["WorkOrderDependency"];
+                        };
+                    };
+                };
+                401: components["responses"]["Unauthorized"];
+                403: components["responses"]["Forbidden"];
+                404: components["responses"]["NotFound"];
+                422: components["responses"]["UnprocessableContent"];
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/work_orders/{key}/assignment": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Set the responsible org unit and/or agent of a Work Order that is not executing or closed (ADR-0025) */
+        post: {
+            parameters: {
+                query?: never;
+                header?: {
+                    /** @description Required for cookie-authenticated, state-changing requests. */
+                    "X-CSRF-Token"?: components["parameters"]["CsrfHeader"];
+                };
+                path: {
+                    key: string;
+                };
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": {
+                        responsible_org_unit_key?: string | null;
+                        responsible_agent_handle?: string | null;
+                    };
+                };
+            };
+            responses: {
+                /** @description Updated Work Order */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            data: components["schemas"]["WorkOrderSummary"];
+                        };
+                    };
+                };
+                401: components["responses"]["Unauthorized"];
+                403: components["responses"]["Forbidden"];
+                404: components["responses"]["NotFound"];
+                422: components["responses"]["UnprocessableContent"];
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/allocation/suggestions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Suggest responsible org units and agents for capabilities, ranked by in-house fit and current workload (ADR-0025)
+         * @description Candidates come from capability ownership and current staffing within the principal's visible companies.
+         *     Workload counts open Work Orders the agent is responsible for and the agent's active runs, read from
+         *     persisted records. `company` marks candidates of other subsidiaries as cross-company. Nothing is assigned.
+         */
+        get: {
+            parameters: {
+                query: {
+                    /** @description Comma-separated capability keys */
+                    capabilities: string;
+                    /** @description Company that needs the work (the request's company) */
+                    company?: string;
+                };
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Ranked suggestions per capability */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            data: components["schemas"]["AllocationSuggestions"];
+                        };
+                    };
+                };
+                401: components["responses"]["Unauthorized"];
+                403: components["responses"]["Forbidden"];
+                422: components["responses"]["UnprocessableContent"];
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/customer_requests": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List visible customer requests (ADR-0025) */
+        get: {
+            parameters: {
+                query?: {
+                    state?: components["schemas"]["CustomerRequestState"];
+                    company?: string;
+                    page?: number;
+                    per_page?: number;
+                };
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Customer requests page (newest first) */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            data: components["schemas"]["CustomerRequestSummary"][];
+                            meta: components["schemas"]["PageMeta"];
+                        };
+                    };
+                };
+                401: components["responses"]["Unauthorized"];
+                403: components["responses"]["Forbidden"];
+            };
+        };
+        put?: never;
+        /**
+         * Take in a customer request (supports idempotency_key)
+         * @description Replaying an `idempotency_key` returns the existing request only when it belongs to the same
+         *     company; a key already used in another company is refused (422,
+         *     `urn:aeos:problem:idempotency-key-conflict`) without revealing that request.
+         */
+        post: {
+            parameters: {
+                query?: never;
+                header?: {
+                    /** @description Required for cookie-authenticated, state-changing requests. */
+                    "X-CSRF-Token"?: components["parameters"]["CsrfHeader"];
+                };
+                path?: never;
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["CustomerRequestCreateRequest"];
+                };
+            };
+            responses: {
+                /** @description Existing request returned for idempotent replay */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            data: components["schemas"]["CustomerRequestSummary"];
+                        };
+                    };
+                };
+                /** @description Request received */
+                201: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            data: components["schemas"]["CustomerRequestSummary"];
+                        };
+                    };
+                };
+                401: components["responses"]["Unauthorized"];
+                403: components["responses"]["Forbidden"];
+                422: components["responses"]["UnprocessableContent"];
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/customer_requests/{key}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Customer request with plan versions, Work Orders in dependency order, roll-up, blockers and ledger */
+        get: {
+            parameters: {
+                query?: {
+                    /** @description Active runs without evidence for longer are reported as stale */
+                    stale_run_minutes?: number;
+                    /** @description Pending approvals and plan decisions older than this are reported */
+                    approval_pending_hours?: number;
+                };
+                header?: never;
+                path: {
+                    /** @example CR-0001 */
+                    key: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Customer request detail */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            data: components["schemas"]["CustomerRequestDetail"];
+                        };
+                    };
+                };
+                401: components["responses"]["Unauthorized"];
+                404: components["responses"]["NotFound"];
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/customer_requests/{key}/transitions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Start analysis, decline (people only, with a reason) or start delivery (people only) */
+        post: {
+            parameters: {
+                query?: never;
+                header?: {
+                    /** @description Required for cookie-authenticated, state-changing requests. */
+                    "X-CSRF-Token"?: components["parameters"]["CsrfHeader"];
+                };
+                path: {
+                    key: string;
+                };
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": {
+                        /** @enum {string} */
+                        event: "start_analysis" | "decline" | "start_delivery";
+                        reason?: string | null;
+                    };
+                };
+            };
+            responses: {
+                /** @description Updated request */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            data: components["schemas"]["CustomerRequestSummary"];
+                        };
+                    };
+                };
+                401: components["responses"]["Unauthorized"];
+                403: components["responses"]["Forbidden"];
+                404: components["responses"]["NotFound"];
+                422: components["responses"]["UnprocessableContent"];
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/customer_requests/{key}/plans": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Submit a draft plan version (people, services or analysis agents); it never approves itself
+         * @description The body conforms to `schemas/work/customer-request-plan.v1.schema.json`, validated by the server.
+         */
+        post: {
+            parameters: {
+                query?: never;
+                header?: {
+                    /** @description Required for cookie-authenticated, state-changing requests. */
+                    "X-CSRF-Token"?: components["parameters"]["CsrfHeader"];
+                };
+                path: {
+                    key: string;
+                };
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["CustomerRequestPlanSubmission"];
+                };
+            };
+            responses: {
+                /** @description Draft plan version recorded */
+                201: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            data: components["schemas"]["CustomerRequestPlan"];
+                        };
+                    };
+                };
+                401: components["responses"]["Unauthorized"];
+                403: components["responses"]["Forbidden"];
+                404: components["responses"]["NotFound"];
+                422: components["responses"]["UnprocessableContent"];
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/customer_requests/{key}/plans/{version}/decision": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Approve or reject a draft plan version (a person other than its author)
+         * @description Approval creates the parent Work Order (first time) and a draft child Work Order per new item, carries
+         *     listed children over, cancels dropped children that have not started (refused for queued, running or
+         *     in-review children), retires dependency edges of the superseded version, adds the plan's edges with cycle
+         *     prevention, and supersedes the previous version. Needs manage rights on every company the plan touches.
+         */
+        post: {
+            parameters: {
+                query?: never;
+                header?: {
+                    /** @description Required for cookie-authenticated, state-changing requests. */
+                    "X-CSRF-Token"?: components["parameters"]["CsrfHeader"];
+                };
+                path: {
+                    key: string;
+                    version: number;
+                };
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": {
+                        /** @enum {string} */
+                        decision: "approved" | "rejected";
+                        note?: string | null;
+                    };
+                };
+            };
+            responses: {
+                /** @description Decided plan version */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            data: components["schemas"]["CustomerRequestPlan"];
+                        };
+                    };
+                };
+                401: components["responses"]["Unauthorized"];
+                403: components["responses"]["Forbidden"];
+                404: components["responses"]["NotFound"];
+                422: components["responses"]["UnprocessableContent"];
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/customer_requests/{key}/delivery": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Deliver the request once every required Work Order is accepted (people only); accepted Work Orders become delivered */
+        post: {
+            parameters: {
+                query?: never;
+                header?: {
+                    /** @description Required for cookie-authenticated, state-changing requests. */
+                    "X-CSRF-Token"?: components["parameters"]["CsrfHeader"];
+                };
+                path: {
+                    key: string;
+                };
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": {
+                        note?: string | null;
+                    };
+                };
+            };
+            responses: {
+                /** @description Delivered request */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            data: components["schemas"]["CustomerRequestSummary"];
+                        };
+                    };
+                };
+                401: components["responses"]["Unauthorized"];
+                403: components["responses"]["Forbidden"];
+                404: components["responses"]["NotFound"];
+                422: components["responses"]["UnprocessableContent"];
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/customer_requests/{key}/customer_acceptance": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Record the customer's answer to a delivery (a person records it on the customer's behalf)
+         * @description `accepted` closes the delivery; `revision_requested` (note required) reopens the request for replanning.
+         */
+        post: {
+            parameters: {
+                query?: never;
+                header?: {
+                    /** @description Required for cookie-authenticated, state-changing requests. */
+                    "X-CSRF-Token"?: components["parameters"]["CsrfHeader"];
+                };
+                path: {
+                    key: string;
+                };
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": {
+                        /** @enum {string} */
+                        decision: "accepted" | "revision_requested";
+                        note?: string | null;
+                    };
+                };
+            };
+            responses: {
+                /** @description Updated request */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            data: components["schemas"]["CustomerRequestSummary"];
                         };
                     };
                 };
@@ -3773,6 +4416,12 @@ export interface paths {
                 content: {
                     "application/json": {
                         to_state: components["schemas"]["LifecycleState"];
+                        /**
+                         * @description Review entries appended to the proposal document. An entry whose `reviewer_id` is the
+                         *     acting principal is recorded as their own review (server `recorded_at`); entries naming
+                         *     anyone else stay in the document as claims and never count towards the review gate.
+                         *     Other reviewers record their reviews with `POST /api/v1/evolution/proposals/{id}/reviews`.
+                         */
                         reviews?: {
                             [key: string]: unknown;
                         }[];
@@ -3782,6 +4431,75 @@ export interface paths {
             responses: {
                 /** @description Transitioned proposal */
                 200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            data: components["schemas"]["OrganizationChangeProposalRecord"];
+                        };
+                    };
+                };
+                401: components["responses"]["Unauthorized"];
+                403: components["responses"]["Forbidden"];
+                404: components["responses"]["NotFound"];
+                422: components["responses"]["UnprocessableContent"];
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/evolution/proposals/{id}/reviews": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Record your own independent review of an organizational change proposal
+         * @description The authenticated principal records their own review (ADR-0024 amendment 2026-11-29):
+         *     `reviewer_id` is always the caller (sending another principal's id is refused) and
+         *     `recorded_at` is the server time. Allowed for anyone who can see the proposal except its
+         *     proposer, while the proposal is in review, pilot, active or reassessment. Only reviews
+         *     recorded this way count towards the independent-review gate of `apply`.
+         */
+        post: {
+            parameters: {
+                query?: never;
+                header?: {
+                    /** @description Required for cookie-authenticated, state-changing requests. */
+                    "X-CSRF-Token"?: components["parameters"]["CsrfHeader"];
+                };
+                path: {
+                    id: string;
+                };
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": {
+                        reviewer_function: components["schemas"]["ProposalReviewerFunction"];
+                        verdict: components["schemas"]["ProposalReviewVerdict"];
+                        evidence_refs: string[];
+                        uncertainty: string;
+                        rationale?: string;
+                        /**
+                         * Format: uuid
+                         * @description Optional; must be the caller's own principal id
+                         */
+                        reviewer_id?: string;
+                    };
+                };
+            };
+            responses: {
+                /** @description Proposal with the recorded review */
+                201: {
                     headers: {
                         [name: string]: unknown;
                     };
@@ -4085,6 +4803,7 @@ export interface paths {
                         manifest: {
                             [key: string]: unknown;
                         };
+                        /** @description Optional experiment-result.v1 document; validated against the manifest like the results endpoint. */
                         results?: {
                             [key: string]: unknown;
                         };
@@ -4105,6 +4824,64 @@ export interface paths {
                 };
                 401: components["responses"]["Unauthorized"];
                 403: components["responses"]["Forbidden"];
+                422: components["responses"]["UnprocessableContent"];
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/research/experiments/{id}/results": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Record the results of an executed experiment (once; immutable afterwards)
+         * @description Accepts an experiment-result.v1 document (packages/contracts/schemas/research/experiment-result.v1.schema.json) bound to this experiment's manifest digest, conditions, tasks and executor, with a valid canonical seal. Counts and oracle outcomes must come from executed runs only. The experiment becomes completed.
+         */
+        post: {
+            parameters: {
+                query?: never;
+                header?: {
+                    /** @description Required for cookie-authenticated, state-changing requests. */
+                    "X-CSRF-Token"?: components["parameters"]["CsrfHeader"];
+                };
+                path: {
+                    id: string;
+                };
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": {
+                        results: {
+                            [key: string]: unknown;
+                        };
+                    };
+                };
+            };
+            responses: {
+                /** @description Experiment with recorded results */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            data: components["schemas"]["ResearchExperimentRecord"];
+                        };
+                    };
+                };
+                401: components["responses"]["Unauthorized"];
+                403: components["responses"]["Forbidden"];
+                404: components["responses"]["NotFound"];
                 422: components["responses"]["UnprocessableContent"];
             };
         };
@@ -4237,6 +5014,307 @@ export interface paths {
                 401: components["responses"]["Unauthorized"];
                 403: components["responses"]["Forbidden"];
                 422: components["responses"]["UnprocessableContent"];
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/operations/work_graph": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Work Dependency Graph projection (ADR-0026)
+         * @description Visible Work Orders as nodes; edges only from persisted fields: `parent_of` (parent_work_order_id), `blocks` / `informs` (active `work_order_dependencies` edges, ADR-0025 §5) and `requested` (requesting company differs from the lead company). Without `root`, the `limit` most recently updated Work Orders (optionally filtered by `company` and `state`); with `root`, a breadth-first traversal up to `depth` hops (filters ignored). `truncated` is true when nodes were left out.
+         */
+        get: {
+            parameters: {
+                query?: {
+                    /** @description Work Order key to traverse from */
+                    root?: string;
+                    depth?: number;
+                    limit?: number;
+                    company?: string;
+                    /** @description Comma-separated Work Order states */
+                    state?: string;
+                };
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Work dependency graph */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            data: components["schemas"]["OperationsGraph"];
+                        };
+                    };
+                };
+                401: components["responses"]["Unauthorized"];
+                403: components["responses"]["Forbidden"];
+                404: components["responses"]["NotFound"];
+                422: components["responses"]["UnprocessableContent"];
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/operations/interaction_graph": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Agent Interaction Graph projection (ADR-0026)
+         * @description Agents (and companies for cross-company work) as nodes. Edges: recorded agent interactions (`handoff`, `review`, `consultation`, `escalation`), `ran_after` (consecutive runs by different agents on the same Work Order — an ordering observation, not a recorded message), `verified` (independent reviewer named by a production experience episode) and `cross_company_request`. Repeated observations are merged with a `count`. Keeps the `limit` most recent edges.
+         */
+        get: {
+            parameters: {
+                query?: {
+                    /** @description Focus on one Work Order key */
+                    work_order?: string;
+                    company?: string;
+                    /** @description ISO 8601 date or timestamp */
+                    since?: string;
+                    /** @description ISO 8601 date or timestamp */
+                    until?: string;
+                    limit?: number;
+                };
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Agent interaction graph */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            data: components["schemas"]["OperationsGraph"];
+                        };
+                    };
+                };
+                401: components["responses"]["Unauthorized"];
+                403: components["responses"]["Forbidden"];
+                404: components["responses"]["NotFound"];
+                422: components["responses"]["UnprocessableContent"];
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/operations/experience_graph": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Experience Graph projection (ADR-0026)
+         * @description Experience episodes, lessons, Work Orders and sealed impact predictions. Edges: `episode_of`, `distilled_into` (lesson source episode), `retrieved_for` (listed in a run's context packet `experience_decision.selected_refs` — retrieval, not proof of use), `supplied_to` (pinned in an episode's `applied_experience`, ADR-0019 — shown next to the episode outcome as a count, not a cause), `predicted_for`, `supersedes` and `assessed_in` (prediction assessment counts as recorded). Lesson status and evidence levels are copied as recorded.
+         */
+        get: {
+            parameters: {
+                query?: {
+                    /** @description Focus on one Work Order key */
+                    work_order?: string;
+                    company?: string;
+                    limit?: number;
+                };
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Experience graph */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            data: components["schemas"]["OperationsGraph"];
+                        };
+                    };
+                };
+                401: components["responses"]["Unauthorized"];
+                403: components["responses"]["Forbidden"];
+                404: components["responses"]["NotFound"];
+                422: components["responses"]["UnprocessableContent"];
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/operations/organization_changes": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Organization change history for replay over a date range (ADR-0026)
+         * @description Immutable organization change events, oldest first, limited to subjects in the principal's visible companies (enterprise-level changes need enterprise-wide visibility). `from` / `to` accept a date (whole day, UTC) or a timestamp.
+         */
+        get: {
+            parameters: {
+                query?: {
+                    from?: string;
+                    to?: string;
+                    company?: string;
+                    page?: number;
+                    per_page?: number;
+                };
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Organization change events */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            data: components["schemas"]["OrganizationChangeEvent"][];
+                            meta: components["schemas"]["OrganizationChangePageMeta"];
+                        };
+                    };
+                };
+                401: components["responses"]["Unauthorized"];
+                403: components["responses"]["Forbidden"];
+                422: components["responses"]["UnprocessableContent"];
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/operations/work_orders/{key}/trace": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Ordered execution trace of a Work Order (ADR-0026)
+         * @description Transitions, run evidence events (start, prediction receipt, completion, failure), run cancellations, approvals and episode recordings in order. Each entry carries the Work Order state after that step for historical replay. `liveness.state` is `stale` when an active run's latest evidence is older than `staleness_threshold_seconds`. `qa_verdict` is the latest experience episode's recorded outcome, or null.
+         */
+        get: {
+            parameters: {
+                query?: {
+                    staleness_threshold_seconds?: number;
+                };
+                header?: never;
+                path: {
+                    key: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Work Order trace */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            data: components["schemas"]["WorkOrderTrace"];
+                        };
+                    };
+                };
+                401: components["responses"]["Unauthorized"];
+                404: components["responses"]["NotFound"];
+                422: components["responses"]["UnprocessableContent"];
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/operations/work_orders/{key}/investigation": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Root-cause investigation material for a Work Order (ADR-0026)
+         * @description Outcome, unsuccessful runs, sealed predictions and, per experience episode, QA verification, prediction assessments, regressions, evidence and relations with evidence levels exactly as recorded. `causal_support_recorded` is true only when an episode recorded a `supported_cause_of` relation at level `supported`; the API never derives causes.
+         */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    key: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Investigation material */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            data: components["schemas"]["WorkOrderInvestigation"];
+                        };
+                    };
+                };
+                401: components["responses"]["Unauthorized"];
+                404: components["responses"]["NotFound"];
             };
         };
         put?: never;
@@ -4851,6 +5929,8 @@ export interface components {
             repository_key: string;
             agents: components["schemas"]["ExecutionRequestAgents"];
             model: string | null;
+            /** @description The requester asked for a run without prior experience (memory "none"). */
+            skip_experience: boolean;
             /** Format: uuid */
             requested_by_principal_id: string;
             /** Format: uuid */
@@ -4885,6 +5965,268 @@ export interface components {
             active: boolean;
             /** Format: date-time */
             created_at: string;
+        };
+        WorkOrderBrief: {
+            key: string;
+            title: string;
+            state: components["schemas"]["WorkOrderState"];
+            company_key: string;
+        };
+        WorkOrderDependency: {
+            /** Format: uuid */
+            id: string;
+            /** @enum {string} */
+            kind: "blocks" | "informs";
+            /** @description `api` or the customer request plan version that created the edge */
+            origin: string;
+            work_order: components["schemas"]["WorkOrderBrief"];
+            depends_on: components["schemas"]["WorkOrderBrief"];
+            /** @description The dependency is accepted or delivered */
+            satisfied: boolean;
+            created_by_display: string;
+            /** Format: date-time */
+            created_at: string;
+            /** Format: date-time */
+            retired_at: string | null;
+            retired_by_display: string | null;
+            retired_reason: string | null;
+        };
+        AllocationCandidate: {
+            /** @enum {string} */
+            accountability: "owner" | "contributor";
+            company: {
+                key: string;
+                name: string;
+            };
+            org_unit: {
+                key: string;
+                name: string;
+            };
+            agent: {
+                /** Format: uuid */
+                id: string;
+                handle: string;
+                display_name: string;
+                role_key: string;
+            };
+            /** @description The candidate belongs to another subsidiary than the requesting company */
+            cross_company: boolean;
+            workload: {
+                open_work_orders: number;
+                active_runs: number;
+                org_unit_open_work_orders: number;
+            };
+        };
+        AllocationSuggestions: {
+            requested: string[];
+            unmatched: string[];
+            company_key: string | null;
+            suggestions: {
+                capability: {
+                    key: string;
+                    name: string;
+                    /** @enum {string} */
+                    taxonomy_status: "provisional" | "reviewed";
+                };
+                recommended: components["schemas"]["AllocationCandidate"] | null;
+                candidates: components["schemas"]["AllocationCandidate"][];
+            }[];
+        };
+        /** @enum {string} */
+        CustomerRequestState: "received" | "analyzing" | "planned" | "in_delivery" | "delivered" | "declined";
+        /** @enum {string} */
+        CustomerRequestPriority: "low" | "normal" | "high" | "urgent";
+        CustomerRequestAttachment: {
+            label: string;
+            /** @description An http(s) URL or a document reference; never uploaded content */
+            reference: string;
+        };
+        CustomerRequestCreateRequest: {
+            /** @description Company receiving the request */
+            company_key: string;
+            /** @description Set when the customer is another subsidiary */
+            requesting_company_key?: string | null;
+            title: string;
+            requester_name: string;
+            requester_contact?: string | null;
+            requester_organization?: string | null;
+            problem_statement: string;
+            desired_outcome: string;
+            constraints?: string[];
+            attachments?: components["schemas"]["CustomerRequestAttachment"][];
+            priority?: components["schemas"]["CustomerRequestPriority"];
+            idempotency_key?: string | null;
+        };
+        CustomerRequestSummary: {
+            /** Format: uuid */
+            id: string;
+            key: string;
+            title: string;
+            company: components["schemas"]["CompanyRef"];
+            requesting_company: components["schemas"]["CompanyRef"] | null;
+            requester_name: string;
+            requester_organization: string | null;
+            priority: components["schemas"]["CustomerRequestPriority"];
+            state: components["schemas"]["CustomerRequestState"];
+            /** Format: uuid */
+            submitted_by_principal_id: string;
+            parent_work_order_key: string | null;
+            current_plan_version: number | null;
+            draft_plan_version: number | null;
+            /** Format: date-time */
+            created_at: string;
+            /** Format: date-time */
+            updated_at: string;
+        };
+        CustomerRequestPlanItem: {
+            ref: string;
+            title: string;
+            description?: string | null;
+            company_key?: string | null;
+            required_capabilities: string[];
+            acceptance_criteria: {
+                [key: string]: unknown;
+            }[];
+            depends_on?: string[];
+            required?: boolean;
+            risk?: {
+                [key: string]: unknown;
+            };
+            responsible_org_unit_key?: string | null;
+            responsible_agent_handle?: string | null;
+            work_order_key?: string | null;
+        };
+        CustomerRequestPlanSubmission: {
+            summary: string;
+            revision_reason?: string | null;
+            trigger_work_order_key?: string | null;
+            items: components["schemas"]["CustomerRequestPlanItem"][];
+        };
+        CustomerRequestPlan: {
+            /** Format: uuid */
+            id: string;
+            version: number;
+            /** @enum {string} */
+            status: "draft" | "approved" | "rejected" | "superseded";
+            summary: string;
+            items: components["schemas"]["CustomerRequestPlanItem"][];
+            digest: string;
+            revision_reason: string | null;
+            supersedes_version: number | null;
+            trigger_work_order_key: string | null;
+            /** Format: uuid */
+            authored_by_principal_id: string;
+            author_display: string;
+            /** @enum {string} */
+            author_kind: "human" | "ai" | "service";
+            /** Format: uuid */
+            decided_by_principal_id: string | null;
+            decided_by_display: string | null;
+            /** Format: date-time */
+            decided_at: string | null;
+            decision_note: string | null;
+            /** @description Item ref → Work Order key, recorded when the version was approved */
+            work_order_keys: {
+                [key: string]: string;
+            };
+            /** Format: date-time */
+            created_at: string;
+        };
+        CustomerRequestWorkItem: {
+            ref: string;
+            /** @description Position in dependency order (dependencies first) */
+            position: number;
+            /** @description Longest chain of plan dependencies before this item */
+            level: number;
+            required: boolean;
+            depends_on_refs: string[];
+            /**
+             * @description The item's Work Order. When `work_order_visible` is false (it belongs to a company the
+             *     caller cannot see) `description`, `responsible_org_unit` and `responsible_agent` are
+             *     withheld (null), not empty.
+             */
+            work_order: components["schemas"]["WorkOrderSummary"];
+            /** @description Whether the caller can see the item's Work Order itself (ADR-0025 amendment 2026-11-29) */
+            work_order_visible: boolean;
+            /** @description Dependency edges of the item's Work Order whose other Work Order the caller can see */
+            dependencies: {
+                /** Format: uuid */
+                id: string;
+                /** @enum {string} */
+                kind: "blocks" | "informs";
+                work_order_key: string;
+                state: components["schemas"]["WorkOrderState"];
+                satisfied: boolean;
+            }[];
+        };
+        CustomerRequestRollup: {
+            total: number;
+            required: number;
+            accepted_required: number;
+            delivered: number;
+            /** @description Child Work Order count per state */
+            by_state: {
+                [key: string]: number;
+            };
+            /** @description Accepted share of required items; null without an approved plan */
+            progress_percent: number | null;
+            ready_for_delivery: boolean;
+            /** @enum {string} */
+            derived_status: "no_plan" | "not_started" | "in_progress" | "attention_needed" | "ready_for_delivery" | "delivered";
+        };
+        CustomerRequestBlocker: {
+            /** @enum {string} */
+            kind: "dependency_not_delivered" | "work_order_blocked" | "work_order_failed" | "work_order_rejected" | "work_order_cancelled" | "run_stale" | "approval_pending_too_long" | "plan_decision_pending";
+            /** @enum {string} */
+            severity: "warning" | "critical";
+            work_order_key: string | null;
+            detail: string;
+            /** Format: date-time */
+            since: string | null;
+        };
+        CustomerRequestEvent: {
+            /** Format: uuid */
+            id: string;
+            event: string;
+            from_state: components["schemas"]["CustomerRequestState"];
+            to_state: components["schemas"]["CustomerRequestState"];
+            reason: string | null;
+            data: {
+                [key: string]: unknown;
+            };
+            /** Format: uuid */
+            actor_principal_id: string | null;
+            actor_display: string;
+            /** Format: date-time */
+            occurred_at: string;
+        };
+        CustomerRequestDetail: components["schemas"]["CustomerRequestSummary"] & {
+            requester_contact: string | null;
+            problem_statement: string;
+            desired_outcome: string;
+            constraints: string[];
+            attachments: components["schemas"]["CustomerRequestAttachment"][];
+            decline_reason: string | null;
+            /** Format: date-time */
+            delivered_at: string | null;
+            /** Format: uuid */
+            delivered_by_principal_id: string | null;
+            delivery_note: string | null;
+            /** @enum {string|null} */
+            customer_acceptance: "accepted" | "revision_requested" | null;
+            customer_acceptance_note: string | null;
+            /** Format: date-time */
+            customer_acceptance_recorded_at: string | null;
+            parent_work_order: components["schemas"]["WorkOrderSummary"] | null;
+            plans: components["schemas"]["CustomerRequestPlan"][];
+            work_items: components["schemas"]["CustomerRequestWorkItem"][];
+            rollup: components["schemas"]["CustomerRequestRollup"];
+            blockers: components["schemas"]["CustomerRequestBlocker"][];
+            thresholds: {
+                stale_run_minutes: number;
+                approval_pending_hours: number;
+            };
+            events: components["schemas"]["CustomerRequestEvent"][];
         };
         ExecutionBackend: {
             /** Format: uuid */
@@ -5664,15 +7006,47 @@ export interface components {
             approval_status: "pending" | "approved" | "rejected" | null;
             /** Format: uuid */
             proposed_by_principal_id: string | null;
+            /**
+             * @description The submitted proposal document. Its `reviews` entries are claims by whoever wrote
+             *     them; only `recorded_reviews` count towards the review gate.
+             */
             payload: {
                 [key: string]: unknown;
             };
+            /**
+             * @description Reviews recorded by the reviewers themselves (ADR-0024 amendment 2026-11-29), oldest
+             *     first. These, and only these, count towards the independent-review gate of `apply`.
+             */
+            recorded_reviews: components["schemas"]["RecordedProposalReview"][];
             application: components["schemas"]["ProposalApplication"];
             /** Format: date-time */
             created_at: string;
             /** Format: date-time */
             updated_at: string;
         };
+        RecordedProposalReview: {
+            /**
+             * Format: uuid
+             * @description The principal who recorded the review (always the reviewer)
+             */
+            reviewer_id: string;
+            reviewer_function: components["schemas"]["ProposalReviewerFunction"];
+            verdict: components["schemas"]["ProposalReviewVerdict"];
+            evidence_refs: string[];
+            uncertainty: string;
+            rationale: string | null;
+            /**
+             * Format: date-time
+             * @description Server time of recording
+             */
+            recorded_at: string;
+            /** Format: uuid */
+            audit_event_id: string;
+        };
+        /** @enum {string} */
+        ProposalReviewerFunction: "requesting_company" | "company_ceo" | "enterprise_architecture" | "workforce_governance" | "finance_finops" | "risk_and_security" | "independent_evaluation" | "holding_governance";
+        /** @enum {string} */
+        ProposalReviewVerdict: "approve" | "approve_with_conditions" | "request_changes" | "reject" | "abstain";
         /** @description Whether the proposal's interventions changed the organization (ADR-0024). */
         ProposalApplication: {
             /** @enum {string} */
@@ -5883,13 +7257,228 @@ export interface components {
             manifest: {
                 [key: string]: unknown;
             };
-            results: {
-                [key: string]: unknown;
-            };
+            /** @description Empty until results are recorded; then an experiment-result.v1 document. */
+            results: Record<string, never> | components["schemas"]["ResearchExperimentResult"];
             /** Format: date-time */
             created_at: string;
             /** Format: date-time */
             updated_at: string;
+        };
+        /** @description Normalized decimal string (canonical JSON has no floats). */
+        ResearchDecimal: string;
+        ResearchInterval: {
+            lower: components["schemas"]["ResearchDecimal"];
+            upper: components["schemas"]["ResearchDecimal"];
+        } | null;
+        /** @description experiment-result.v1 (packages/contracts/schemas/research/experiment-result.v1.schema.json); core-api validates the full schema on write. */
+        ResearchExperimentResult: {
+            /** @enum {string} */
+            schema: "aeos.experiment-result/v1";
+            experiment_id: string;
+            manifest_version: number;
+            manifest_digest: string;
+            /** @enum {string} */
+            track: "model_capability" | "adaptive_agent" | "organizational";
+            /** @enum {string} */
+            evaluation_mode: "end_to_end_evolution" | "controlled_experience";
+            /** @enum {string} */
+            evidence_class: "executed_live" | "test_fixture";
+            /** @enum {string} */
+            data_origin: "research";
+            /** Format: date-time */
+            recorded_at: string;
+            runner: {
+                harness: string;
+                harness_version: string;
+                code_revision: string;
+                /** @enum {string} */
+                executor: "claude_code_cli" | "deterministic_fixture";
+                /** @enum {string} */
+                planning: "dataset_fixed" | "claude";
+                /** @enum {string} */
+                command_isolation: "container" | "host";
+                model_requested: string;
+                models_resolved: string[];
+            };
+            dataset: {
+                name: string;
+                version: string;
+                digest: string;
+            };
+            summary: {
+                runs_planned: number;
+                runs_executed: number;
+                runs_not_run: number;
+                runs_harness_error: number;
+                /** @enum {string} */
+                stop_reason: "completed" | "budget_exhausted" | "token_budget_exhausted" | "wall_clock_exhausted" | "leakage_detected" | "harness_error";
+                stop_detail: string | null;
+            };
+            runs: components["schemas"]["ResearchRunRecord"][];
+            analysis: {
+                /** @enum {string} */
+                status: "positive" | "negative" | "inconclusive" | "not_evaluable";
+                status_rationale: string;
+                primary_metric: string;
+                statistics: {
+                    /** @enum {string} */
+                    independent_unit: "task" | "stream";
+                    proportion_ci: string;
+                    paired_ci: string;
+                    exact_test: string;
+                    bootstrap_resamples: number;
+                    bootstrap_seed: number;
+                };
+                arms: components["schemas"]["ResearchArmMetrics"][];
+                comparisons: components["schemas"]["ResearchComparison"][];
+            };
+            limitations: string[];
+            seal: {
+                algorithm: string;
+                digest: string;
+            };
+        };
+        ResearchRunRecord: {
+            /** Format: uuid */
+            run_id: string;
+            sequence: number;
+            task_id: string;
+            condition: string;
+            /** @enum {string} */
+            arm: "no_memory" | "static_instructions" | "episodic" | "consequence_aware";
+            seed: number;
+            repetition: number;
+            unit_id: string;
+            held_out: boolean;
+            transfer: boolean;
+            /** @enum {string} */
+            status: "completed" | "engineer_unsuccessful" | "harness_error" | "not_run";
+            failure: string | null;
+            start_revision: string | null;
+            head_revision: string | null;
+            oracle: {
+                evaluated: boolean;
+                passed: boolean | null;
+                regressions: number | null;
+                checks: {
+                    id: string;
+                    /** @enum {string} */
+                    kind: "target" | "consequence" | "retention";
+                    passed_at_start: boolean | null;
+                    passed: boolean;
+                    exit_code: number;
+                    output_digest: string;
+                }[];
+            };
+            pipeline: {
+                engineer_status: string | null;
+                /** @enum {string|null} */
+                qa_verdict: "accepted" | "rework_required" | "rejected" | null;
+                regressions_detected: number | null;
+                changed_files: string[];
+                tool_calls: number | null;
+            };
+            prediction: {
+                made: boolean;
+                file_targets: number;
+                file_precision: string | null;
+                file_recall: string | null;
+                consequence_recall: string | null;
+            };
+            experience: {
+                /** @enum {string} */
+                memory_mode: "none" | "episodic" | "experience_graph" | "consequence_aware" | "other";
+                skip_reason: string | null;
+                refs: {
+                    /** @enum {string} */
+                    kind: "episode" | "lesson";
+                    id: string;
+                    version: number;
+                    digest: string;
+                }[];
+                source_task_ids: string[];
+                supplied_context_digest: string | null;
+                experience_tokens_estimated: number | null;
+            };
+            usage: {
+                kind: string;
+                amount: string | null;
+                unit: string;
+                /** @enum {string} */
+                measurement: "actual" | "estimated" | "allocated_subscription" | "unknown";
+                phase: string;
+            }[];
+            wall_clock_seconds: string | null;
+            evaluation_seconds: string | null;
+            episode_digest: string | null;
+            engineer_model_resolved: string | null;
+            /** Format: date-time */
+            started_at: string | null;
+            /** Format: date-time */
+            ended_at: string | null;
+        };
+        ResearchArmMetrics: {
+            condition: string;
+            /** @enum {string} */
+            arm: "no_memory" | "static_instructions" | "episodic" | "consequence_aware";
+            runs_executed: number;
+            accepted: number;
+            accepted_rate: string | null;
+            accepted_rate_ci95: components["schemas"]["ResearchInterval"];
+            regression_runs: number;
+            regression_rate: string | null;
+            retention_checks: number;
+            retention_checks_kept: number;
+            consequence_checks: number;
+            consequence_checks_passed: number;
+            prediction_runs: number;
+            prediction_file_precision: string | null;
+            prediction_file_recall: string | null;
+            consequence_recall: string | null;
+            tokens: {
+                input: number;
+                cached_input: number;
+                output: number;
+                unknown_items: number;
+            };
+            cost_usd: {
+                actual: string;
+                estimated: string;
+                unknown_items: number;
+            };
+            wall_clock_seconds: string;
+            evaluation_seconds: string;
+            learning_overhead: {
+                experience_tokens_estimated: number;
+                corpus_cost_usd: string | null;
+                distillation_cost_usd: string | null;
+            };
+            lifecycle_cost_usd_lower_bound: string;
+            cost_per_accepted_task: string | null;
+        };
+        ResearchComparison: {
+            treatment: string;
+            baseline: string;
+            paired_units: number;
+            experience_gain: string | null;
+            ci95: components["schemas"]["ResearchInterval"];
+            exact_test: {
+                method: string;
+                treatment_only: number;
+                baseline_only: number;
+                p_value: string | null;
+            };
+            transfer_units: number;
+            transfer_gain: string | null;
+            transfer_ci95: components["schemas"]["ResearchInterval"];
+            negative_transfer_units: number;
+            negative_transfer_rate: string | null;
+            regression_rate_delta: string | null;
+            incremental_cost_usd: string | null;
+            cost_per_additional_accepted_task: string | null;
+            /** @enum {string} */
+            status: "positive" | "negative" | "inconclusive";
+            rationale: string;
         };
         WorldScene: {
             /** @enum {string} */
@@ -6016,6 +7605,336 @@ export interface components {
                 target_visual_state: string;
                 requires_evidence: boolean;
             }[];
+        };
+        /** @description Flat record facts copied from persisted columns or sealed payloads (no nested objects). */
+        ScalarAttributes: {
+            [key: string]: string | number | boolean | null;
+        };
+        /** @description A persisted record an edge was derived from. */
+        OperationsEvidenceRef: {
+            /** @enum {string} */
+            record_type: "work_order" | "work_order_dependency" | "work_order_transition" | "agent_run" | "agent_interaction" | "experience_episode" | "experience_lesson" | "impact_prediction" | "outbox_event";
+            /** Format: uuid */
+            record_id: string;
+            /** Format: date-time */
+            occurred_at: string | null;
+        };
+        OperationsGraphNode: {
+            /** @description `<type>:<record id>` */
+            id: string;
+            /** @enum {string} */
+            type: "work_order" | "agent" | "company" | "episode" | "lesson" | "impact_prediction";
+            /** Format: uuid */
+            record_id: string;
+            /** @description Work Order key, agent handle, company key, lesson key, episode id or prediction id */
+            key: string;
+            label: string;
+            company_key: string | null;
+            /** @description Recorded state: Work Order state, agent status, lesson status, episode outcome */
+            state: string | null;
+            attributes: components["schemas"]["ScalarAttributes"];
+        };
+        OperationsGraphEdge: {
+            id: string;
+            /** @enum {string} */
+            type: "parent_of" | "blocks" | "informs" | "requested" | "handoff" | "review" | "consultation" | "escalation" | "ran_after" | "verified" | "cross_company_request" | "episode_of" | "distilled_into" | "retrieved_for" | "predicted_for" | "supersedes" | "assessed_in" | "supplied_to";
+            /** @description Node id */
+            source: string;
+            /** @description Node id */
+            target: string;
+            label: string;
+            /** @description Number of persisted observations merged into this edge */
+            count: number;
+            /**
+             * Format: date-time
+             * @description Latest observation
+             */
+            occurred_at: string | null;
+            /**
+             * @description As recorded (lesson evidence level on distilled_into); never computed
+             * @enum {string|null}
+             */
+            evidence_level: "observation" | "hypothesis" | "supported" | "refuted" | "inconclusive" | null;
+            /** @description Recorded agent interactions: true while no end is recorded */
+            active: boolean | null;
+            evidence: components["schemas"]["OperationsEvidenceRef"][];
+            evidence_truncated: boolean;
+            attributes: components["schemas"]["ScalarAttributes"];
+        };
+        OperationsGraph: {
+            /** @enum {string} */
+            graph: "work" | "interaction" | "experience";
+            /** Format: date-time */
+            generated_at: string;
+            nodes: components["schemas"]["OperationsGraphNode"][];
+            edges: components["schemas"]["OperationsGraphEdge"][];
+            limits: components["schemas"]["ScalarAttributes"];
+            /** @description True when the size limits left records out */
+            truncated: boolean;
+        };
+        WorkOrderTraceEntry: {
+            id: string;
+            sequence: number;
+            /** Format: date-time */
+            occurred_at: string;
+            /** @enum {string} */
+            kind: "transition" | "work_order_created" | "work_order_assigned" | "work_order_blocked" | "approval_requested" | "approval_resolved" | "run_started" | "impact_prediction_received" | "run_completed" | "run_failed" | "run_cancelled" | "episode_recorded" | "event";
+            source: {
+                /** @enum {string} */
+                record_type: "work_order_transition" | "outbox_event" | "agent_run";
+                /** Format: uuid */
+                record_id: string;
+            };
+            actor_display: string | null;
+            summary: string;
+            /** @description Work Order state after this step */
+            work_order_state: components["schemas"]["WorkOrderState"];
+            /** Format: uuid */
+            agent_run_id: string | null;
+            agent: null | components["schemas"]["AgentRef"];
+            attributes: components["schemas"]["ScalarAttributes"];
+        };
+        /** @description The latest experience episode's recorded outcome for the Work Order. */
+        WorkOrderQaVerdict: {
+            /** @enum {string} */
+            source: "experience_episode";
+            /** Format: uuid */
+            episode_record_id: string;
+            /** Format: uuid */
+            episode_id: string;
+            /** @enum {string} */
+            data_origin: "production" | "research";
+            /** @enum {string} */
+            outcome_status: "accepted" | "rejected" | "abandoned" | "partially_resolved";
+            verified_by: string | null;
+            /** Format: date-time */
+            recorded_at: string;
+            criteria: {
+                criterion_ref: string;
+                /** @enum {string} */
+                result: "pass" | "fail" | "not_verified";
+                evidence_refs: string[];
+            }[];
+        };
+        WorkOrderTrace: {
+            work_order: components["schemas"]["WorkOrderSummary"];
+            runs: components["schemas"]["AgentRunSummary"][];
+            /** Format: date-time */
+            generated_at: string;
+            liveness: {
+                /** @enum {string} */
+                state: "live" | "stale" | "idle" | "terminal" | "no_activity_recorded";
+                active_run_ids: string[];
+                /** Format: date-time */
+                last_evidence_at: string | null;
+                /** Format: uuid */
+                last_evidence_event_id: string | null;
+                staleness_threshold_seconds: number;
+                /** Format: date-time */
+                evaluated_at: string;
+            };
+            qa_verdict: null | components["schemas"]["WorkOrderQaVerdict"];
+            entries: components["schemas"]["WorkOrderTraceEntry"][];
+            truncated: boolean;
+            /**
+             * Format: uuid
+             * @description Latest outbox event id in the trace
+             */
+            stream_cursor: string | null;
+        };
+        InvestigationRelation: {
+            id: string | null;
+            type: string | null;
+            from: {
+                kind: string | null;
+                ref: string | null;
+            };
+            to: {
+                kind: string | null;
+                ref: string | null;
+            };
+            /** @description Exactly as recorded in the episode */
+            evidence_level: string | null;
+            evidence_refs: string[];
+            rationale: string | null;
+            asserted_by_type: string | null;
+            asserted_by_id: string | null;
+        };
+        InvestigationEpisode: {
+            /** Format: uuid */
+            id: string;
+            /** Format: uuid */
+            episode_id: string;
+            data_origin: string;
+            /** Format: date-time */
+            recorded_at: string;
+            outcome_status: string;
+            verified_by: string | null;
+            verification: {
+                criterion_ref: string | null;
+                result: string | null;
+                evidence_refs: string[];
+            }[];
+            prediction_assessments: {
+                id: string | null;
+                ref: string | null;
+                result: string | null;
+                regression_refs: string[];
+                evidence_refs: string[];
+            }[];
+            regressions: {
+                id: string | null;
+                description: string | null;
+                detected_by: string | null;
+                status: string | null;
+                related_relations: string[];
+            }[];
+            relations: components["schemas"]["InvestigationRelation"][];
+            evidence: {
+                id: string | null;
+                kind: string | null;
+                ref: string | null;
+                command: string | null;
+                exit_code: number | null;
+                summary: string | null;
+                captured_at: string | null;
+                /** @description tool, agent, human or external (only tool output can support a cause) */
+                produced_by_type: string | null;
+                produced_by_tool: string | null;
+            }[];
+            known_limitations: string[];
+        };
+        InvestigationPrediction: {
+            /** Format: uuid */
+            prediction_id: string;
+            /** Format: uuid */
+            agent_run_id: string;
+            agent_handle: string | null;
+            risk_level: components["schemas"]["RiskLevel"];
+            /** @enum {string} */
+            depth: "light" | "standard" | "deep";
+            digest: string;
+            /** Format: date-time */
+            recorded_at: string;
+            /** Format: date-time */
+            received_at: string;
+            /** Format: uuid */
+            supersedes_prediction_id: string | null;
+            /** Format: uuid */
+            superseded_by_prediction_id: string | null;
+            change_summary: string | null;
+            uncertainty: string | null;
+            predicted_effects: {
+                id: string | null;
+                effect: string | null;
+                category: string | null;
+                likelihood: string | null;
+                confidence: string | null;
+                target: string | null;
+            }[];
+            invariants_at_risk: {
+                id: string | null;
+                statement: string | null;
+                source: string | null;
+            }[];
+            missing_tests: {
+                description: string | null;
+                would_detect: string[];
+            }[];
+        };
+        WorkOrderInvestigation: {
+            work_order: components["schemas"]["WorkOrderSummary"];
+            outcome: {
+                state: components["schemas"]["WorkOrderState"];
+                /** @description The Work Order is or was failed, rejected, sent to rework, blocked or cancelled */
+                investigable: boolean;
+                outcome_transition: null | {
+                    /** Format: uuid */
+                    id: string;
+                    from_state: components["schemas"]["WorkOrderState"];
+                    to_state: components["schemas"]["WorkOrderState"];
+                    event: string;
+                    reason: string | null;
+                    actor_display: string;
+                    /** Format: date-time */
+                    occurred_at: string;
+                };
+                unsuccessful_runs: {
+                    /** Format: uuid */
+                    agent_run_id: string;
+                    agent: components["schemas"]["AgentRef"];
+                    status: components["schemas"]["AgentRunStatus"];
+                    /** Format: date-time */
+                    ended_at: string | null;
+                    failure: null | {
+                        code: string | null;
+                        message: string | null;
+                        retryable: boolean | null;
+                    };
+                    cancellation_reason: string | null;
+                }[];
+            };
+            predictions: components["schemas"]["InvestigationPrediction"][];
+            episodes: components["schemas"]["InvestigationEpisode"][];
+            lessons: {
+                /** Format: uuid */
+                id: string;
+                key: string;
+                version: number;
+                title: string;
+                status: components["schemas"]["LessonStatus"];
+                /** @enum {string} */
+                evidence_level: "hypothesis" | "supported";
+                /** Format: uuid */
+                source_episode_id: string | null;
+            }[];
+            evidence_level_counts: {
+                observation: number;
+                hypothesis: number;
+                supported: number;
+                refuted: number;
+                inconclusive: number;
+            };
+            causal_support_recorded: boolean;
+        };
+        OrganizationChangeEvent: {
+            /** Format: uuid */
+            id: string;
+            change_type: string;
+            subject_type: string;
+            /** Format: uuid */
+            subject_id: string;
+            subject_key: string;
+            before: {
+                [key: string]: unknown;
+            } | null;
+            after: {
+                [key: string]: unknown;
+            } | null;
+            /** Format: uuid */
+            blueprint_import_id: string | null;
+            /** Format: uuid */
+            organization_change_proposal_id: string | null;
+            /**
+             * Format: uuid
+             * @description Applied or reverted change application (ADR-0024) that recorded this event
+             */
+            organization_change_application_id: string | null;
+            correlation_id: string | null;
+            /** Format: date-time */
+            occurred_at: string;
+        };
+        OrganizationChangePageMeta: {
+            page: number;
+            per_page: number;
+            total: number;
+            /** Format: date-time */
+            from: string | null;
+            /** Format: date-time */
+            to: string | null;
+            counts_by_change_type: {
+                [key: string]: number;
+            };
         };
     };
     responses: {

@@ -152,6 +152,10 @@ module Scheduling
         errors.add(:cron_expression, "is required for a recurring schedule")
         return
       end
+      # The interval depends only on the expression and time zone; it is computed
+      # when they are set, not on every bookkeeping save of the schedule.
+      return unless new_record? || will_save_change_to_cron_expression? || will_save_change_to_timezone?
+
       interval = expression.min_interval_seconds
       if interval && interval < MIN_CRON_INTERVAL_SECONDS
         errors.add(:cron_expression, "fires more often than every #{MIN_CRON_INTERVAL_SECONDS / 60} minutes")

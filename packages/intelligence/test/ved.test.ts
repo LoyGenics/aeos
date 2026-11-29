@@ -695,6 +695,46 @@ describe('adversarial lesson evidence (ADR-0020)', () => {
     expectRejected(() => store.rollbackLesson('LES-ROLL', { toVersion: 1, actor: VERIFIER, recordedAt: '2026-11-26T01:00:00Z', reason: 'undo retire' }), 'invalid_transition');
   });
 
+  it('refuses rollback and contradiction resolution by the lesson author (ADR-0020 §3, parity with core-api)', () => {
+    const { evidence, store } = newWorld();
+    const humanAuthor: PrincipalRef = { principalId: 'P-human-author', kind: 'human' };
+    const create = (id: string, recommendation: LessonRecommendation) =>
+      store.createCandidate({
+        id,
+        enterpriseId: ENTERPRISE_ID,
+        companyId: COMPANY_ID,
+        author: humanAuthor,
+        sourceEpisodeIds: ['EP-SRC'],
+        artifact: L1_ARTIFACT,
+        recommendation,
+        createdAt: '2026-11-23T09:00:00Z',
+      });
+    create('LES-OWN', RECOMMENDATION);
+    store.evaluateLesson('LES-OWN', { evaluator: EVALUATOR, heldOutEpisodeIds: heldOut(evidence, 'EP-OWN', 2), evaluatedAt: '2026-11-24T09:00:00Z' });
+    store.verifyLesson('LES-OWN', { verifier: VERIFIER, verifiedAt: '2026-11-24T09:10:00Z' });
+    store.promoteToRegistry('LES-OWN', {
+      registryRef: { itemType: 'skill', key: 'shared-scope-equivalence', version: '0.1.0', digest: SKILL_DIGEST },
+      artifact: L2_ARTIFACT,
+      promoter: PROMOTER,
+      promotedAt: '2026-11-24T10:00:00Z',
+    });
+    expectRejected(
+      () => store.rollbackLesson('LES-OWN', { toVersion: 1, actor: humanAuthor, recordedAt: '2026-11-25T10:00:00Z', reason: 'I prefer the earlier version' }),
+      'self_verification_forbidden',
+      ['rollback.is_author'],
+    );
+    expect(store.rollbackLesson('LES-OWN', { toVersion: 1, actor: VERIFIER, recordedAt: '2026-11-25T10:00:00Z', reason: 'Skill reverted' }).version).toBe(3);
+
+    const contrary = create('LES-OWN-CONTRARY', { action: 'avoid', subject: RECOMMENDATION.subject });
+    expect(contrary.openContradictionCount).toBe(1);
+    expectRejected(
+      () => store.resolveContradiction('LES-OWN-CONTRARY', 'LES-OWN', { actor: humanAuthor, note: 'Not really a conflict.', resolvedAt: '2026-11-25T11:00:00Z' }),
+      'self_verification_forbidden',
+      ['contradiction.is_author'],
+    );
+    expect(store.listContradictions('LES-OWN-CONTRARY')[0]).toMatchObject({ status: 'open' });
+  });
+
   it('reads monitoring regressions from recorded episodes and refuses runs that did not pin the lesson', () => {
     const { evidence, store } = newWorld();
     createCandidate(store, 'LES-MON');

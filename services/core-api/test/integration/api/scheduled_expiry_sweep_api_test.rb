@@ -178,5 +178,21 @@ module Api
       assert_equal "skipped", skipped.status
       assert_match(/no longer an enterprise admin/, skipped.skip_reason)
     end
+
+    test "the owner is checked again when the worker runs the sweep, not only at claim time" do
+      temporary_team!(expires_in_days: 1)
+      schedule = create_schedule(sweep_body)
+      travel 2.days do
+        run_now(schedule)
+        occurrence = claim.sole
+        @admin.active_grants.each { _1.update!(revoked_at: Time.current) }
+
+        operate(occurrence)
+        assert_response :unprocessable_content
+        assert_match(/no longer active|no longer an enterprise admin|can no longer manage/, json["detail"])
+        assert_equal "skipped", Scheduling::Occurrence.find(occurrence["id"]).status
+        assert Organizations::OrgUnit.find_by!(enterprise: @enterprise, key: "software.temp-burst").lifecycle_active?, "nothing was swept"
+      end
+    end
   end
 end

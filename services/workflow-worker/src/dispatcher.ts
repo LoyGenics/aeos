@@ -100,6 +100,8 @@ export function inputForRequest(request: ExecutionRequestRecord, repo: Registere
     supervised: true,
     claude: { model: request.model, maxTurns: null },
     ...(repo.sandbox ? { sandbox: repo.sandbox } : {}),
+    // The requester chose a run without prior experience (memory "none", ADR-0019).
+    ...(request.skip_experience === true ? { skipExperience: true } : {}),
     businessAnalystRunId: derivedUuid(`${request.id}:business_analyst`),
     architectRunId: derivedUuid(`${request.id}:architect`),
     engineerRunId: derivedUuid(`${request.id}:engineer`),

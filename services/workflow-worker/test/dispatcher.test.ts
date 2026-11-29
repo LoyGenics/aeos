@@ -41,6 +41,7 @@ function request(id: string, repositoryKey: string, status: ExecutionRequestReco
     repository_key: repositoryKey,
     agents: { business_analyst: HANDLES.ba, architect: HANDLES.architect, engineer: HANDLES.engineer, qa: HANDLES.qa },
     model: 'sonnet',
+    skip_experience: false,
     claimed_by_principal_id: status === 'queued' ? null : 'worker',
     workflow_id: status === 'queued' ? null : `execution-request-${id}`,
   };
@@ -64,6 +65,15 @@ describe('execution request dispatcher', () => {
     for (const id of ids) expect(id).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-8[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/);
     expect(derivedUuid('r1:engineer')).toBe(input.engineerRunId);
     expect(input).toMatchObject({ supervised: true, repoDir: '/repos/invoice-utils', verificationCommands: [['node', '--test', 'test/']] });
+    expect(input.skipExperience).toBeUndefined();
+  });
+
+  it('passes the requester\'s skip_experience choice to the workflow input (memory "none")', () => {
+    const repo = registry['invoice-utils'] as RepositoryRegistry[string];
+    const skipped = inputForRequest({ ...request('r7', 'invoice-utils'), skip_experience: true }, repo);
+    expect(skipped.skipExperience).toBe(true);
+    expect(skipped.experienceArm).toBeUndefined(); // experiment arms stay a research-lab (CLI) decision
+    expect(inputForRequest(request('r7', 'invoice-utils'), repo).skipExperience).toBeUndefined();
   });
 
   it('starts registered repositories, rejects unknown ones and never takes paths or commands from the request', async () => {

@@ -24,6 +24,7 @@ module Scheduling
 
     MAX_CATCH_UP = 1000
     EVENT_BATCH = 200
+    EVENT_SETTLE = 5.seconds
     MAX_BACKOFF_SECONDS = 6 * 3600
     FINISH_NOTIFY_KEY = { "succeeded" => "succeeded", "failed" => "failed", "skipped" => "skipped" }.freeze
 
@@ -45,33 +46,54 @@ module Scheduling
     # requested by the schedule's owner; marking it ready requests its
     # before-execution approval, which only a person or a standing approval
     # policy can grant (ADR-0018).
+    #
+    # The schedule and its owner are checked again at firing time, not only at
+    # claim time: an occurrence of a schedule that stopped being active, or whose
+    # owner is no longer active or able to manage the company, is finished
+    # without a Work Order and the report is refused.
     def fire_work_order!(occurrence:, principal:, attempt:, actor:, now: Time.current)
-      Occurrence.transaction do
+      refusal = nil
+      fired = Occurrence.transaction do
         occurrence.lock!
         verify_lease!(occurrence, principal:, attempt:)
-        schedule = occurrence.schedule
+        schedule = Schedule.find(occurrence.schedule_id)
         raise Error, "occurrence target is #{schedule.target_kind}, not a Work Order template" unless schedule.target_work_order_template?
+
+        if (refusal = firing_refusal(schedule))
+          finish!(occurrence, status: refusal[:status], actor:, now:, reason: refusal[:reason], notification_kind: refusal[:kind])
+          next occurrence
+        end
 
         work_order = create_work_order!(schedule, occurrence, actor:)
         occurrence.update!(work_order:, result: { "work_order_key" => work_order.key, "work_order_state" => work_order.state })
         finish!(occurrence, status: "succeeded", actor:, now:)
         occurrence
       end
+      raise Error, refusal[:reason] if refusal
+
+      fired
     end
 
     # Runs the deterministic core-api operation of a leased occurrence (today the
     # enterprise-wide expiry sweep, ADR-0024) in the transaction that completes
     # it, on behalf of the schedule's owner. Idempotent: the lease holder
     # repeating the same attempt gets the recorded occurrence back, and the sweep
-    # itself never retires anything twice.
+    # itself never retires anything twice. Like a Work Order, the schedule and
+    # its owner (still an enterprise admin) are checked again at run time.
     def run_operation!(occurrence:, principal:, attempt:, actor:, now: Time.current)
-      Occurrence.transaction do
+      refusal = nil
+      done = Occurrence.transaction do
         occurrence.lock!
-        return occurrence if recorded_operation?(occurrence, principal:, attempt:)
+        next occurrence if recorded_operation?(occurrence, principal:, attempt:)
 
         verify_lease!(occurrence, principal:, attempt:)
-        schedule = occurrence.schedule
+        schedule = Schedule.find(occurrence.schedule_id)
         raise Error, "occurrence target is #{schedule.target_kind}, not a core-api operation" unless schedule.core_operation?
+
+        if (refusal = firing_refusal(schedule))
+          finish!(occurrence, status: refusal[:status], actor:, now:, reason: refusal[:reason], notification_kind: refusal[:kind])
+          next occurrence
+        end
 
         result = execute_operation!(schedule, occurrence, actor:, now:)
         occurrence.update!(result:)
@@ -79,6 +101,9 @@ module Scheduling
         finish!(occurrence, status: "succeeded", actor:, now:)
         occurrence
       end
+      raise Error, refusal[:reason] if refusal
+
+      done
     end
 
     # A failed attempt reported by the leasing worker.
@@ -197,9 +222,15 @@ module Scheduling
         schedule = Schedule.lock("FOR UPDATE SKIP LOCKED").find_by(id: schedule_id, status: "active")
         next unless schedule
 
+        # The cursor follows when events were recorded (created_at), not when they
+        # say they happened: agent_run.completed carries the worker-reported end
+        # time, which is earlier than its report, so an occurred_at cursor skipped
+        # runs reported after it had advanced. Events recorded in the last
+        # EVENT_SETTLE are left for the next claim, so a transaction that commits
+        # shortly after writing its event is not passed over either.
         cursor = schedule.event_cursor_at || schedule.created_at
         events = Governance::OutboxEvent.where(enterprise_id: schedule.enterprise_id, event_type: schedule.event_type)
-                                        .where(occurred_at: cursor..now).order(:occurred_at, :id).limit(EVENT_BATCH).to_a
+                                        .where(created_at: cursor..(now - EVENT_SETTLE)).order(:created_at, :id).limit(EVENT_BATCH).to_a
         next if events.empty?
 
         events.each do |event|
@@ -213,7 +244,7 @@ module Scheduling
             schedule.last_occurrence_at = event.occurred_at
           end
         end
-        schedule.event_cursor_at = events.last.occurred_at
+        schedule.event_cursor_at = events.last.created_at
         schedule.save!
       end
     end
@@ -330,6 +361,17 @@ module Scheduling
                                   at: occurrence.scheduled_for, created: occurrence.created_at).exists?
     end
 
+    # Why a leased occurrence may no longer fire: the schedule was cancelled,
+    # paused or completed, or its owner lost the right to have work run.
+    def firing_refusal(schedule)
+      unless schedule.status_active?
+        status = schedule.status_cancelled? ? "cancelled" : "skipped"
+        return { status:, kind: nil, reason: "Schedule is #{schedule.status}; the occurrence no longer fires." }
+      end
+      reason = owner_refusal(schedule)
+      reason && { status: "skipped", kind: "owner_unauthorized", reason: }
+    end
+
     # Why the schedule's owner may no longer have work run on their behalf.
     def owner_refusal(schedule)
       owner = schedule.created_by
@@ -409,7 +451,7 @@ module Scheduling
 
     private_class_method :manageable_company_ids, :materialize!, :materialize_run_time!, :materialize_events!, :filter_matches?,
                          :caused_by_schedule?, :create_occurrence!, :expire_leases!, :claim_pending!,
-                         :waits_for_overlap?, :owner_refusal, :create_work_order!, :complete_one_time_schedule!, :notification_message,
+                         :waits_for_overlap?, :firing_refusal, :owner_refusal, :create_work_order!, :complete_one_time_schedule!, :notification_message,
                          :recorded_operation?, :execute_operation!
   end
 end

@@ -1,0 +1,6 @@
+{
+  "item-without-acceptance-criteria.json": "/items/0/acceptance_criteria",
+  "item-without-capabilities.json": "/items/0/required_capabilities",
+  "verification-self-report-missing-evidence.json": "/items/0/acceptance_criteria/0/verification",
+  "invalid-dependency-ref.json": "/items/0/depends_on/0"
+}

@@ -4,6 +4,7 @@ import {
   CLAUDE_CODE_BACKEND_KEY,
   ClaudeCodeSessionAdapter,
   CODEX_CLI_BACKEND_KEY,
+  CODEX_UNCONFINED_READS_REASON,
   CodexCliSessionAdapter,
   GEMINI_CLI_BACKEND_KEY,
   GeminiCliSessionAdapter,
@@ -88,6 +89,17 @@ function routeOne(input: RouteWorkOrderInput, capability: TaskCapability): Route
   };
 }
 
+/**
+ * ADR-0021 amendment 1: Codex CLI's sandbox does not confine reads, so a Work Order routed
+ * to Codex (engineer or planning) is refused unless the operator accepted unconfined reads.
+ * Checked before any run is registered or the Work Order moves.
+ */
+export function assertRoutedBackendIsolation(routing: { engineer: RoutedBackend; planning: RoutedBackend }, deps: Pick<RunnerDeps, 'codex'>): void {
+  if ([routing.engineer.key, routing.planning.key].includes(CODEX_CLI_BACKEND_KEY) && deps.codex?.allowUnconfinedReads !== true) {
+    throw ApplicationFailure.nonRetryable(CODEX_UNCONFINED_READS_REASON, 'BackendIsolationUnavailable');
+  }
+}
+
 /** Routes the engineer session (`coding_agent_session`) and planning calls (`structured_text`). */
 export function routeWorkOrderBackends(input: RouteWorkOrderInput): { engineer: RoutedBackend; planning: RoutedBackend } {
   return { engineer: routeOne(input, 'coding_agent_session'), planning: routeOne(input, 'structured_text') };
@@ -119,6 +131,7 @@ export function structuredCallerFor(key: string, deps: RunnerDeps, limits: CallL
     return (prompt, schema, o) =>
       runCodexStructured(prompt, schema, {
         cwd: o.cwd, binary: deps.codex?.binary ?? 'codex', env: deps.codex?.env ?? {}, timeoutMs: limits.timeoutMs,
+        allowUnconfinedReads: deps.codex?.allowUnconfinedReads === true,
         ...signalOf(o.signal), ...model, ...spawn,
       });
   }
@@ -183,7 +196,10 @@ export function engineerAdapterFor(
     return { prediction, usage: call.usage };
   };
   if (key === CODEX_CLI_BACKEND_KEY) {
-    return new CodexCliSessionAdapter({ descriptor, binary: deps.codex?.binary ?? 'codex', env: deps.codex?.env ?? {}, ...model, ...spawn, ...context, predictor });
+    return new CodexCliSessionAdapter({
+      descriptor, binary: deps.codex?.binary ?? 'codex', env: deps.codex?.env ?? {}, allowUnconfinedReads: deps.codex?.allowUnconfinedReads === true,
+      ...model, ...spawn, ...context, predictor,
+    });
   }
   if (key === GEMINI_CLI_BACKEND_KEY) {
     return new GeminiCliSessionAdapter({ descriptor, binary: deps.gemini?.binary ?? 'gemini', env: deps.gemini?.env ?? {}, ...model, ...spawn, ...context, predictor });

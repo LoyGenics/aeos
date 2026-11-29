@@ -15,5 +15,11 @@ module Workforce
     validates :handle, presence: true, uniqueness: { scope: :enterprise_id }, format: { with: EnterpriseScoped::KEY_FORMAT }
     validates :display_name, presence: true
     validates :kind, inclusion: { in: %w[ai] }
+
+    # Companies in which the agent currently holds a position (any assignment, not
+    # only the primary one). Empty for an unassigned agent.
+    def current_company_ids
+      PositionAssignment.current.where(agent_id: id).joins(position: :org_unit).distinct.pluck("org_units.company_id")
+    end
   end
 end
