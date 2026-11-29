@@ -1586,6 +1586,268 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/ai_connections": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List AI connections attributed to visible companies (ADR-0022; credential references only, never secrets) */
+        get: {
+            parameters: {
+                query?: {
+                    status?: "active" | "retired";
+                };
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description AI connections ordered by provider and key (at most 500) */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            data: components["schemas"]["AiConnection"][];
+                        };
+                    };
+                };
+                401: components["responses"]["Unauthorized"];
+                403: components["responses"]["Forbidden"];
+            };
+        };
+        put?: never;
+        /** Create an AI connection (people who manage the cost company, or enterprise admins) */
+        post: {
+            parameters: {
+                query?: never;
+                header?: {
+                    /** @description Required for cookie-authenticated, state-changing requests. */
+                    "X-CSRF-Token"?: components["parameters"]["CsrfHeader"];
+                };
+                path?: never;
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["AiConnectionCreateRequest"];
+                };
+            };
+            responses: {
+                /** @description Created AI connection */
+                201: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            data: components["schemas"]["AiConnection"];
+                        };
+                    };
+                };
+                401: components["responses"]["Unauthorized"];
+                403: components["responses"]["Forbidden"];
+                422: components["responses"]["UnprocessableContent"];
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/ai_connections/{key}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Show one AI connection (404 when not visible) */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    key: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description AI connection */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            data: components["schemas"]["AiConnection"];
+                        };
+                    };
+                };
+                401: components["responses"]["Unauthorized"];
+                404: components["responses"]["NotFound"];
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /** Change an active connection's settings (people only; key, provider and auth method are fixed — create a new connection instead) */
+        patch: {
+            parameters: {
+                query?: never;
+                header?: {
+                    /** @description Required for cookie-authenticated, state-changing requests. */
+                    "X-CSRF-Token"?: components["parameters"]["CsrfHeader"];
+                };
+                path: {
+                    key: string;
+                };
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["AiConnectionUpdateRequest"];
+                };
+            };
+            responses: {
+                /** @description Updated AI connection */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            data: components["schemas"]["AiConnection"];
+                        };
+                    };
+                };
+                401: components["responses"]["Unauthorized"];
+                403: components["responses"]["Forbidden"];
+                404: components["responses"]["NotFound"];
+                422: components["responses"]["UnprocessableContent"];
+            };
+        };
+        trace?: never;
+    };
+    "/api/v1/ai_connections/{key}/health": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Report a connection's health and quota (people or the workflow worker's probes; status changes are audited) */
+        post: {
+            parameters: {
+                query?: never;
+                header?: {
+                    /** @description Required for cookie-authenticated, state-changing requests. */
+                    "X-CSRF-Token"?: components["parameters"]["CsrfHeader"];
+                };
+                path: {
+                    key: string;
+                };
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": {
+                        health_status: components["schemas"]["AiConnectionHealth"];
+                        detail?: string | null;
+                        quota_status?: components["schemas"]["AiConnectionQuota"];
+                        quota_detail?: string | null;
+                        /** Format: date-time */
+                        quota_resets_at?: string | null;
+                    };
+                };
+            };
+            responses: {
+                /** @description AI connection with the reported health */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            data: components["schemas"]["AiConnection"];
+                        };
+                    };
+                };
+                401: components["responses"]["Unauthorized"];
+                403: components["responses"]["Forbidden"];
+                404: components["responses"]["NotFound"];
+                422: components["responses"]["UnprocessableContent"];
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/ai_connections/{key}/retire": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Retire a connection (people only; the record and its history are kept) */
+        post: {
+            parameters: {
+                query?: never;
+                header?: {
+                    /** @description Required for cookie-authenticated, state-changing requests. */
+                    "X-CSRF-Token"?: components["parameters"]["CsrfHeader"];
+                };
+                path: {
+                    key: string;
+                };
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": {
+                        reason: string;
+                    };
+                };
+            };
+            responses: {
+                /** @description Retired AI connection */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            data: components["schemas"]["AiConnection"];
+                        };
+                    };
+                };
+                401: components["responses"]["Unauthorized"];
+                403: components["responses"]["Forbidden"];
+                404: components["responses"]["NotFound"];
+                422: components["responses"]["UnprocessableContent"];
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/agent_runs": {
         parameters: {
             query?: never;
@@ -3129,6 +3391,106 @@ export interface components {
             descriptor: {
                 [key: string]: unknown;
             };
+            /** Format: date-time */
+            created_at: string;
+            /** Format: date-time */
+            updated_at: string;
+        };
+        /** @enum {string} */
+        AiConnectionAuthMethod: "api_key_env" | "official_cli_login" | "oauth_via_official_tool" | "byor" | "local_model";
+        /** @enum {string} */
+        AiConnectionCapability: "coding_agent_session" | "structured_text" | "vision" | "image_generation" | "speech_synthesis" | "video_generation" | "embedding" | "research";
+        /** @enum {string} */
+        AiConnectionHealth: "unknown" | "healthy" | "degraded" | "unhealthy";
+        /** @enum {string} */
+        AiConnectionQuota: "unknown" | "available" | "limited" | "exhausted";
+        /**
+         * @description Where the credential lives, never the credential: `env:VARIABLE_NAME` (an environment
+         *     variable on the runner), `keychain:label`, or `cli:binary` (the official CLI holding the login).
+         *     `api_key_env` requires `env:`; `official_cli_login` requires `cli:`; `local_model` takes none.
+         */
+        AiConnectionCredentialRef: string | null;
+        AiConnectionPricing: {
+            /** @description USD per million input tokens (decimal string) */
+            input_per_mtok_usd?: string | null;
+            /** @description USD per million output tokens (decimal string) */
+            output_per_mtok_usd?: string | null;
+        };
+        AiConnectionSettings: {
+            display_name?: string;
+            credential_ref?: components["schemas"]["AiConnectionCredentialRef"];
+            execution_backend_key?: string | null;
+            capabilities?: components["schemas"]["AiConnectionCapability"][];
+            /** @description Default model per capability. */
+            model_defaults?: {
+                [key: string]: string;
+            };
+            /** @description Where the provider processes data, e.g. us, eu, local */
+            data_residency?: string | null;
+            /** @enum {string} */
+            max_data_classification?: "internal" | "confidential" | "restricted";
+            /** @enum {string} */
+            max_risk?: "low" | "medium" | "high";
+            /** @enum {string} */
+            billing_mode?: "metered_api" | "subscription" | "local_compute" | "free_tier" | "unknown";
+            pricing?: components["schemas"]["AiConnectionPricing"];
+            /** @description Company the connection's cost is attributed to */
+            cost_company_key?: string;
+        };
+        AiConnectionCreateRequest: components["schemas"]["AiConnectionSettings"] & {
+            key: string;
+            provider: string;
+            auth_method: components["schemas"]["AiConnectionAuthMethod"];
+        };
+        AiConnectionUpdateRequest: components["schemas"]["AiConnectionSettings"];
+        AiConnection: {
+            /** Format: uuid */
+            id: string;
+            key: string;
+            display_name: string;
+            provider: string;
+            auth_method: components["schemas"]["AiConnectionAuthMethod"];
+            credential_ref: components["schemas"]["AiConnectionCredentialRef"];
+            execution_backend_key: string | null;
+            capabilities: components["schemas"]["AiConnectionCapability"][];
+            model_defaults: {
+                [key: string]: string;
+            };
+            data_residency: string | null;
+            /** @enum {string} */
+            max_data_classification: "internal" | "confidential" | "restricted";
+            /** @enum {string} */
+            max_risk: "low" | "medium" | "high";
+            /** @enum {string} */
+            billing_mode: "metered_api" | "subscription" | "local_compute" | "free_tier" | "unknown";
+            pricing: {
+                input_per_mtok_usd: string | null;
+                output_per_mtok_usd: string | null;
+            };
+            cost_company: components["schemas"]["CompanyRef"];
+            health_status: components["schemas"]["AiConnectionHealth"];
+            health_detail: string | null;
+            /** Format: date-time */
+            health_checked_at: string | null;
+            quota_status: components["schemas"]["AiConnectionQuota"];
+            quota_detail: string | null;
+            /** Format: date-time */
+            quota_resets_at: string | null;
+            /** @enum {string} */
+            status: "active" | "retired";
+            /** Format: date-time */
+            retired_at: string | null;
+            /** Format: uuid */
+            retired_by_principal_id: string | null;
+            retirement_reason: string | null;
+            /** Format: uuid */
+            created_by_principal_id: string;
+            /** @description Recorded agent runs on the connection's execution backend in the window (completed vs failed or timed out); null without a backend. */
+            backend_performance: {
+                window_days: number;
+                completed: number;
+                unsuccessful: number;
+            } | null;
             /** Format: date-time */
             created_at: string;
             /** Format: date-time */
