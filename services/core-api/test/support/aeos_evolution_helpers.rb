@@ -90,6 +90,8 @@ module AeosEvolutionHelpers
     if regressions
       body["regressions"] = [ { "id" => "RG-1", "description" => "CSV totals diverged from dashboard totals.", "detected_by" => "S-2",
                                 "status" => "open", "related_relations" => [] } ]
+      body["prediction_assessments"] += [ { "id" => "PA-2", "ref" => "RG-1", "result" => "unpredicted", "regression_refs" => [ "RG-1" ],
+                                            "evidence_refs" => [ "EV-2" ] } ]
     end
     Experience::EpisodeRecorder.record!(enterprise: work_order.enterprise, payload: seal_document(body), actor:)
   end
