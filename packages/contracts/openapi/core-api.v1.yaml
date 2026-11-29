@@ -1046,10 +1046,10 @@ paths:
   /api/v1/experience/lessons:
     get:
       tags: [Experience]
-      summary: List distilled experience lessons
+      summary: List distilled experience lessons (each with its current version and digest)
       parameters:
         - { name: status, in: query, schema: { $ref: "#/components/schemas/LessonStatus" } }
-        - { name: distillation_level, in: query, schema: { type: string, enum: [L1, L2, L3] } }
+        - { name: distillation_level, in: query, schema: { $ref: "#/components/schemas/DistillationLevel" } }
       responses:
         "200":
           description: Experience lessons
@@ -1066,7 +1066,12 @@ paths:
         "403": { $ref: "#/components/responses/Forbidden" }
     post:
       tags: [Experience]
-      summary: Create a candidate experience lesson
+      summary: Create a candidate lesson (L0 or L1) distilled from recorded episodes
+      description: >-
+        The lesson starts as `candidate` at version 1. Source episodes must be recorded
+        episodes of the same enterprise (and the lesson's company), all production or all
+        research. Submitted evaluation evidence is rejected: evaluation is recorded only by
+        a held-out evaluation of recorded episodes (ADR-0020).
       parameters:
         - $ref: "#/components/parameters/CsrfHeader"
       requestBody:
@@ -1087,10 +1092,39 @@ paths:
         "401": { $ref: "#/components/responses/Unauthorized" }
         "403": { $ref: "#/components/responses/Forbidden" }
         "422": { $ref: "#/components/responses/UnprocessableContent" }
+  /api/v1/experience/lessons/{id}:
+    get:
+      tags: [Experience]
+      summary: A lesson with its full append-only history (versions, evaluations, events, contradictions, outcomes)
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+      responses:
+        "200":
+          description: Lesson detail
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data: { $ref: "#/components/schemas/ExperienceLessonDetail" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "404": { $ref: "#/components/responses/NotFound" }
   /api/v1/experience/lessons/{id}/transition:
     post:
       tags: [Experience]
-      summary: Transition a lesson through the evidence-gated promotion pipeline
+      summary: Move a lesson through the evidence-gated lifecycle
+      description: >-
+        `evaluated` records an independent held-out evaluation of recorded episodes from
+        other Work Orders (`held_out_episode_ids`); integrity problems are rejected, real
+        negative results are kept as a failed evaluation. `verified` needs a passed
+        evaluation of the current version, a structured recommendation, no open
+        contradiction and an independent person. `promoted` (L2/L3) needs `registry_ref`
+        resolving to a released Standards registry version with the same digest; it
+        appends a version. `monitored`, `deprecated`, `retired` and `rejected` follow the
+        transition table. Claimed metadata (`evaluation_evidence`) and a bare
+        `promoted_registry_item_key` are refused. Rejections list problem codes in
+        `errors.problems` (ADR-0020).
       parameters:
         - $ref: "#/components/parameters/CsrfHeader"
         - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
@@ -1103,8 +1137,12 @@ paths:
               required: [to_status]
               properties:
                 to_status: { $ref: "#/components/schemas/LessonStatus" }
-                evaluation_evidence: { type: [object, "null"], additionalProperties: true }
-                promoted_registry_item_key: { type: [string, "null"] }
+                held_out_episode_ids: { type: array, items: { type: string } }
+                registry_ref: { $ref: "#/components/schemas/LessonRegistryRefRequest" }
+                target_level: { type: string, enum: [L2, L3] }
+                reason: { type: [string, "null"] }
+                evaluation_evidence: { type: [object, "null"], additionalProperties: true, deprecated: true }
+                promoted_registry_item_key: { type: [string, "null"], deprecated: true }
       responses:
         "200":
           description: Transitioned lesson
@@ -1115,6 +1153,148 @@ paths:
                 required: [data]
                 properties:
                   data: { $ref: "#/components/schemas/ExperienceLesson" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "422": { $ref: "#/components/responses/UnprocessableContent" }
+  /api/v1/experience/lessons/{id}/revise:
+    post:
+      tags: [Experience]
+      summary: Append an L0/L1 content version (back to candidate)
+      description: >-
+        Merges the given fields over the current content, appends a version with a new
+        digest and returns the lesson to `candidate` (an evaluation of earlier content never
+        verifies new content). L2/L3 lessons change only by promotion or rollback.
+      parameters:
+        - $ref: "#/components/parameters/CsrfHeader"
+        - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/LessonReviseRequest" }
+      responses:
+        "200":
+          description: Revised lesson
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data: { $ref: "#/components/schemas/ExperienceLesson" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "422": { $ref: "#/components/responses/UnprocessableContent" }
+  /api/v1/experience/lessons/{id}/rollback:
+    post:
+      tags: [Experience]
+      summary: Restore an earlier verified or promoted version as a new version (people only)
+      parameters:
+        - $ref: "#/components/parameters/CsrfHeader"
+        - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [to_version, reason]
+              properties:
+                to_version: { type: integer, minimum: 1 }
+                reason: { type: string, minLength: 1 }
+      responses:
+        "200":
+          description: Rolled-back lesson
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data: { $ref: "#/components/schemas/ExperienceLesson" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "422": { $ref: "#/components/responses/UnprocessableContent" }
+  /api/v1/experience/lessons/{id}/outcomes:
+    post:
+      tags: [Experience]
+      summary: Record the outcome of a completed run that pinned this lesson
+      description: >-
+        The run's finalized execution metadata must pin this lesson (id, version, digest) and
+        the episode must include the run. Whether the outcome regressed is read from the
+        recorded episode. Two consecutive regressions, or more than 1 in 4 over at least 3
+        outcomes, deprecate a verified, promoted or monitored lesson.
+      parameters:
+        - $ref: "#/components/parameters/CsrfHeader"
+        - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [agent_run_id, episode_id]
+              properties:
+                agent_run_id: { type: string }
+                episode_id: { type: string }
+      responses:
+        "201":
+          description: Recorded outcome and the monitoring decision
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data:
+                    type: object
+                    required: [outcome, decision, lesson]
+                    properties:
+                      outcome: { $ref: "#/components/schemas/LessonOutcome" }
+                      decision:
+                        type: object
+                        required: [flagged, reason, total, regressions, consecutive]
+                        properties:
+                          flagged: { type: boolean }
+                          reason: { type: [string, "null"], enum: [consecutive_regressions, regression_rate, null] }
+                          total: { type: integer }
+                          regressions: { type: integer }
+                          consecutive: { type: integer }
+                      lesson: { $ref: "#/components/schemas/ExperienceLesson" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "422": { $ref: "#/components/responses/UnprocessableContent" }
+  /api/v1/experience/lessons/{id}/contradictions/{contradiction_id}/resolve:
+    post:
+      tags: [Experience]
+      summary: A person records that two flagged lessons do not conflict (note required)
+      parameters:
+        - $ref: "#/components/parameters/CsrfHeader"
+        - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+        - { name: contradiction_id, in: path, required: true, schema: { type: string, format: uuid } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [note]
+              properties:
+                note: { type: string }
+      responses:
+        "200":
+          description: Resolved contradiction
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data: { $ref: "#/components/schemas/LessonContradiction" }
         "401": { $ref: "#/components/responses/Unauthorized" }
         "403": { $ref: "#/components/responses/Forbidden" }
         "404": { $ref: "#/components/responses/NotFound" }
@@ -1918,7 +2098,11 @@ components:
       enum: [queued, running, completed, failed, cancelled, timed_out, blocked]
     LessonStatus:
       type: string
-      enum: [candidate, evaluated, verified, promoted, monitored, deprecated, retired]
+      enum: [candidate, evaluated, verified, promoted, monitored, deprecated, retired, rejected]
+    DistillationLevel:
+      type: string
+      description: L0 raw episode pointer, L1 verified insight, L2 procedure, L3 executable capability (L2/L3 carried by a released registry version).
+      enum: [L0, L1, L2, L3]
     CapabilityMatchResult:
       type: object
       required: [requested, matches, unmatched]
@@ -2259,35 +2443,206 @@ components:
       properties:
         company_key: { type: [string, "null"] }
         source_episode_id: { type: [string, "null"], format: uuid }
+        source_episode_ids: { type: array, items: { type: string, format: uuid } }
         key: { type: string }
-        version: { type: integer, minimum: 1 }
-        distillation_level: { type: string, enum: [L1, L2, L3] }
+        version: { type: integer, minimum: 1, maximum: 1, description: "Always 1; later versions are appended by revise, promotion or rollback." }
+        distillation_level: { type: string, enum: [L0, L1], description: "L2/L3 are reached only by promotion through a released registry version." }
         evidence_level: { type: string, enum: [hypothesis, supported] }
+        data_origin: { type: string, enum: [production, research], description: "Must match the source episodes." }
         title: { type: string }
         mechanism: { type: string }
+        applicability: { type: object, additionalProperties: true, description: "aeos.experience-lesson-version/v1 applicability (technologies, conditions, not_applicable_when, retrieval axes)." }
+        limitations: { type: array, items: { type: string } }
+        recommendation: { $ref: "#/components/schemas/LessonRecommendation" }
+        evaluation_evidence: { type: object, additionalProperties: true, deprecated: true, description: "Rejected when non-empty: claimed metadata is not evidence." }
+    LessonReviseRequest:
+      type: object
+      properties:
+        title: { type: string }
+        mechanism: { type: string }
+        evidence_level: { type: string, enum: [hypothesis, supported] }
+        distillation_level: { type: string, enum: [L0, L1] }
         applicability: { type: object, additionalProperties: true }
         limitations: { type: array, items: { type: string } }
-        evaluation_evidence: { type: object, additionalProperties: true }
+        recommendation: { $ref: "#/components/schemas/LessonRecommendation" }
+        reason: { type: [string, "null"] }
+    LessonRecommendation:
+      description: What the lesson recommends, as data (never an instruction). Required before verification; used for contradiction detection.
+      type: [object, "null"]
+      required: [action, subject]
+      properties:
+        action: { type: string, enum: [prefer, require, avoid, forbid] }
+        subject: { type: string }
+    LessonRegistryRefRequest:
+      type: [object, "null"]
+      properties:
+        item_type: { type: string, enum: [standard, skill, golden_path] }
+        key: { type: string }
+        version: { type: string }
+        digest: { type: string }
+    LessonRegistryRef:
+      type: object
+      required: [registry_item_version_id, item_type, key, version, digest]
+      properties:
+        registry_item_version_id: { type: string, format: uuid }
+        item_type: { type: string, enum: [standard, skill, golden_path] }
+        key: { type: string }
+        version: { type: string }
+        digest: { type: string }
+    UsageTotal:
+      type: object
+      required: [kind, unit, measurement, amount, entries]
+      properties:
+        kind: { type: string }
+        unit: { type: string }
+        measurement: { type: string, enum: [actual, estimated, allocated_subscription, unknown] }
+        amount: { type: [string, "null"], description: "Normalized decimal; null when unknown (never a fake zero)." }
+        entries: { type: integer }
+    LessonEvaluationSummary:
+      type: object
+      required: [id, lesson_version, lesson_digest, evaluator_principal_id, passed, case_count, passed_case_count, regression_count, applied_case_count, outcome_problems, learning_cost, digest, evaluated_at]
+      properties:
+        id: { type: string, format: uuid }
+        lesson_version: { type: integer }
+        lesson_digest: { type: string }
+        evaluator_principal_id: { type: string, format: uuid }
+        passed: { type: boolean }
+        case_count: { type: integer }
+        passed_case_count: { type: integer }
+        regression_count: { type: integer }
+        applied_case_count: { type: integer, description: "Held-out cases whose runs pinned this lesson version." }
+        outcome_problems: { type: array, items: { type: string } }
+        learning_cost: { type: array, items: { $ref: "#/components/schemas/UsageTotal" } }
+        digest: { type: string }
+        evaluated_at: { type: string, format: date-time }
     ExperienceLesson:
       type: object
-      required: [id, company_id, source_episode_id, key, version, distillation_level, status, evidence_level, title, mechanism, applicability, limitations, evaluation_evidence, promoted_registry_item_key, created_at, updated_at]
+      required: [id, company_id, source_episode_id, key, version, digest, distillation_level, status, evidence_level, data_origin, title, mechanism, applicability, limitations, recommendation, evaluation_evidence, evaluation, promoted_registry_item_key, registry_ref, author_principal_id, verified_by_principal_id, verified_at, open_contradiction_count, created_at, updated_at]
       properties:
         id: { type: string, format: uuid }
         company_id: { type: [string, "null"], format: uuid }
         source_episode_id: { type: [string, "null"], format: uuid }
         key: { type: string }
-        version: { type: integer }
-        distillation_level: { type: string, enum: [L1, L2, L3] }
+        version: { type: integer, description: "Current immutable content version; pin it with `digest`." }
+        digest: { type: string, description: "sha256 of the canonical aeos.experience-lesson-version/v1 document of `version`." }
+        distillation_level: { $ref: "#/components/schemas/DistillationLevel" }
         status: { $ref: "#/components/schemas/LessonStatus" }
         evidence_level: { type: string, enum: [hypothesis, supported] }
+        data_origin: { type: string, enum: [production, research] }
         title: { type: string }
         mechanism: { type: string }
         applicability: { type: object, additionalProperties: true }
         limitations: { type: array, items: { type: string } }
-        evaluation_evidence: { type: object, additionalProperties: true }
+        recommendation: { $ref: "#/components/schemas/LessonRecommendation" }
+        evaluation_evidence: { type: object, additionalProperties: true, deprecated: true }
+        evaluation:
+          anyOf:
+            - { type: "null" }
+            - { $ref: "#/components/schemas/LessonEvaluationSummary" }
         promoted_registry_item_key: { type: [string, "null"] }
+        registry_ref:
+          anyOf:
+            - { type: "null" }
+            - { $ref: "#/components/schemas/LessonRegistryRef" }
+        author_principal_id: { type: [string, "null"], format: uuid }
+        verified_by_principal_id: { type: [string, "null"], format: uuid }
+        verified_at: { type: [string, "null"], format: date-time }
+        open_contradiction_count: { type: integer }
         created_at: { type: string, format: date-time }
         updated_at: { type: string, format: date-time }
+    ExperienceLessonDetail:
+      allOf:
+        - { $ref: "#/components/schemas/ExperienceLesson" }
+        - type: object
+          required: [source_episode_ids, versions, evaluations, events, contradictions, outcomes]
+          properties:
+            source_episode_ids: { type: array, items: { type: string, format: uuid } }
+            versions:
+              type: array
+              items:
+                type: object
+                required: [version, distillation_level, change_kind, rolled_back_to_version, registry_item_version_id, created_by_principal_id, digest, document, created_at]
+                properties:
+                  version: { type: integer }
+                  distillation_level: { $ref: "#/components/schemas/DistillationLevel" }
+                  change_kind: { type: string, enum: [created, revised, promoted, rolled_back] }
+                  rolled_back_to_version: { type: [integer, "null"] }
+                  registry_item_version_id: { type: [string, "null"], format: uuid }
+                  created_by_principal_id: { type: [string, "null"], format: uuid }
+                  digest: { type: string }
+                  document: { type: object, additionalProperties: true, description: "aeos.experience-lesson-version/v1, stored verbatim." }
+                  created_at: { type: string, format: date-time }
+            evaluations:
+              type: array
+              items:
+                allOf:
+                  - { $ref: "#/components/schemas/LessonEvaluationSummary" }
+                  - type: object
+                    required: [cases]
+                    properties:
+                      cases:
+                        type: array
+                        items:
+                          type: object
+                          required: [episode_id, work_order_id, result, failure_codes, regression_count, lesson_applied]
+                          properties:
+                            episode_id: { type: string, format: uuid }
+                            work_order_id: { type: string, format: uuid }
+                            result: { type: string, enum: [pass, fail] }
+                            failure_codes: { type: array, items: { type: string } }
+                            regression_count: { type: integer }
+                            lesson_applied: { type: boolean }
+            events:
+              type: array
+              items:
+                type: object
+                required: [id, event_type, from_status, to_status, lesson_version, actor_type, actor_principal_id, reason, data, occurred_at]
+                properties:
+                  id: { type: string, format: uuid }
+                  event_type: { type: string, enum: [created, transitioned, evaluated, revised, promoted, rolled_back, contradiction_flagged, contradiction_resolved, outcome_recorded] }
+                  from_status:
+                    anyOf:
+                      - { type: "null" }
+                      - { $ref: "#/components/schemas/LessonStatus" }
+                  to_status:
+                    anyOf:
+                      - { type: "null" }
+                      - { $ref: "#/components/schemas/LessonStatus" }
+                  lesson_version: { type: integer }
+                  actor_type: { type: string, enum: [human, ai, service, system] }
+                  actor_principal_id: { type: [string, "null"], format: uuid }
+                  reason: { type: [string, "null"] }
+                  data: { type: object, additionalProperties: true }
+                  occurred_at: { type: string, format: date-time }
+            contradictions: { type: array, items: { $ref: "#/components/schemas/LessonContradiction" } }
+            outcomes: { type: array, items: { $ref: "#/components/schemas/LessonOutcome" } }
+    LessonContradiction:
+      type: object
+      required: [id, lesson_id, conflicting_lesson_id, lesson_version, status, resolution, note, resolved_by_principal_id, detected_at, resolved_at]
+      properties:
+        id: { type: string, format: uuid }
+        lesson_id: { type: string, format: uuid }
+        conflicting_lesson_id: { type: string, format: uuid }
+        lesson_version: { type: integer }
+        status: { type: string, enum: [open, resolved] }
+        resolution: { type: [string, "null"], enum: [not_conflicting, superseded_by_revision, counterpart_inactive, null] }
+        note: { type: [string, "null"] }
+        resolved_by_principal_id: { type: [string, "null"], format: uuid }
+        detected_at: { type: string, format: date-time }
+        resolved_at: { type: [string, "null"], format: date-time }
+    LessonOutcome:
+      type: object
+      required: [id, pinned_version, agent_run_id, episode_id, regressed, regression_count, action, recorded_by_principal_id, observed_at]
+      properties:
+        id: { type: string, format: uuid }
+        pinned_version: { type: integer }
+        agent_run_id: { type: string, format: uuid }
+        episode_id: { type: string, format: uuid }
+        regressed: { type: boolean }
+        regression_count: { type: integer }
+        action: { type: string, enum: [none, deprecated] }
+        recorded_by_principal_id: { type: [string, "null"], format: uuid }
+        observed_at: { type: string, format: date-time }
     OrganizationChangeProposalRecord:
       type: object
       required: [id, company_id, key, version, proposal_type, state, title, capability_gap, human_authorization_required, approval_id, approval_status, proposed_by_principal_id, payload, created_at, updated_at]

@@ -7,7 +7,11 @@ module Governance
   # schema.rb cannot carry triggers or grants, so install! runs idempotently from
   # bin/docker-entrypoint after db:prepare and from `bin/rails aeos:db:append_only`.
   module AppendOnlyGuard
-    TABLES = %w[audit_events organization_change_events work_order_transitions impact_predictions experience_episodes].freeze
+    TABLES = %w[
+      audit_events organization_change_events work_order_transitions impact_predictions experience_episodes
+      experience_lesson_versions experience_lesson_sources experience_lesson_evaluations experience_lesson_evaluation_cases
+      experience_lesson_events experience_lesson_outcomes
+    ].freeze
     FUNCTION = "aeos_forbid_history_mutation".freeze
 
     module_function

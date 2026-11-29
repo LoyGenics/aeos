@@ -61,7 +61,21 @@
           }
         },
         "conditions": { "type": "array", "items": { "type": "string", "minLength": 1, "maxLength": 500 } },
-        "not_applicable_when": { "type": "array", "items": { "type": "string", "minLength": 1, "maxLength": 500 } }
+        "not_applicable_when": { "type": "array", "items": { "type": "string", "minLength": 1, "maxLength": 500 } },
+        "repository_refs": { "description": "Retrieval axis (ADR-0019).", "type": "array", "items": { "type": "string", "minLength": 1 } },
+        "capabilities": { "description": "Retrieval axis (ADR-0019).", "type": "array", "items": { "type": "string", "minLength": 1 } },
+        "risk_levels": { "type": "array", "items": { "enum": ["low", "medium", "high", "critical"] } },
+        "files": { "type": "array", "items": { "type": "string", "minLength": 1 } },
+        "tags": { "type": "array", "items": { "type": "string", "minLength": 1 } },
+        "context": { "type": "string", "minLength": 1 },
+        "consequence": { "type": "string", "minLength": 1 },
+        "uncertainty": { "type": "string", "minLength": 1 },
+        "evidence_refs": { "type": "array", "items": { "type": "string", "minLength": 1 } },
+        "source": {
+          "description": "Where a recorded candidate came from, as stated by its recorder (informational; source_episodes is what core-api checked).",
+          "type": "object",
+          "additionalProperties": { "anyOf": [{ "type": "string" }, { "type": "integer" }, { "type": "null" }] }
+        }
       }
     },
     "limitations": { "type": "array", "items": { "type": "string", "minLength": 1, "maxLength": 500 } },

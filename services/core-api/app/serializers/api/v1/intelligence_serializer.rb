@@ -23,24 +23,129 @@ module Api
         }
       end
 
-      def lesson(lesson)
+      # `version` and `digest` identify the current immutable lesson version;
+      # executions pin exactly these in harness.experience_refs (ADR-0020).
+      def lesson(lesson, open_contradiction_count:, latest_evaluation:)
+        registry = lesson.registry_item_version
         {
           id: lesson.id,
           company_id: lesson.company_id,
           source_episode_id: lesson.source_episode_id,
           key: lesson.key,
           version: lesson.version,
+          digest: lesson.digest,
           distillation_level: lesson.distillation_level,
           status: lesson.status,
           evidence_level: lesson.evidence_level,
+          data_origin: lesson.data_origin,
           title: lesson.title,
           mechanism: lesson.mechanism,
           applicability: lesson.applicability,
           limitations: lesson.limitations,
+          recommendation: lesson.recommendation,
           evaluation_evidence: lesson.evaluation_evidence,
+          evaluation: latest_evaluation && lesson_evaluation_summary(latest_evaluation),
           promoted_registry_item_key: lesson.promoted_registry_item_key,
+          registry_ref: registry && {
+            registry_item_version_id: registry.id,
+            item_type: registry.registry_item.item_type,
+            key: registry.registry_item.key,
+            version: registry.version,
+            digest: registry.digest
+          },
+          author_principal_id: lesson.author_principal_id,
+          verified_by_principal_id: lesson.verified_by_principal_id,
+          verified_at: lesson.verified_at&.utc&.iso8601,
+          open_contradiction_count:,
           created_at: lesson.created_at.utc.iso8601,
           updated_at: lesson.updated_at.utc.iso8601
+        }
+      end
+
+      def lesson_evaluation_summary(evaluation)
+        {
+          id: evaluation.id,
+          lesson_version: evaluation.lesson_version,
+          lesson_digest: evaluation.lesson_digest,
+          evaluator_principal_id: evaluation.evaluator_principal_id,
+          passed: evaluation.passed,
+          case_count: evaluation.case_count,
+          passed_case_count: evaluation.passed_case_count,
+          regression_count: evaluation.regression_count,
+          applied_case_count: evaluation.applied_case_count,
+          outcome_problems: evaluation.outcome_problems,
+          learning_cost: evaluation.learning_cost,
+          digest: evaluation.digest,
+          evaluated_at: evaluation.evaluated_at.utc.iso8601
+        }
+      end
+
+      # Full, append-only history of one lesson (GET /experience/lessons/{id}).
+      def lesson_detail(lesson, open_contradiction_count:)
+        evaluations = lesson.evaluations.to_a
+        lesson(lesson, open_contradiction_count:, latest_evaluation: evaluations.last).merge(
+          source_episode_ids: lesson.sources.map(&:episode_id),
+          versions: lesson.versions.map do |version|
+            {
+              version: version.version,
+              distillation_level: version.distillation_level,
+              change_kind: version.change_kind,
+              rolled_back_to_version: version.rolled_back_to_version,
+              registry_item_version_id: version.registry_item_version_id,
+              created_by_principal_id: version.created_by_principal_id,
+              digest: version.digest,
+              document: version.document,
+              created_at: version.created_at.utc.iso8601
+            }
+          end,
+          evaluations: evaluations.map do |evaluation|
+            lesson_evaluation_summary(evaluation).merge(
+              cases: evaluation.cases.map do |kase|
+                {
+                  episode_id: kase.episode_id, work_order_id: kase.work_order_id, result: kase.result,
+                  failure_codes: kase.failure_codes, regression_count: kase.regression_count, lesson_applied: kase.lesson_applied
+                }
+              end
+            )
+          end,
+          events: lesson.events.map do |event|
+            {
+              id: event.id, event_type: event.event_type, from_status: event.from_status, to_status: event.to_status,
+              lesson_version: event.lesson_version, actor_type: event.actor_type, actor_principal_id: event.actor_principal_id,
+              reason: event.reason, data: event.data, occurred_at: event.occurred_at.utc.iso8601
+            }
+          end,
+          contradictions: lesson.contradictions.order(:detected_at, :created_at).map { lesson_contradiction(_1) },
+          outcomes: lesson.outcomes.map { lesson_outcome(_1) }
+        )
+      end
+
+      def lesson_contradiction(contradiction)
+        {
+          id: contradiction.id,
+          lesson_id: contradiction.lesson_id,
+          conflicting_lesson_id: contradiction.conflicting_lesson_id,
+          lesson_version: contradiction.lesson_version,
+          status: contradiction.status,
+          resolution: contradiction.resolution,
+          note: contradiction.note,
+          resolved_by_principal_id: contradiction.resolved_by_principal_id,
+          detected_at: contradiction.detected_at.utc.iso8601,
+          resolved_at: contradiction.resolved_at&.utc&.iso8601
+        }
+      end
+
+      def lesson_outcome(outcome)
+        {
+          id: outcome.id,
+          pinned_version: outcome.pinned_version,
+          agent_run_id: outcome.agent_run_id,
+          episode_id: outcome.episode_id,
+          regressed: outcome.regressed,
+          regression_count: outcome.regression_count,
+          action: outcome.action,
+          recorded_by_principal_id: outcome.recorded_by_principal_id,
+          observed_at: outcome.observed_at.utc.iso8601
         }
       end
 
