@@ -18,9 +18,11 @@ const USAGE = `Usage:
   cli start-run --work-order KEY --repo DIR --repository-ref REF
                 --business-analyst HANDLE --architect HANDLE --engineer HANDLE --qa HANDLE
                 --verify "CMD ARGS" [--verify ...] [--supervised] [--model ALIAS] [--max-turns N]
-                [--problem TEXT] [--constraint TEXT ...] [--data-origin production|research] [--wait]
+                [--problem TEXT] [--constraint TEXT ...] [--data-origin production|research]
                 [--skip-experience] [--experience-arm baseline|with_experience]
-      Starts the softwareWorkOrderWorkflow. --verify values are split on whitespace (no shell).
+                [--sandbox-image IMAGE] [--wait]
+      Starts the softwareWorkOrderWorkflow. --verify values are split on whitespace (no shell)
+      and run in a container (--sandbox-image, default per stack: node or ruby slim image).
       --skip-experience runs without prior experience (memory "none"); research runs need an
       explicit --experience-arm to receive experience (ADR-0019).`;
 
@@ -64,6 +66,7 @@ export function buildStartInput(
     claude: { model: (values['model'] as string | undefined) ?? null, maxTurns },
     skipExperience: values['skip-experience'] === true,
     experienceArm,
+    ...(typeof values['sandbox-image'] === 'string' ? { sandbox: { image: values['sandbox-image'] } } : {}),
     engineerRunId: ids?.engineerRunId ?? randomUUID(),
     qaRunId: ids?.qaRunId ?? randomUUID(),
     businessAnalystRunId: ids?.businessAnalystRunId ?? randomUUID(),
@@ -146,6 +149,7 @@ export async function main(argv: string[]): Promise<void> {
       'data-origin': { type: 'string' },
       'skip-experience': { type: 'boolean' },
       'experience-arm': { type: 'string' },
+      'sandbox-image': { type: 'string' },
       wait: { type: 'boolean' },
     },
   });

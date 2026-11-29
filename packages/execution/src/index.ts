@@ -9,6 +9,12 @@ export {
 export type {
   AgentRunRequest,
   AgentRunResult,
+  AgentSessionEnforcement,
+  CommandResourceLimits,
+  CommandsEnforcement,
+  ExecutionEnforcement,
+  LimitEnforcement,
+  LimitName,
   BackendContract,
   DataOrigin,
   EpisodeEvidenceItem,
@@ -85,14 +91,55 @@ export {
   probeInstalledCliBackends,
 } from './adapters.ts';
 export {
+  advisoryLimit,
+  buildClaudeSandboxSettings,
+  buildDockerRunArgs,
+  CLAUDE_SANDBOX_CREDENTIAL_PATHS,
+  CLAUDE_SANDBOX_DENIED_ENV,
+  CommandSandboxError,
+  CommandSandboxUnavailableError,
+  commandTimeoutLimit,
+  DEFAULT_STACK_IMAGES,
+  defaultContainerUser,
+  defaultImageForRepository,
+  DockerCommandSandbox,
+  HostCommandSandbox,
+  mergeLimits,
+  minimalHostEnv,
+  NO_COMMANDS_ENFORCEMENT,
+  parseMemoryBytes,
+  probeDocker,
+  runtimeLimit,
+} from './sandbox.ts';
+export type {
+  ClaudeSandboxSettingsInput,
+  CommandRunIsolation,
+  CommandSandbox,
+  DockerCommandSandboxOptions,
+  DockerProbeResult,
+  DockerRunSpec,
+  HostCommandSandboxOptions,
+  SandboxRunOptions,
+  WorkspaceAccess,
+} from './sandbox.ts';
+export {
   buildClaudeCodeArgs,
   buildClaudeCodePrompt,
   CLAUDE_CODE_BACKEND_KEY,
+  claudeSessionEnforcement,
   claudeToolRules,
   ClaudeCodeSessionAdapter,
+  maxBudgetUsdFor,
+  planClaudeSession,
   usageFromResult,
 } from './claudeCode.ts';
-export type { ClaudeCodeAdapterOptions, PredictionInput } from './claudeCode.ts';
+export type {
+  ClaudeBashSandboxMode,
+  ClaudeCodeAdapterOptions,
+  ClaudeSessionPlan,
+  ClaudeSessionPlanInput,
+  PredictionInput,
+} from './claudeCode.ts';
 export { depthForRisk, predictImpactWithClaude, predictionPrompt } from './claudePrediction.ts';
 export type { ClaudePredictionResult } from './claudePrediction.ts';
 export {
@@ -112,6 +159,7 @@ export type { CandidateLesson, DistillationInput, DistillComparison } from './di
 export type {
   AgentSessionAdapter,
   AgentSessionContext,
+  AgentSessionEnforcementReport,
   AgentSessionEvent,
   AgentSessionOutcome,
   BackendRejection,
@@ -165,6 +213,7 @@ export type {
 } from './runner.ts';
 
 export {
+  DEFAULT_ENGINEER_BUDGETS,
   detectBeforeAfterRegressions,
   IndependentVerificationError,
   PipelineStageError,

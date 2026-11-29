@@ -4,6 +4,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { Client, Connection, WorkflowFailedError } from '@temporalio/client';
 import { NativeConnection, Worker } from '@temporalio/worker';
 import { createActivities } from '../src/activities.ts';
+import { DEFAULT_COMMAND_ISOLATION } from '../src/config.ts';
 import { CoreApiClient } from '../src/coreApi.ts';
 import { SOFTWARE_WORK_ORDER_WORKFLOW, workflowIdFor } from '../src/names.ts';
 import type { SoftwareWorkOrderResult } from '../src/types.ts';
@@ -39,6 +40,8 @@ describe.skipIf(!enabled)('softwareWorkOrderWorkflow on Temporal', () => {
         coreApi: new CoreApiClient({ baseUrl: 'http://core-api.test', token: 'aeos_test', fetchFn: api.fetchFn }),
         claude: { binary: 'claude', env: {}, bare: false },
         registryRoot: fileURLToPath(new URL('../../..', import.meta.url)),
+        // Fixture commands use the host node binary: supervised host execution, recorded as such (ADR-0021).
+        isolation: { ...DEFAULT_COMMAND_ISOLATION, dockerBinary: '/nonexistent/aeos-docker', allowSupervisedHost: true },
         spawnFn: claude.spawnFn,
       }),
     });
