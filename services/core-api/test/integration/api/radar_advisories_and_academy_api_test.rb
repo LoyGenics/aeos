@@ -360,8 +360,11 @@ module Api
       post "/api/v1/academy/briefs/build", params: body, headers: @headers[:worker], as: :json
       assert_response :ok
       assert_equal 0, json.dig("data", "created") + json.dig("data", "superseded") + json.dig("data", "refreshed"), "the scan rebuilt them already"
-      audits = Governance::AuditEvent.where(enterprise: @enterprise, action: "academy.briefs_built").order(:occurred_at).last(2).first.data
-      assert_equal({ "created" => 0, "superseded" => 1, "refreshed" => 3, "unchanged" => 0, "retired" => 1 }, audits)
+      # Builds share a frozen clock here, so they are compared as a set rather than by time order.
+      builds = Governance::AuditEvent.where(enterprise: @enterprise, action: "academy.briefs_built").pluck(:data)
+      assert_equal 4, builds.size, "scan, manual build, rescan, manual build"
+      assert_includes builds, { "created" => 0, "superseded" => 1, "refreshed" => 3, "unchanged" => 0, "retired" => 1 },
+                      "the rescan changed one advisory, refreshed three topics over new evidence and retired the removed dependency's topic"
 
       get "/api/v1/academy/briefs", params: { include_retired: true }, headers: @headers[:viewer]
       rows = json["data"]
