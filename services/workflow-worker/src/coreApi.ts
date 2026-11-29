@@ -9,6 +9,8 @@ export class CoreApiError extends Error {
   readonly status: number;
   readonly slug: string | null;
   readonly detail: string | null;
+  /** Stable problem codes from `errors.problems` (e.g. lesson gates, ADR-0020); empty when none were returned. */
+  readonly problems: string[];
 
   constructor(method: string, path: string, status: number, problem: Record<string, unknown> | null) {
     const title = typeof problem?.['title'] === 'string' ? problem['title'] : 'request failed';
@@ -18,6 +20,9 @@ export class CoreApiError extends Error {
     this.status = status;
     this.slug = typeof problem?.['type'] === 'string' ? String(problem['type']).split('/').pop() ?? null : null;
     this.detail = detail;
+    const errors = problem?.['errors'];
+    const codes = errors && typeof errors === 'object' ? (errors as Record<string, unknown>)['problems'] : undefined;
+    this.problems = Array.isArray(codes) ? codes.filter((code): code is string => typeof code === 'string') : [];
   }
 
   /** 4xx responses (other than 408/429) will not succeed on retry. */
@@ -88,6 +93,8 @@ export interface ExecutionRequestRecord {
   repository_key: string;
   agents: { business_analyst: string; architect: string; engineer: string; qa: string };
   model: string | null;
+  /** The requester asked for a run without prior experience (memory "none", ADR-0019). */
+  skip_experience: boolean;
   claimed_by_principal_id: string | null;
   workflow_id: string | null;
 }
@@ -116,38 +123,132 @@ export interface CompleteAgentRunBody {
   failure?: unknown;
 }
 
-/** `IntelligenceSerializer.lesson` (GET/POST /api/v1/experience/lessons). */
+export type LessonStatus = 'candidate' | 'evaluated' | 'verified' | 'promoted' | 'monitored' | 'deprecated' | 'retired' | 'rejected';
+
+/** LessonRecommendation: data, never an instruction (ADR-0020). */
+export interface LessonRecommendation {
+  action: 'prefer' | 'require' | 'avoid' | 'forbid';
+  subject: string;
+}
+
+/** LessonEvaluationSummary: a recorded held-out evaluation (ADR-0020). */
+export interface LessonEvaluationSummary {
+  id: string;
+  lesson_version: number;
+  lesson_digest: string;
+  evaluator_principal_id: string;
+  passed: boolean;
+  case_count: number;
+  passed_case_count: number;
+  regression_count: number;
+  applied_case_count: number;
+  outcome_problems: string[];
+  learning_cost: Array<{ kind: string; unit: string; measurement: string; amount: string | null; entries: number }>;
+  digest: string;
+  evaluated_at: string;
+}
+
+/** ExperienceLesson — `IntelligenceSerializer.lesson` (GET/POST /api/v1/experience/lessons). */
 export interface LessonRecord {
   id: string;
   company_id: string | null;
   source_episode_id: string | null;
   key: string;
+  /** Current immutable content version; pin it with `digest`. */
   version: number;
-  distillation_level: 'L1' | 'L2' | 'L3';
-  status: 'candidate' | 'evaluated' | 'verified' | 'promoted' | 'monitored' | 'deprecated' | 'retired';
+  /** sha256 of the canonical aeos.experience-lesson-version/v1 document of `version`. */
+  digest: string;
+  distillation_level: 'L0' | 'L1' | 'L2' | 'L3';
+  status: LessonStatus;
   evidence_level: 'hypothesis' | 'supported';
-  title: string;
-  mechanism: string;
-  applicability: Record<string, unknown>;
-  limitations: unknown[];
-  evaluation_evidence: Record<string, unknown>;
-  promoted_registry_item_key: string | null;
-  created_at: string;
-  updated_at: string;
-}
-
-/** LessonCreateRequest. core-api always creates lessons as `candidate`. */
-export interface CreateLessonBody {
-  company_key: string;
-  source_episode_id: string;
-  key: string;
-  version: number;
-  distillation_level: 'L1' | 'L2' | 'L3';
-  evidence_level: 'hypothesis' | 'supported';
+  data_origin: 'production' | 'research';
   title: string;
   mechanism: string;
   applicability: Record<string, unknown>;
   limitations: string[];
+  recommendation: LessonRecommendation | null;
+  /** Deprecated: always `{}` for lessons written under ADR-0020. */
+  evaluation_evidence: Record<string, unknown>;
+  evaluation: LessonEvaluationSummary | null;
+  promoted_registry_item_key: string | null;
+  registry_ref: { registry_item_version_id: string; item_type: 'standard' | 'skill' | 'golden_path'; key: string; version: string; digest: string } | null;
+  author_principal_id: string | null;
+  verified_by_principal_id: string | null;
+  verified_at: string | null;
+  open_contradiction_count: number;
+  created_at: string;
+  updated_at: string;
+}
+
+/** aeos.experience-lesson-version/v1, stored verbatim; its canonical digest is the version's `digest`. */
+export interface LessonVersionDocument extends Record<string, unknown> {
+  schema: 'aeos.experience-lesson-version/v1';
+  lesson_id: string;
+  version: number;
+}
+
+/** ExperienceLessonDetail (GET /api/v1/experience/lessons/{id}). */
+export interface LessonDetailRecord extends LessonRecord {
+  source_episode_ids: string[];
+  versions: Array<{
+    version: number;
+    distillation_level: string;
+    change_kind: string;
+    rolled_back_to_version: number | null;
+    registry_item_version_id: string | null;
+    created_by_principal_id: string | null;
+    digest: string;
+    document: LessonVersionDocument;
+    created_at: string;
+  }>;
+  evaluations: unknown[];
+  events: unknown[];
+  contradictions: unknown[];
+  outcomes: LessonOutcomeRecord[];
+}
+
+/** LessonOutcome. */
+export interface LessonOutcomeRecord {
+  id: string;
+  pinned_version: number;
+  agent_run_id: string;
+  episode_id: string;
+  regressed: boolean;
+  regression_count: number;
+  action: 'none' | 'deprecated';
+  recorded_by_principal_id: string | null;
+  observed_at: string;
+}
+
+/** 201 body of POST /api/v1/experience/lessons/{id}/outcomes. */
+export interface LessonOutcomeResponse {
+  outcome: LessonOutcomeRecord;
+  decision: { flagged: boolean; reason: 'consecutive_regressions' | 'regression_rate' | null; total: number; regressions: number; consecutive: number };
+  lesson: LessonRecord;
+}
+
+/** LessonCreateRequest as the worker sends it. core-api always creates lessons as `candidate` at version 1. */
+export interface CreateLessonBody {
+  company_key: string;
+  source_episode_ids: string[];
+  key: string;
+  version: 1;
+  distillation_level: 'L0' | 'L1';
+  evidence_level: 'hypothesis' | 'supported';
+  /** Must match the source episodes (production and research never mix). */
+  data_origin: 'production' | 'research';
+  title: string;
+  mechanism: string;
+  applicability: Record<string, unknown>;
+  limitations: string[];
+  recommendation?: LessonRecommendation;
+}
+
+/** Body of POST /api/v1/experience/lessons/{id}/outcomes: a completed run that pinned the lesson and the recorded episode including it. */
+export interface LessonOutcomeBody {
+  agent_run_id: string;
+  /** core-api record id of the episode (`ExperienceEpisodeRecord.id`), not the episode document id. */
+  episode_id: string;
 }
 
 export type FetchFn = (input: string, init: RequestInit) => Promise<Response>;
@@ -276,8 +377,23 @@ export class CoreApiClient {
     return this.request('GET', '/api/v1/experience/lessons');
   }
 
+  /** A lesson with every immutable version document (to verify the served digest of the version it supplies). */
+  async findLesson(id: string): Promise<LessonDetailRecord | null> {
+    try {
+      return await this.request<LessonDetailRecord>('GET', `/api/v1/experience/lessons/${encodeURIComponent(id)}`);
+    } catch (error) {
+      if (error instanceof CoreApiError && error.status === 404) return null;
+      throw error;
+    }
+  }
+
   /** Records a candidate lesson. The worker never transitions lessons (verification is a human lifecycle step). */
   createLesson(body: CreateLessonBody): Promise<LessonRecord> {
     return this.request('POST', '/api/v1/experience/lessons', body);
+  }
+
+  /** Reports the outcome of a run that pinned the lesson; core-api decides from recorded facts (ADR-0020 §6). */
+  recordLessonOutcome(id: string, body: LessonOutcomeBody): Promise<LessonOutcomeResponse> {
+    return this.request('POST', `/api/v1/experience/lessons/${encodeURIComponent(id)}/outcomes`, body);
   }
 }

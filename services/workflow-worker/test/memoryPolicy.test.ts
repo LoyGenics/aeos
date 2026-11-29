@@ -1,57 +1,114 @@
 import { describe, expect, it } from 'vitest';
-import type { LessonRecord } from '../src/coreApi.ts';
-import { decideMemory, type MemoryPolicyInput } from '../src/memoryPolicy.ts';
+import { digestOf } from '@aeos/contracts';
+import type { LessonRecord, LessonVersionDocument } from '../src/coreApi.ts';
+import { decideMemory, screenLessons, versionDocumentProblem, type MemoryPolicyInput } from '../src/memoryPolicy.ts';
 
 const COMPANY = '0193f3a0-0000-7000-8000-0000000000c1';
-const lesson = (overrides: Partial<LessonRecord>): LessonRecord => ({
-  id: crypto.randomUUID(), company_id: COMPANY, source_episode_id: null, key: 'lesson', version: 1, distillation_level: 'L1', status: 'verified',
-  evidence_level: 'hypothesis', title: 'Rounding discounts', mechanism: 'Truncation drops half cents.', applicability: {}, limitations: [],
-  evaluation_evidence: {}, promoted_registry_item_key: null, created_at: '2026-11-29T00:00:00Z', updated_at: '2026-11-29T00:00:00Z', ...overrides,
-});
+const ENTERPRISE = '0193f3a0-0000-7000-8000-0000000000aa';
+
+/** The served version document (as GET /experience/lessons/{id} returns it) and the record carrying its digest. */
+function served(overrides: Partial<LessonRecord> = {}): { lesson: LessonRecord; document: LessonVersionDocument } {
+  const base: LessonRecord = {
+    id: crypto.randomUUID(), company_id: COMPANY, source_episode_id: null, key: 'lesson', version: 1, digest: '', distillation_level: 'L1', status: 'verified',
+    evidence_level: 'hypothesis', data_origin: 'production', title: 'Rounding discounts', mechanism: 'Truncation drops half cents.',
+    applicability: { technologies: [], conditions: [], not_applicable_when: [] }, limitations: [], recommendation: null, evaluation_evidence: {}, evaluation: null,
+    promoted_registry_item_key: null, registry_ref: null, author_principal_id: null, verified_by_principal_id: null, verified_at: null, open_contradiction_count: 0,
+    created_at: '2026-11-29T00:00:00Z', updated_at: '2026-11-29T00:00:00Z', ...overrides,
+  };
+  const document: LessonVersionDocument = {
+    schema: 'aeos.experience-lesson-version/v1', lesson_id: base.id, enterprise_id: ENTERPRISE, company_id: base.company_id, key: base.key, version: base.version,
+    distillation_level: base.distillation_level, evidence_level: base.evidence_level, data_origin: base.data_origin, title: base.title, mechanism: base.mechanism,
+    applicability: base.applicability, limitations: base.limitations, recommendation: base.recommendation, source_episodes: [], registry_ref: null,
+    change: { kind: 'created', supersedes_version: null, rolled_back_to_version: null },
+  };
+  return { lesson: { ...base, digest: overrides.digest ?? digestOf(document) }, document };
+}
+
 const input = (overrides: Partial<MemoryPolicyInput> = {}): MemoryPolicyInput => ({
-  skipExperience: false, experienceArm: null, dataOrigin: 'production', enterpriseId: '0193f3a0-0000-7000-8000-0000000000aa', companyId: COMPANY, companyKey: 'software',
+  skipExperience: false, experienceArm: null, dataOrigin: 'production', enterpriseId: ENTERPRISE, companyId: COMPANY, companyKey: 'software',
   task: { title: 'Round invoice discounts', description: 'Discounts truncate half cents.', requirements: ['Discounts round half up.'], acceptanceCriteria: [], risk: 'medium', repositoryRef: 'github.com/a/invoices', capabilities: ['billing'] },
   lessons: [],
   ...overrides,
 });
+
+const documentsOf = (...entries: Array<{ lesson: LessonRecord; document: LessonVersionDocument }>) => new Map(entries.map((e) => [e.lesson.id, e.document]));
+
+const APPLICABLE = { technologies: [], conditions: [], not_applicable_when: [], repository_refs: ['github.com/a/invoices'], capabilities: ['billing'], tags: ['discounts', 'round', 'invoice'] };
 
 describe('memory policy', () => {
   it('turns memory off for skip_experience, baseline arms and research runs without an experience arm', () => {
     expect(decideMemory(input({ skipExperience: true }))).toMatchObject({ memoryMode: 'none', reason: expect.stringMatching(/skip_experience/) });
     expect(decideMemory(input({ experienceArm: 'baseline' }))).toMatchObject({ memoryMode: 'none', reason: expect.stringMatching(/baseline/) });
     expect(decideMemory(input({ dataOrigin: 'research' })).memoryMode).toBe('none');
-    const applicable = lesson({ applicability: { repository_refs: ['github.com/a/invoices'], tags: ['discounts', 'round'] } });
-    expect(decideMemory(input({ dataOrigin: 'research', experienceArm: 'with_experience', lessons: [applicable] })).memoryMode).toBe('consequence_aware');
+    const research = served({ data_origin: 'research', applicability: { ...APPLICABLE, tags: ['discounts', 'round'] } });
+    const decision = decideMemory(input({ dataOrigin: 'research', experienceArm: 'with_experience', lessons: [research.lesson], documents: documentsOf(research) }));
+    expect(decision.memoryMode).toBe('consequence_aware');
   });
 
-  it('retrieves only verified, same-company, non-synthetic, applicable lessons and ranks by applicability and evidence', () => {
-    const strong = lesson({ key: 'strong', evidence_level: 'supported', evaluation_evidence: { held_out_cases: 5 }, applicability: { repository_refs: ['github.com/a/invoices'], capabilities: ['billing'], tags: ['discounts', 'round', 'invoice'] } });
-    const weak = lesson({ key: 'weak', applicability: { repository_refs: ['github.com/a/invoices'], tags: ['discounts'] } });
-    const decision = decideMemory(input({
-      lessons: [
-        weak,
-        strong,
-        lesson({ key: 'candidate', status: 'candidate', applicability: strong.applicability }),
-        lesson({ key: 'deprecated', status: 'deprecated', applicability: strong.applicability }),
-        lesson({ key: 'retired', status: 'retired', applicability: strong.applicability }),
-        lesson({ key: 'promoted', status: 'promoted', applicability: strong.applicability }),
-        lesson({ key: 'foreign', company_id: '0193f3a0-0000-7000-8000-0000000000c2', applicability: strong.applicability }),
-        lesson({ key: 'synthetic', applicability: { ...strong.applicability, data_origin: 'synthetic_fixture' } }),
-        lesson({ key: 'unrelated', title: 'Kubernetes ingress timeouts', applicability: { repository_refs: ['github.com/a/other'], tags: ['ingress'] } }),
-      ],
-    }));
+  it('retrieves verified and monitored L1 lessons of the company and data origin, pinned by the served version and digest', () => {
+    const strong = served({
+      key: 'strong', evidence_level: 'supported', applicability: APPLICABLE,
+      evaluation: {
+        id: crypto.randomUUID(), lesson_version: 1, lesson_digest: 'sha256:0', evaluator_principal_id: crypto.randomUUID(), passed: true, case_count: 5, passed_case_count: 5,
+        regression_count: 0, applied_case_count: 0, outcome_problems: [], learning_cost: [], digest: 'sha256:0', evaluated_at: '2026-11-29T00:00:00Z',
+      },
+    });
+    const monitored = served({ key: 'monitored', status: 'monitored', applicability: { ...APPLICABLE, tags: ['discounts'] } });
+    const others = {
+      candidate: served({ key: 'candidate', status: 'candidate', applicability: APPLICABLE }),
+      rejected: served({ key: 'rejected', status: 'rejected', applicability: APPLICABLE }),
+      deprecated: served({ key: 'deprecated', status: 'deprecated', applicability: APPLICABLE }),
+      retired: served({ key: 'retired', status: 'retired', applicability: APPLICABLE }),
+      promoted: served({ key: 'promoted', status: 'promoted', distillation_level: 'L2', applicability: APPLICABLE }),
+      registry: served({
+        key: 'registry', status: 'monitored', distillation_level: 'L2', applicability: APPLICABLE,
+        registry_ref: { registry_item_version_id: crypto.randomUUID(), item_type: 'skill', key: 'impact-analysis', version: '0.1.0', digest: `sha256:${'b'.repeat(64)}` },
+      }),
+      foreign: served({ key: 'foreign', company_id: '0193f3a0-0000-7000-8000-0000000000c2', applicability: APPLICABLE }),
+      research: served({ key: 'research', data_origin: 'research', applicability: APPLICABLE }),
+      synthetic: served({ key: 'synthetic', applicability: { ...APPLICABLE, data_origin: 'synthetic_fixture' } }),
+      undigested: served({ key: 'undigested', digest: 'not-a-digest', applicability: APPLICABLE }),
+      unrelated: served({ key: 'unrelated', title: 'Kubernetes ingress timeouts', applicability: { repository_refs: ['github.com/a/other'], tags: ['ingress'] } }),
+    };
+    const lessons = [monitored.lesson, strong.lesson, ...Object.values(others).map((o) => o.lesson)];
+    const decision = decideMemory(input({ lessons, documents: documentsOf(strong, monitored, ...Object.values(others)) }));
+
     expect(decision.memoryMode).toBe('consequence_aware');
-    expect(decision.candidates.map((c) => c.id)).toEqual([strong.id, weak.id]);
-    expect(decision.candidates[0]).toMatchObject({ verified: true, mechanismMatch: true, disclosureLevel: 'insight', companyId: COMPANY });
+    expect(decision.candidates.map((c) => c.id)).toEqual([strong.lesson.id, monitored.lesson.id]);
+    // Pinned exactly as served; the supplied content is the served version document.
+    expect(decision.candidates[0]).toMatchObject({ version: 1, digest: strong.lesson.digest, verified: true, mechanismMatch: true, disclosureLevel: 'insight', companyId: COMPANY });
+    expect(decision.contents[0]).toEqual({ id: strong.lesson.id, version: 1, content: strong.document });
     expect(decision.candidates[0]?.relevanceScore).toBeGreaterThan(decision.candidates[1]?.relevanceScore ?? 1);
     expect(Object.fromEntries(decision.excluded.map((e) => [e.key, e.reason]))).toEqual({
-      candidate: 'status candidate', deprecated: 'status deprecated', retired: 'status retired', promoted: 'status promoted',
-      foreign: 'another company', synthetic: 'synthetic_fixture', unrelated: 'not applicable to this task',
+      candidate: 'status candidate', rejected: 'status rejected', deprecated: 'status deprecated', retired: 'status retired', promoted: 'status promoted',
+      registry: 'carried by the standards registry (reaches agents as a standard or skill)', foreign: 'another company',
+      research: 'research lesson for a production run', synthetic: 'synthetic_fixture', undigested: 'served digest or version missing or malformed',
+      unrelated: 'not applicable to this task',
     });
   });
 
+  it('excludes a lesson whose served version document is missing or does not hash to the served digest (no client-side pin)', () => {
+    const missing = served({ key: 'missing', applicability: APPLICABLE });
+    const tampered = served({ key: 'tampered', applicability: APPLICABLE });
+    const otherVersion = served({ key: 'other-version', applicability: APPLICABLE });
+    const documents = new Map<string, LessonVersionDocument>([
+      [tampered.lesson.id, { ...tampered.document, mechanism: 'Edited after sealing.' }],
+      [otherVersion.lesson.id, { ...otherVersion.document, version: 2 }],
+    ]);
+    const decision = decideMemory(input({ lessons: [missing.lesson, tampered.lesson, otherVersion.lesson], documents }));
+    expect(decision.memoryMode).toBe('none');
+    expect(Object.fromEntries(decision.excluded.map((e) => [e.key, e.reason]))).toEqual({
+      missing: 'served version document unavailable',
+      tampered: 'served version document does not match the served digest',
+      'other-version': 'served version document is not this lesson version',
+    });
+    expect(versionDocumentProblem(missing.lesson, missing.document)).toBeNull();
+    // Screening names exactly the lessons whose documents the worker fetches.
+    expect(screenLessons(input({ lessons: [missing.lesson, tampered.lesson] })).eligible.map((e) => e.lesson.key).sort()).toEqual(['missing', 'tampered']);
+  });
+
   it('turns memory off when no verified lesson applies', () => {
-    const decision = decideMemory(input({ lessons: [lesson({ status: 'candidate' })] }));
+    const decision = decideMemory(input({ lessons: [served({ status: 'candidate' }).lesson] }));
     expect(decision).toMatchObject({ memoryMode: 'none', candidates: [], reason: expect.stringMatching(/No applicable verified lesson/) });
   });
 });
