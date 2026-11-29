@@ -8,6 +8,11 @@ export type RiskLevel = 'low' | 'medium' | 'high' | 'critical';
 export type DataOrigin = 'production' | 'research' | 'synthetic_fixture';
 export type BackendContract = 'model_execution' | 'agent_session';
 export type RunStatus = 'completed' | 'failed' | 'cancelled' | 'timed_out' | 'blocked';
+/** A lesson's structured recommendation (experience-lesson-version.v1, ADR-0020): data, never an instruction. */
+export interface LessonRecommendation {
+  action: 'prefer' | 'require' | 'avoid' | 'forbid';
+  subject: string;
+}
 export type UsageKind =
   | 'input_tokens'
   | 'output_tokens'
@@ -704,6 +709,8 @@ export interface ExperienceEpisode {
     consequence?: string;
     uncertainty?: string;
     evidence_refs?: string[];
+    /** What the candidate would recommend, as data at its evidence level (never an instruction). */
+    recommendation?: LessonRecommendation;
   }>;
   /** Experience supplied to each execution's model input (usefulness record, ADR-0019). */
   applied_experience?: Array<{

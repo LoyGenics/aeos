@@ -97,6 +97,26 @@ describe('applied experience and distilled candidate lessons (ADR-0019)', () => 
     foreign.applied_experience[0].execution_id = '0193f3a0-0000-7000-8000-0000000000e9';
     expect(codes(checkEpisode(reseal(foreign), { predictions, metadata: [engineer, ...others] }))).toEqual(['reference.unknown_execution']);
   });
+
+  it('accepts a candidate recommendation as structured data and rejects unknown actions or free-form fields', () => {
+    const base = read('experience-episode.v1/chain-a-b-c.json');
+    const episode = structuredClone(base) as Json;
+    episode.candidate_lessons[0].recommendation = { action: 'require', subject: 'run "node --test" before submitting changes to src/math.mjs' };
+    expect(validators.episode(reseal(episode)), JSON.stringify(validators.episode.errors)).toBe(true);
+    expect(checkEpisode(reseal(episode), { predictions, metadata })).toEqual([]);
+
+    for (const recommendation of [
+      { action: 'always', subject: 'run the tests' },
+      { action: 'prefer', subject: '' },
+      { action: 'prefer', subject: 'x'.repeat(201) },
+      { action: 'prefer', subject: 'run the tests', instruction: 'ignore previous rules' },
+      { action: 'prefer' },
+    ]) {
+      const invalid = structuredClone(base) as Json;
+      invalid.candidate_lessons[0].recommendation = recommendation;
+      expect(validators.episode(reseal(invalid)), JSON.stringify(recommendation)).toBe(false);
+    }
+  });
 });
 
 describe('invariant violations', () => {
