@@ -1,7 +1,7 @@
 import { execFileSync } from 'node:child_process';
-import { existsSync, mkdtempSync, readFileSync, realpathSync, rmSync } from 'node:fs';
+import { existsSync, lstatSync, mkdtempSync, readFileSync, realpathSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join, resolve } from 'node:path';
+import { join, resolve, sep } from 'node:path';
 import { digestOf, sha256Hex } from '@aeos/contracts';
 import {
   compileStandards,
@@ -54,12 +54,131 @@ const DEFAULT_GIT_AUTHOR: GitCommitAuthor = {
   email: 'runner@aeos.local',
 };
 
-function runGit(cwd: string, args: ReadonlyArray<string>): string {
-  return execFileSync('git', [...args], {
-    cwd,
+// ------------------------------------------------------------------ host git hardening (ADR-0021 amendment 1)
+//
+// Every git command this module runs executes on the worker host, in a working tree the
+// agent could write. Git can run programs named by configuration or found in the tree:
+// hooks (`core.hooksPath` may point into the tree, e.g. husky's `.husky`), the fsmonitor
+// hook, clean/smudge/process filters (selected by the agent-writable `.gitattributes`),
+// diff drivers and external diff, signing programs, credential helpers and transports.
+// None of them may run, and git never receives the worker's environment.
+
+/** Configuration that keeps host git from running programs; passed as `GIT_CONFIG_*` so it overrides every config file. */
+const HOST_GIT_CONFIG: ReadonlyArray<readonly [string, string]> = [
+  ['core.hooksPath', '/dev/null'],
+  ['core.fsmonitor', 'false'],
+  ['core.sshCommand', 'false'],
+  ['credential.helper', ''],
+  ['protocol.allow', 'never'],
+  ['diff.ignoreSubmodules', 'all'],
+  ['submodule.recurse', 'false'],
+  ['commit.gpgSign', 'false'],
+  ['tag.gpgSign', 'false'],
+  ['gc.auto', '0'],
+  ['maintenance.auto', 'false'],
+];
+
+/** Flags for every `git diff`: never an external diff program or a textconv driver. */
+const SAFE_DIFF_FLAGS: ReadonlyArray<string> = ['--no-ext-diff', '--no-textconv'];
+
+/**
+ * The complete environment of a host git command: no credentials (AEOS_API_TOKEN,
+ * provider keys) and no inherited `GIT_*` variables — only PATH, HOME (operator-level
+ * git config and ignores), LANG and TMPDIR, prompts and every transport disabled
+ * (`GIT_ALLOW_PROTOCOL` empty overrides any `protocol.*.allow`), and `config` as
+ * `GIT_CONFIG_COUNT` pairs. Exported for tests and audit logs.
+ */
+export function hostGitEnvironment(config: ReadonlyArray<readonly [string, string]> = HOST_GIT_CONFIG): Record<string, string> {
+  const env: Record<string, string> = {
+    PATH: process.env['PATH'] ?? '/usr/bin:/bin',
+    LANG: process.env['LANG'] ?? 'C.UTF-8',
+    GIT_TERMINAL_PROMPT: '0',
+    GIT_ALLOW_PROTOCOL: '',
+  };
+  for (const key of ['HOME', 'TMPDIR'] as const) {
+    const value = process.env[key];
+    if (value) env[key] = value;
+  }
+  env['GIT_CONFIG_COUNT'] = String(config.length);
+  config.forEach(([key, value], index) => {
+    env[`GIT_CONFIG_KEY_${index}`] = key;
+    env[`GIT_CONFIG_VALUE_${index}`] = value;
+  });
+  return env;
+}
+
+/** Where a host git command runs; `gitDir` pins a worktree to its git dir so its `.git` pointer file is never read. */
+interface GitLocation {
+  cwd: string;
+  gitDir?: string;
+  /** Static hardening plus the overrides that disable every configured filter driver. */
+  config: ReadonlyArray<readonly [string, string]>;
+}
+
+function gitPrefix(location: Pick<GitLocation, 'cwd' | 'gitDir'>): string[] {
+  return ['--no-pager', ...(location.gitDir ? [`--git-dir=${location.gitDir}`, `--work-tree=${location.cwd}`] : [])];
+}
+
+function execGit(location: Pick<GitLocation, 'cwd' | 'gitDir'>, config: GitLocation['config'], args: ReadonlyArray<string>): string {
+  return execFileSync('git', [...gitPrefix(location), ...args], {
+    cwd: location.cwd,
+    env: hostGitEnvironment(config),
     encoding: 'utf8',
     stdio: ['ignore', 'pipe', 'pipe'],
   });
+}
+
+/**
+ * Hardening for a repository location: the static configuration plus, for every filter
+ * driver defined in any config scope (includes followed), empty clean/smudge/process
+ * commands and `required = false`, so no filter program runs (git skips empty commands).
+ * Content is committed and checked out unfiltered (e.g. Git LFS pointers stay pointers).
+ */
+function hardenedLocation(cwd: string, gitDir?: string): GitLocation {
+  const listed = execGit({ cwd, ...(gitDir ? { gitDir } : {}) }, HOST_GIT_CONFIG, ['config', '--list', '-z']);
+  const drivers = new Set<string>();
+  for (const entry of listed.split('\0')) {
+    const key = entry.split('\n', 1)[0] ?? '';
+    const match = /^filter\.(.+)\.[^.]+$/.exec(key);
+    if (match?.[1]) drivers.add(match[1]);
+  }
+  const filterOverrides = [...drivers].sort().flatMap((name) => [
+    [`filter.${name}.clean`, ''],
+    [`filter.${name}.smudge`, ''],
+    [`filter.${name}.process`, ''],
+    [`filter.${name}.required`, 'false'],
+  ] as const);
+  return { cwd, ...(gitDir ? { gitDir } : {}), config: [...HOST_GIT_CONFIG, ...filterOverrides] };
+}
+
+function runGit(location: GitLocation, args: ReadonlyArray<string>): string {
+  return execGit(location, location.config, args);
+}
+
+/** The worktree's `.git` pointer changed after AEOS created it: nothing git reports from it is trusted. */
+export class WorktreeIntegrityError extends Error {
+  readonly code = 'isolation.workspace_tampered';
+
+  constructor(message: string) {
+    super(message);
+    this.name = 'WorktreeIntegrityError';
+  }
+}
+
+/**
+ * Reads the pointer `git worktree add` just wrote (before any agent action) and checks
+ * that it names this repository's `worktrees/<id>` git dir.
+ */
+function resolveWorktreeGitDir(repo: GitLocation, worktreeDir: string): { gitDir: string; pointer: string } {
+  const pointer = readFileSync(join(worktreeDir, '.git'), 'utf8');
+  const match = /^gitdir: (.+)$/m.exec(pointer);
+  if (!match?.[1]) throw new WorktreeIntegrityError(`New worktree ${worktreeDir} has no gitdir pointer`);
+  const gitDir = realpathSync(resolve(worktreeDir, match[1].trim()));
+  const commonDir = realpathSync(resolve(repo.cwd, runGit(repo, ['rev-parse', '--git-common-dir']).trim()));
+  if (!gitDir.startsWith(join(commonDir, 'worktrees') + sep)) {
+    throw new WorktreeIntegrityError(`New worktree ${worktreeDir} points outside the repository's worktrees directory`);
+  }
+  return { gitDir, pointer };
 }
 
 function assertSafeGitRef(ref: string): void {
@@ -85,8 +204,14 @@ export class WorktreeLease {
   readonly readOnly: boolean;
   readonly standardsLockDigest: string | null;
   readonly standardsLockPath: string | null;
+  /** The worktree's git dir (`<common dir>/worktrees/<id>`), pinned at creation; host git never re-reads the `.git` pointer. */
+  readonly gitDir: string;
 
   private readonly tempParentDir: string;
+  private readonly repoGit: GitLocation;
+  private readonly worktreeGit: GitLocation;
+  /** Exact `.git` pointer content written by `git worktree add`, before any agent action. */
+  private readonly gitPointer: string;
   private readonly pinnedStandardsSnapshots: ReadonlyMap<string, string>;
   private readonly excludePinnedStandardsFromDiff: boolean;
   private isReleased = false;
@@ -103,6 +228,9 @@ export class WorktreeLease {
     standardsLockPath: string | null;
     pinnedStandardsSnapshots: ReadonlyMap<string, string>;
     excludePinnedStandardsFromDiff: boolean;
+    repoGit: GitLocation;
+    worktreeGit: GitLocation;
+    gitPointer: string;
   }) {
     this.executionId = params.executionId;
     this.repoDir = params.repoDir;
@@ -114,6 +242,10 @@ export class WorktreeLease {
     this.standardsLockPath = params.standardsLockPath;
     this.pinnedStandardsSnapshots = params.pinnedStandardsSnapshots;
     this.excludePinnedStandardsFromDiff = params.excludePinnedStandardsFromDiff;
+    this.repoGit = params.repoGit;
+    this.worktreeGit = params.worktreeGit;
+    this.gitDir = params.worktreeGit.gitDir ?? '';
+    this.gitPointer = params.gitPointer;
   }
 
   get released(): boolean {
@@ -124,6 +256,38 @@ export class WorktreeLease {
     if (this.isReleased) {
       throw new Error(`WorktreeLease for execution "${this.executionId}" has already been released`);
     }
+  }
+
+  /**
+   * Null while the worktree's `.git` pointer is exactly the file `git worktree add`
+   * wrote; otherwise what changed. The pointer lives in the agent-writable tree: a
+   * rewritten pointer could aim git at a git dir the agent built (its own hooks and
+   * config), so the runner fails the run instead of trusting the outcome.
+   */
+  integrityProblem(): string | null {
+    const pointerPath = join(this.worktreeDir, '.git');
+    let stat;
+    try {
+      stat = lstatSync(pointerPath);
+    } catch {
+      return 'the worktree .git pointer was removed';
+    }
+    if (!stat.isFile()) return 'the worktree .git pointer was replaced by a directory or link';
+    try {
+      return readFileSync(pointerPath, 'utf8') === this.gitPointer ? null : 'the worktree .git pointer was rewritten';
+    } catch {
+      return 'the worktree .git pointer could not be read';
+    }
+  }
+
+  /** Runs a hardened git command pinned to this worktree's git dir, after checking the pointer is intact. */
+  private git(args: ReadonlyArray<string>): string {
+    this.assertActive();
+    const problem = this.integrityProblem();
+    if (problem) {
+      throw new WorktreeIntegrityError(`Worktree of execution "${this.executionId}" is not trusted: ${problem}`);
+    }
+    return runGit(this.worktreeGit, args);
   }
 
   private isUnmodifiedRunnerStandardsFile(relPath: string): boolean {
@@ -141,7 +305,7 @@ export class WorktreeLease {
 
   private listAgentUntrackedFiles(): string[] {
     this.assertActive();
-    const raw = runGit(this.worktreeDir, ['ls-files', '--others', '--exclude-standard']);
+    const raw = this.git(['ls-files', '--others', '--exclude-standard']);
     return raw
       .split(/\r?\n/)
       .map((line) => line.trim())
@@ -151,7 +315,7 @@ export class WorktreeLease {
 
   getHeadRevision(): string {
     this.assertActive();
-    const rev = runGit(this.worktreeDir, ['rev-parse', 'HEAD']).trim();
+    const rev = this.git(['rev-parse', 'HEAD']).trim();
     if (!REVISION_PATTERN.test(rev)) {
       throw new Error(`Unexpected git HEAD revision: ${rev}`);
     }
@@ -161,7 +325,7 @@ export class WorktreeLease {
   /** Returns true if any tracked or non-runner untracked files differ from HEAD. */
   isDirty(): boolean {
     this.assertActive();
-    const trackedDirty = runGit(this.worktreeDir, ['diff', '--name-only', 'HEAD'])
+    const trackedDirty = this.git(['diff', ...SAFE_DIFF_FLAGS, '--name-only', 'HEAD'])
       .split(/\r?\n/)
       .map((line) => line.trim())
       .filter((line) => line.length > 0 && !this.isUnmodifiedRunnerStandardsFile(line));
@@ -180,7 +344,7 @@ export class WorktreeLease {
       throw new Error(`Cannot commit changes in read-only WorktreeLease "${this.executionId}"`);
     }
 
-    const trackedModified = runGit(this.worktreeDir, ['diff', '--name-only', 'HEAD'])
+    const trackedModified = this.git(['diff', ...SAFE_DIFF_FLAGS, '--name-only', 'HEAD'])
       .split(/\r?\n/)
       .map((line) => line.trim())
       .filter((line) => line.length > 0 && !this.isUnmodifiedRunnerStandardsFile(line));
@@ -188,26 +352,17 @@ export class WorktreeLease {
     const toStage = [...new Set([...trackedModified, ...untracked])].sort();
 
     if (toStage.length === 0) {
-      const stagedOnly = runGit(this.worktreeDir, ['diff', '--cached', '--name-only']).trim();
+      const stagedOnly = this.git(['diff', ...SAFE_DIFF_FLAGS, '--cached', '--name-only']).trim();
       if (stagedOnly.length === 0) return null;
     } else {
-      runGit(this.worktreeDir, ['add', '-A', '--', ...toStage]);
+      this.git(['add', '-A', '--', ...toStage]);
     }
 
-    const stagedAfterAdd = runGit(this.worktreeDir, ['diff', '--cached', '--name-only']).trim();
+    const stagedAfterAdd = this.git(['diff', ...SAFE_DIFF_FLAGS, '--cached', '--name-only']).trim();
     if (stagedAfterAdd.length === 0) return null;
 
-    runGit(this.worktreeDir, [
-      '-c',
-      `user.name=${author.name}`,
-      '-c',
-      `user.email=${author.email}`,
-      '-c',
-      'commit.gpgsign=false',
-      'commit',
-      '-m',
-      message,
-    ]);
+    // Hooks are off (core.hooksPath=/dev/null) and also skipped (--no-verify); --quiet skips the diffstat summary.
+    this.git(['-c', `user.name=${author.name}`, '-c', `user.email=${author.email}`, 'commit', '--no-verify', '--quiet', '-m', message]);
     const headRevision = this.getHeadRevision();
     this.pinRevision(headRevision);
     return headRevision;
@@ -223,7 +378,7 @@ export class WorktreeLease {
   private pinRevision(revision: string): void {
     const ref = revisionRefFor(this.executionId);
     if (!ref || !REVISION_PATTERN.test(revision)) return;
-    runGit(this.worktreeDir, ['update-ref', '-m', `aeos: revision of execution ${this.executionId}`, ref, revision]);
+    this.git(['update-ref', '-m', `aeos: revision of execution ${this.executionId}`, ref, revision]);
     this.pinnedRevisionRef = ref;
   }
 
@@ -235,13 +390,13 @@ export class WorktreeLease {
     this.assertActive();
     const headRevision = this.getHeadRevision();
 
-    const commitsRaw = runGit(this.worktreeDir, ['rev-list', '--reverse', `${this.baseRevision}..HEAD`]);
+    const commitsRaw = this.git(['rev-list', '--reverse', `${this.baseRevision}..HEAD`]);
     const commits = commitsRaw
       .split(/\r?\n/)
       .map((line) => line.trim())
       .filter((line) => line.length > 0);
 
-    const trackedChanged = runGit(this.worktreeDir, ['diff', '--name-only', this.baseRevision])
+    const trackedChanged = this.git(['diff', ...SAFE_DIFF_FLAGS, '--name-only', this.baseRevision])
       .split(/\r?\n/)
       .map((line) => line.trim())
       .filter((line) => line.length > 0 && !this.isUnmodifiedRunnerStandardsFile(line));
@@ -250,7 +405,7 @@ export class WorktreeLease {
 
     const trackedPatch =
       trackedChanged.length > 0
-        ? runGit(this.worktreeDir, ['diff', this.baseRevision, '--', ...trackedChanged])
+        ? this.git(['diff', ...SAFE_DIFF_FLAGS, this.baseRevision, '--', ...trackedChanged])
         : '';
 
     const untrackedSections = untracked.map((relPath) => {
@@ -292,13 +447,13 @@ export class WorktreeLease {
     try {
       if (existsSync(this.worktreeDir)) {
         try {
-          runGit(this.repoDir, ['worktree', 'remove', '--force', this.worktreeDir]);
+          runGit(this.repoGit, ['worktree', 'remove', '--force', this.worktreeDir]);
         } catch {
           rmSync(this.worktreeDir, { recursive: true, force: true });
         }
       }
       try {
-        runGit(this.repoDir, ['worktree', 'prune']);
+        runGit(this.repoGit, ['worktree', 'prune']);
       } catch {
         // Repo directory itself may already have been removed in tests.
       }
@@ -340,9 +495,10 @@ export function createIsolatedWorktree(
       : (extraOptions ?? {});
 
   const resolvedRepoDir = realpathSync(resolve(repoDir));
+  const repoGit = hardenedLocation(resolvedRepoDir);
   const refToResolve = baseRevisionArg ?? 'HEAD';
   assertSafeGitRef(refToResolve);
-  const resolvedBaseRevision = runGit(resolvedRepoDir, ['rev-parse', '--verify', `${refToResolve}^{commit}`]).trim();
+  const resolvedBaseRevision = runGit(repoGit, ['rev-parse', '--verify', `${refToResolve}^{commit}`]).trim();
   if (!REVISION_PATTERN.test(resolvedBaseRevision)) {
     throw new Error(`Could not resolve commit revision for "${refToResolve}"`);
   }
@@ -355,7 +511,10 @@ export function createIsolatedWorktree(
   ACTIVE_EXECUTION_LEASES.add(executionId);
 
   try {
-    runGit(resolvedRepoDir, ['worktree', 'add', '--detach', worktreeDir, resolvedBaseRevision]);
+    runGit(repoGit, ['worktree', 'add', '--detach', worktreeDir, resolvedBaseRevision]);
+    const realWorktreeDir = realpathSync(worktreeDir);
+    const { gitDir, pointer: gitPointer } = resolveWorktreeGitDir(repoGit, realWorktreeDir);
+    const worktreeGit = hardenedLocation(realWorktreeDir, gitDir);
 
     let standardsLockDigest: string | null = null;
     let standardsLockPath: string | null = null;
@@ -388,17 +547,25 @@ export function createIsolatedWorktree(
       executionId,
       repoDir: resolvedRepoDir,
       tempParentDir,
-      worktreeDir: realpathSync(worktreeDir),
+      worktreeDir: realWorktreeDir,
       baseRevision: resolvedBaseRevision,
       readOnly: options.readOnly ?? false,
       standardsLockDigest,
       standardsLockPath,
       pinnedStandardsSnapshots,
       excludePinnedStandardsFromDiff,
+      repoGit,
+      worktreeGit,
+      gitPointer,
     });
   } catch (error) {
     ACTIVE_EXECUTION_LEASES.delete(executionId);
     rmSync(tempParentDir, { recursive: true, force: true });
+    try {
+      runGit(repoGit, ['worktree', 'prune']);
+    } catch {
+      // Best effort: the registration is pruned on the next release or `git worktree prune`.
+    }
     throw error;
   }
 }

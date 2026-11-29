@@ -130,6 +130,7 @@ export type { CliProcessResult, RunCliOptions, SpawnFn } from './cliProcess.ts';
 export {
   buildCodexExecArgs,
   CODEX_CLI_BACKEND_KEY,
+  CODEX_UNCONFINED_READS_REASON,
   CodexCliSessionAdapter,
   codexSandboxFor,
   codexSessionEnforcement,
@@ -212,6 +213,7 @@ export {
   buildClaudeCodeArgs,
   buildClaudeCodePrompt,
   CLAUDE_CODE_BACKEND_KEY,
+  claudeGitPointerDenyRules,
   claudeSessionEnforcement,
   claudeToolRules,
   ClaudeCodeSessionAdapter,
@@ -246,7 +248,7 @@ export type {
   StructuredCallResult,
   WorkOrderBrief,
 } from './claudeAgents.ts';
-export { assertModelContextForRequest, assertModelContextIntegrity, harnessContextFields, ModelContextError } from './modelContext.ts';
+export { assertModelContextForRequest, assertModelContextIntegrity, harnessContextFields, ModelContextError, quoteRequestText } from './modelContext.ts';
 export type { SuppliedModelContext } from './modelContext.ts';
 export { distillCandidateLessons, distillUnsuccessfulRunLessons } from './distill.ts';
 export type { CandidateLesson, DistillationInput, DistillComparison, UnsuccessfulRunInput } from './distill.ts';
@@ -274,8 +276,10 @@ export type {
 export {
   activeWorktreeExecutionIds,
   createIsolatedWorktree,
+  hostGitEnvironment,
   REVISION_REF_PREFIX,
   revisionRefFor,
+  WorktreeIntegrityError,
   WorktreeLease,
 } from './workspace.ts';
 export type {

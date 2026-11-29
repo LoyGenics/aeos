@@ -34,7 +34,7 @@ import {
   resolveCommandIsolation,
   runBudgetsFromWorkOrder,
 } from './executionPolicy.ts';
-import { engineerAdapterFor, harnessNameFor, routeWorkOrderBackends, structuredCallerFor } from './routing.ts';
+import { assertRoutedBackendIsolation, engineerAdapterFor, harnessNameFor, routeWorkOrderBackends, structuredCallerFor } from './routing.ts';
 import { CoreApiReceiptStore } from './receiptStore.ts';
 import {
   CoreApiError,
@@ -242,6 +242,7 @@ export function createActivities(deps: ActivityDeps) {
       const routing = routeWorkOrderBackends({
         backends, connections, risk: governingRisk, supervised: input.supervised, preferredBackendKey: input.preferredBackendKey ?? null,
       });
+      assertRoutedBackendIsolation(routing, deps);
       // Before any run is registered or the Work Order moves.
       const commandIsolation = await commandIsolationFor(deps.isolation ?? DEFAULT_COMMAND_ISOLATION, input);
 

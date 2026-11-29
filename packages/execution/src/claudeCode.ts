@@ -9,7 +9,7 @@ import type {
   AgentSessionEvent,
   AgentSessionOutcome,
 } from './adapters.ts';
-import { assertModelContextForRequest, type SuppliedModelContext } from './modelContext.ts';
+import { assertModelContextForRequest, quoteRequestText, type SuppliedModelContext } from './modelContext.ts';
 import { redactSecrets } from './redactor.ts';
 import { advisoryLimit, buildClaudeSandboxSettings, runtimeLimit } from './sandbox.ts';
 import { assertExecutionBackend } from './schemas.ts';
@@ -182,6 +182,18 @@ export interface ClaudeSessionPlanInput {
 
 const isShellRule = (rule: string): boolean => rule === 'Bash' || rule.startsWith('Bash(');
 
+/**
+ * Deny rules keeping the file-edit tools (Edit rules cover Write, Edit and NotebookEdit)
+ * off the worktree's `.git` pointer, in absolute (`//path`) and working-directory
+ * (`./path`) form. The sandbox's `denyWrite` covers Bash only. The runner still verifies
+ * the pointer after the session (ADR-0021 amendment 1); these rules are not proven with
+ * a real session.
+ */
+export function claudeGitPointerDenyRules(workspaceDir: string): string[] {
+  const absolute = `/${join(workspaceDir, '.git')}`;
+  return [`Edit(${absolute})`, `Edit(${absolute}/**)`, 'Edit(./.git)', 'Edit(./.git/**)'];
+}
+
 export function planClaudeSession(input: ClaudeSessionPlanInput): ClaudeSessionPlan {
   const approvalRequired = new Set(input.approvalRequiredTools);
   // Tools that need a human approval cannot run headless: they are left out of the allow-list.
@@ -199,6 +211,9 @@ export function planClaudeSession(input: ClaudeSessionPlanInput): ClaudeSessionP
     }
   }
   const tools = [...new Set(allowed.map((rule) => rule.replace(/\(.*$/, '')))];
+  if (input.workspaceDir && (allowed.includes('Edit') || allowed.includes('Write'))) {
+    disallowed.push(...claudeGitPointerDenyRules(input.workspaceDir));
+  }
   const settings =
     shell === 'sandboxed'
       ? buildClaudeSandboxSettings({
@@ -307,14 +322,14 @@ export function buildClaudeCodePrompt(
   if (modelContext) assertModelContextForRequest(modelContext, request);
   const lines = [
     `You are the AEOS agent ${request.scope.agent_handle} working on work order ${request.scope.work_order_id}.`,
-    `Objective: ${request.objective}`,
+    `Objective: ${quoteRequestText(request.objective)}`,
   ];
   if (request.requirements_refs.length > 0) lines.push(`Requirements: ${request.requirements_refs.join(', ')}`);
   if (request.acceptance_criteria_refs.length > 0) {
     lines.push(`Acceptance criteria: ${request.acceptance_criteria_refs.join(', ')}`);
   }
   if (request.constraints.length > 0) {
-    lines.push('Constraints:', ...request.constraints.map((constraint) => `- ${constraint}`));
+    lines.push('Constraints:', ...request.constraints.map((constraint) => `- ${quoteRequestText(constraint)}`));
   }
   if (modelContext) {
     lines.push(

@@ -81,6 +81,12 @@ export interface CliRunnerConfig {
   binary: string;
   /** Only these variables reach the CLI besides PATH/HOME/LANG/TMPDIR/USER (an API key when configured). */
   env: Record<string, string>;
+  /**
+   * Codex only: the operator accepts that Codex's sandbox does not confine reads
+   * (`AEOS_CODEX_ALLOW_UNCONFINED_READS=1`, ADR-0021 amendment 1). Without it a Work Order
+   * routed to Codex is refused before any run is registered.
+   */
+  allowUnconfinedReads?: boolean;
 }
 
 export interface WorkerConfig {
@@ -134,7 +140,11 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): WorkerConfig {
   }
   const repositoriesFile = env['AEOS_REPOSITORIES_FILE'] ?? resolve(AEOS_REPO_ROOT, 'services/workflow-worker/repositories.local.json');
   return {
-    codex: { binary: env['AEOS_CODEX_BINARY'] ?? 'codex', env: codexKey ? { CODEX_API_KEY: codexKey } : {} },
+    codex: {
+      binary: env['AEOS_CODEX_BINARY'] ?? 'codex',
+      env: codexKey ? { CODEX_API_KEY: codexKey } : {},
+      ...(env['AEOS_CODEX_ALLOW_UNCONFINED_READS'] === '1' ? { allowUnconfinedReads: true } : {}),
+    },
     gemini: { binary: env['AEOS_GEMINI_BINARY'] ?? 'gemini', env: geminiKey ? { GEMINI_API_KEY: geminiKey } : {} },
     coreApiUrl: (env['AEOS_CORE_API_URL'] ?? 'http://127.0.0.1:3000').replace(/\/+$/, ''),
     apiToken,

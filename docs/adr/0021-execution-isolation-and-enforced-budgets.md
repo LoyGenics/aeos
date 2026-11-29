@@ -134,3 +134,95 @@ Verified on 2026-11-29 (local macOS, Docker 28.5.1 linux/arm64, `claude` 2.1.311
 - Claude Code changes its sandbox settings or validation behaviour.
 - A Linux worker host is introduced (prove bubblewrap with the same e2e).
 - Per-run cost apportionment of the Work Order budget is needed.
+
+## Amendment 1 (2026-11-29): host git, the worktree pointer, requester text, redaction and Codex reads
+
+An independent review (QA1) proved three defects with failing tests, and two more
+were confirmed while fixing them:
+
+- `WorktreeLease.commitChanges` ran `git commit` on the host with the worker's full
+  environment and the repository's hooks. In a repository whose hooks live in the
+  tree (husky: `core.hooksPath=.husky`), an agent-edited hook ran unsandboxed with
+  `AEOS_API_TOKEN` (`qa1_git_hooks.test.ts`). Filters, the fsmonitor hook and diff
+  drivers (chosen by the agent-writable `.gitattributes`) had the same exposure.
+- The worktree's `.git` pointer is a file inside the agent's writable tree. The
+  sandbox's `denyWrite` covers Bash only, so Claude's Write/Edit tools (and any
+  Codex or Gemini file tool) could point it at a git dir the agent built, with its
+  own hooks and config, which every later host git command would have used
+  (`worktreeIntegrity.test.ts`).
+- Work Order text was rendered raw into the context block, so a customer statement
+  (ADR-0025) could close the block and open a forged "Trusted instructions" section
+  (`qa1_supply_delimiters.test.ts`).
+- The redactor did not recognise Google/Gemini API keys (`qa1_redactor.test.ts`).
+- Codex CLI's OS sandbox confines writes and network, not reads.
+
+Decisions:
+
+1. **Host git runs no configured programs and gets no credentials** (`workspace.ts`).
+   Every git command of the execution package runs with a complete environment of
+   PATH, HOME, LANG and TMPDIR only (no `AEOS_API_TOKEN`, provider keys or inherited
+   `GIT_*`), `GIT_TERMINAL_PROMPT=0`, `GIT_ALLOW_PROTOCOL=` (no transport, overriding
+   any `protocol.*.allow`) and `GIT_CONFIG_*` pairs, which override every config file:
+   `core.hooksPath=/dev/null`, `core.fsmonitor=false`, `core.sshCommand=false`,
+   `credential.helper=` (resets the list), `protocol.allow=never`,
+   `diff.ignoreSubmodules=all`, `submodule.recurse=false`, signing off, `gc.auto=0`,
+   `maintenance.auto=false`. Every filter driver defined in any scope (includes
+   followed) gets empty `clean`/`smudge`/`process` and `required=false`. Diffs pass
+   `--no-ext-diff --no-textconv`; commits pass `--no-verify --quiet`. Consequences:
+   content is committed and checked out unfiltered (Git LFS pointers stay pointers),
+   submodule pointer changes are not captured, and the operator repository's hooks
+   never run for AEOS worktrees. No host git command here merges, so merge drivers
+   are never consulted; a future merge must use the same runner.
+2. **The pointer is pinned and verified.** Right after `git worktree add`, before any
+   agent action, the pointer is read, checked to name `<common dir>/worktrees/<id>`
+   and stored byte for byte. Later commands pass `--git-dir`/`--work-tree`, so the
+   pointer is never read again. Every lease command and `LocalRunner` (after the
+   prediction call, and after the session before any commit) check that it is still
+   the same regular file. If not, the lease throws `WorktreeIntegrityError` and the
+   run fails with `isolation.workspace_tampered` (not retryable): no revision ref, no
+   patch. This check works the same for every adapter. Claude sessions with Edit or
+   Write also get `--disallowedTools` rules `Edit(//<worktree>/.git)`,
+   `Edit(//<worktree>/.git/**)`, `Edit(./.git)` and `Edit(./.git/**)`. These rules are
+   not proven with a real session; the pointer check is the enforced control.
+3. **Requester text is quoted** (`supply.ts`). Every line of the Work Order fields
+   starts with `| `, whatever the line break (`\r`, `\n`, `\v`, `\f`, U+0085, U+2028,
+   U+2029). Runs of `<<<`/`>>>` are escaped as `<`/`>`, and list-item
+   continuation lines are indented. The skip reason is rendered on one line, and
+   evidence JSON also escapes U+0085/U+2028/U+2029. The work order item digest still
+   covers the raw fields; the supplied-context digest covers the exact rendered text.
+   Prompts that also carry request text outside the block (the session and prediction
+   objective and constraints, the Business Analyst's title, problem statement,
+   description and requester items, the architect's requirements JSON) pass it through
+   `quoteRequestText`: continuation lines start with `| ` and delimiter runs are
+   escaped, so it cannot place a forged block before the verified one.
+4. **Redaction covers the gateway's providers** (`redactor.ts`): Google API keys
+   (`AIza` + 35), Google OAuth access (`ya29.`) and refresh (`1//0…`) tokens,
+   ElevenLabs `sk_` keys, API-key headers in any case (`xi-api-key`, `x-goog-api-key`,
+   `x-api-key`, `api-key`) and credential-named fields (`"apiKey": "…"`,
+   `client_secret`, …), which keep the name and lose the value. DeepSeek and Kimi
+   keys (`sk-…`) were already matched by `openai_api_key`. `@aeos/contracts`
+   `SECRET_PATTERNS` (detection, mirrored in core-api's Ruby invariants) is unchanged:
+   extending it needs the Ruby mirror in the same change (follow-up).
+5. **Codex runs only when the operator accepts unconfined reads.** Its shell can read
+   the worker's `.env.local`, `~/.ssh` and CLI logins. Claude's sandbox denies those
+   paths and Gemini's file tools are confined (its shell is removed), but AEOS has no
+   read deny list it can set for Codex. ADR-0022's Gemini rule (remove a shell AEOS
+   cannot confine) would remove Codex's only tool, so Codex is gated instead.
+   `CodexCliSessionAdapter` blocks the session before the CLI starts
+   (`isolation.read_confinement_unavailable`, enforcement `shell: removed`, no
+   prediction call) and `runCodexStructured` refuses, unless `allowUnconfinedReads` is
+   set. The worker sets it only from `AEOS_CODEX_ALLOW_UNCONFINED_READS=1` and refuses
+   Codex-routed Work Orders before any run is registered (`BackendIsolationUnavailable`).
+   With the waiver, `shell_sandbox` records "reads not confined, accepted by the
+   operator".
+
+Proven (2026-11-29, local macOS, git 2.51.0): the QA1 tests; agent-written hooks,
+fsmonitor, filter and diff-driver programs configured for the repository never run on
+create, commit or capture, and the committed blob is unfiltered; a forged pointer to
+an agent-built git dir is detected, its hooks never run, and the run fails without a
+revision ref; Codex blocked without the waiver (fake CLI never spawned) and routed
+with it; forged delimiters, headings and whole forged blocks through every line
+separator stay quoted in the context block and the session and prediction prompts; all
+11 Docker negative tests still pass. Not proven: the Claude `Edit(…/.git)` deny rules
+against a real session; `GIT_ALLOW_PROTOCOL` (no host git command here uses a remote);
+Codex itself (still not runnable on this host).

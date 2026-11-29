@@ -155,7 +155,8 @@ describe('official CLI adapters (Codex, Gemini)', () => {
     const repo = billingRepo();
     const cli = fakeCli(FAKE_CODEX, 'success');
     process.env['AEOS_TEST_PARENT_SECRET'] = 'must-not-leak';
-    const adapter = new CodexCliSessionAdapter({ descriptor: descriptorFor('codex-cli'), model: 'gpt-5-codex', spawnFn: cli.spawnFn });
+    // The operator accepted Codex's unconfined reads (ADR-0021 amendment 1); without it the session is blocked.
+    const adapter = new CodexCliSessionAdapter({ descriptor: descriptorFor('codex-cli'), model: 'gpt-5-codex', spawnFn: cli.spawnFn, allowUnconfinedReads: true });
     const request = { ...createSampleRunRequest({ baseRevision: repo.baseRevision, governingRisk: 'low' }), backend_key: 'codex-cli' };
     const output = await new LocalRunner().run(request, adapter, { repoDir: repo.dir });
 
@@ -167,6 +168,7 @@ describe('official CLI adapters (Codex, Gemini)', () => {
     expect(output.result.workspace_outcome?.changed_files).toEqual(['src/billing.mjs']);
     expect(output.metadata.enforcement?.agent_session).toMatchObject({ shell: 'sandboxed', network_enforced: true });
     expect(output.metadata.enforcement?.agent_session?.shell_sandbox).toMatch(/codex-cli --sandbox workspace-write .*not verified on every runner/);
+    expect(output.metadata.enforcement?.agent_session?.shell_sandbox).toMatch(/reads not confined/);
     expect(output.metadata.usage).toEqual(
       expect.arrayContaining([
         expect.objectContaining({ kind: 'input_tokens', amount: '2000', measurement: 'actual', source: 'provider_telemetry' }),
@@ -185,7 +187,7 @@ describe('official CLI adapters (Codex, Gemini)', () => {
     for (const [mode, code] of [['turn_failed', 'agent.session_error'], ['crash', 'backend.process_failed']] as const) {
       const repo = billingRepo();
       const cli = fakeCli(FAKE_CODEX, mode);
-      const adapter = new CodexCliSessionAdapter({ descriptor: descriptorFor('codex-cli'), spawnFn: cli.spawnFn });
+      const adapter = new CodexCliSessionAdapter({ descriptor: descriptorFor('codex-cli'), spawnFn: cli.spawnFn, allowUnconfinedReads: true });
       const request = { ...createSampleRunRequest({ baseRevision: repo.baseRevision, governingRisk: 'low' }), backend_key: 'codex-cli' };
       const output = await new LocalRunner().run(request, adapter, { repoDir: repo.dir });
       expect(output.result.status).toBe('failed');
@@ -194,20 +196,45 @@ describe('official CLI adapters (Codex, Gemini)', () => {
     const repo = billingRepo();
     const base = createSampleRunRequest({ baseRevision: repo.baseRevision, governingRisk: 'low' });
     const request = { ...base, backend_key: 'codex-cli', tool_policy: { ...base.tool_policy, allowed_tools: ['file_read', 'file_edit'] } };
-    const output = await new LocalRunner().run(request, new CodexCliSessionAdapter({ descriptor: descriptorFor('codex-cli') }), { repoDir: repo.dir });
+    const output = await new LocalRunner().run(request, new CodexCliSessionAdapter({ descriptor: descriptorFor('codex-cli'), allowUnconfinedReads: true }), { repoDir: repo.dir });
     expect(output.result.status).toBe('blocked');
     expect(output.result.failure?.code).toBe('backend.tool_policy_unsupported');
   });
 
   it('runs a read-only Codex structured call with an output schema', async () => {
     const cli = fakeCli(FAKE_CODEX, 'structured');
-    const result = await runCodexStructured<{ answer: number }>('q', { type: 'object', properties: { answer: { type: 'integer' } } }, { cwd: tmpdir(), spawnFn: cli.spawnFn });
+    const result = await runCodexStructured<{ answer: number }>('q', { type: 'object', properties: { answer: { type: 'integer' } } }, { cwd: tmpdir(), spawnFn: cli.spawnFn, allowUnconfinedReads: true });
     expect(result.output).toEqual({ answer: 42 });
     expect(result.usage.map((u) => u.amount)).toEqual(['500', '400', '30']);
     const argv = cli.record().argv;
     expect(argv[argv.indexOf('--sandbox') + 1]).toBe('read-only');
     expect(argv).toContain('--output-schema');
-    await expect(runCodexStructured('q', {}, { cwd: tmpdir(), spawnFn: fakeCli(FAKE_CODEX, 'crash').spawnFn })).rejects.toBeInstanceOf(CodexStructuredCallError);
+    await expect(runCodexStructured('q', {}, { cwd: tmpdir(), spawnFn: fakeCli(FAKE_CODEX, 'crash').spawnFn, allowUnconfinedReads: true })).rejects.toBeInstanceOf(CodexStructuredCallError);
+  });
+
+  it('blocks Codex sessions and structured calls unless the operator accepts unconfined reads (ADR-0021 amendment 1)', async () => {
+    // Codex's OS sandbox confines writes and network, not reads: its shell can read credential
+    // files outside the worktree, which Claude's sandbox denies and Gemini's confined file tools cannot reach.
+    const repo = billingRepo();
+    const cli = fakeCli(FAKE_CODEX, 'success');
+    let spawned = 0;
+    const spawnFn: typeof cli.spawnFn = (command, args, options) => {
+      spawned += 1;
+      return cli.spawnFn(command, args, options);
+    };
+    const request = { ...createSampleRunRequest({ baseRevision: repo.baseRevision, governingRisk: 'low' }), backend_key: 'codex-cli' };
+    const output = await new LocalRunner().run(request, new CodexCliSessionAdapter({ descriptor: descriptorFor('codex-cli'), spawnFn }), { repoDir: repo.dir });
+    expect(spawned).toBe(0);
+    expect(output.result.status).toBe('blocked');
+    expect(output.result.failure).toMatchObject({ code: 'isolation.read_confinement_unavailable', retryable: false });
+    expect(output.result.workspace_outcome?.changed_files ?? []).toEqual([]);
+    expect(output.metadata.enforcement?.agent_session).toMatchObject({ shell: 'removed', shell_sandbox: null });
+    expect(validateAgentRunResult(output.result)).toEqual([]);
+    expect(validateExecutionMetadata(output.metadata)).toEqual([]);
+    expect(checkExecutionMetadata(output.metadata)).toEqual([]);
+
+    await expect(runCodexStructured('q', {}, { cwd: tmpdir(), spawnFn })).rejects.toThrow(/does not confine reads/);
+    expect(spawned).toBe(0);
   });
 
   it('gives Gemini an admin-tier deny-all policy with an explicit allow-list and no extensions or MCP servers', () => {
@@ -268,7 +295,7 @@ describe('official CLI adapters (Codex, Gemini)', () => {
       const spawnFn = fakeCli(source, 'success').spawnFn;
       const adapter =
         AdapterKey === 'codex-cli'
-          ? new CodexCliSessionAdapter({ descriptor: descriptorFor('codex-cli'), spawnFn })
+          ? new CodexCliSessionAdapter({ descriptor: descriptorFor('codex-cli'), spawnFn, allowUnconfinedReads: true })
           : new GeminiCliSessionAdapter({ descriptor: descriptorFor('gemini-cli'), spawnFn });
       const output = await new LocalRunner().run(request, adapter, { repoDir: repo.dir });
       expect(output.result.status, AdapterKey).toBe('failed');
