@@ -18,8 +18,10 @@ const USAGE = `Usage:
   cli start-run --work-order KEY --repo DIR --repository-ref REF
                 --business-analyst HANDLE --architect HANDLE --engineer HANDLE --qa HANDLE
                 --verify "CMD ARGS" [--verify ...] [--supervised] [--model ALIAS] [--max-turns N]
-                [--problem TEXT] [--constraint TEXT ...] [--data-origin production|research] [--wait]
-      Starts the softwareWorkOrderWorkflow. --verify values are split on whitespace (no shell).`;
+                [--problem TEXT] [--constraint TEXT ...] [--data-origin production|research]
+                [--sandbox-image IMAGE] [--wait]
+      Starts the softwareWorkOrderWorkflow. --verify values are split on whitespace (no shell)
+      and run in a container (--sandbox-image, default per stack: node or ruby slim image).`;
 
 export function splitCommand(value: string): string[] {
   return value.trim().split(/\s+/).filter((part) => part.length > 0);
@@ -55,6 +57,7 @@ export function buildStartInput(
     problemStatement: (values['problem'] as string | undefined) ?? null,
     constraints: (values['constraint'] as string[] | undefined) ?? [],
     claude: { model: (values['model'] as string | undefined) ?? null, maxTurns },
+    ...(typeof values['sandbox-image'] === 'string' ? { sandbox: { image: values['sandbox-image'] } } : {}),
     engineerRunId: ids?.engineerRunId ?? randomUUID(),
     qaRunId: ids?.qaRunId ?? randomUUID(),
     businessAnalystRunId: ids?.businessAnalystRunId ?? randomUUID(),
@@ -135,6 +138,7 @@ export async function main(argv: string[]): Promise<void> {
       problem: { type: 'string' },
       constraint: { type: 'string', multiple: true },
       'data-origin': { type: 'string' },
+      'sandbox-image': { type: 'string' },
       wait: { type: 'boolean' },
     },
   });

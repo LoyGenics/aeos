@@ -1,6 +1,6 @@
 import { execFileSync, spawn, type SpawnOptions } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
-import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { checkPrediction } from '@aeos/contracts';
@@ -86,6 +86,7 @@ if (argv.includes('--json-schema')) {
     session_id: 'plan', modelUsage: { 'claude-test-model': {} }, total_cost_usd: 0.001, usage }));
   process.exit(0);
 }
+if (process.env.FAKE_RECORD_FILE) writeFileSync(process.env.FAKE_RECORD_FILE, JSON.stringify(argv));
 if (process.env.FAKE_SESSION === 'crash') { process.stderr.write('not logged in\n'); process.exit(2); }
 const out = (e) => process.stdout.write(JSON.stringify(e) + '\n');
 out({ type: 'system', subtype: 'init', session_id: 'sess', model: 'claude-test-model' });
@@ -99,9 +100,18 @@ export function fakeClaude(mode: 'success' | 'crash' = 'success') {
   const dir = mkdtempSync(join(tmpdir(), 'aeos-worker-claude-'));
   const script = join(dir, 'claude.cjs');
   writeFileSync(script, FAKE_CLAUDE);
+  const recordFile = join(dir, 'session-argv.json');
   const spawnFn = (_command: string, args: ReadonlyArray<string>, options: SpawnOptions) =>
-    spawn(process.execPath, [script, ...args], { ...options, env: { ...(options.env as Record<string, string>), FAKE_SESSION: mode } });
-  return { spawnFn, cleanup: () => rmSync(dir, { recursive: true, force: true }) };
+    spawn(process.execPath, [script, ...args], {
+      ...options,
+      env: { ...(options.env as Record<string, string>), FAKE_SESSION: mode, FAKE_RECORD_FILE: recordFile },
+    });
+  return {
+    spawnFn,
+    /** argv of the last engineer session (not the structured planning calls). */
+    sessionArgv: () => JSON.parse(readFileSync(recordFile, 'utf8')) as string[],
+    cleanup: () => rmSync(dir, { recursive: true, force: true }),
+  };
 }
 
 export function claudeDescriptor(): ExecutionBackend {
@@ -124,7 +134,14 @@ interface StoredRun {
 }
 
 /** In-memory stand-in for the core-api endpoints the worker calls, validating payloads like the real API. */
-export function fakeCoreApi(options: { risk?: 'low' | 'medium' | 'high' | 'critical'; claudeAvailability?: 'unverified' | 'available'; state?: string } = {}) {
+export function fakeCoreApi(
+  options: {
+    risk?: 'low' | 'medium' | 'high' | 'critical';
+    claudeAvailability?: 'unverified' | 'available';
+    state?: string;
+    budget?: Record<string, unknown>;
+  } = {},
+) {
   const enterpriseId = randomUUID();
   // Mirrors core-api serializers: company_ref has no id; GET /companies/:key does.
   const company = { id: randomUUID(), key: 'software', name: 'Software' };
@@ -134,6 +151,8 @@ export function fakeCoreApi(options: { risk?: 'low' | 'medium' | 'high' | 'criti
     risk_classification: options.risk ?? 'low',
     requirements: [{ id: 'REQ-1', statement: 'add(a, b) returns a + b.' }],
     acceptance_criteria: [{ id: 'AC-1', statement: 'add(2, 3) equals 5.' }],
+    // Mirrors WorkManagement::WorkOrder::DEFAULT_BUDGET.
+    budget: options.budget ?? { currency: 'USD', limit: '50', token_limit: null, max_retries: 2, max_rework_cycles: 3, max_delegation_depth: 3, max_wall_clock_minutes: 60 },
   };
   const agents = Object.fromEntries(
     Object.values(HANDLES).map((handle) => [handle, { id: randomUUID(), handle, display_name: handle, status: 'active', role: { key: handle.split('.').pop(), title: handle }, company: companyRef }]),

@@ -2,8 +2,18 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { MockActivityEnvironment } from '@temporalio/testing';
 import { createActivities } from '../src/activities.ts';
 import { buildStartInput, splitCommand } from '../src/cli.ts';
+import { DEFAULT_COMMAND_ISOLATION, type CommandIsolationConfig } from '../src/config.ts';
 import { CoreApiClient } from '../src/coreApi.ts';
+import { runBudgetsFromWorkOrder } from '../src/executionPolicy.ts';
 import { createRepo, fakeClaude, fakeCoreApi, HANDLES, startInput } from './helpers.ts';
+
+/**
+ * The fixture's verification commands invoke the host node binary (process.execPath),
+ * so these tests run supervised with Docker made unavailable and the operator's host
+ * opt-in set — exactly the path that is recorded as `isolation: host`.
+ */
+const SUPERVISED_HOST: CommandIsolationConfig = { ...DEFAULT_COMMAND_ISOLATION, dockerBinary: '/nonexistent/aeos-docker', allowSupervisedHost: true };
+const DOCKER_MISSING: CommandIsolationConfig = { ...DEFAULT_COMMAND_ISOLATION, dockerBinary: '/nonexistent/aeos-docker' };
 
 describe('workflow-worker activities', () => {
   const cleanups: Array<() => void> = [];
@@ -11,19 +21,86 @@ describe('workflow-worker activities', () => {
     while (cleanups.length > 0) cleanups.pop()?.();
   });
 
-  function setup(options: Parameters<typeof fakeCoreApi>[0] = {}, mode: 'success' | 'crash' = 'success') {
+  function setup(
+    options: Parameters<typeof fakeCoreApi>[0] = {},
+    mode: 'success' | 'crash' = 'success',
+    isolation: CommandIsolationConfig = SUPERVISED_HOST,
+  ) {
     const repo = createRepo();
     const claude = fakeClaude(mode);
     cleanups.push(repo.cleanup, claude.cleanup);
     const api = fakeCoreApi(options);
     const activities = createActivities({
       coreApi: new CoreApiClient({ baseUrl: 'http://core-api.test', token: 'aeos_test', fetchFn: api.fetchFn }),
-      claude: { binary: 'claude', env: {}, bare: false },
+      claude: { binary: 'claude', env: {}, bare: false, sandboxDenyReadPaths: ['/srv/aeos/services/workflow-worker/.env.local'] },
       registryRoot: new URL('../../..', import.meta.url).pathname,
+      isolation,
       spawnFn: claude.spawnFn,
     });
-    return { repo, api, activities, env: new MockActivityEnvironment() };
+    return { repo, api, activities, claude, env: new MockActivityEnvironment() };
   }
+
+  it('fails closed before any run or transition when commands cannot run in a container', async () => {
+    // Unattended (backend available and permitted): never falls back to the host.
+    const unattended = setup({ claudeAvailability: 'available', state: 'approved' }, 'success', SUPERVISED_HOST);
+    await expect(
+      unattended.env.run(unattended.activities.prepareSoftwareWorkOrder, startInput(unattended.repo.dir, { supervised: false })),
+    ).rejects.toMatchObject({ type: 'CommandIsolationUnavailable', nonRetryable: true, message: expect.stringContaining('Unattended runs never fall back') });
+    expect(unattended.api.runs.size).toBe(0);
+    expect(unattended.api.transitions).toEqual([]);
+
+    // Supervised without the operator's host opt-in: also refused.
+    const supervised = setup({ state: 'approved' }, 'success', DOCKER_MISSING);
+    await expect(supervised.env.run(supervised.activities.prepareSoftwareWorkOrder, startInput(supervised.repo.dir))).rejects.toMatchObject({
+      type: 'CommandIsolationUnavailable',
+      message: expect.stringContaining('AEOS_ALLOW_SUPERVISED_HOST_EXECUTION=1'),
+    });
+    expect(supervised.api.runs.size).toBe(0);
+    expect(supervised.api.transitions).toEqual([]);
+  });
+
+  it('records supervised host execution honestly and passes the sandbox, budgets and limits to the engineer', async () => {
+    const { repo, api, activities, claude, env } = setup({
+      budget: { currency: 'USD', limit: '12.50', token_limit: null, max_retries: 2, max_rework_cycles: 3, max_delegation_depth: 3, max_wall_clock_minutes: 45 },
+    });
+    const input = startInput(repo.dir);
+    const prepared = await env.run(activities.prepareSoftwareWorkOrder, input);
+    expect(prepared.commandIsolation).toMatchObject({ mode: 'host', image: null, network: 'host' });
+    expect(prepared.commandIsolation?.reason).toContain('AEOS_ALLOW_SUPERVISED_HOST_EXECUTION=1');
+    expect(prepared.budgets).toEqual({ currency: 'USD', cost_limit: '12.5', token_limit: null, max_wall_clock_minutes: 45, max_retries: 2 });
+
+    const outcome = await env.run(activities.executeVerticalSlice, input, prepared);
+    expect(outcome.kind).toBe('completed');
+    if (outcome.kind !== 'completed') return;
+    const enforcement = outcome.engineer.metadata.enforcement;
+    expect(enforcement?.commands).toMatchObject({ isolation: 'host', image: null, resources: null });
+    expect(enforcement?.agent_session).toMatchObject({ shell: 'sandboxed', network_egress: 'denied', network_enforced: true });
+    expect(enforcement?.limits).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ name: 'cost_limit', value: '12.5', enforcement: 'runtime' }),
+        expect.objectContaining({ name: 'max_wall_clock_minutes', value: '45', enforcement: 'runtime' }),
+      ]),
+    );
+    expect(outcome.qaMetadata.enforcement?.commands).toMatchObject({ isolation: 'host', workspace_mount: 'read_write' });
+
+    const argv = claude.sessionArgv();
+    expect(argv).toContain('--restricted');
+    expect(argv[argv.indexOf('--max-budget-usd') + 1]).toBe('12.5');
+    const settings = JSON.parse(argv[argv.indexOf('--settings') + 1] as string) as { sandbox: { failIfUnavailable: boolean; credentials: { files: Array<{ path: string }> } } };
+    expect(settings.sandbox.failIfUnavailable).toBe(true);
+    expect(settings.sandbox.credentials.files.map((f) => f.path)).toContain('/srv/aeos/services/workflow-worker/.env.local');
+
+    await env.run(activities.recordSliceOutcome, prepared, outcome);
+    expect(api.problems).toEqual([]);
+  });
+
+  it('maps Work Order budgets to run budgets and ignores invalid fields', () => {
+    expect(runBudgetsFromWorkOrder({ currency: 'USD', limit: '050.2500', token_limit: 1000, max_wall_clock_minutes: 5000, max_retries: 3 })).toEqual({
+      currency: 'USD', cost_limit: '50.25', token_limit: 1000, max_wall_clock_minutes: 1440, max_retries: 3,
+    });
+    expect(runBudgetsFromWorkOrder({ currency: 'usd', limit: '1e9', max_wall_clock_minutes: 0, max_retries: 99 })).toEqual({});
+    expect(runBudgetsFromWorkOrder(undefined)).toEqual({});
+  });
 
   it('blocks unattended dispatch to an unverified backend', async () => {
     const { repo, api, activities, env } = setup();

@@ -1,4 +1,4 @@
-import type { AgentRunResult, ExecutionMetadata, ExperienceEpisode, RunFailure, RunStatus, UsageItem } from '@aeos/execution';
+import type { AgentRunRequest, AgentRunResult, ExecutionMetadata, ExperienceEpisode, RunFailure, RunStatus, UsageItem } from '@aeos/execution';
 
 /** Workflow input. Run ids are allocated by the starter so retries and replays stay idempotent. */
 export interface SoftwareWorkOrderInput {
@@ -23,11 +23,34 @@ export interface SoftwareWorkOrderInput {
    */
   supervised: boolean;
   claude?: { model?: string | null; maxTurns?: number | null };
+  /** Container policy for this repository (operator registry, ADR-0021); defaults come from the worker config. */
+  sandbox?: RepositorySandboxPolicy;
   engineerRunId: string;
   qaRunId: string;
   /** Run ids for the read-only planning calls, recorded as agent runs (token usage in FinOps). */
   businessAnalystRunId: string;
   architectRunId: string;
+}
+
+/** Per-repository container policy from the operator registry (never from the web request). */
+export interface RepositorySandboxPolicy {
+  /** Image for verification commands, e.g. `node:22-bookworm-slim`. */
+  image?: string;
+  /** Give commands a network (bridge). Off unless the operator allows it explicitly. */
+  allowNetworkEgress?: boolean;
+  memory?: string;
+  cpus?: string;
+  pidsLimit?: number;
+  commandTimeoutMinutes?: number;
+}
+
+/** Where agent-written commands run, decided before any run is registered (ADR-0021). */
+export interface ResolvedCommandIsolation {
+  mode: 'container' | 'host';
+  image: string | null;
+  imageDigest: string | null;
+  network: 'none' | 'egress' | 'host';
+  reason: string;
 }
 
 export interface AgentIdentityRef {
@@ -64,6 +87,10 @@ export interface PreparedWorkOrder {
   architectRunId: string;
   repositoryRef: string;
   dataOrigin: 'production' | 'research';
+  /** Optional only for workflows prepared before ADR-0021; resolved again when missing. */
+  commandIsolation?: ResolvedCommandIsolation;
+  /** Engineer run budgets from the Work Order budget. */
+  budgets?: Partial<AgentRunRequest['budgets']>;
 }
 
 export interface PlanningCallRecord {

@@ -48,6 +48,8 @@ export interface WorkOrderDetail {
   risk_classification: 'low' | 'medium' | 'high' | 'critical';
   requirements: Array<{ id: string; statement?: string; text?: string }>;
   acceptance_criteria: Array<{ id: string; statement?: string; text?: string }>;
+  /** work-order.v1 budget (currency, limit, max_wall_clock_minutes, ...). */
+  budget?: Record<string, unknown>;
 }
 
 export interface AgentDetail {
