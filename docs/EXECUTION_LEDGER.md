@@ -21,7 +21,6 @@ databases).
 | W7 | Organizational evolution: applying approved changes, gap detection, verified performance | 0024 | merged `6c36b0b` | worktree-agent-a7dcd5b372b352035 | applier 13 runs, gap detector 6, performance 2, API 3 |
 | W8 | Research platform: pilot task stream, experiment runner, analysis, tiny real pilot | 0027 | running | — | — |
 | W9 | Traceability matrix and gap register at `320dfcb` | — | merged `bdfb444` | worktree-agent-a5a67c8dcacda7afa | docs/TRACEABILITY.md (264 rows), docs/GAP_REGISTER.md |
-
 | W10 | Operations Network: graphs, live trace, replay, root-cause view | 0026 | running | — | — |
 | W1b | Learning-loop contract fixes: served digests, outcomes, recommendations, failure episodes, skip_experience in UI | 0019 amendment | running | — | — |
 
