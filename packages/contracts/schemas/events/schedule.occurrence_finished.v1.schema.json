@@ -1,0 +1,20 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:aeos:schema:events:schedule.occurrence_finished:v1",
+  "title": "schedule.occurrence_finished v1 — data payload",
+  "description": "A scheduled occurrence reached a terminal status (ADR-0023). Identifiers and outcome only.",
+  "type": "object",
+  "required": ["schedule_id", "occurrence_id", "occurrence_key", "trigger", "status", "attempts", "work_order_id", "radar_scan_id", "reason"],
+  "additionalProperties": false,
+  "properties": {
+    "schedule_id": { "type": "string", "format": "uuid" },
+    "occurrence_id": { "type": "string", "format": "uuid" },
+    "occurrence_key": { "type": "string", "minLength": 1, "maxLength": 200 },
+    "trigger": { "enum": ["schedule", "event", "manual"] },
+    "status": { "enum": ["succeeded", "failed", "skipped", "cancelled"] },
+    "attempts": { "type": "integer", "minimum": 0 },
+    "work_order_id": { "type": ["string", "null"], "format": "uuid" },
+    "radar_scan_id": { "type": ["string", "null"], "format": "uuid" },
+    "reason": { "type": ["string", "null"], "maxLength": 2000 }
+  }
+}

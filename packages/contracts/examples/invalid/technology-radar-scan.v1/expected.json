@@ -1,0 +1,6 @@
+{
+  "failed-fetch-as-observation.json": "/observations/0/http_status",
+  "observation-without-evidence-digest.json": "/observations/1",
+  "scanner-assigned-ring.json": "/observations/0",
+  "plain-http-source.json": "/observations/0/source_url"
+}
