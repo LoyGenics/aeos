@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "urn:aeos:schema:radar:technology-radar-scan:v1",
   "title": "Technology Radar scan v1",
-  "description": "Facts one radar scan observed (ADR-0023): the dependencies a repository declares and what authorized public sources returned for them. The scanner reports facts only; core-api derives version gaps, rings and rationale. Every observation names the URL it was fetched from, when, the HTTP status and the SHA-256 of the response body, so no entry exists without a fetched response. Failed fetches are errors, never observations.",
+  "description": "Facts one radar scan observed (ADR-0023): the dependencies a repository declares and what authorized public sources returned for them. The scanner reports facts only; core-api derives version gaps, rings and rationale. Every observation names the URL it was fetched from, when, the HTTP status and the SHA-256 of the response body, so no entry exists without a fetched response. Failed fetches are errors, never observations. Optional security advisory checks (ADR-0028) record one query per dependency version to an authorized advisory source (OSV.dev) with the request and response digests and every advisory returned: an empty list is a recorded 'no known advisories', a failed query is an error with check 'advisory'. Optional usage facts (locked versions, importing files, Gemfile groups) and upgrade markers feed core-api's relevance and effort assessment.",
   "type": "object",
   "required": ["schema", "repository_key", "started_at", "finished_at", "dependencies", "observations", "errors"],
   "additionalProperties": false,
@@ -15,7 +15,8 @@
     "finished_at": { "type": "string", "format": "date-time" },
     "dependencies": { "type": "array", "maxItems": 2000, "items": { "$ref": "#/$defs/dependency" } },
     "observations": { "type": "array", "maxItems": 2000, "items": { "$ref": "#/$defs/observation" } },
-    "errors": { "type": "array", "maxItems": 2000, "items": { "$ref": "#/$defs/error" } }
+    "errors": { "type": "array", "maxItems": 2000, "items": { "$ref": "#/$defs/error" } },
+    "advisory_checks": { "type": "array", "maxItems": 4000, "items": { "$ref": "#/$defs/advisory_check" } }
   },
   "$defs": {
     "ecosystem": {
@@ -43,6 +44,33 @@
               "manifest": { "type": "string", "minLength": 1, "maxLength": 300 },
               "declared": { "type": "string", "minLength": 1, "maxLength": 200 },
               "scope": { "type": "string", "minLength": 1, "maxLength": 40 }
+            }
+          }
+        },
+        "locked_versions": {
+          "type": "array",
+          "maxItems": 10,
+          "uniqueItems": true,
+          "description": "Versions the lockfile resolves this dependency to (pnpm-lock.yaml importers); absent or empty when no lockfile entry was found. Advisory checks query these versions, or current_version when there are none.",
+          "items": { "type": "string", "minLength": 1, "maxLength": 64, "pattern": "^[0-9]" }
+        },
+        "usage": {
+          "type": "object",
+          "description": "How the repository uses the dependency, measured from its files.",
+          "required": ["importing_files", "importing_files_sample", "groups"],
+          "additionalProperties": false,
+          "properties": {
+            "importing_files": {
+              "type": ["integer", "null"],
+              "minimum": 0,
+              "description": "Source files that import or require the package; null when not measured (gems are required by Bundler, toolchain pins are not imported)."
+            },
+            "importing_files_sample": { "type": "array", "maxItems": 5, "items": { "type": "string", "minLength": 1, "maxLength": 300 } },
+            "groups": {
+              "type": "array",
+              "maxItems": 10,
+              "description": "Gemfile groups the gem is declared in (default = outside any group); empty for other ecosystems.",
+              "items": { "type": "string", "minLength": 1, "maxLength": 40 }
             }
           }
         }
@@ -76,7 +104,97 @@
           "type": ["boolean", "null"],
           "description": "false when the source lists versions and the current one is not among them (unpublished or yanked); null when the source cannot tell."
         },
-        "deprecated": { "type": ["string", "null"], "maxLength": 2000 }
+        "deprecated": { "type": ["string", "null"], "maxLength": 2000 },
+        "upgrade_markers": {
+          "type": "array",
+          "maxItems": 20,
+          "description": "Upgrade-effort signals read from the fetched release metadata between the version in use and the latest release.",
+          "items": { "$ref": "#/$defs/upgrade_marker" }
+        }
+      }
+    },
+    "upgrade_marker": {
+      "type": "object",
+      "required": ["kind", "version", "detail", "url"],
+      "additionalProperties": false,
+      "properties": {
+        "kind": { "enum": ["runtime_requirement_changed", "module_type_changed", "release_notes_breaking"] },
+        "version": { "type": "string", "minLength": 1, "maxLength": 64 },
+        "detail": { "type": "string", "minLength": 1, "maxLength": 300 },
+        "url": { "type": ["string", "null"], "pattern": "^https://", "maxLength": 500 }
+      }
+    },
+    "advisory_check": {
+      "type": "object",
+      "description": "One advisory query for one dependency version and everything the source returned for it.",
+      "required": ["ecosystem", "name", "version", "source_key", "source_url", "request_sha256", "retrieved_at", "http_status", "content_sha256", "advisories"],
+      "additionalProperties": false,
+      "properties": {
+        "ecosystem": { "enum": ["npm", "rubygems"] },
+        "name": { "$ref": "#/$defs/name" },
+        "version": { "type": "string", "minLength": 1, "maxLength": 64, "pattern": "^[0-9]" },
+        "source_key": { "type": "string", "pattern": "^[a-z0-9][a-z0-9-]{0,62}$" },
+        "source_url": { "type": "string", "pattern": "^https://", "maxLength": 500 },
+        "request_sha256": { "type": "string", "pattern": "^[a-f0-9]{64}$", "description": "SHA-256 of the exact request body sent." },
+        "retrieved_at": { "type": "string", "format": "date-time" },
+        "http_status": { "type": "integer", "minimum": 200, "maximum": 299 },
+        "content_sha256": { "type": "string", "pattern": "^[a-f0-9]{64}$" },
+        "advisories": { "type": "array", "maxItems": 500, "items": { "$ref": "#/$defs/advisory" } }
+      }
+    },
+    "advisory": {
+      "type": "object",
+      "description": "An advisory as returned by the source, reduced to the fields core-api evaluates. core-api derives the severity (database label, else the CVSS v3 base score) and re-checks from ranges and version_listed whether it affects the queried version.",
+      "required": [
+        "id", "aliases", "summary", "published_at", "modified_at", "withdrawn_at", "database_severity", "cvss", "ranges",
+        "fixed_versions", "version_listed", "references", "url"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "id": { "type": "string", "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]{2,99}$" },
+        "aliases": { "type": "array", "maxItems": 20, "items": { "type": "string", "minLength": 1, "maxLength": 100 } },
+        "summary": { "type": ["string", "null"], "maxLength": 500 },
+        "published_at": { "type": ["string", "null"], "format": "date-time" },
+        "modified_at": { "type": ["string", "null"], "format": "date-time" },
+        "withdrawn_at": { "type": ["string", "null"], "format": "date-time" },
+        "database_severity": {
+          "type": ["string", "null"],
+          "maxLength": 20,
+          "description": "The database's own severity label as written (e.g. GitHub's database_specific.severity)."
+        },
+        "cvss": {
+          "type": "array",
+          "maxItems": 4,
+          "items": {
+            "type": "object",
+            "required": ["type", "vector"],
+            "additionalProperties": false,
+            "properties": { "type": { "type": "string", "maxLength": 20 }, "vector": { "type": "string", "maxLength": 300 } }
+          }
+        },
+        "ranges": {
+          "type": "array",
+          "maxItems": 50,
+          "description": "Affected intervals of this package flattened from the source's range events: introduced (inclusive) up to fixed (exclusive) or last_affected (inclusive); a null bound is open.",
+          "items": {
+            "type": "object",
+            "required": ["type", "introduced", "fixed", "last_affected"],
+            "additionalProperties": false,
+            "properties": {
+              "type": { "enum": ["SEMVER", "ECOSYSTEM"] },
+              "introduced": { "type": ["string", "null"], "maxLength": 64 },
+              "fixed": { "type": ["string", "null"], "maxLength": 64 },
+              "last_affected": { "type": ["string", "null"], "maxLength": 64 }
+            }
+          }
+        },
+        "fixed_versions": { "type": "array", "maxItems": 50, "items": { "type": "string", "minLength": 1, "maxLength": 64 } },
+        "version_listed": {
+          "type": ["boolean", "null"],
+          "description": "true when the source's explicit affected-versions list contains the queried version, false when a list exists without it, null when there is no list."
+        },
+        "references": { "type": "array", "maxItems": 10, "items": { "type": "string", "pattern": "^https?://", "maxLength": 500 } },
+        "url": { "type": "string", "pattern": "^https://", "maxLength": 500 }
       }
     },
     "error": {
@@ -90,7 +208,8 @@
         "source_url": { "type": ["string", "null"], "maxLength": 500 },
         "retrieved_at": { "type": "string", "format": "date-time" },
         "http_status": { "type": ["integer", "null"] },
-        "message": { "type": "string", "minLength": 1, "maxLength": 500 }
+        "message": { "type": "string", "minLength": 1, "maxLength": 500 },
+        "check": { "enum": ["release", "advisory"], "description": "Which check failed; absent means release." }
       }
     }
   }

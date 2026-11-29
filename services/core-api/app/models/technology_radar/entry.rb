@@ -22,10 +22,13 @@ module TechnologyRadar
     belongs_to :scan, class_name: "TechnologyRadar::Scan", foreign_key: :radar_scan_id, inverse_of: :entries
     belongs_to :source, class_name: "TechnologyRadar::Source", foreign_key: :radar_source_id
     belongs_to :superseded_by, class_name: "TechnologyRadar::Entry", foreign_key: :superseded_by_entry_id, optional: true
+    has_many :advisories, class_name: "TechnologyRadar::Advisory", foreign_key: :radar_entry_id, inverse_of: :entry
 
     validates :package_name, :current_version, :latest_version, :rationale, :source_url, :retrieved_at, presence: true
     validates :version_gap, inclusion: { in: GAPS }
     validates :retired_reason, inclusion: { in: RETIRED_REASONS }, allow_nil: true
+    validates :upgrade_effort, inclusion: { in: Assessment::EFFORT_LEVELS }, allow_nil: true
+    validates :relevance_score, :expected_value_score, numericality: { only_integer: true, in: 0..100 }, allow_nil: true
     validates :content_sha256, format: { with: /\A[a-f0-9]{64}\z/ }
     validate { validate_same_enterprise(:company, :scan, :source, :superseded_by) }
 

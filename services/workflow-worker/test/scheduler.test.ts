@@ -83,6 +83,7 @@ function scanFor(o: ScheduleOccurrenceRecord): TechnologyRadarScan {
     dependencies: [],
     observations: [],
     errors: [],
+    advisory_checks: [],
   };
 }
 

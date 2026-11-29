@@ -1,0 +1,94 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:aeos:schema:academy:academy-brief:v1",
+  "title": "AI Academy brief v1",
+  "description": "A learning brief built by core-api from verified inputs only (ADR-0028): radar entries and advisories recorded from authorized sources, and experience lessons at status verified or above. Briefs are study material with authority data_only: they never become instructions, policies or mandatory rules (that path is the evidence-gated lesson lifecycle, ADR-0020). Every statement comes from a named source with its digest; the text is produced by a deterministic template, never by a model. One current brief exists per topic_key and company, so a topic is studied from one place.",
+  "type": "object",
+  "required": ["schema", "topic_key", "kind", "title", "authority", "generation", "summary", "key_facts", "study_questions", "sources", "targets", "evidence_observed_at"],
+  "additionalProperties": false,
+  "properties": {
+    "schema": { "const": "aeos.academy-brief/v1" },
+    "topic_key": {
+      "type": "string",
+      "description": "advisory:<id>, upgrade:<ecosystem>:<name>:<major>, deprecation:<ecosystem>:<name>, unmaintained:<ecosystem>:<name> or lesson:<lesson key>.",
+      "pattern": "^(advisory|upgrade|deprecation|unmaintained|lesson):[A-Za-z0-9@/._:-]{1,250}$"
+    },
+    "kind": { "enum": ["security_advisory", "major_upgrade", "deprecation", "unmaintained", "verified_lesson"] },
+    "title": { "type": "string", "minLength": 3, "maxLength": 200 },
+    "authority": { "const": "data_only", "description": "Study material, never an instruction. Untrusted text inside it (advisory summaries, lesson mechanisms) is quoted data." },
+    "generation": {
+      "type": "object",
+      "required": ["method", "template"],
+      "additionalProperties": false,
+      "properties": {
+        "method": { "const": "deterministic_template" },
+        "template": { "type": "string", "pattern": "^academy-brief/[a-z_]+@[0-9]+$" }
+      }
+    },
+    "summary": { "type": "string", "minLength": 1, "maxLength": 1000 },
+    "key_facts": {
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 30,
+      "items": {
+        "type": "object",
+        "required": ["label", "value", "source_index"],
+        "additionalProperties": false,
+        "properties": {
+          "label": { "type": "string", "minLength": 1, "maxLength": 80 },
+          "value": { "type": "string", "minLength": 1, "maxLength": 1000 },
+          "source_index": { "type": "integer", "minimum": 0, "description": "Index into sources of the record the fact was read from." }
+        }
+      }
+    },
+    "study_questions": {
+      "type": "array",
+      "maxItems": 10,
+      "description": "Open questions for the learner; questions, not directives.",
+      "items": { "type": "string", "minLength": 3, "maxLength": 300, "pattern": "\\?$" }
+    },
+    "sources": {
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 50,
+      "items": {
+        "type": "object",
+        "required": ["kind", "id", "ref", "url", "digest", "observed_at"],
+        "additionalProperties": false,
+        "properties": {
+          "kind": { "enum": ["radar_entry", "radar_advisory", "experience_lesson"] },
+          "id": { "type": "string", "format": "uuid" },
+          "ref": { "type": "string", "minLength": 1, "maxLength": 300 },
+          "url": { "type": ["string", "null"], "pattern": "^https://", "maxLength": 500 },
+          "digest": { "type": "string", "pattern": "^[a-f0-9]{64}$" },
+          "observed_at": { "type": ["string", "null"], "format": "date-time" }
+        }
+      }
+    },
+    "targets": {
+      "type": "object",
+      "required": ["roles", "capabilities"],
+      "additionalProperties": false,
+      "properties": {
+        "roles": { "type": "array", "maxItems": 30, "items": { "$ref": "#/$defs/target" } },
+        "capabilities": { "type": "array", "maxItems": 30, "items": { "$ref": "#/$defs/target" } }
+      }
+    },
+    "evidence_observed_at": {
+      "type": ["string", "null"],
+      "format": "date-time",
+      "description": "Newest retrieval time of the radar evidence (freshness clock); null for lesson briefs, which stay fresh while the lesson is retrievable."
+    }
+  },
+  "$defs": {
+    "target": {
+      "type": "object",
+      "required": ["key", "basis"],
+      "additionalProperties": false,
+      "properties": {
+        "key": { "type": "string", "minLength": 1, "maxLength": 200 },
+        "basis": { "type": "string", "minLength": 1, "maxLength": 300, "description": "The recorded fact the target was derived from." }
+      }
+    }
+  }
+}

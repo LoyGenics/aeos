@@ -121,6 +121,21 @@ export type RadarRingCounts = Schemas['RadarRingCounts'];
 export type RadarScan = Schemas['RadarScan'];
 export type RadarScanDetail = Schemas['RadarScanDetail'];
 
+// Technology Radar part 2 and AI Academy (ADR-0028)
+export type RadarAdvisorySeverity = Schemas['RadarAdvisorySeverity'];
+export type RadarAdvisory = Schemas['RadarAdvisory'];
+export type RadarAdvisorySummary = Schemas['RadarAdvisorySummary'];
+export type RadarAdvisoryCheck = Schemas['RadarAdvisoryCheck'];
+export type RadarAssessment = Schemas['RadarAssessment'];
+export type RadarScoreComponent = Schemas['RadarScoreComponent'];
+export type AcademyBriefKind = Schemas['AcademyBriefKind'];
+export type AcademyBrief = Schemas['AcademyBrief'];
+export type AcademyBriefDetail = Schemas['AcademyBriefDetail'];
+export type AcademyBuildResult = Schemas['AcademyBuildResult'];
+export type AcademyStudyQueue = Schemas['AcademyStudyQueue'];
+export type AcademyStudyItem = Schemas['AcademyStudyItem'];
+export type AcademyStudyQueueMeta = Schemas['AcademyStudyQueueMeta'];
+
 // Operations Network (ADR-0026)
 export type OperationsGraph = Schemas['OperationsGraph'];
 export type OperationsGraphNode = Schemas['OperationsGraphNode'];

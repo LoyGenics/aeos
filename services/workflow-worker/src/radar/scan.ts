@@ -1,13 +1,27 @@
 import type { CoreApiClient, FetchFn, ScheduleOccurrenceRecord } from '../coreApi.ts';
 import { loadRepositoryRegistry } from '../dispatcher.ts';
 import { discoverDependencies, type RadarDependency } from './manifests.ts';
-import { observe, selectSources, SOURCE_KIND_FOR, type RadarObservation, type RadarScanError, type SourceInput } from './sources.ts';
+import {
+  ADVISORY_KIND,
+  checkAdvisories,
+  observe,
+  selectSources,
+  SOURCE_KIND_FOR,
+  type AdvisoryCheck,
+  type RadarObservation,
+  type RadarScanError,
+  type SourceInput,
+} from './sources.ts';
 
 /**
  * Technology Radar scan (ADR-0023): discovers what a repository depends on and
  * asks authorized public sources what is current, producing an
  * `aeos.technology-radar-scan/v1` document of facts. core-api derives gaps,
  * rings and rationale from it; the scanner never assigns a ring.
+ *
+ * ADR-0028: when the company authorized an advisory source (OSV.dev), every npm
+ * and RubyGems dependency is also checked for security advisories at the
+ * versions in use; core-api derives severity and whether they affect the version.
  */
 
 export const TECHNOLOGY_RADAR_SCAN_SCHEMA = 'aeos.technology-radar-scan/v1';
@@ -26,6 +40,7 @@ export interface TechnologyRadarScan {
   dependencies: RadarDependency[];
   observations: RadarObservation[];
   errors: RadarScanError[];
+  advisory_checks: AdvisoryCheck[];
 }
 
 export interface RunRadarScanOptions {
@@ -62,7 +77,9 @@ export async function runRadarScan(options: RunRadarScanOptions): Promise<Techno
   const { selected, refused } = selectSources(options.sources);
   const refusedNote = refused.length > 0 ? ` (refused: ${refused.map((r) => `${r.key}: ${r.reason}`).join('; ')})` : '';
 
+  const advisorySource = selected[ADVISORY_KIND];
   const outcomes = await pool(dependencies, options.concurrency ?? DEFAULT_CONCURRENCY, async (dependency) => {
+    const advisories = advisorySource ? await checkAdvisories(dependency, advisorySource, { fetchFn, now }) : { checks: [], errors: [] };
     const kind = SOURCE_KIND_FOR[dependency.ecosystem];
     const source = selected[kind];
     if (!source) {
@@ -75,9 +92,9 @@ export async function runRadarScan(options: RunRadarScanOptions): Promise<Techno
         http_status: null,
         message: `no authorized ${kind} source for this company${refusedNote}`.slice(0, 500),
       };
-      return { error };
+      return { error, advisories };
     }
-    return observe(dependency, source, { fetchFn, now });
+    return { ...(await observe(dependency, source, { fetchFn, now })), advisories };
   });
 
   return {
@@ -88,8 +105,9 @@ export async function runRadarScan(options: RunRadarScanOptions): Promise<Techno
     started_at: startedAt,
     finished_at: now().toISOString(),
     dependencies,
-    observations: outcomes.flatMap((o) => ('observation' in o ? [o.observation] : [])),
-    errors: outcomes.flatMap((o) => ('error' in o ? [o.error] : [])),
+    observations: outcomes.flatMap((o) => ('observation' in o && o.observation ? [o.observation] : [])),
+    errors: outcomes.flatMap((o) => [...('error' in o && o.error ? [o.error] : []), ...o.advisories.errors]),
+    advisory_checks: outcomes.flatMap((o) => o.advisories.checks),
   };
 }
 
@@ -150,5 +168,8 @@ export function summarizeScan(scan: TechnologyRadarScan) {
     observations: scan.observations.length,
     errors: scan.errors.length,
     by_ecosystem: byEcosystem,
+    advisory_checks: scan.advisory_checks.length,
+    advisories_returned: scan.advisory_checks.reduce((sum, check) => sum + check.advisories.length, 0),
+    advisory_errors: scan.errors.filter((e) => e.check === 'advisory').length,
   };
 }

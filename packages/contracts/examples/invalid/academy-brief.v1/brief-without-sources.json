@@ -1,0 +1,49 @@
+{
+  "schema": "aeos.academy-brief/v1",
+  "topic_key": "advisory:GHSA-35jh-r3h4-6jhm",
+  "kind": "security_advisory",
+  "title": "GHSA-35jh-r3h4-6jhm (high) affects lodash 4.17.20",
+  "authority": "data_only",
+  "generation": {
+    "method": "deterministic_template",
+    "template": "academy-brief/security_advisory@1"
+  },
+  "summary": "OSV.dev reports GHSA-35jh-r3h4-6jhm (high, CVE-2021-23337) for lodash 4.17.20 as used in aeos; fixed in 4.17.21. Source summary (quoted data): \"Command Injection in lodash\".",
+  "key_facts": [
+    {
+      "label": "Affected dependency",
+      "value": "npm lodash 4.17.20 (aeos)",
+      "source_index": 0
+    },
+    {
+      "label": "Severity",
+      "value": "high (database label HIGH; CVSS v3 7.2)",
+      "source_index": 0
+    },
+    {
+      "label": "Fixed versions",
+      "value": "4.17.21",
+      "source_index": 0
+    },
+    {
+      "label": "Radar ring",
+      "value": "hold",
+      "source_index": 1
+    }
+  ],
+  "study_questions": [
+    "Which code paths in aeos call the affected lodash functions?",
+    "What changed between lodash 4.17.20 and 4.17.21?"
+  ],
+  "sources": [],
+  "targets": {
+    "roles": [
+      {
+        "key": "technical-lead",
+        "basis": "owner of STD-GEN-007, which applies to security_fix tasks"
+      }
+    ],
+    "capabilities": []
+  },
+  "evidence_observed_at": "2026-11-29T09:00:18Z"
+}

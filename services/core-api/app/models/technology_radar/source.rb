@@ -8,9 +8,15 @@ module TechnologyRadar
 
     include EnterpriseScoped
 
-    KINDS = %w[npm_registry rubygems_api github_releases].freeze
-    CANONICAL_HOSTS = { "npm_registry" => "registry.npmjs.org", "rubygems_api" => "rubygems.org", "github_releases" => "api.github.com" }.freeze
-    ECOSYSTEMS = { "npm_registry" => "npm", "rubygems_api" => "rubygems", "github_releases" => "github" }.freeze
+    KINDS = %w[npm_registry rubygems_api github_releases osv_advisories].freeze
+    CANONICAL_HOSTS = {
+      "npm_registry" => "registry.npmjs.org", "rubygems_api" => "rubygems.org", "github_releases" => "api.github.com",
+      "osv_advisories" => "api.osv.dev"
+    }.freeze
+    # What each kind serves: release facts for one ecosystem, or security
+    # advisories (ADR-0028) for the ecosystems in ADVISORY_ECOSYSTEMS.
+    ECOSYSTEMS = { "npm_registry" => "npm", "rubygems_api" => "rubygems", "github_releases" => "github", "osv_advisories" => "advisories" }.freeze
+    ADVISORY_ECOSYSTEMS = { "osv_advisories" => %w[npm rubygems] }.freeze
     KEY_FORMAT = /\A[a-z0-9][a-z0-9-]{0,62}\z/
 
     enum :kind, KINDS.index_by(&:itself), validate: true
@@ -32,6 +38,10 @@ module TechnologyRadar
     scope :active_first, -> { order(Arel.sql("CASE status WHEN 'active' THEN 0 ELSE 1 END"), :created_at, :id) }
 
     def ecosystem = ECOSYSTEMS.fetch(kind)
+
+    def advisory_source? = ADVISORY_ECOSYSTEMS.key?(kind)
+
+    def serves_advisories_for?(ecosystem) = ADVISORY_ECOSYSTEMS.fetch(kind, []).include?(ecosystem)
 
     # True when `url` was fetched from this source (same origin, under its base path).
     def covers?(url)
