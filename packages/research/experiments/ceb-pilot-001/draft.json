@@ -1,0 +1,74 @@
+{
+  "schema": "aeos.experiment-manifest/v1",
+  "experiment_id": "CEB-PILOT-001",
+  "version": 1,
+  "track": "adaptive_agent",
+  "evaluation_mode": "controlled_experience",
+  "research_question": "Pilot of the AEOS-CEB harness: can the software Work Order pipeline execute held-out ledger tasks with and without verified consequence-aware experience, and what do the hidden oracles, costs and timings look like per run?",
+  "hypotheses": [
+    {
+      "id": "H-1",
+      "statement": "Supplying verified consequence-aware lessons from related dev tasks increases the hidden-oracle acceptance rate on held-out tasks compared with no prior experience, under the same model, harness and budget.",
+      "primary_metric": "oracle_accepted_rate",
+      "direction": "increase",
+      "falsification_criteria": "Not testable in this pilot: two paired units cannot confirm or refute it. The pilot measures feasibility, cost and variance to size a main run."
+    }
+  ],
+  "conditions": [
+    {
+      "key": "no-memory",
+      "label": "No prior experience (baseline)",
+      "kind": "baseline",
+      "description": "Worker memory policy with skip_experience: no lessons, episodes or extra instructions.",
+      "memory_mode": "none",
+      "safety_policies_enforced": true,
+      "arm": "no_memory"
+    },
+    {
+      "key": "consequence-aware",
+      "label": "Verified consequence-aware experience",
+      "kind": "treatment",
+      "description": "Verified corpus lessons from dev tasks T1 and T3, selected by the worker memory policy and supplied as data_only evidence.",
+      "memory_mode": "consequence_aware",
+      "safety_policies_enforced": true,
+      "arm": "consequence_aware"
+    }
+  ],
+  "model_config": {
+    "provider": "anthropic",
+    "model_id": "claude-sonnet-5-5",
+    "pinned": false
+  },
+  "dataset": {
+    "dev_task_ids": ["T1", "T3"],
+    "held_out_task_ids": ["T2", "T4"],
+    "memory_source_task_ids": ["T1", "T3"]
+  },
+  "budgets": {
+    "currency": "USD",
+    "cost_limit": "6",
+    "token_limit": null,
+    "max_wall_clock_minutes": 90
+  },
+  "seeds": [11],
+  "limitations": [
+    "Pilot: 2 held-out tasks x 2 conditions x 1 seed (n = 2 paired units). Feasibility and cost observation only; no inference about effects.",
+    "Requirements analysis and plan are held fixed from the dataset; only the impact predictor and the engineer session are model calls.",
+    "Costs come from the Claude Code CLI's client-side estimates on a subscription login, not from invoices."
+  ],
+  "run_plan": {
+    "executor": "claude_code_cli",
+    "planning": "dataset_fixed",
+    "task_ids": ["T2", "T4"],
+    "governing_risk": "medium",
+    "max_turns": 12,
+    "run_cost_limit": "1.5",
+    "command_isolation": "container",
+    "container_image": "node:22-bookworm-slim",
+    "research_tenant": {
+      "enterprise_id": "07f33d4a-b099-567e-a44e-2b054a723533",
+      "company_id": "455374fe-d5c7-574f-87cc-fc08747ee317",
+      "company_key": "research-ceb"
+    }
+  }
+}
