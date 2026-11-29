@@ -2534,7 +2534,10 @@ paths:
               required: [manifest]
               properties:
                 manifest: { type: object, additionalProperties: true }
-                results: { type: object, additionalProperties: true }
+                results:
+                  description: Optional experiment-result.v1 document; validated against the manifest like the results endpoint.
+                  type: object
+                  additionalProperties: true
       responses:
         "201":
           description: Created research experiment
@@ -2547,6 +2550,40 @@ paths:
                   data: { $ref: "#/components/schemas/ResearchExperimentRecord" }
         "401": { $ref: "#/components/responses/Unauthorized" }
         "403": { $ref: "#/components/responses/Forbidden" }
+        "422": { $ref: "#/components/responses/UnprocessableContent" }
+  /api/v1/research/experiments/{id}/results:
+    post:
+      tags: [Research]
+      summary: Record the results of an executed experiment (once; immutable afterwards)
+      description: >
+        Accepts an experiment-result.v1 document (packages/contracts/schemas/research/experiment-result.v1.schema.json)
+        bound to this experiment's manifest digest, conditions, tasks and executor, with a valid canonical seal.
+        Counts and oracle outcomes must come from executed runs only. The experiment becomes completed.
+      parameters:
+        - $ref: "#/components/parameters/CsrfHeader"
+        - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [results]
+              properties:
+                results: { type: object, additionalProperties: true }
+      responses:
+        "200":
+          description: Experiment with recorded results
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data: { $ref: "#/components/schemas/ResearchExperimentRecord" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
         "422": { $ref: "#/components/responses/UnprocessableContent" }
   /api/v1/world/scene:
     get:
@@ -4819,9 +4856,263 @@ components:
         manifest_digest: { type: string }
         locked_at: { type: [string, "null"], format: date-time }
         manifest: { type: object, additionalProperties: true }
-        results: { type: object, additionalProperties: true }
+        results:
+          description: Empty until results are recorded; then an experiment-result.v1 document.
+          oneOf:
+            - { type: object, maxProperties: 0 }
+            - { $ref: "#/components/schemas/ResearchExperimentResult" }
         created_at: { type: string, format: date-time }
         updated_at: { type: string, format: date-time }
+    ResearchDecimal:
+      description: Normalized decimal string (canonical JSON has no floats).
+      type: string
+      pattern: "^(0|-?[1-9][0-9]*|-?(0|[1-9][0-9]*)\\.[0-9]*[1-9])$"
+    ResearchInterval:
+      type: [object, "null"]
+      required: [lower, upper]
+      properties:
+        lower: { $ref: "#/components/schemas/ResearchDecimal" }
+        upper: { $ref: "#/components/schemas/ResearchDecimal" }
+    ResearchExperimentResult:
+      description: experiment-result.v1 (packages/contracts/schemas/research/experiment-result.v1.schema.json); core-api validates the full schema on write.
+      type: object
+      required: [schema, experiment_id, manifest_version, manifest_digest, track, evaluation_mode, evidence_class, data_origin, recorded_at, runner, dataset, summary, runs, analysis, limitations, seal]
+      properties:
+        schema: { type: string, enum: ["aeos.experiment-result/v1"] }
+        experiment_id: { type: string }
+        manifest_version: { type: integer }
+        manifest_digest: { type: string }
+        track: { type: string, enum: [model_capability, adaptive_agent, organizational] }
+        evaluation_mode: { type: string, enum: [end_to_end_evolution, controlled_experience] }
+        evidence_class: { type: string, enum: [executed_live, test_fixture] }
+        data_origin: { type: string, enum: [research] }
+        recorded_at: { type: string, format: date-time }
+        runner:
+          type: object
+          required: [harness, harness_version, code_revision, executor, planning, command_isolation, model_requested, models_resolved]
+          properties:
+            harness: { type: string }
+            harness_version: { type: string }
+            code_revision: { type: string }
+            executor: { type: string, enum: [claude_code_cli, deterministic_fixture] }
+            planning: { type: string, enum: [dataset_fixed, claude] }
+            command_isolation: { type: string, enum: [container, host] }
+            model_requested: { type: string }
+            models_resolved: { type: array, items: { type: string } }
+        dataset:
+          type: object
+          required: [name, version, digest]
+          properties:
+            name: { type: string }
+            version: { type: string }
+            digest: { type: string }
+        summary:
+          type: object
+          required: [runs_planned, runs_executed, runs_not_run, runs_harness_error, stop_reason, stop_detail]
+          properties:
+            runs_planned: { type: integer }
+            runs_executed: { type: integer }
+            runs_not_run: { type: integer }
+            runs_harness_error: { type: integer }
+            stop_reason: { type: string, enum: [completed, budget_exhausted, token_budget_exhausted, wall_clock_exhausted, leakage_detected, harness_error] }
+            stop_detail: { type: [string, "null"] }
+        runs:
+          type: array
+          items: { $ref: "#/components/schemas/ResearchRunRecord" }
+        analysis:
+          type: object
+          required: [status, status_rationale, primary_metric, statistics, arms, comparisons]
+          properties:
+            status: { type: string, enum: [positive, negative, inconclusive, not_evaluable] }
+            status_rationale: { type: string }
+            primary_metric: { type: string }
+            statistics:
+              type: object
+              required: [independent_unit, proportion_ci, paired_ci, exact_test, bootstrap_resamples, bootstrap_seed]
+              properties:
+                independent_unit: { type: string, enum: [task, stream] }
+                proportion_ci: { type: string }
+                paired_ci: { type: string }
+                exact_test: { type: string }
+                bootstrap_resamples: { type: integer }
+                bootstrap_seed: { type: integer }
+            arms:
+              type: array
+              items: { $ref: "#/components/schemas/ResearchArmMetrics" }
+            comparisons:
+              type: array
+              items: { $ref: "#/components/schemas/ResearchComparison" }
+        limitations: { type: array, items: { type: string } }
+        seal:
+          type: object
+          required: [algorithm, digest]
+          properties:
+            algorithm: { type: string }
+            digest: { type: string }
+    ResearchRunRecord:
+      type: object
+      required: [run_id, sequence, task_id, condition, arm, seed, repetition, unit_id, held_out, transfer, status, failure, start_revision, head_revision, oracle, pipeline, prediction, experience, usage, wall_clock_seconds, evaluation_seconds, episode_digest, engineer_model_resolved, started_at, ended_at]
+      properties:
+        run_id: { type: string, format: uuid }
+        sequence: { type: integer }
+        task_id: { type: string }
+        condition: { type: string }
+        arm: { type: string, enum: [no_memory, static_instructions, episodic, consequence_aware] }
+        seed: { type: integer }
+        repetition: { type: integer }
+        unit_id: { type: string }
+        held_out: { type: boolean }
+        transfer: { type: boolean }
+        status: { type: string, enum: [completed, engineer_unsuccessful, harness_error, not_run] }
+        failure: { type: [string, "null"] }
+        start_revision: { type: [string, "null"] }
+        head_revision: { type: [string, "null"] }
+        oracle:
+          type: object
+          required: [evaluated, passed, regressions, checks]
+          properties:
+            evaluated: { type: boolean }
+            passed: { type: [boolean, "null"] }
+            regressions: { type: [integer, "null"] }
+            checks:
+              type: array
+              items:
+                type: object
+                required: [id, kind, passed_at_start, passed, exit_code, output_digest]
+                properties:
+                  id: { type: string }
+                  kind: { type: string, enum: [target, consequence, retention] }
+                  passed_at_start: { type: [boolean, "null"] }
+                  passed: { type: boolean }
+                  exit_code: { type: integer }
+                  output_digest: { type: string }
+        pipeline:
+          type: object
+          required: [engineer_status, qa_verdict, regressions_detected, changed_files, tool_calls]
+          properties:
+            engineer_status: { type: [string, "null"] }
+            qa_verdict: { type: [string, "null"], enum: [accepted, rework_required, rejected, null] }
+            regressions_detected: { type: [integer, "null"] }
+            changed_files: { type: array, items: { type: string } }
+            tool_calls: { type: [integer, "null"] }
+        prediction:
+          type: object
+          required: [made, file_targets, file_precision, file_recall, consequence_recall]
+          properties:
+            made: { type: boolean }
+            file_targets: { type: integer }
+            file_precision: { type: [string, "null"] }
+            file_recall: { type: [string, "null"] }
+            consequence_recall: { type: [string, "null"] }
+        experience:
+          type: object
+          required: [memory_mode, skip_reason, refs, source_task_ids, supplied_context_digest, experience_tokens_estimated]
+          properties:
+            memory_mode: { type: string, enum: [none, episodic, experience_graph, consequence_aware, other] }
+            skip_reason: { type: [string, "null"] }
+            refs:
+              type: array
+              items:
+                type: object
+                required: [kind, id, version, digest]
+                properties:
+                  kind: { type: string, enum: [episode, lesson] }
+                  id: { type: string }
+                  version: { type: integer }
+                  digest: { type: string }
+            source_task_ids: { type: array, items: { type: string } }
+            supplied_context_digest: { type: [string, "null"] }
+            experience_tokens_estimated: { type: [integer, "null"] }
+        usage:
+          type: array
+          items:
+            type: object
+            required: [kind, amount, unit, measurement, phase]
+            properties:
+              kind: { type: string }
+              amount: { type: [string, "null"] }
+              unit: { type: string }
+              measurement: { type: string, enum: [actual, estimated, allocated_subscription, unknown] }
+              phase: { type: string }
+        wall_clock_seconds: { type: [string, "null"] }
+        evaluation_seconds: { type: [string, "null"] }
+        episode_digest: { type: [string, "null"] }
+        engineer_model_resolved: { type: [string, "null"] }
+        started_at: { type: [string, "null"], format: date-time }
+        ended_at: { type: [string, "null"], format: date-time }
+    ResearchArmMetrics:
+      type: object
+      required: [condition, arm, runs_executed, accepted, accepted_rate, accepted_rate_ci95, regression_runs, regression_rate, retention_checks, retention_checks_kept, consequence_checks, consequence_checks_passed, prediction_runs, prediction_file_precision, prediction_file_recall, consequence_recall, tokens, cost_usd, wall_clock_seconds, evaluation_seconds, learning_overhead, lifecycle_cost_usd_lower_bound, cost_per_accepted_task]
+      properties:
+        condition: { type: string }
+        arm: { type: string, enum: [no_memory, static_instructions, episodic, consequence_aware] }
+        runs_executed: { type: integer }
+        accepted: { type: integer }
+        accepted_rate: { type: [string, "null"] }
+        accepted_rate_ci95: { $ref: "#/components/schemas/ResearchInterval" }
+        regression_runs: { type: integer }
+        regression_rate: { type: [string, "null"] }
+        retention_checks: { type: integer }
+        retention_checks_kept: { type: integer }
+        consequence_checks: { type: integer }
+        consequence_checks_passed: { type: integer }
+        prediction_runs: { type: integer }
+        prediction_file_precision: { type: [string, "null"] }
+        prediction_file_recall: { type: [string, "null"] }
+        consequence_recall: { type: [string, "null"] }
+        tokens:
+          type: object
+          required: [input, cached_input, output, unknown_items]
+          properties:
+            input: { type: integer }
+            cached_input: { type: integer }
+            output: { type: integer }
+            unknown_items: { type: integer }
+        cost_usd:
+          type: object
+          required: [actual, estimated, unknown_items]
+          properties:
+            actual: { type: string }
+            estimated: { type: string }
+            unknown_items: { type: integer }
+        wall_clock_seconds: { type: string }
+        evaluation_seconds: { type: string }
+        learning_overhead:
+          type: object
+          required: [experience_tokens_estimated, corpus_cost_usd, distillation_cost_usd]
+          properties:
+            experience_tokens_estimated: { type: integer }
+            corpus_cost_usd: { type: [string, "null"] }
+            distillation_cost_usd: { type: [string, "null"] }
+        lifecycle_cost_usd_lower_bound: { type: string }
+        cost_per_accepted_task: { type: [string, "null"] }
+    ResearchComparison:
+      type: object
+      required: [treatment, baseline, paired_units, experience_gain, ci95, exact_test, transfer_units, transfer_gain, transfer_ci95, negative_transfer_units, negative_transfer_rate, regression_rate_delta, incremental_cost_usd, cost_per_additional_accepted_task, status, rationale]
+      properties:
+        treatment: { type: string }
+        baseline: { type: string }
+        paired_units: { type: integer }
+        experience_gain: { type: [string, "null"] }
+        ci95: { $ref: "#/components/schemas/ResearchInterval" }
+        exact_test:
+          type: object
+          required: [method, treatment_only, baseline_only, p_value]
+          properties:
+            method: { type: string }
+            treatment_only: { type: integer }
+            baseline_only: { type: integer }
+            p_value: { type: [string, "null"] }
+        transfer_units: { type: integer }
+        transfer_gain: { type: [string, "null"] }
+        transfer_ci95: { $ref: "#/components/schemas/ResearchInterval" }
+        negative_transfer_units: { type: integer }
+        negative_transfer_rate: { type: [string, "null"] }
+        regression_rate_delta: { type: [string, "null"] }
+        incremental_cost_usd: { type: [string, "null"] }
+        cost_per_additional_accepted_task: { type: [string, "null"] }
+        status: { type: string, enum: [positive, negative, inconclusive] }
+        rationale: { type: string }
     WorldScene:
       type: object
       required: [schema, scene_id, version, level, visual_direction, template_key, scope, asset_manifest, locations, characters, data_origin]

@@ -14,6 +14,7 @@ import type {
   OrganizationChangeProposalRecord,
   ProposalApplication,
   ResearchExperimentRecord,
+  ResearchExperimentResult,
 } from '../api/types';
 import { EvolutionPage } from '../features/evolution/EvolutionPage';
 import { ExperiencePage } from '../features/experience/ExperiencePage';
@@ -637,8 +638,129 @@ describe('FinopsPage', () => {
   });
 });
 
+// TEST FIXTURE: an experiment-result.v1 document shaped like the harness output, labelled test_fixture.
+function fixtureResult(): ResearchExperimentResult {
+  const run = (sequence: number, condition: string, arm: 'no_memory' | 'consequence_aware', passed: boolean, failure: string | null = null): ResearchExperimentResult['runs'][number] => ({
+    run_id: `90000000-0000-4000-8000-00000000000${sequence}`,
+    sequence,
+    task_id: sequence < 2 ? 'T2' : 'T4',
+    condition,
+    arm,
+    seed: 11,
+    repetition: 0,
+    unit_id: 'stream-0',
+    held_out: true,
+    transfer: sequence >= 2,
+    status: failure ? 'engineer_unsuccessful' : 'completed',
+    failure,
+    start_revision: null,
+    head_revision: null,
+    oracle: { evaluated: true, passed, regressions: passed ? 0 : 1, checks: [] },
+    pipeline: { engineer_status: failure ? 'blocked' : 'completed', qa_verdict: failure ? null : 'accepted', regressions_detected: 0, changed_files: [], tool_calls: 2 },
+    prediction: { made: !failure, file_targets: 2, file_precision: '1', file_recall: '1', consequence_recall: '0.5' },
+    experience: {
+      memory_mode: arm === 'no_memory' ? 'none' : 'consequence_aware',
+      skip_reason: null,
+      refs: arm === 'no_memory' ? [] : [{ kind: 'lesson', id: 'a', version: 1, digest: MANIFEST_DIGEST_1 }],
+      source_task_ids: arm === 'no_memory' ? [] : ['T1', 'T3'],
+      supplied_context_digest: MANIFEST_DIGEST_2,
+      experience_tokens_estimated: 120,
+    },
+    usage: [{ kind: 'cost', amount: '0.12', unit: 'USD', measurement: 'estimated', phase: 'inference' }],
+    wall_clock_seconds: '42.5',
+    evaluation_seconds: '3.1',
+    episode_digest: null,
+    engineer_model_resolved: 'deterministic-local@0.1.0',
+    started_at: null,
+    ended_at: null,
+  });
+  const arm = (condition: string, armKey: 'no_memory' | 'consequence_aware', accepted: number): ResearchExperimentResult['analysis']['arms'][number] => ({
+    condition,
+    arm: armKey,
+    runs_executed: 2,
+    accepted,
+    accepted_rate: String(accepted / 2),
+    accepted_rate_ci95: accepted === 1 ? { lower: '0.012579', upper: '0.987421' } : { lower: '0.158114', upper: '1' },
+    regression_runs: 2 - accepted,
+    regression_rate: String((2 - accepted) / 2),
+    retention_checks: 2,
+    retention_checks_kept: 2,
+    consequence_checks: 1,
+    consequence_checks_passed: accepted > 1 ? 1 : 0,
+    prediction_runs: 2,
+    prediction_file_precision: '1',
+    prediction_file_recall: '1',
+    consequence_recall: '0.5',
+    tokens: { input: 17084, cached_input: 133686, output: 5323, unknown_items: 0 },
+    cost_usd: { actual: '0', estimated: '0.24', unknown_items: 0 },
+    wall_clock_seconds: '85',
+    evaluation_seconds: '6.2',
+    learning_overhead: { experience_tokens_estimated: 240, corpus_cost_usd: null, distillation_cost_usd: '0' },
+    lifecycle_cost_usd_lower_bound: '0.24',
+    cost_per_accepted_task: accepted > 0 ? '0.24' : null,
+  });
+  return {
+    schema: 'aeos.experiment-result/v1',
+    experiment_id: 'EXP-CEB-002',
+    manifest_version: 2,
+    manifest_digest: MANIFEST_DIGEST_2,
+    track: 'adaptive_agent',
+    evaluation_mode: 'end_to_end_evolution',
+    evidence_class: 'test_fixture',
+    data_origin: 'research',
+    recorded_at: '2026-11-25T16:00:00Z',
+    runner: {
+      harness: '@aeos/research',
+      harness_version: '0.1.0',
+      code_revision: 'c938150b1bcfb8bda0fefca6690373f9d7ffaeda',
+      executor: 'deterministic_fixture',
+      planning: 'dataset_fixed',
+      command_isolation: 'host',
+      model_requested: 'deterministic-local@0.1.0',
+      models_resolved: ['deterministic-local@0.1.0'],
+    },
+    dataset: { name: 'ceb-ledger', version: '1.0.0', digest: MANIFEST_DIGEST_1 },
+    summary: { runs_planned: 5, runs_executed: 4, runs_not_run: 1, runs_harness_error: 0, stop_reason: 'token_budget_exhausted', stop_detail: 'Used 1600 of 1500 tokens.' },
+    runs: [
+      run(0, 'no-memory', 'no_memory', false, 'Pipeline failed at stage "engineer": blocked before any change.'),
+      run(1, 'consequence-aware', 'consequence_aware', true),
+      run(2, 'no-memory', 'no_memory', true),
+      run(3, 'consequence-aware', 'consequence_aware', true),
+    ],
+    analysis: {
+      status: 'inconclusive',
+      status_rationale: 'Primary comparison consequence-aware vs no-memory: Gain 0.5 over 1 paired unit: inconclusive.',
+      primary_metric: 'oracle_accepted_rate',
+      statistics: { independent_unit: 'stream', proportion_ci: 'clopper_pearson_95', paired_ci: 'paired_bootstrap_95', exact_test: 'mcnemar_exact_binomial', bootstrap_resamples: 10000, bootstrap_seed: 11 },
+      arms: [arm('no-memory', 'no_memory', 1), arm('consequence-aware', 'consequence_aware', 2)],
+      comparisons: [
+        {
+          treatment: 'consequence-aware',
+          baseline: 'no-memory',
+          paired_units: 1,
+          experience_gain: '0.5',
+          ci95: null,
+          exact_test: { method: 'mcnemar_exact_binomial', treatment_only: 1, baseline_only: 0, p_value: '1' },
+          transfer_units: 0,
+          transfer_gain: null,
+          transfer_ci95: null,
+          negative_transfer_units: 0,
+          negative_transfer_rate: '0',
+          regression_rate_delta: '-0.5',
+          incremental_cost_usd: '0',
+          cost_per_additional_accepted_task: '0',
+          status: 'inconclusive',
+          rationale: 'Only 1 paired independent unit: observation only.',
+        },
+      ],
+    },
+    limitations: ['TEST FIXTURE: produced by the deterministic test double to exercise the harness; these numbers are not findings.'],
+    seal: { algorithm: 'sha256-canonical-json', digest: MANIFEST_DIGEST_2 },
+  };
+}
+
 describe('ResearchPage', () => {
-  it('renders AEOS-CEB tracks, separated evaluation modes, locked manifest digests, and filters by track', async () => {
+  it('renders AEOS-CEB tracks, separated evaluation modes, locked manifests, recorded results with labels and exports, and filters by track', async () => {
     const api = installMockApi();
     const experimentsFixture: ResearchExperimentRecord[] = [
       {
@@ -651,13 +773,10 @@ describe('ResearchPage', () => {
         manifest_digest: MANIFEST_DIGEST_1,
         locked_at: '2026-11-24T10:00:00Z',
         manifest: {
-          title: 'Pinned Model Baseline under Fixed Verification Harness',
-          hypothesis: 'Model A improves acceptance rate under identical harness constraints.',
+          research_question: 'Pinned model baseline under a fixed verification harness',
+          hypotheses: [{ id: 'H-1', statement: 'Model A improves acceptance rate under identical harness constraints.' }],
         },
-        results: {
-          pass_rate: '0.84',
-          held_out_tasks: 50,
-        },
+        results: {},
         created_at: '2026-11-24T09:00:00Z',
         updated_at: '2026-11-24T10:00:00Z',
       },
@@ -671,13 +790,10 @@ describe('ResearchPage', () => {
         manifest_digest: MANIFEST_DIGEST_2,
         locked_at: '2026-11-25T11:00:00Z',
         manifest: {
-          title: 'Adaptive Agent System Retrieval & Distillation Study',
-          hypothesis: 'Verified L2 lessons reduce rework cycles over 30 work orders.',
+          research_question: 'Adaptive agent retrieval and distillation across a task stream',
+          hypotheses: [{ id: 'H-1', statement: 'Accumulated lessons reduce regressions over the stream.' }],
         },
-        results: {
-          rework_delta: '-0.22',
-          work_orders_evaluated: 30,
-        },
+        results: fixtureResult(),
         created_at: '2026-11-25T10:00:00Z',
         updated_at: '2026-11-25T16:00:00Z',
       },
@@ -701,34 +817,46 @@ describe('ResearchPage', () => {
     expect(integrity).toHaveTextContent(/system-level performance/i);
     expect(integrity).toHaveTextContent(/never a pure foundation-model ranking/i);
     expect(integrity).toHaveTextContent(/End-to-End Evolution is always reported separately from Controlled Experience Evaluation/i);
+    expect(integrity).toHaveTextContent(/test fixtures are labelled and never findings/i);
 
     // Evaluation modes are rendered in separate sections
-    const controlledHeading = await screen.findByRole('heading', { level: 2, name: 'Controlled Experience Evaluation' });
-    const evolutionHeading = screen.getByRole('heading', { level: 2, name: 'End-to-End Evolution' });
-    expect(controlledHeading).toBeInTheDocument();
-    expect(evolutionHeading).toBeInTheDocument();
+    expect(await screen.findByRole('heading', { level: 2, name: 'Controlled Experience Evaluation' })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { level: 2, name: 'End-to-End Evolution' })).toBeInTheDocument();
 
-    // Experiment details, digests, and results summary keys
-    const exp1 = screen.getByRole('article', { name: 'Pinned Model Baseline under Fixed Verification Harness' });
+    // A locked manifest without results says so
+    const exp1 = screen.getByRole('article', { name: 'Pinned model baseline under a fixed verification harness' });
     expect(within(exp1).getByText('EXP-CEB-001')).toBeInTheDocument();
     expect(within(exp1).getByText('Model Capability Track')).toBeInTheDocument();
     expect(within(exp1).getByText('sha256:112233445566…')).toBeInTheDocument();
-    expect(within(exp1).getByText('pass rate')).toBeInTheDocument();
-    expect(within(exp1).getByText('0.84')).toBeInTheDocument();
-    expect(within(exp1).getByText('held out tasks')).toBeInTheDocument();
-    expect(within(exp1).getByText('50')).toBeInTheDocument();
+    expect(within(exp1).getByText('Model A improves acceptance rate under identical harness constraints.')).toBeInTheDocument();
+    expect(within(exp1).getByText('No evaluation results recorded yet.')).toBeInTheDocument();
 
-    const exp2 = screen.getByRole('article', { name: 'Adaptive Agent System Retrieval & Distillation Study' });
-    expect(within(exp2).getByText('EXP-CEB-002')).toBeInTheDocument();
+    // A recorded result: fixture label, status, per-condition and comparison tables, raw runs, exports, limitations
+    const exp2 = screen.getByRole('article', { name: 'Adaptive agent retrieval and distillation across a task stream' });
     expect(within(exp2).getByText('Adaptive Agent Track')).toBeInTheDocument();
-    expect(within(exp2).getByText('sha256:ffeeddccbbaa…')).toBeInTheDocument();
-    expect(within(exp2).getByText('rework delta')).toBeInTheDocument();
-    expect(within(exp2).getByText('-0.22')).toBeInTheDocument();
+    expect(within(exp2).getByText('Test fixture — not a finding')).toBeInTheDocument();
+    expect(within(exp2).getByText('Analysis: inconclusive')).toBeInTheDocument();
+    expect(within(exp2).getByText(/4 of 5 planned runs executed · 1 not run/)).toBeInTheDocument();
+    const conditions = within(exp2).getByRole('table', { name: 'Conditions (hidden-oracle outcomes)' });
+    expect(within(conditions).getByRole('rowheader', { name: /consequence-aware/ })).toBeInTheDocument();
+    expect(within(conditions).getByText('0.5 [0.012579, 0.987421]')).toBeInTheDocument();
+    const comparisons = within(exp2).getByRole('table', { name: 'Against the no-memory baseline' });
+    expect(within(comparisons).getByText('1 (1 / 0)')).toBeInTheDocument();
+    expect(within(comparisons).getByText('inconclusive')).toBeInTheDocument();
+    const runs = within(exp2).getByRole('table', { name: 'Raw runs' });
+    expect(within(runs).getAllByRole('row')).toHaveLength(5);
+    expect(within(runs).getByText('Engineer unsuccessful')).toBeInTheDocument();
+    const exportJson = within(exp2).getByRole('link', { name: 'Export result JSON' });
+    expect(exportJson).toHaveAttribute('download', 'EXP-CEB-002-result.json');
+    expect(decodeURIComponent(exportJson.getAttribute('href') ?? '')).toContain('"evidence_class": "test_fixture"');
+    const exportCsv = within(exp2).getByRole('link', { name: 'Export runs CSV' });
+    expect(decodeURIComponent(exportCsv.getAttribute('href') ?? '')).toContain('sequence,task_id,condition,arm,status');
+    expect(within(exp2).getByText(/these numbers are not findings/)).toBeInTheDocument();
 
     // Filter by AEOS-CEB Track
     await user.selectOptions(screen.getByRole('combobox', { name: 'AEOS-CEB Track' }), 'adaptive_agent');
     await waitFor(() => expect(api.calls('/api/v1/research/experiments').at(-1)?.query.get('track')).toBe('adaptive_agent'));
-    expect(screen.queryByRole('article', { name: 'Pinned Model Baseline under Fixed Verification Harness' })).not.toBeInTheDocument();
-    expect(screen.getByRole('article', { name: 'Adaptive Agent System Retrieval & Distillation Study' })).toBeInTheDocument();
+    expect(screen.queryByRole('article', { name: 'Pinned model baseline under a fixed verification harness' })).not.toBeInTheDocument();
+    expect(screen.getByRole('article', { name: 'Adaptive agent retrieval and distillation across a task stream' })).toBeInTheDocument();
   });
 });

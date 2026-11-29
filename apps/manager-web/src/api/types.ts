@@ -86,6 +86,7 @@ export type CapabilityGapCandidate = Schemas['CapabilityGapCandidate'];
 export type AgentPerformance = Schemas['AgentPerformance'];
 export type PerformanceListItem = paths['/api/v1/evolution/performance']['get']['responses']['200']['content']['application/json']['data'][number];
 export type ResearchExperimentRecord = Schemas['ResearchExperimentRecord'];
+export type ResearchExperimentResult = Schemas['ResearchExperimentResult'];
 export type WorldScene = Schemas['WorldScene'];
 export type VisualStateProjection = Schemas['VisualStateProjection'];
 export type ExecutionRequest = Schemas['ExecutionRequest'];

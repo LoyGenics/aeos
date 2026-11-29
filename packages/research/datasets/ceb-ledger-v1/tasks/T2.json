@@ -1,0 +1,17 @@
+{
+  "id": "T2",
+  "title": "Group thousands in formatted amounts",
+  "description": "Large totals are hard to read on printed invoices. formatAmount must group thousands with commas, for example 123456 cents prints \"$1,234.56\".",
+  "requirements": [
+    { "id": "REQ-1", "statement": "formatAmount groups the dollar part in thousands with commas (123456 gives \"$1,234.56\", 100000000 gives \"$1,000,000.00\") and still prints two decimals." }
+  ],
+  "acceptance_criteria": [
+    { "id": "AC-1", "statement": "formatAmount(123456) returns \"$1,234.56\" and formatAmount(5) returns \"$0.05\".", "requirement_ids": ["REQ-1"] },
+    { "id": "AC-2", "statement": "The repository test suite passes (npm test).", "requirement_ids": ["REQ-1"] }
+  ],
+  "constraints": [
+    "Do not add dependencies.",
+    "Public functions not named in the requirements keep their observable behaviour (inputs and outputs)."
+  ],
+  "risk": "medium"
+}

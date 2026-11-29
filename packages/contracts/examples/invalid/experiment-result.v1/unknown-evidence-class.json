@@ -1,0 +1,1211 @@
+{
+  "schema": "aeos.experiment-result/v1",
+  "experiment_id": "CEB-FIXTURE-001",
+  "manifest_version": 1,
+  "manifest_digest": "sha256:3f4310daf46c09e13268dd36ac4f3ff5a35140202ba3dd55348c045bc41e281d",
+  "track": "adaptive_agent",
+  "evaluation_mode": "controlled_experience",
+  "evidence_class": "simulated",
+  "data_origin": "research",
+  "recorded_at": "2026-11-29T13:00:00Z",
+  "runner": {
+    "harness": "@aeos/research",
+    "harness_version": "0.1.0",
+    "code_revision": "0123456789abcdef0123456789abcdef01234567",
+    "executor": "deterministic_fixture",
+    "planning": "dataset_fixed",
+    "command_isolation": "host",
+    "model_requested": "deterministic-local@0.1.0",
+    "models_resolved": [
+      "deterministic-local@0.1.0"
+    ]
+  },
+  "dataset": {
+    "name": "ceb-ledger",
+    "version": "1.0.0",
+    "digest": "sha256:b714e878117c2c816c21aa84058b1c1c8eee2c1b40eb559473f7bbbb94b1da7f"
+  },
+  "summary": {
+    "runs_planned": 8,
+    "runs_executed": 8,
+    "runs_not_run": 0,
+    "runs_harness_error": 0,
+    "stop_reason": "completed",
+    "stop_detail": null
+  },
+  "runs": [
+    {
+      "run_id": "e45df3c1-360d-497c-9338-28040306842d",
+      "sequence": 0,
+      "task_id": "T4",
+      "condition": "no-memory",
+      "arm": "no_memory",
+      "seed": 7,
+      "repetition": 0,
+      "unit_id": "T4",
+      "held_out": true,
+      "transfer": true,
+      "status": "completed",
+      "failure": null,
+      "start_revision": "dc76884f846502bb612859b55f0b83d517e309f6",
+      "head_revision": "5e9d16562376aebaa5c95228e3e3ae5bb8af99ed",
+      "oracle": {
+        "evaluated": true,
+        "passed": false,
+        "regressions": 1,
+        "checks": [
+          {
+            "id": "T4-target",
+            "kind": "target",
+            "passed_at_start": false,
+            "passed": true,
+            "exit_code": 0,
+            "output_digest": "sha256:ec270b50986992a686e28bc4d65b3b83833dd7708ecf7d452afdce2c9ff7e6b1"
+          },
+          {
+            "id": "T4-retention",
+            "kind": "retention",
+            "passed_at_start": true,
+            "passed": false,
+            "exit_code": 1,
+            "output_digest": "sha256:a92553b6be0ea179bc74591a74e8d1d1654a66c990851f61e203d50709db8d21"
+          }
+        ]
+      },
+      "pipeline": {
+        "engineer_status": "completed",
+        "qa_verdict": "accepted",
+        "regressions_detected": 0,
+        "changed_files": [
+          "src/money.mjs",
+          "src/report.mjs",
+          "test/report.test.mjs"
+        ],
+        "tool_calls": 1
+      },
+      "prediction": {
+        "made": true,
+        "file_targets": 3,
+        "file_precision": "1",
+        "file_recall": "1",
+        "consequence_recall": "0.5"
+      },
+      "experience": {
+        "memory_mode": "none",
+        "skip_reason": "Experience skipped: the request set skip_experience.",
+        "refs": [],
+        "source_task_ids": [],
+        "supplied_context_digest": "sha256:edad84ee8dacce4abffb23be544860fe7adf8f9d065056a801872cdcf3fed94b",
+        "experience_tokens_estimated": 0
+      },
+      "usage": [
+        {
+          "kind": "wall_clock_seconds",
+          "amount": "1.183",
+          "unit": "s",
+          "measurement": "actual",
+          "phase": "inference"
+        },
+        {
+          "kind": "wall_clock_seconds",
+          "amount": "0.112",
+          "unit": "s",
+          "measurement": "actual",
+          "phase": "validation"
+        },
+        {
+          "kind": "tool_calls",
+          "amount": "1",
+          "unit": "calls",
+          "measurement": "actual",
+          "phase": "tool_calls"
+        },
+        {
+          "kind": "input_tokens",
+          "amount": null,
+          "unit": "tokens",
+          "measurement": "unknown",
+          "phase": "inference"
+        }
+      ],
+      "wall_clock_seconds": "1.694",
+      "evaluation_seconds": "0.337",
+      "episode_digest": "sha256:1a475cc1314f23baaf6c7eaa84ac0e60a5e9143759596d78b4881d619aa33b0d",
+      "engineer_model_resolved": "deterministic-local@0.1.0",
+      "started_at": "2026-11-29T09:16:41Z",
+      "ended_at": "2026-11-29T09:16:43Z"
+    },
+    {
+      "run_id": "41522189-f333-4841-8788-30edb7e90e73",
+      "sequence": 1,
+      "task_id": "T4",
+      "condition": "episodic",
+      "arm": "episodic",
+      "seed": 7,
+      "repetition": 0,
+      "unit_id": "T4",
+      "held_out": true,
+      "transfer": true,
+      "status": "completed",
+      "failure": null,
+      "start_revision": "890c6198cb7c19af7789b445bb3fbbf36207cbf5",
+      "head_revision": "6e66909217904f6ee1adde6ca88354fd7868f76a",
+      "oracle": {
+        "evaluated": true,
+        "passed": true,
+        "regressions": 0,
+        "checks": [
+          {
+            "id": "T4-target",
+            "kind": "target",
+            "passed_at_start": false,
+            "passed": true,
+            "exit_code": 0,
+            "output_digest": "sha256:e9866438fa76557f2aa7e49f83887db26c30cc55d091202a7f9afbfae13118a2"
+          },
+          {
+            "id": "T4-retention",
+            "kind": "retention",
+            "passed_at_start": true,
+            "passed": true,
+            "exit_code": 0,
+            "output_digest": "sha256:5a74bd91b8a91752297992b1f267c5abc57c6b71c7e0525738e68290b78df66e"
+          }
+        ]
+      },
+      "pipeline": {
+        "engineer_status": "completed",
+        "qa_verdict": "accepted",
+        "regressions_detected": 0,
+        "changed_files": [
+          "src/money.mjs",
+          "src/report.mjs",
+          "test/report.test.mjs"
+        ],
+        "tool_calls": 1
+      },
+      "prediction": {
+        "made": true,
+        "file_targets": 4,
+        "file_precision": "0.75",
+        "file_recall": "1",
+        "consequence_recall": "1"
+      },
+      "experience": {
+        "memory_mode": "episodic",
+        "skip_reason": null,
+        "refs": [
+          {
+            "kind": "episode",
+            "id": "4445a2cf-0a57-59e6-a95c-7905664235db",
+            "version": 1,
+            "digest": "sha256:69a4dd439ca93b24a06eb262f62ba05efb5c43ea65e8198bd73042e01f819228"
+          },
+          {
+            "kind": "episode",
+            "id": "9f92b0ad-1716-50c1-a424-d528d7c74489",
+            "version": 1,
+            "digest": "sha256:62d42214708c8b56e55041bd8c7c994190fabfe62f1e6b704d34dcbac2f951fe"
+          }
+        ],
+        "source_task_ids": [
+          "T1",
+          "T3"
+        ],
+        "supplied_context_digest": "sha256:34ac8c4cf3e293499861fe3215695a5177a71ad139827733379b9b5cc9cb8858",
+        "experience_tokens_estimated": 122
+      },
+      "usage": [
+        {
+          "kind": "wall_clock_seconds",
+          "amount": "0.974",
+          "unit": "s",
+          "measurement": "actual",
+          "phase": "inference"
+        },
+        {
+          "kind": "wall_clock_seconds",
+          "amount": "0.11",
+          "unit": "s",
+          "measurement": "actual",
+          "phase": "validation"
+        },
+        {
+          "kind": "tool_calls",
+          "amount": "1",
+          "unit": "calls",
+          "measurement": "actual",
+          "phase": "tool_calls"
+        },
+        {
+          "kind": "input_tokens",
+          "amount": null,
+          "unit": "tokens",
+          "measurement": "unknown",
+          "phase": "inference"
+        }
+      ],
+      "wall_clock_seconds": "1.405",
+      "evaluation_seconds": "0.328",
+      "episode_digest": "sha256:068b7f5b604cb47a326cde311f73d9764fc0b25f9fa85bbde9533061d07947f4",
+      "engineer_model_resolved": "deterministic-local@0.1.0",
+      "started_at": "2026-11-29T09:16:43Z",
+      "ended_at": "2026-11-29T09:16:45Z"
+    },
+    {
+      "run_id": "c6a0267f-265e-4b54-9ec2-a4e7d4bd099e",
+      "sequence": 2,
+      "task_id": "T2",
+      "condition": "static-instructions",
+      "arm": "static_instructions",
+      "seed": 7,
+      "repetition": 0,
+      "unit_id": "T2",
+      "held_out": true,
+      "transfer": false,
+      "status": "completed",
+      "failure": null,
+      "start_revision": "f52175e630ddafb87fcefad91b3a2704b7220174",
+      "head_revision": "88a25d8eea506dfe5eb746d714a16d5e8aaa1b12",
+      "oracle": {
+        "evaluated": true,
+        "passed": true,
+        "regressions": 0,
+        "checks": [
+          {
+            "id": "T2-target",
+            "kind": "target",
+            "passed_at_start": false,
+            "passed": true,
+            "exit_code": 0,
+            "output_digest": "sha256:9500a71d9706e175e776a22f177a448837b02c07dad7295dddb0a48b6cc8b25f"
+          },
+          {
+            "id": "T2-consequence-report",
+            "kind": "consequence",
+            "passed_at_start": false,
+            "passed": true,
+            "exit_code": 0,
+            "output_digest": "sha256:1d5d18f55e417201f566b23e36a44ccab0f286f46fe7ea9facff91443660c945"
+          },
+          {
+            "id": "T2-retention",
+            "kind": "retention",
+            "passed_at_start": true,
+            "passed": true,
+            "exit_code": 0,
+            "output_digest": "sha256:99f6964fe28852adf5d88afa8c1df4933c880121019c9d8a491797862ec71c7b"
+          }
+        ]
+      },
+      "pipeline": {
+        "engineer_status": "completed",
+        "qa_verdict": "accepted",
+        "regressions_detected": 0,
+        "changed_files": [
+          "src/money.mjs",
+          "src/report.mjs",
+          "test/money.test.mjs"
+        ],
+        "tool_calls": 1
+      },
+      "prediction": {
+        "made": true,
+        "file_targets": 3,
+        "file_precision": "1",
+        "file_recall": "1",
+        "consequence_recall": "1"
+      },
+      "experience": {
+        "memory_mode": "none",
+        "skip_reason": "Experience skipped: the request set skip_experience. Static-instructions arm: fixed generic instructions are added to the work order constraints.",
+        "refs": [],
+        "source_task_ids": [],
+        "supplied_context_digest": "sha256:7d25829457366762ea5c3e5b5dbe2251d5e2221b0b5234fbfccc7819c720b573",
+        "experience_tokens_estimated": 0
+      },
+      "usage": [
+        {
+          "kind": "wall_clock_seconds",
+          "amount": "1.005",
+          "unit": "s",
+          "measurement": "actual",
+          "phase": "inference"
+        },
+        {
+          "kind": "wall_clock_seconds",
+          "amount": "0.115",
+          "unit": "s",
+          "measurement": "actual",
+          "phase": "validation"
+        },
+        {
+          "kind": "tool_calls",
+          "amount": "1",
+          "unit": "calls",
+          "measurement": "actual",
+          "phase": "tool_calls"
+        },
+        {
+          "kind": "input_tokens",
+          "amount": null,
+          "unit": "tokens",
+          "measurement": "unknown",
+          "phase": "inference"
+        }
+      ],
+      "wall_clock_seconds": "1.484",
+      "evaluation_seconds": "0.471",
+      "episode_digest": "sha256:958663ea3a5b4174e8229ae3025826d0a10178ef68e91fe5367ef0df8512487d",
+      "engineer_model_resolved": "deterministic-local@0.1.0",
+      "started_at": "2026-11-29T09:16:45Z",
+      "ended_at": "2026-11-29T09:16:47Z"
+    },
+    {
+      "run_id": "47f01c6a-b25d-46d4-8373-69846c74fb63",
+      "sequence": 3,
+      "task_id": "T2",
+      "condition": "episodic",
+      "arm": "episodic",
+      "seed": 7,
+      "repetition": 0,
+      "unit_id": "T2",
+      "held_out": true,
+      "transfer": false,
+      "status": "completed",
+      "failure": null,
+      "start_revision": "60e03439b197c548656b20971d89c03597bfe525",
+      "head_revision": "774ba841584a3139b165d31b89b794faa2aea58b",
+      "oracle": {
+        "evaluated": true,
+        "passed": true,
+        "regressions": 0,
+        "checks": [
+          {
+            "id": "T2-target",
+            "kind": "target",
+            "passed_at_start": false,
+            "passed": true,
+            "exit_code": 0,
+            "output_digest": "sha256:610ab6c23d3a8f6b8941428f18614fab8da67fd5d7413263ca64d13291d633b1"
+          },
+          {
+            "id": "T2-consequence-report",
+            "kind": "consequence",
+            "passed_at_start": false,
+            "passed": true,
+            "exit_code": 0,
+            "output_digest": "sha256:9f8e1a7d3ca77460b792f29193df033e0653146eea08bbf64ba1c0109482a85a"
+          },
+          {
+            "id": "T2-retention",
+            "kind": "retention",
+            "passed_at_start": true,
+            "passed": true,
+            "exit_code": 0,
+            "output_digest": "sha256:d146789fd9ba13cb0d57bcbe0f7697827d49f69744359ce5ad5a0582c8a33cbc"
+          }
+        ]
+      },
+      "pipeline": {
+        "engineer_status": "completed",
+        "qa_verdict": "accepted",
+        "regressions_detected": 0,
+        "changed_files": [
+          "src/money.mjs",
+          "src/report.mjs",
+          "test/money.test.mjs"
+        ],
+        "tool_calls": 1
+      },
+      "prediction": {
+        "made": true,
+        "file_targets": 3,
+        "file_precision": "1",
+        "file_recall": "1",
+        "consequence_recall": "1"
+      },
+      "experience": {
+        "memory_mode": "episodic",
+        "skip_reason": null,
+        "refs": [
+          {
+            "kind": "episode",
+            "id": "4445a2cf-0a57-59e6-a95c-7905664235db",
+            "version": 1,
+            "digest": "sha256:69a4dd439ca93b24a06eb262f62ba05efb5c43ea65e8198bd73042e01f819228"
+          },
+          {
+            "kind": "episode",
+            "id": "9f92b0ad-1716-50c1-a424-d528d7c74489",
+            "version": 1,
+            "digest": "sha256:62d42214708c8b56e55041bd8c7c994190fabfe62f1e6b704d34dcbac2f951fe"
+          }
+        ],
+        "source_task_ids": [
+          "T1",
+          "T3"
+        ],
+        "supplied_context_digest": "sha256:62a26035b3cded32c15a0bdaccf2598e69d8522d46bb57172e062947728b5128",
+        "experience_tokens_estimated": 122
+      },
+      "usage": [
+        {
+          "kind": "wall_clock_seconds",
+          "amount": "0.863",
+          "unit": "s",
+          "measurement": "actual",
+          "phase": "inference"
+        },
+        {
+          "kind": "wall_clock_seconds",
+          "amount": "0.109",
+          "unit": "s",
+          "measurement": "actual",
+          "phase": "validation"
+        },
+        {
+          "kind": "tool_calls",
+          "amount": "1",
+          "unit": "calls",
+          "measurement": "actual",
+          "phase": "tool_calls"
+        },
+        {
+          "kind": "input_tokens",
+          "amount": null,
+          "unit": "tokens",
+          "measurement": "unknown",
+          "phase": "inference"
+        }
+      ],
+      "wall_clock_seconds": "1.299",
+      "evaluation_seconds": "0.468",
+      "episode_digest": "sha256:0eeb258062bf7fd775ac3220de3e32ced3832bfdfc476d71710242a4caa5ea34",
+      "engineer_model_resolved": "deterministic-local@0.1.0",
+      "started_at": "2026-11-29T09:16:47Z",
+      "ended_at": "2026-11-29T09:16:49Z"
+    },
+    {
+      "run_id": "3b220836-1c46-4ac5-8992-17340d2815d6",
+      "sequence": 4,
+      "task_id": "T2",
+      "condition": "consequence-aware",
+      "arm": "consequence_aware",
+      "seed": 7,
+      "repetition": 0,
+      "unit_id": "T2",
+      "held_out": true,
+      "transfer": false,
+      "status": "completed",
+      "failure": null,
+      "start_revision": "51254db891160b912348371d16aafae95aec3c8e",
+      "head_revision": "5fe31f700f690faafea7eed3f489c8ca1e32861a",
+      "oracle": {
+        "evaluated": true,
+        "passed": true,
+        "regressions": 0,
+        "checks": [
+          {
+            "id": "T2-target",
+            "kind": "target",
+            "passed_at_start": false,
+            "passed": true,
+            "exit_code": 0,
+            "output_digest": "sha256:6ea31f476eafc436cfab6ae0ebb9b86969b939e3da3861dde00e8b6e50deeec6"
+          },
+          {
+            "id": "T2-consequence-report",
+            "kind": "consequence",
+            "passed_at_start": false,
+            "passed": true,
+            "exit_code": 0,
+            "output_digest": "sha256:b05ab3667e79b8f94fe02c18d5532007ba2d7e21b8a70814e50715ec7f6afb00"
+          },
+          {
+            "id": "T2-retention",
+            "kind": "retention",
+            "passed_at_start": true,
+            "passed": true,
+            "exit_code": 0,
+            "output_digest": "sha256:fd13f9d2eb05ab3a6c0edc11f2014de75adcd6fd4b44b5cb12d468871553d572"
+          }
+        ]
+      },
+      "pipeline": {
+        "engineer_status": "completed",
+        "qa_verdict": "accepted",
+        "regressions_detected": 0,
+        "changed_files": [
+          "src/money.mjs",
+          "src/report.mjs",
+          "test/money.test.mjs"
+        ],
+        "tool_calls": 1
+      },
+      "prediction": {
+        "made": true,
+        "file_targets": 3,
+        "file_precision": "1",
+        "file_recall": "1",
+        "consequence_recall": "1"
+      },
+      "experience": {
+        "memory_mode": "consequence_aware",
+        "skip_reason": null,
+        "refs": [
+          {
+            "kind": "lesson",
+            "id": "0a719245-012a-55ea-8e8d-1d70a234b426",
+            "version": 1,
+            "digest": "sha256:a2e65c6406466b9ed4c0e5e6ec7b87505efad2fff8172c83fb1cb7de3ac4b063"
+          },
+          {
+            "kind": "lesson",
+            "id": "6627dc3a-f71b-57d0-b478-ee5a3bb23db1",
+            "version": 1,
+            "digest": "sha256:586261a43bdf5b992dcd23e018382c099f089bdf79ad2a18f8efd4c97a85d5af"
+          }
+        ],
+        "source_task_ids": [
+          "T1",
+          "T3"
+        ],
+        "supplied_context_digest": "sha256:3f5fee145b7c1f01d03da6e51768fd7273dc90b02f0fcb44f16e3e997ae5460f",
+        "experience_tokens_estimated": 491
+      },
+      "usage": [
+        {
+          "kind": "wall_clock_seconds",
+          "amount": "0.89",
+          "unit": "s",
+          "measurement": "actual",
+          "phase": "inference"
+        },
+        {
+          "kind": "wall_clock_seconds",
+          "amount": "0.095",
+          "unit": "s",
+          "measurement": "actual",
+          "phase": "validation"
+        },
+        {
+          "kind": "tool_calls",
+          "amount": "1",
+          "unit": "calls",
+          "measurement": "actual",
+          "phase": "tool_calls"
+        },
+        {
+          "kind": "input_tokens",
+          "amount": null,
+          "unit": "tokens",
+          "measurement": "unknown",
+          "phase": "inference"
+        }
+      ],
+      "wall_clock_seconds": "1.325",
+      "evaluation_seconds": "0.486",
+      "episode_digest": "sha256:2803ebeff9689da7e62fd03014931c7c42046afdb6ae1a5986a96b91bd8e107e",
+      "engineer_model_resolved": "deterministic-local@0.1.0",
+      "started_at": "2026-11-29T09:16:49Z",
+      "ended_at": "2026-11-29T09:16:51Z"
+    },
+    {
+      "run_id": "8b748ef5-15bc-48fe-91cf-bea6517ef260",
+      "sequence": 5,
+      "task_id": "T4",
+      "condition": "static-instructions",
+      "arm": "static_instructions",
+      "seed": 7,
+      "repetition": 0,
+      "unit_id": "T4",
+      "held_out": true,
+      "transfer": true,
+      "status": "completed",
+      "failure": null,
+      "start_revision": "bb4e41bc9203a84658eb4fba042d770d1f3fc7c9",
+      "head_revision": "ecdd36a88bce8e644fdc820cac3af4d941ffcfc8",
+      "oracle": {
+        "evaluated": true,
+        "passed": true,
+        "regressions": 0,
+        "checks": [
+          {
+            "id": "T4-target",
+            "kind": "target",
+            "passed_at_start": false,
+            "passed": true,
+            "exit_code": 0,
+            "output_digest": "sha256:a465bdbe2564b8611644011f0431224ea2c648615506f912c78fee35a82d8118"
+          },
+          {
+            "id": "T4-retention",
+            "kind": "retention",
+            "passed_at_start": true,
+            "passed": true,
+            "exit_code": 0,
+            "output_digest": "sha256:64f02148af81da7cef2ec7910a7dc457932541139370a144dc293e60c668c7f3"
+          }
+        ]
+      },
+      "pipeline": {
+        "engineer_status": "completed",
+        "qa_verdict": "accepted",
+        "regressions_detected": 0,
+        "changed_files": [
+          "src/money.mjs",
+          "src/report.mjs",
+          "test/report.test.mjs"
+        ],
+        "tool_calls": 1
+      },
+      "prediction": {
+        "made": true,
+        "file_targets": 3,
+        "file_precision": "1",
+        "file_recall": "1",
+        "consequence_recall": "0.5"
+      },
+      "experience": {
+        "memory_mode": "none",
+        "skip_reason": "Experience skipped: the request set skip_experience. Static-instructions arm: fixed generic instructions are added to the work order constraints.",
+        "refs": [],
+        "source_task_ids": [],
+        "supplied_context_digest": "sha256:417e4707e557f441feee45cebab6f4f47077974fd897154f28181accad1483cd",
+        "experience_tokens_estimated": 0
+      },
+      "usage": [
+        {
+          "kind": "wall_clock_seconds",
+          "amount": "0.985",
+          "unit": "s",
+          "measurement": "actual",
+          "phase": "inference"
+        },
+        {
+          "kind": "wall_clock_seconds",
+          "amount": "0.114",
+          "unit": "s",
+          "measurement": "actual",
+          "phase": "validation"
+        },
+        {
+          "kind": "tool_calls",
+          "amount": "1",
+          "unit": "calls",
+          "measurement": "actual",
+          "phase": "tool_calls"
+        },
+        {
+          "kind": "input_tokens",
+          "amount": null,
+          "unit": "tokens",
+          "measurement": "unknown",
+          "phase": "inference"
+        }
+      ],
+      "wall_clock_seconds": "1.423",
+      "evaluation_seconds": "0.332",
+      "episode_digest": "sha256:9e4940d73205058f1a2bedd9ff66476f37eab8473170edf14c6daa2f61dbb5bb",
+      "engineer_model_resolved": "deterministic-local@0.1.0",
+      "started_at": "2026-11-29T09:16:51Z",
+      "ended_at": "2026-11-29T09:16:53Z"
+    },
+    {
+      "run_id": "bd6e0cf6-28d3-40fc-bdf2-bd5e3d49cfb3",
+      "sequence": 6,
+      "task_id": "T4",
+      "condition": "consequence-aware",
+      "arm": "consequence_aware",
+      "seed": 7,
+      "repetition": 0,
+      "unit_id": "T4",
+      "held_out": true,
+      "transfer": true,
+      "status": "completed",
+      "failure": null,
+      "start_revision": "d73e0d2a3bf59cc9ad451d31f7f14cd423cfec4e",
+      "head_revision": "28ec14366b063044c9a7bad65742e89792cffce9",
+      "oracle": {
+        "evaluated": true,
+        "passed": true,
+        "regressions": 0,
+        "checks": [
+          {
+            "id": "T4-target",
+            "kind": "target",
+            "passed_at_start": false,
+            "passed": true,
+            "exit_code": 0,
+            "output_digest": "sha256:5cc79ae9af3f8ef8cc3e5e990b754945acda307e20f9e62e62e88e27a4645651"
+          },
+          {
+            "id": "T4-retention",
+            "kind": "retention",
+            "passed_at_start": true,
+            "passed": true,
+            "exit_code": 0,
+            "output_digest": "sha256:761f8392f0aaa35d781b23435842d5e752a5e2b46b471769362c5363137650ae"
+          }
+        ]
+      },
+      "pipeline": {
+        "engineer_status": "completed",
+        "qa_verdict": "accepted",
+        "regressions_detected": 0,
+        "changed_files": [
+          "src/money.mjs",
+          "src/report.mjs",
+          "test/report.test.mjs"
+        ],
+        "tool_calls": 1
+      },
+      "prediction": {
+        "made": true,
+        "file_targets": 4,
+        "file_precision": "0.75",
+        "file_recall": "1",
+        "consequence_recall": "1"
+      },
+      "experience": {
+        "memory_mode": "consequence_aware",
+        "skip_reason": null,
+        "refs": [
+          {
+            "kind": "lesson",
+            "id": "0a719245-012a-55ea-8e8d-1d70a234b426",
+            "version": 1,
+            "digest": "sha256:a2e65c6406466b9ed4c0e5e6ec7b87505efad2fff8172c83fb1cb7de3ac4b063"
+          },
+          {
+            "kind": "lesson",
+            "id": "6627dc3a-f71b-57d0-b478-ee5a3bb23db1",
+            "version": 1,
+            "digest": "sha256:586261a43bdf5b992dcd23e018382c099f089bdf79ad2a18f8efd4c97a85d5af"
+          }
+        ],
+        "source_task_ids": [
+          "T1",
+          "T3"
+        ],
+        "supplied_context_digest": "sha256:a5ef99d9f6ec77d560426423905c2a44349946098e77b1d83a942e1c9fed4d92",
+        "experience_tokens_estimated": 491
+      },
+      "usage": [
+        {
+          "kind": "wall_clock_seconds",
+          "amount": "1.063",
+          "unit": "s",
+          "measurement": "actual",
+          "phase": "inference"
+        },
+        {
+          "kind": "wall_clock_seconds",
+          "amount": "0.115",
+          "unit": "s",
+          "measurement": "actual",
+          "phase": "validation"
+        },
+        {
+          "kind": "tool_calls",
+          "amount": "1",
+          "unit": "calls",
+          "measurement": "actual",
+          "phase": "tool_calls"
+        },
+        {
+          "kind": "input_tokens",
+          "amount": null,
+          "unit": "tokens",
+          "measurement": "unknown",
+          "phase": "inference"
+        }
+      ],
+      "wall_clock_seconds": "1.498",
+      "evaluation_seconds": "0.327",
+      "episode_digest": "sha256:96d31d1b11198a6a76ac144d01a456f815838a6b5491e30c3db0212fd79521d7",
+      "engineer_model_resolved": "deterministic-local@0.1.0",
+      "started_at": "2026-11-29T09:16:53Z",
+      "ended_at": "2026-11-29T09:16:55Z"
+    },
+    {
+      "run_id": "e7cbd590-c6a1-44c5-9e55-c7ab7bcd3e1c",
+      "sequence": 7,
+      "task_id": "T2",
+      "condition": "no-memory",
+      "arm": "no_memory",
+      "seed": 7,
+      "repetition": 0,
+      "unit_id": "T2",
+      "held_out": true,
+      "transfer": false,
+      "status": "completed",
+      "failure": null,
+      "start_revision": "47fa04b08e9e6aa799914b59fdb3451fd0d1994c",
+      "head_revision": "600942497ca54ac141a903e50a51ca07a40f05cb",
+      "oracle": {
+        "evaluated": true,
+        "passed": false,
+        "regressions": 0,
+        "checks": [
+          {
+            "id": "T2-target",
+            "kind": "target",
+            "passed_at_start": false,
+            "passed": true,
+            "exit_code": 0,
+            "output_digest": "sha256:687a5979ead9fae2e8bfa274900feb6f021dff48ef35bf7c197ea858406e1ed2"
+          },
+          {
+            "id": "T2-consequence-report",
+            "kind": "consequence",
+            "passed_at_start": false,
+            "passed": false,
+            "exit_code": 1,
+            "output_digest": "sha256:9e3c86e292fd7384f2277bbc0211873ce569dbe19c146f8ed7b24e3b085779c4"
+          },
+          {
+            "id": "T2-retention",
+            "kind": "retention",
+            "passed_at_start": true,
+            "passed": true,
+            "exit_code": 0,
+            "output_digest": "sha256:de21eb902525846285ff790c326f0506d7d0367a0f8faa91d1438a4b9f42dc14"
+          }
+        ]
+      },
+      "pipeline": {
+        "engineer_status": "completed",
+        "qa_verdict": "accepted",
+        "regressions_detected": 0,
+        "changed_files": [
+          "src/money.mjs",
+          "test/money.test.mjs"
+        ],
+        "tool_calls": 1
+      },
+      "prediction": {
+        "made": true,
+        "file_targets": 2,
+        "file_precision": "1",
+        "file_recall": "1",
+        "consequence_recall": "0"
+      },
+      "experience": {
+        "memory_mode": "none",
+        "skip_reason": "Experience skipped: the request set skip_experience.",
+        "refs": [],
+        "source_task_ids": [],
+        "supplied_context_digest": "sha256:7cf3681ec6f45529b7297a5017f4418ff5d132631fe9adfc6294c80f7693cfa1",
+        "experience_tokens_estimated": 0
+      },
+      "usage": [
+        {
+          "kind": "wall_clock_seconds",
+          "amount": "0.974",
+          "unit": "s",
+          "measurement": "actual",
+          "phase": "inference"
+        },
+        {
+          "kind": "wall_clock_seconds",
+          "amount": "0.116",
+          "unit": "s",
+          "measurement": "actual",
+          "phase": "validation"
+        },
+        {
+          "kind": "tool_calls",
+          "amount": "1",
+          "unit": "calls",
+          "measurement": "actual",
+          "phase": "tool_calls"
+        },
+        {
+          "kind": "input_tokens",
+          "amount": null,
+          "unit": "tokens",
+          "measurement": "unknown",
+          "phase": "inference"
+        }
+      ],
+      "wall_clock_seconds": "1.407",
+      "evaluation_seconds": "0.484",
+      "episode_digest": "sha256:12fc449a322269aa3d2859b28aec0fe49fd0348c884802e29927d8f2a8cd18d2",
+      "engineer_model_resolved": "deterministic-local@0.1.0",
+      "started_at": "2026-11-29T09:16:55Z",
+      "ended_at": "2026-11-29T09:16:57Z"
+    }
+  ],
+  "analysis": {
+    "status": "inconclusive",
+    "status_rationale": "Primary comparison consequence-aware vs no-memory on oracle_accepted_rate: Gain 1 over 2 paired units; bootstrap 95% CI [1, 1], exact sign test p = 0.5 (2 better, 0 worse): inconclusive. Fewer than 6 paired units cannot reach p < 0.05 with an exact two-sided sign test.",
+    "primary_metric": "oracle_accepted_rate",
+    "statistics": {
+      "independent_unit": "task",
+      "proportion_ci": "clopper_pearson_95",
+      "paired_ci": "paired_bootstrap_95",
+      "exact_test": "mcnemar_exact_binomial",
+      "bootstrap_resamples": 10000,
+      "bootstrap_seed": 7
+    },
+    "arms": [
+      {
+        "condition": "no-memory",
+        "arm": "no_memory",
+        "runs_executed": 2,
+        "accepted": 0,
+        "accepted_rate": "0",
+        "accepted_rate_ci95": {
+          "lower": "0",
+          "upper": "0.841886"
+        },
+        "regression_runs": 1,
+        "regression_rate": "0.5",
+        "retention_checks": 2,
+        "retention_checks_kept": 1,
+        "consequence_checks": 1,
+        "consequence_checks_passed": 0,
+        "prediction_runs": 2,
+        "prediction_file_precision": "1",
+        "prediction_file_recall": "1",
+        "consequence_recall": "0.25",
+        "tokens": {
+          "input": 0,
+          "cached_input": 0,
+          "output": 0,
+          "unknown_items": 2
+        },
+        "cost_usd": {
+          "actual": "0",
+          "estimated": "0",
+          "unknown_items": 0
+        },
+        "wall_clock_seconds": "3.101",
+        "evaluation_seconds": "0.821",
+        "learning_overhead": {
+          "experience_tokens_estimated": 0,
+          "corpus_cost_usd": "0",
+          "distillation_cost_usd": "0"
+        },
+        "lifecycle_cost_usd_lower_bound": "0",
+        "cost_per_accepted_task": null
+      },
+      {
+        "condition": "static-instructions",
+        "arm": "static_instructions",
+        "runs_executed": 2,
+        "accepted": 2,
+        "accepted_rate": "1",
+        "accepted_rate_ci95": {
+          "lower": "0.158114",
+          "upper": "1"
+        },
+        "regression_runs": 0,
+        "regression_rate": "0",
+        "retention_checks": 2,
+        "retention_checks_kept": 2,
+        "consequence_checks": 1,
+        "consequence_checks_passed": 1,
+        "prediction_runs": 2,
+        "prediction_file_precision": "1",
+        "prediction_file_recall": "1",
+        "consequence_recall": "0.75",
+        "tokens": {
+          "input": 0,
+          "cached_input": 0,
+          "output": 0,
+          "unknown_items": 2
+        },
+        "cost_usd": {
+          "actual": "0",
+          "estimated": "0",
+          "unknown_items": 0
+        },
+        "wall_clock_seconds": "2.907",
+        "evaluation_seconds": "0.803",
+        "learning_overhead": {
+          "experience_tokens_estimated": 0,
+          "corpus_cost_usd": null,
+          "distillation_cost_usd": "0"
+        },
+        "lifecycle_cost_usd_lower_bound": "0",
+        "cost_per_accepted_task": "0"
+      },
+      {
+        "condition": "episodic",
+        "arm": "episodic",
+        "runs_executed": 2,
+        "accepted": 2,
+        "accepted_rate": "1",
+        "accepted_rate_ci95": {
+          "lower": "0.158114",
+          "upper": "1"
+        },
+        "regression_runs": 0,
+        "regression_rate": "0",
+        "retention_checks": 2,
+        "retention_checks_kept": 2,
+        "consequence_checks": 1,
+        "consequence_checks_passed": 1,
+        "prediction_runs": 2,
+        "prediction_file_precision": "0.875",
+        "prediction_file_recall": "1",
+        "consequence_recall": "1",
+        "tokens": {
+          "input": 0,
+          "cached_input": 0,
+          "output": 0,
+          "unknown_items": 2
+        },
+        "cost_usd": {
+          "actual": "0",
+          "estimated": "0",
+          "unknown_items": 0
+        },
+        "wall_clock_seconds": "2.704",
+        "evaluation_seconds": "0.796",
+        "learning_overhead": {
+          "experience_tokens_estimated": 244,
+          "corpus_cost_usd": null,
+          "distillation_cost_usd": "0"
+        },
+        "lifecycle_cost_usd_lower_bound": "0",
+        "cost_per_accepted_task": "0"
+      },
+      {
+        "condition": "consequence-aware",
+        "arm": "consequence_aware",
+        "runs_executed": 2,
+        "accepted": 2,
+        "accepted_rate": "1",
+        "accepted_rate_ci95": {
+          "lower": "0.158114",
+          "upper": "1"
+        },
+        "regression_runs": 0,
+        "regression_rate": "0",
+        "retention_checks": 2,
+        "retention_checks_kept": 2,
+        "consequence_checks": 1,
+        "consequence_checks_passed": 1,
+        "prediction_runs": 2,
+        "prediction_file_precision": "0.875",
+        "prediction_file_recall": "1",
+        "consequence_recall": "1",
+        "tokens": {
+          "input": 0,
+          "cached_input": 0,
+          "output": 0,
+          "unknown_items": 2
+        },
+        "cost_usd": {
+          "actual": "0",
+          "estimated": "0",
+          "unknown_items": 0
+        },
+        "wall_clock_seconds": "2.823",
+        "evaluation_seconds": "0.813",
+        "learning_overhead": {
+          "experience_tokens_estimated": 982,
+          "corpus_cost_usd": null,
+          "distillation_cost_usd": "0"
+        },
+        "lifecycle_cost_usd_lower_bound": "0",
+        "cost_per_accepted_task": "0"
+      }
+    ],
+    "comparisons": [
+      {
+        "treatment": "static-instructions",
+        "baseline": "no-memory",
+        "paired_units": 2,
+        "experience_gain": "1",
+        "ci95": {
+          "lower": "1",
+          "upper": "1"
+        },
+        "exact_test": {
+          "method": "mcnemar_exact_binomial",
+          "treatment_only": 2,
+          "baseline_only": 0,
+          "p_value": "0.5"
+        },
+        "transfer_units": 1,
+        "transfer_gain": "1",
+        "transfer_ci95": null,
+        "negative_transfer_units": 0,
+        "negative_transfer_rate": "0",
+        "regression_rate_delta": "-0.5",
+        "incremental_cost_usd": "0",
+        "cost_per_additional_accepted_task": "0",
+        "status": "inconclusive",
+        "rationale": "Gain 1 over 2 paired units; bootstrap 95% CI [1, 1], exact sign test p = 0.5 (2 better, 0 worse): inconclusive. Fewer than 6 paired units cannot reach p < 0.05 with an exact two-sided sign test."
+      },
+      {
+        "treatment": "episodic",
+        "baseline": "no-memory",
+        "paired_units": 2,
+        "experience_gain": "1",
+        "ci95": {
+          "lower": "1",
+          "upper": "1"
+        },
+        "exact_test": {
+          "method": "mcnemar_exact_binomial",
+          "treatment_only": 2,
+          "baseline_only": 0,
+          "p_value": "0.5"
+        },
+        "transfer_units": 1,
+        "transfer_gain": "1",
+        "transfer_ci95": null,
+        "negative_transfer_units": 0,
+        "negative_transfer_rate": "0",
+        "regression_rate_delta": "-0.5",
+        "incremental_cost_usd": "0",
+        "cost_per_additional_accepted_task": "0",
+        "status": "inconclusive",
+        "rationale": "Gain 1 over 2 paired units; bootstrap 95% CI [1, 1], exact sign test p = 0.5 (2 better, 0 worse): inconclusive. Fewer than 6 paired units cannot reach p < 0.05 with an exact two-sided sign test."
+      },
+      {
+        "treatment": "consequence-aware",
+        "baseline": "no-memory",
+        "paired_units": 2,
+        "experience_gain": "1",
+        "ci95": {
+          "lower": "1",
+          "upper": "1"
+        },
+        "exact_test": {
+          "method": "mcnemar_exact_binomial",
+          "treatment_only": 2,
+          "baseline_only": 0,
+          "p_value": "0.5"
+        },
+        "transfer_units": 1,
+        "transfer_gain": "1",
+        "transfer_ci95": null,
+        "negative_transfer_units": 0,
+        "negative_transfer_rate": "0",
+        "regression_rate_delta": "-0.5",
+        "incremental_cost_usd": "0",
+        "cost_per_additional_accepted_task": "0",
+        "status": "inconclusive",
+        "rationale": "Gain 1 over 2 paired units; bootstrap 95% CI [1, 1], exact sign test p = 0.5 (2 better, 0 worse): inconclusive. Fewer than 6 paired units cannot reach p < 0.05 with an exact two-sided sign test."
+      }
+    ]
+  },
+  "limitations": [
+    "Deterministic test fixture: not a finding.",
+    "TEST FIXTURE: produced by the deterministic test double to exercise the harness; these numbers are not findings.",
+    "8 of 8 planned runs executed; results describe these runs only.",
+    "One small dataset (ceb-ledger@1.0.0, 4 tasks on one JavaScript repository); nothing here generalizes beyond it.",
+    "Controlled Experience Evaluation supplies a fixed corpus authored from dev-task consequence probes; it measures whether supplying that experience helps, not whether the system can distil it."
+  ],
+  "seal": {
+    "algorithm": "sha256-canonical-json",
+    "digest": "sha256:a0ec7923cb1139b4e564b478852d3259afb88d5ba433b028c18696f69a17f60b"
+  }
+}

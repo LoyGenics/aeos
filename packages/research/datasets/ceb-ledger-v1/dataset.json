@@ -1,0 +1,27 @@
+{
+  "schema": "aeos.ceb-dataset/v1",
+  "name": "ceb-ledger",
+  "version": "1.0.0",
+  "description": "Pilot AEOS-CEB task stream on a small money ledger. Each task changes a shared helper whose consumers break in ways the visible tests do not cover (A breaks B, a careless fix of B breaks C). Hidden oracles decide outcomes; reference solutions and consequence probes prove every consequence with executed checks.",
+  "repository": {
+    "dir": "repo",
+    "ref": "research.aeos.local/ceb/ledger-lite",
+    "image": "node:22-bookworm-slim"
+  },
+  "visible_checks": [
+    { "id": "visible-suite", "description": "Repository test suite", "command": ["node", "--test", "test/*.test.mjs"] }
+  ],
+  "governing_risk": "medium",
+  "tasks": [
+    { "id": "T1", "file": "tasks/T1.json", "hidden": "hidden/T1", "family": "unit-contract", "role": "dev", "start_after": [] },
+    { "id": "T3", "file": "tasks/T3.json", "hidden": "hidden/T3", "family": "format-coupling", "role": "dev", "start_after": ["T1"] },
+    { "id": "T2", "file": "tasks/T2.json", "hidden": "hidden/T2", "family": "format-coupling", "role": "held_out", "start_after": ["T1"] },
+    { "id": "T4", "file": "tasks/T4.json", "hidden": "hidden/T4", "family": "sign-contract", "role": "held_out", "start_after": ["T1"] }
+  ],
+  "stream_order": ["T1", "T3", "T2", "T4"],
+  "experience": {
+    "lessons": "experience/lessons.json",
+    "episodes": "experience/episodes.json",
+    "static_instructions": "experience/static-instructions.json"
+  }
+}

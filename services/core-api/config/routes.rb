@@ -136,7 +136,9 @@ Rails.application.routes.draw do
 
       # Research Platform (Milestone 9)
       namespace :research do
-        resources :experiments, only: %i[index create]
+        resources :experiments, only: %i[index create] do
+          post :results, on: :member, action: :record_results
+        end
       end
 
       # Living World Visual Control Plane (Milestone 10–11, ADR-0014)

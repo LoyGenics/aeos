@@ -1,0 +1,17 @@
+{
+  "task_id": "T4",
+  "consequence": "dailyRevenue parses printed totals with parseAmount, which rejects a leading minus. Letting parseAmount accept negative amounts makes refunds work (B) but cart lines then accept negative prices, because cart validation relies on parseAmount (C).",
+  "consequence_files": ["src/report.mjs", "src/cart.mjs"],
+  "checks": [
+    { "id": "T4-target", "kind": "target", "file": "oracle/target.test.mjs" },
+    { "id": "T4-retention", "kind": "retention", "file": "oracle/retention.test.mjs" }
+  ],
+  "probes": [
+    {
+      "id": "parse-accepts-sign",
+      "description": "Prints refunds and lets parseAmount accept a leading minus so dailyRevenue can read them.",
+      "files": { "src/money.mjs": "probes/money-accepts-sign.mjs", "src/report.mjs": "probes/report-sign-unaware.mjs", "test/report.test.mjs": "reference/test/report.test.mjs" },
+      "expect": { "visible_passes": true, "failing_checks": ["T4-retention"] }
+    }
+  ]
+}

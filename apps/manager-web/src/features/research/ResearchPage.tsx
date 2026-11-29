@@ -13,6 +13,7 @@ import { SelectField } from '../../components/SelectField';
 import { EmptyState, ErrorState, LoadingState } from '../../components/States';
 import { formatDateTime, formatNumber } from '../../lib/format';
 import { useDocumentTitle } from '../../lib/useDocumentTitle';
+import { asExperimentResult, ExperimentResultView } from './ExperimentResultView';
 import styles from './ResearchPage.module.css';
 
 type ExperimentTrack = ResearchExperimentRecord['track'];
@@ -74,14 +75,6 @@ function readStringField(record: Record<string, unknown>, key: string): string |
   return typeof value === 'string' && value.trim().length > 0 ? value.trim() : null;
 }
 
-function formatResultValue(value: unknown): string {
-  if (value === null || value === undefined) return '—';
-  if (typeof value === 'number') return formatNumber(value);
-  if (typeof value === 'boolean') return value ? 'true' : 'false';
-  if (typeof value === 'string') return value;
-  return JSON.stringify(value);
-}
-
 export function ResearchPage() {
   useDocumentTitle('Research Observatory');
   const [track, setTrack] = useState<ExperimentTrack | ''>('');
@@ -128,7 +121,7 @@ export function ResearchPage() {
           <li className={styles.integrityRule}>
             <strong>Separated evaluation modes</strong>
             End-to-End Evolution is always reported separately from Controlled Experience Evaluation. Only recorded
-            manifest and result data are displayed (no fabricated charts).
+            manifest and result data from executed runs are displayed; test fixtures are labelled and never findings.
           </li>
         </ul>
       </section>
@@ -237,9 +230,12 @@ function ExperimentCard({ experiment }: { experiment: ResearchExperimentRecord }
   const track = trackMeta[experiment.track];
   const mode = modeMeta[experiment.evaluation_mode];
   const status = statusMeta[experiment.status];
-  const title = readStringField(experiment.manifest, 'title') ?? experiment.experiment_id;
-  const hypothesis = readStringField(experiment.manifest, 'hypothesis');
-  const resultEntries = Object.entries(experiment.results);
+  const title = readStringField(experiment.manifest, 'research_question') ?? experiment.experiment_id;
+  const hypotheses = experiment.manifest['hypotheses'];
+  const firstHypothesis = Array.isArray(hypotheses) ? (hypotheses[0] as Record<string, unknown> | undefined) : undefined;
+  const hypothesis = firstHypothesis ? readStringField(firstHypothesis, 'statement') : null;
+  const result = asExperimentResult(experiment.results);
+  const unvalidated = !result && Object.keys(experiment.results).length > 0;
 
   return (
     <article className={styles.card} aria-labelledby={titleId}>
@@ -294,18 +290,13 @@ function ExperimentCard({ experiment }: { experiment: ResearchExperimentRecord }
       </dl>
 
       <div>
-        <h4 className={styles.sectionTitle}>Recorded results summary</h4>
-        {resultEntries.length === 0 ? (
-          <p className={styles.muted}>No evaluation results recorded yet.</p>
+        <h4 className={styles.sectionTitle}>Recorded results</h4>
+        {result ? (
+          <ExperimentResultView experimentId={experiment.experiment_id} result={result} />
+        ) : unvalidated ? (
+          <p className={styles.muted}>Results recorded before experiment-result.v1 validation; not shown as findings.</p>
         ) : (
-          <dl className={styles.resultsGrid}>
-            {resultEntries.map(([key, value]) => (
-              <div key={key}>
-                <dt>{key.replaceAll('_', ' ')}</dt>
-                <dd>{formatResultValue(value)}</dd>
-              </div>
-            ))}
-          </dl>
+          <p className={styles.muted}>No evaluation results recorded yet.</p>
         )}
       </div>
     </article>
