@@ -28,6 +28,7 @@ export const SCHEMAS = {
   impactPrediction: 'experience/impact-prediction.v1.schema.json',
   executionMetadata: 'experience/execution-metadata.v1.schema.json',
   experienceEpisode: 'experience/experience-episode.v1.schema.json',
+  experienceLessonVersion: 'experience/experience-lesson-version.v1.schema.json',
   requirementsAnalysis: 'work/requirements-analysis.v1.schema.json',
   verificationReport: 'work/verification-report.v1.schema.json',
 } as const;

@@ -11,6 +11,7 @@ import {
   validateExecutionMetadata,
   validateExperienceEpisode,
   validateImpactPrediction,
+  validateSchema,
   type ConnectionRecord,
   type ExecutionBackend,
   type ExecutionMetadata,
@@ -483,15 +484,20 @@ export function fakeCoreApi(
       if (body.data_origin !== undefined && body.data_origin !== dataOrigin) return lessonError(`data_origin must match the source episodes (${dataOrigin})`);
       if (!['production', 'research'].includes(dataOrigin)) return lessonError('data_origin must be production or research');
       if (lessons.some((l) => l.key === body.key && l.status !== 'retired')) return lessonError(`lesson ${body.key} already exists; new content is appended with revise`);
-      const lesson = addLesson(
-        {
-          key: body.key, distillation_level: body.distillation_level, evidence_level: body.evidence_level, data_origin: dataOrigin, title: body.title,
-          mechanism: body.mechanism, applicability: normalizedApplicability(body.applicability), limitations: Array.isArray(body.limitations) ? body.limitations : [],
-          recommendation: body.recommendation ? { action: body.recommendation.action, subject: body.recommendation.subject } : null,
-          author_principal_id: workerPrincipalId,
-        },
-        sources.map((e) => e.id),
-      );
+      const content: Partial<LessonRecord> = {
+        key: body.key, distillation_level: body.distillation_level, evidence_level: body.evidence_level, data_origin: dataOrigin, title: body.title,
+        mechanism: body.mechanism, applicability: normalizedApplicability(body.applicability), limitations: Array.isArray(body.limitations) ? body.limitations : [],
+        recommendation: body.recommendation ? { action: body.recommendation.action, subject: body.recommendation.subject } : null,
+        author_principal_id: workerPrincipalId,
+      };
+      // Like LessonManager.build_document: the version document must satisfy experience-lesson-version.v1.
+      const draft = { id: randomUUID(), company_id: company.id, version: 1, ...content } as LessonRecord;
+      const contractErrors = validateSchema('experienceLessonVersion', lessonDocument(draft, sources.map((e) => e.id), { kind: 'created', supersedes_version: null, rolled_back_to_version: null }));
+      if (contractErrors.length > 0) {
+        problems.push(`lesson contract: ${contractErrors.join('; ')}`);
+        return json(422, { type: 'urn:aeos:problem:contract-validation-failed', title: 'Payload failed contract validation', status: 422, detail: contractErrors.join('; ') });
+      }
+      const lesson = addLesson({ ...content, id: draft.id }, sources.map((e) => e.id));
       return json(201, { data: lesson });
     }
     const lessonMatch = pathname.match(/^\/api\/v1\/experience\/lessons\/([^/]+)(?:\/(outcomes))?$/);

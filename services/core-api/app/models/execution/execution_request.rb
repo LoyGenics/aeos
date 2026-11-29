@@ -20,6 +20,7 @@ module Execution
 
     validates :repository_key, presence: true, format: { with: REPOSITORY_KEY_FORMAT }
     validates :model, format: { with: /\A[a-z0-9][a-z0-9._-]{0,63}\z/ }, allow_nil: true
+    validates :skip_experience, inclusion: { in: [ true, false ] }
     validate { validate_same_enterprise(:company, :work_order, :requested_by, :claimed_by) }
     validate :agents_cover_every_role
 

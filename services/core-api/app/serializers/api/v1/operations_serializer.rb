@@ -122,6 +122,7 @@ module Api
           repository_key: req.repository_key,
           agents: req.agents.slice(*Execution::ExecutionRequest::AGENT_ROLES),
           model: req.model,
+          skip_experience: req.skip_experience,
           requested_by_principal_id: req.requested_by_principal_id,
           claimed_by_principal_id: req.claimed_by_principal_id,
           claimed_at: req.claimed_at&.utc&.iso8601,

@@ -16,7 +16,7 @@
         "distillation_level": "L1",
         "evidence_level": "hypothesis",
         "data_origin": "production",
-        "title": "In github.com/aeos-test/math, changing src/math.mjs made \"node --test test/math.test.mjs\" pass (failing at 1a2b3c4, passing at 2b3c4d5); 1 of 1 acceptance criteria passed independent QA (verdict accepted).",
+        "title": "In github.com/aeos-test/math, changing src/math.mjs made \"node --test test/math.test.mjs\" pass (failing at 1a2b3c4, passing at 2b3c4d5); 1 of 1 acceptance criteria passed independent QA (verdict acce…",
         "mechanism": "Before/after runs at two revisions that differ only by the engineer patch to src/math.mjs: \"node --test test/math.test.mjs\" exited 1 before and 0 after. The patch changed behaviour these commands exercise.",
         "applicability": {
           "technologies": [
@@ -92,7 +92,7 @@
         "distillation_level": "L1",
         "evidence_level": "hypothesis",
         "data_origin": "production",
-        "title": "In github.com/aeos-test/math, an engineer run on \"Make add() return the arithmetic sum of its arguments.\" ended failed (budget.max_tool_calls_exceeded) at 1a2b3c4 after changing src/math.mjs; no change reached independent QA.",
+        "title": "In github.com/aeos-test/math, an engineer run on \"Make add() return the arithmetic sum of its arguments.\" ended failed (budget.max_tool_calls_exceeded) at 1a2b3c4 after changing src/math.mjs; no chan…",
         "mechanism": "The runner recorded status failed with failure budget.max_tool_calls_exceeded: Session stopped after 40 tool calls.. No independent QA or before/after comparison ran, so nothing about the change itself was verified.",
         "applicability": {
           "technologies": [

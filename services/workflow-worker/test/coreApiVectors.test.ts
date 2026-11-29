@@ -134,6 +134,27 @@ describe('worker request vectors for core-api lesson endpoints', () => {
     expect(failure?.applicability).toMatchObject({ source: { outcome: 'abandoned' } });
   });
 
+  it('keep every body within the experience-lesson-version.v1 limits core-api enforces (title ≤ 200, items ≤ 500)', () => {
+    // Statements may run to 1000 characters; core-api refuses a version document whose title exceeds 200.
+    const long = 'x'.repeat(900);
+    const [candidate] = distillUnsuccessfulRunLessons({
+      repositoryRef: REPOSITORY, baseRevision: BASE, problemStatement: `Fix ${long}`, technologies: TECHNOLOGIES, governingRisk: 'low', status: 'timed_out',
+      failure: { code: 'execution.timed_out', message: long }, changedFiles: [`src/${long}.mjs`], commands: [], runEvidenceId: 'EV-1', diffEvidenceId: null,
+    });
+    expect((candidate?.statement.length ?? 0) > 200).toBe(true);
+    const [body] = candidateLessonBodies({
+      episode: episodeWith('0193f3a0-0000-7000-8000-00000000e003', 'abandoned', candidate ? [candidate] : [], [`src/${long}.mjs`]),
+      episodeRecordId: PLACEHOLDERS.source_episode_record_id, episodeDigest: digestOf({ long: true }), companyKey: 'software', workOrderKey: 'WO-1',
+      engineerRunId: '0193f3a0-0000-7000-8000-00000000a001', repositoryRef: REPOSITORY, capabilities: [],
+    });
+    expect(body?.title.length).toBeLessThanOrEqual(200);
+    expect(body?.title.endsWith('…')).toBe(true);
+    for (const item of [...(body?.limitations ?? []), ...(body?.applicability['conditions'] as string[]), ...(body?.applicability['not_applicable_when'] as string[])]) {
+      expect(item.length).toBeLessThanOrEqual(500);
+    }
+    expect(body?.applicability['context']).toContain('Work order problem: Fix');
+  });
+
   it('pins the served version and digest, and reports a refused outcome with its problem code', async () => {
     // A served lesson (version 3 after revisions) and its document; the pin is what core-api serves.
     const document: LessonVersionDocument = { schema: 'aeos.experience-lesson-version/v1', lesson_id: '0193f3a0-0000-7000-8000-0000000000d1', version: 3, title: 'Sum in add()' };

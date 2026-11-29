@@ -636,6 +636,10 @@ paths:
                   description: Key of a repository registered on the workflow worker (never a path or command).
                 agents: { $ref: "#/components/schemas/ExecutionRequestAgents" }
                 model: { type: [string, "null"] }
+                skip_experience:
+                  type: boolean
+                  default: false
+                  description: Run without prior experience (memory "none"); lessons are not even read (ADR-0019).
       responses:
         "201":
           description: Queued execution request
@@ -3552,7 +3556,7 @@ components:
         qa: { type: string, minLength: 1 }
     ExecutionRequest:
       type: object
-      required: [id, company, work_order_id, work_order_key, status, repository_key, agents, model, requested_by_principal_id, claimed_by_principal_id, claimed_at, workflow_id, started_at, status_reason, created_at]
+      required: [id, company, work_order_id, work_order_key, status, repository_key, agents, model, skip_experience, requested_by_principal_id, claimed_by_principal_id, claimed_at, workflow_id, started_at, status_reason, created_at]
       properties:
         id: { type: string, format: uuid }
         company: { $ref: "#/components/schemas/CompanyRef" }
@@ -3562,6 +3566,7 @@ components:
         repository_key: { type: string }
         agents: { $ref: "#/components/schemas/ExecutionRequestAgents" }
         model: { type: [string, "null"] }
+        skip_experience: { type: boolean, description: "The requester asked for a run without prior experience (memory \"none\")." }
         requested_by_principal_id: { type: string, format: uuid }
         claimed_by_principal_id: { type: [string, "null"], format: uuid }
         claimed_at: { type: [string, "null"], format: date-time }

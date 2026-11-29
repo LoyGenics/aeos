@@ -20,6 +20,10 @@ import { significantTokens } from './memoryPolicy.ts';
  */
 
 const MAX_TAGS = 12;
+/** aeos.experience-lesson-version/v1 limits core-api validates every version document against. */
+const LIMITS = { title: 200, mechanism: 4000, item: 500, technology: 100 } as const;
+const clip = (text: string, max: number) => (text.length <= max ? text : `${text.slice(0, max - 1)}…`);
+const clipAll = (items: ReadonlyArray<string>) => items.filter((item) => item.length > 0).map((item) => clip(item, LIMITS.item));
 
 export function lessonKeyFor(episodeId: string, candidateId: string): string {
   return `episode-${episodeId.toLowerCase()}-${candidateId.toLowerCase()}`;
@@ -55,12 +59,13 @@ export function candidateLessonBodies(context: CandidateRecordContext): CreateLe
     distillation_level: 'L1',
     evidence_level: candidate.evidence_level,
     data_origin: dataOrigin,
-    title: candidate.statement,
-    mechanism: candidate.mechanism,
+    // A title is at most 200 characters; the full statement's situation and outcome stay in context and consequence.
+    title: clip(candidate.statement, LIMITS.title),
+    mechanism: clip(candidate.mechanism, LIMITS.mechanism),
     applicability: {
-      technologies: candidate.applicability.technologies,
-      conditions: candidate.applicability.conditions,
-      not_applicable_when: candidate.applicability.not_applicable_when,
+      technologies: candidate.applicability.technologies.map((t) => ({ ...t, name: clip(t.name, LIMITS.technology), ...(t.range ? { range: clip(t.range, LIMITS.technology) } : {}) })),
+      conditions: clipAll(candidate.applicability.conditions),
+      not_applicable_when: clipAll(candidate.applicability.not_applicable_when),
       repository_refs: [context.repositoryRef],
       capabilities: [...context.capabilities],
       risk_levels: [episode.governing_risk],
@@ -81,7 +86,7 @@ export function candidateLessonBodies(context: CandidateRecordContext): CreateLe
         outcome: episode.outcome.status,
       },
     },
-    limitations: candidate.limitations,
+    limitations: clipAll(candidate.limitations),
     // Only when the episode's evidence supports one; the candidate (and so the recommendation) is a hypothesis.
     ...(candidate.recommendation ? { recommendation: { action: candidate.recommendation.action, subject: candidate.recommendation.subject } } : {}),
   }));
