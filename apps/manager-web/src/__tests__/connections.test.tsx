@@ -10,6 +10,10 @@ import { ConnectionsPage } from '../features/connections/ConnectionsPage';
 import * as fx from '../test/fixtures';
 import { installMockApi, problem } from '../test/mockApi';
 
+// Fake, key-shaped values assembled at runtime so no credential-like literal is committed.
+const FAKE_OPENAI_KEY = ['sk', 'proj', 'abcdefghijklmnopqrstuvwxyz0123456789'].join('-');
+const FAKE_ANTHROPIC_KEY = ['sk', 'ant', 'api03', 'abcdefghijklmnopqrstuvwxyz'].join('-');
+
 function renderConnections() {
   const queryClient = createQueryClient();
   queryClient.setDefaultOptions({ queries: { ...queryClient.getDefaultOptions().queries, retry: false } });
@@ -130,7 +134,7 @@ describe('AI connections on the AI Connections & Runners page', () => {
     await user.type(within(form).getByLabelText('Display name'), 'OpenAI API (primary)');
     await user.type(within(form).getByLabelText('Provider'), 'openai');
     await user.click(within(form).getByLabelText('Structured text'));
-    await user.type(within(form).getByLabelText('Credential reference'), 'sk-proj-abcdefghijklmnopqrstuvwxyz0123456789');
+    await user.type(within(form).getByLabelText('Credential reference'), FAKE_OPENAI_KEY);
     await waitFor(() => expect(within(form).getByLabelText('Cost attributed to')).toHaveValue('holding'));
     await user.click(within(form).getByRole('button', { name: 'Add connection' }));
 
@@ -216,7 +220,7 @@ describe('AI connections on the AI Connections & Runners page', () => {
     expect(credentialRefProblem('api_key_env', 'cli:codex')).toMatch(/cannot use a cli: reference/);
     expect(credentialRefProblem('official_cli_login', '')).toMatch(/needs a credential reference/);
     expect(credentialRefProblem('local_model', '')).toBeNull();
-    expect(credentialRefProblem('oauth_via_official_tool', 'keychain:sk-ant-api03-abcdefghijklmnopqrstuvwxyz')).toMatch(/looks like a secret/);
+    expect(credentialRefProblem('oauth_via_official_tool', `keychain:${FAKE_ANTHROPIC_KEY}`)).toMatch(/looks like a secret/);
     expect(credentialRefProblem('byor', 'AIzaSyD-abcdefghijklmnopqrstuvwxyz012345')).toMatch(/never the secret itself/);
   });
 });
