@@ -28,7 +28,7 @@ module TechnologyRadar
     module_function
 
     # dependency/observation: scan document hashes; ring: RingPolicy::Result;
-    # advisories: AdvisoryPolicy-derived hashes; governance_refs: [{ "standard_id", "version", "range" }].
+    # advisories: AdvisoryEvaluation-derived hashes; governance_refs: [{ "standard_id", "version", "range" }].
     def evaluate(dependency:, observation:, ring:, advisories:, governance_refs:)
       relevance = relevance(dependency, governance_refs)
       urgency = urgency(observation, ring, advisories)
@@ -90,7 +90,7 @@ module TechnologyRadar
       confirmed = advisories.select { _1[:affects_version] }
       signals = []
       if confirmed.any?
-        worst = AdvisoryPolicy.most_severe(confirmed.map { _1[:severity] })
+        worst = AdvisoryEvaluation.most_severe(confirmed.map { _1[:severity] })
         signals << [ "advisory_#{worst}", "#{confirmed.map { _1[:advisory_id] }.uniq.size} confirmed advisory(ies), most severe #{worst}" ]
       end
       signals << [ "unconfirmed_advisory", "advisories reported but not confirmed by their ranges" ] if advisories.any? { _1[:range_check] == "not_confirmed" }
@@ -150,7 +150,7 @@ module TechnologyRadar
         "major_versions_behind" => majors_behind(dependency["current_version"], observation["latest_version"]),
         "upgrade_markers" => Array(observation["upgrade_markers"]),
         "deprecated" => observation["deprecated"].present?,
-        "advisories_confirmed" => AdvisoryPolicy::SEVERITIES.index_with { |sev| confirmed.map { _1[:advisory_id] if _1[:severity] == sev }.compact.uniq.size },
+        "advisories_confirmed" => AdvisoryEvaluation::SEVERITIES.index_with { |sev| confirmed.map { _1[:advisory_id] if _1[:severity] == sev }.compact.uniq.size },
         "advisories_unconfirmed" => advisories.count { _1[:range_check] == "not_confirmed" }
       }
     end

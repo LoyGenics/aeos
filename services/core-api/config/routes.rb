@@ -102,6 +102,15 @@ Rails.application.routes.draw do
         end
         resources :entries, only: :index
         resources :scans, only: %i[index show create]
+        resources :advisories, only: :index
+      end
+
+      # AI Academy (ADR-0028)
+      namespace :academy do
+        resources :briefs, only: %i[index show] do
+          post :build, on: :collection
+        end
+        resources :study_queues, only: :index
       end
 
       # FinOps (Milestone 6)

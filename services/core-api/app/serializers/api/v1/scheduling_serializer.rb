@@ -121,7 +121,66 @@ module Api
           age_days: entry.age_days(now),
           retired_at: time(entry.retired_at),
           retired_reason: entry.retired_reason,
-          created_at: time(entry.created_at)
+          created_at: time(entry.created_at),
+          locked_versions: entry.locked_versions || [],
+          advisory_check: entry.advisory_check,
+          advisories: entry.advisories.sort_by { [ ::TechnologyRadar::AdvisoryEvaluation::SEVERITY_RANK.fetch(_1.severity, 9), _1.advisory_id ] }
+                           .map { radar_advisory_summary(_1) },
+          assessment: entry.assessment
+        }
+      end
+
+      def radar_advisory_summary(advisory)
+        {
+          id: advisory.id,
+          advisory_id: advisory.advisory_id,
+          aliases: advisory.aliases || [],
+          summary: advisory.summary,
+          severity: advisory.severity,
+          version: advisory.version,
+          range_check: advisory.range_check,
+          affects_version: advisory.affects_version,
+          fixed_versions: advisory.fixed_versions || [],
+          advisory_url: advisory.advisory_url
+        }
+      end
+
+      def radar_advisory(advisory, now: Time.current)
+        {
+          id: advisory.id,
+          company: OrganizationSerializer.company_ref(advisory.company),
+          scan_id: advisory.radar_scan_id,
+          entry_id: advisory.radar_entry_id,
+          repository_key: advisory.repository_key,
+          ecosystem: advisory.ecosystem,
+          package_name: advisory.package_name,
+          version: advisory.version,
+          advisory_id: advisory.advisory_id,
+          aliases: advisory.aliases || [],
+          summary: advisory.summary,
+          severity: advisory.severity,
+          severity_basis: advisory.severity_basis,
+          cvss_score: advisory.cvss_score&.to_f,
+          cvss_vector: advisory.cvss_vector,
+          database_severity: advisory.database_severity,
+          affected_ranges: advisory.affected_ranges || [],
+          fixed_versions: advisory.fixed_versions || [],
+          range_check: advisory.range_check,
+          affects_version: advisory.affects_version,
+          published_at: time(advisory.published_at),
+          modified_at: time(advisory.modified_at),
+          withdrawn_at: time(advisory.withdrawn_at),
+          references: advisory.references || [],
+          advisory_url: advisory.advisory_url,
+          source_key: advisory.source.key,
+          source_url: advisory.source_url,
+          request_sha256: advisory.request_sha256,
+          retrieved_at: time(advisory.retrieved_at),
+          content_sha256: advisory.content_sha256,
+          freshness: advisory.freshness(now),
+          retired_at: time(advisory.retired_at),
+          retired_reason: advisory.retired_reason,
+          created_at: time(advisory.created_at)
         }
       end
 

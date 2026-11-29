@@ -177,7 +177,7 @@ module Api
                        "source_url" => "https://rubygems.org/api/v1/versions/rails.json", "message" => "HTTP 503 Service Unavailable" } ],
                    scan.dig("report", "errors")
       assert_match(/## Trial\n- npm `typescript` 6.0.3 -> 7.0.2/, scan["report_markdown"])
-      assert_match(/## Fetch errors \(no entry recorded\)\n- rubygems `rails`: HTTP 503/, scan["report_markdown"])
+      assert_match(/## Fetch errors \(a failed release fetch records no entry; [^)]*\)\n- rubygems `rails` \(release\): HTTP 503/, scan["report_markdown"])
 
       current = entries
       assert_equal %w[left-pad nodejs/node pundit react ruby/ruby typescript vitest], current.keys.sort, "no entry for the failed fetch"

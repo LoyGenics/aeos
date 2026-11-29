@@ -11,7 +11,7 @@ module TechnologyRadar
   #                  not_confirmed (the source reported it but the recorded ranges
   #                  do not show the version as affected)
   #   affects_version - in_range or listed
-  module AdvisoryPolicy
+  module AdvisoryEvaluation
     SEVERITIES = %w[critical high moderate low unknown].freeze
     SEVERITY_RANK = SEVERITIES.each_with_index.to_h.freeze
     DATABASE_LABELS = { "critical" => "critical", "high" => "high", "moderate" => "moderate", "medium" => "moderate", "low" => "low" }.freeze

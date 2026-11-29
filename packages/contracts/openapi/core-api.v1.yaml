@@ -4743,11 +4743,12 @@ components:
                   retired_reason: { type: [string, "null"] }
     AcademyBuildResult:
       type: object
-      required: [company, created, superseded, unchanged, retired, current, topics]
+      required: [company, created, superseded, refreshed, unchanged, retired, current, topics]
       properties:
         company: { $ref: "#/components/schemas/CompanyRef" }
         created: { type: integer, description: "New topics" }
-        superseded: { type: integer, description: "Topics whose inputs changed (a new version was appended)" }
+        superseded: { type: integer, description: "Topics whose content changed (a new version was appended)" }
+        refreshed: { type: integer, description: "Topics with the same content over newer evidence (a new version with the new sources was appended)" }
         unchanged: { type: integer, description: "Topics already current with identical inputs (deduplicated, nothing written)" }
         retired: { type: integer }
         current: { type: integer }
@@ -4758,7 +4759,7 @@ components:
             required: [topic_key, outcome, brief_id]
             properties:
               topic_key: { type: string }
-              outcome: { type: string, enum: [created, superseded, unchanged, retired] }
+              outcome: { type: string, enum: [created, superseded, refreshed, unchanged, retired] }
               brief_id: { type: string, format: uuid }
     AcademyStudyItem:
       type: object

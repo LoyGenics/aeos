@@ -10,7 +10,7 @@ module TechnologyRadar
   # ADR-0028: advisory checks from an authorized advisory source are verified
   # the same way (declared dependency, version in use, URL under the source,
   # inside the scan window), recorded as advisories with the severity and range
-  # check AdvisoryPolicy derives, and feed the ring; each entry gets an
+  # check AdvisoryEvaluation derives, and feed the ring; each entry gets an
   # Assessment (relevance, urgency, expected value, upgrade effort). After a
   # recorded scan the company's Academy briefs are rebuilt.
   module ScanRecorder
@@ -166,30 +166,12 @@ module TechnologyRadar
         raise Error, "advisory check #{label}: duplicate advisory ids" unless ids.uniq.size == ids.size
 
         evaluated = check["advisories"].map do |advisory|
-          derived = AdvisoryPolicy.evaluate(advisory, ecosystem: check["ecosystem"], version: check["version"])
+          derived = AdvisoryEvaluation.evaluate(advisory, ecosystem: check["ecosystem"], version: check["version"])
           { advisory_id: advisory["id"], severity: derived.severity, version: check["version"], range_check: derived.range_check,
             affects_version: derived.affects_version, fixed_versions: advisory["fixed_versions"], derived:, raw: advisory }
         end
         { key:, check:, source:, retrieved_at:, evaluated: }
       end
-    end
-
-    def governance_index(company)
-      Standards::RegistryItem.active.item_type_standard.where(enterprise_id: company.enterprise_id).includes(:current_version)
-                             .each_with_object(Hash.new { |h, k| h[k] = [] }) do |item, index|
-        content = item.current_version&.content || {}
-        next if content["deprecated"] == true
-
-        Array(content.dig("applies_when", "technologies")).each do |technology|
-          index[technology["name"].to_s.downcase] << { "standard_id" => item.key, "version" => item.current_version.version,
-                                                       "range" => technology["range"], "owner" => content["owner"] }
-        end
-      end
-    end
-
-    # A GitHub-tracked toolchain is named owner/repo; standards name the repo ("ruby/ruby" -> "ruby").
-    def technology_name(ecosystem, name)
-      (ecosystem == "github" ? name.split("/").last : name).to_s.downcase
     end
 
     def scan_status(dependencies, observations, errors)
@@ -198,20 +180,24 @@ module TechnologyRadar
       errors.any? ? "partial" : "completed"
     end
 
-    def apply_entries!(scan, company:, dependencies:, observations:, now:)
-      current = Entry.current.where(enterprise_id: company.enterprise_id, company_id: company.id, repository_key: scan.repository_key)
-                     .lock.index_by { [ _1.ecosystem, _1.package_name ] }
+    def apply_entries!(scan, company:, dependencies:, observations:, checks:, now:)
+      scope = { enterprise_id: company.enterprise_id, company_id: company.id, repository_key: scan.repository_key }
+      current = Entry.current.where(scope).lock.index_by { [ _1.ecosystem, _1.package_name ] }
       retired = Hash.new(0)
+      checks_by_dependency = checks.group_by { _1[:key] }
+      governance = GovernanceRefs.new(company.enterprise_id)
 
       entries = observations.map do |item|
         observation = item[:observation]
         dependency = item[:dependency]
-        previous = current[[ observation["ecosystem"], observation["name"] ]]
+        key = [ observation["ecosystem"], observation["name"] ]
+        previous = current[key]
         if previous
           previous.update!(retired_at: now, retired_reason: "superseded")
           retired["superseded"] += 1
         end
-        entry = Entry.create!(entry_attributes(scan, company, item, dependency, observation))
+        refs = governance.for_technology(*key)
+        entry = Entry.create!(entry_attributes(scan, company, item, dependency, observation, checks_by_dependency.fetch(key, []), refs))
         previous&.update!(superseded_by: entry)
         entry
       end
@@ -227,18 +213,23 @@ module TechnologyRadar
           retired["stale"] += 1
         end
       end
-      [ entries, retired ]
+      advisories, advisories_retired = apply_advisories!(scan, company:, scope:, dependencies:, checks:, entries:, now:)
+      [ entries, retired, advisories, advisories_retired ]
     end
 
-    def entry_attributes(scan, company, item, dependency, observation)
+    def entry_attributes(scan, company, item, dependency, observation, checks, governance_refs)
       time = ->(value) { value && Time.iso8601(value) }
+      evaluated = checks.flat_map { _1[:evaluated] }
       result = RingPolicy.evaluate(
         current_version: dependency["current_version"], latest_version: observation["latest_version"],
         retrieved_at: item[:retrieved_at], latest_released_at: time.(observation["latest_released_at"]),
         latest_major_released_at: time.(observation["latest_major_released_at"]),
         current_released_at: time.(observation["current_released_at"]),
-        current_version_published: observation["current_version_published"], deprecated: observation["deprecated"]
+        current_version_published: observation["current_version_published"], deprecated: observation["deprecated"],
+        advisories: evaluated
       )
+      assessment = Assessment.evaluate(dependency:, observation:, ring: result, advisories: evaluated,
+                                       governance_refs: governance_refs.map { _1.slice("standard_id", "version", "range") })
       {
         enterprise: company.enterprise, company:, scan:, source: item[:source], repository_key: scan.repository_key,
         ecosystem: observation["ecosystem"], package_name: observation["name"], current_version: dependency["current_version"],
@@ -246,7 +237,124 @@ module TechnologyRadar
         latest_released_at: time.(observation["latest_released_at"]), version_gap: result.version_gap, ring: result.ring,
         rationale: result.rationale, deprecated_message: observation["deprecated"], used_in: dependency["used_in"],
         source_url: observation["source_url"], retrieved_at: item[:retrieved_at], content_sha256: observation["content_sha256"],
-        evidence: observation.slice("http_status", "latest_major_released_at", "current_version_published", "source_key")
+        evidence: observation.slice("http_status", "latest_major_released_at", "current_version_published", "source_key", "upgrade_markers"),
+        locked_versions: Array(dependency["locked_versions"]), advisory_check: advisory_check_summary(checks),
+        assessment:, relevance_score: assessment.dig("relevance", "score"), expected_value_score: assessment.dig("expected_value", "score"),
+        upgrade_effort: assessment.dig("upgrade_effort", "level")
+      }
+    end
+
+    # What was asked of the advisory source for this dependency in this scan;
+    # nil means "not checked" (no advisory source or the query failed), never "no advisories".
+    def advisory_check_summary(checks)
+      return nil if checks.empty?
+
+      {
+        "source_key" => checks.first[:source].key,
+        "versions_checked" => checks.map { _1[:check]["version"] },
+        "retrieved_at" => checks.map { _1[:retrieved_at] }.max.utc.iso8601,
+        "advisories_found" => checks.sum { _1[:evaluated].size },
+        "queries" => checks.map do |item|
+          item[:check].slice("version", "source_url", "request_sha256", "content_sha256", "http_status").merge("advisories" => item[:evaluated].size)
+        end
+      }
+    end
+
+    # Records every advisory returned by a successful check and keeps one
+    # current row per (dependency, version, advisory): a repeat supersedes the
+    # previous row; advisories a successful re-check no longer returns for that
+    # dependency are resolved; removed dependencies and rows not refreshed for
+    # the retention window retire. Dependencies whose check failed keep their
+    # previous advisories until they go stale.
+    def apply_advisories!(scan, company:, scope:, dependencies:, checks:, entries:, now:)
+      current = Advisory.current.where(scope).lock.index_by { [ _1.ecosystem, _1.package_name, _1.version, _1.advisory_id ] }
+      entries_by_key = entries.index_by { [ _1.ecosystem, _1.package_name ] }
+      retired = Hash.new(0)
+      reported = Set.new
+
+      advisories = checks.flat_map do |item|
+        check = item[:check]
+        item[:evaluated].map do |evaluated|
+          key = [ check["ecosystem"], check["name"], check["version"], evaluated[:advisory_id] ]
+          reported << key
+          previous = current[key]
+          if previous
+            previous.update!(retired_at: now, retired_reason: "superseded")
+            retired["superseded"] += 1
+          end
+          advisory = Advisory.create!(advisory_attributes(scan, company, item, evaluated, entries_by_key[item[:key]]))
+          previous&.update!(superseded_by: advisory)
+          advisory
+        end
+      end
+
+      checked = checks.map { _1[:key] }.to_set
+      current.each do |key, advisory|
+        next if advisory.retired_at || reported.include?(key)
+
+        reason = if !dependencies.key?(key.first(2)) then "dependency_removed"
+        elsif checked.include?(key.first(2)) then "resolved"
+        elsif advisory.retrieved_at < now - Entry::RETENTION_DAYS.days then "stale"
+        end
+        next unless reason
+
+        advisory.update!(retired_at: now, retired_reason: reason)
+        retired[reason] += 1
+      end
+      [ advisories, retired ]
+    end
+
+    def advisory_attributes(scan, company, item, evaluated, entry)
+      check = item[:check]
+      raw = evaluated[:raw]
+      derived = evaluated[:derived]
+      time = ->(value) { value && Time.iso8601(value) }
+      {
+        enterprise: company.enterprise, company:, scan:, source: item[:source], entry:, repository_key: scan.repository_key,
+        ecosystem: check["ecosystem"], package_name: check["name"], version: check["version"], advisory_id: raw["id"],
+        aliases: raw["aliases"], summary: raw["summary"], severity: derived.severity, severity_basis: derived.severity_basis,
+        cvss_score: derived.cvss_score, cvss_vector: derived.cvss_vector, database_severity: raw["database_severity"],
+        affected_ranges: raw["ranges"], fixed_versions: raw["fixed_versions"], range_check: derived.range_check,
+        affects_version: derived.affects_version, published_at: time.(raw["published_at"]), modified_at: time.(raw["modified_at"]),
+        withdrawn_at: time.(raw["withdrawn_at"]), references: raw["references"], advisory_url: raw["url"],
+        source_url: check["source_url"], request_sha256: check["request_sha256"], retrieved_at: item[:retrieved_at],
+        content_sha256: check["content_sha256"]
+      }
+    end
+
+    def advisory_report(doc, checks, advisories, retired)
+      confirmed = advisories.select(&:affects_version)
+      ecosystems = %w[npm rubygems]
+      {
+        "advisories" => {
+          "checks" => checks.size,
+          "dependencies_checked" => checks.map { _1[:key] }.uniq.size,
+          "dependencies_eligible" => doc["dependencies"].count { ecosystems.include?(_1["ecosystem"]) },
+          "errors" => doc["errors"].count { _1["check"] == "advisory" },
+          "recorded" => advisories.size,
+          "confirmed" => AdvisoryEvaluation::SEVERITIES.index_with { |sev| confirmed.count { _1.severity == sev } },
+          "not_confirmed" => advisories.count { _1.range_check == "not_confirmed" },
+          "withdrawn" => advisories.count { _1.range_check == "withdrawn" },
+          "affected" => confirmed.sort_by { [ AdvisoryEvaluation::SEVERITY_RANK.fetch(_1.severity), _1.package_name, _1.advisory_id ] }.map do |advisory|
+            { "advisory_id" => advisory.advisory_id, "ecosystem" => advisory.ecosystem, "name" => advisory.package_name,
+              "version" => advisory.version, "severity" => advisory.severity, "fixed_versions" => advisory.fixed_versions,
+              "url" => advisory.advisory_url }
+          end,
+          "retired" => %w[superseded resolved dependency_removed stale].index_with { retired[_1] }
+        }
+      }
+    end
+
+    def assessment_report(entries)
+      top = entries.sort_by { [ -_1.expected_value_score.to_i, _1.ecosystem, _1.package_name ] }.first(10)
+      {
+        "formula" => Assessment::FORMULA,
+        "top_expected_value" => top.map do |entry|
+          { "ecosystem" => entry.ecosystem, "name" => entry.package_name, "ring" => entry.ring, "relevance" => entry.relevance_score,
+            "expected_value" => entry.expected_value_score, "upgrade_effort" => entry.upgrade_effort,
+            "urgency_basis" => entry.assessment&.dig("urgency", "basis") }
+        end,
+        "effort_counts" => Assessment::EFFORT_LEVELS.index_with { |level| entries.count { _1.upgrade_effort == level } }
       }
     end
 
@@ -287,7 +395,7 @@ module TechnologyRadar
         "hold" => entries.select(&:hold?).map(&summarize),
         "trial" => entries.select(&:trial?).map(&summarize),
         "assess" => entries.select(&:assess?).map(&summarize),
-        "errors" => doc["errors"].map { _1.slice("ecosystem", "name", "source_key", "source_url", "http_status", "message") },
+        "errors" => doc["errors"].map { _1.slice("ecosystem", "name", "source_key", "source_url", "http_status", "message", "check") },
         "retired" => { "superseded" => retired["superseded"], "dependency_removed" => retired["dependency_removed"], "stale" => retired["stale"] },
         "sources" => observations.group_by { _1[:source] }.map do |source, items|
           { "key" => source.key, "kind" => source.kind, "base_url" => source.base_url, "observations" => items.size }
@@ -321,23 +429,48 @@ module TechnologyRadar
         out << "## Adopt with updates available"
         adopt_updates.each { |entry| out << "- #{entry.ecosystem} `#{entry.package_name}` #{entry.current_version} -> #{entry.latest_version} (#{entry.version_gap})" }
       end
+      advisories = report["advisories"]
+      if advisories && advisories["checks"].positive?
+        confirmed = advisories["confirmed"]
+        out << ""
+        out << "## Security advisories"
+        out << "#{advisories['checks']} advisory queries for #{advisories['dependencies_checked']} of #{advisories['dependencies_eligible']} npm/RubyGems " \
+               "dependencies (#{advisories['errors']} failed): #{advisories['recorded']} advisories recorded; affecting the versions in use: " \
+               "critical #{confirmed['critical']}, high #{confirmed['high']}, moderate #{confirmed['moderate']}, low #{confirmed['low']}, " \
+               "unknown #{confirmed['unknown']}; #{advisories['not_confirmed']} not confirmed by their ranges, #{advisories['withdrawn']} withdrawn."
+        advisories["affected"].each do |item|
+          fixed = item["fixed_versions"].any? ? "fixed in #{item['fixed_versions'].first(3).join(', ')}" : "no fixed version recorded"
+          out << "- #{item['severity']} #{item['advisory_id']}: #{item['ecosystem']} `#{item['name']}` #{item['version']} (#{fixed}) #{item['url']}"
+        end
+      end
+      top = report.dig("assessment", "top_expected_value").to_a.select { _1["expected_value"].to_i.positive? }
+      unless top.empty?
+        out << ""
+        out << "## Highest expected value (relevance x urgency / 100)"
+        top.each do |item|
+          out << "- #{item['ecosystem']} `#{item['name']}`: expected value #{item['expected_value']}, relevance #{item['relevance']}, " \
+                 "effort #{item['upgrade_effort']} (#{item['urgency_basis']})"
+        end
+      end
       unless report["errors"].empty?
         out << ""
-        out << "## Fetch errors (no entry recorded)"
-        report["errors"].each { |error| out << "- #{error['ecosystem']} `#{error['name']}`: #{error['message']}" }
+        out << "## Fetch errors (a failed release fetch records no entry; a failed advisory query leaves the dependency unchecked)"
+        report["errors"].each { |error| out << "- #{error['ecosystem']} `#{error['name']}` (#{error['check'] || 'release'}): #{error['message']}" }
       end
       retired = report["retired"]
       out << ""
       out << "Retired: #{retired['superseded']} superseded, #{retired['dependency_removed']} removed from the repository, #{retired['stale']} stale."
       report["sources"].each { |source| out << "Source #{source['key']} (#{source['base_url']}): #{source['observations']} observations." }
       thresholds = report["thresholds"]
-      out << "Rules: hold when deprecated, unpublished or no release in #{thresholds['unmaintained_days']} days; trial a new major after " \
+      out << "Rules: hold when a recorded advisory affects the version in use, deprecated, unpublished or no release in #{thresholds['unmaintained_days']} days; trial a new major after " \
              "#{thresholds['major_settling_days']} days, assess before; entries are fresh for #{thresholds['fresh_days']} days and retired " \
              "after #{thresholds['retention_days']} days without a refresh."
       out.join("\n")
     end
 
-    private_class_method :leased_occurrence!, :index_dependencies!, :verified_observations!, :scan_status, :apply_entries!,
-                         :entry_attributes, :complete_occurrence!, :build_report, :markdown
+    private_class_method :leased_occurrence!, :index_dependencies!, :verified_observations!, :verified_advisory_checks!,
+                         :scan_status, :apply_entries!, :entry_attributes, :advisory_check_summary, :apply_advisories!,
+                         :advisory_attributes, :advisory_report, :assessment_report, :complete_occurrence!, :build_report, :markdown,
+                         :rebuild_academy
   end
 end

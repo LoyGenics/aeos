@@ -48,7 +48,7 @@ module TechnologyRadar
     end
 
     # `advisories`: [{ advisory_id:, severity:, version:, range_check:, affects_version:, fixed_versions: }]
-    # as derived by AdvisoryPolicy for the versions of this dependency that were checked.
+    # as derived by AdvisoryEvaluation for the versions of this dependency that were checked.
     def evaluate(current_version:, latest_version:, retrieved_at:, latest_released_at:, latest_major_released_at:,
                  current_version_published:, deprecated:, current_released_at: nil, advisories: [])
       gap = version_gap(current_version, latest_version)
@@ -99,7 +99,7 @@ module TechnologyRadar
     end
 
     def advisory_hold_rationale(confirmed, latest_version)
-      ordered = confirmed.sort_by { [ AdvisoryPolicy::SEVERITY_RANK.fetch(_1[:severity], 9), _1[:advisory_id] ] }.uniq { _1[:advisory_id] }
+      ordered = confirmed.sort_by { [ AdvisoryEvaluation::SEVERITY_RANK.fetch(_1[:severity], 9), _1[:advisory_id] ] }.uniq { _1[:advisory_id] }
       listed = ordered.first(3).map { "#{_1[:advisory_id]} (#{_1[:severity]})" }.join(", ")
       more = ordered.size > 3 ? " and #{ordered.size - 3} more" : ""
       fixed = confirmed.flat_map { _1[:fixed_versions] }.uniq

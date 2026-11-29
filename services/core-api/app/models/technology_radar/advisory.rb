@@ -21,7 +21,7 @@ module TechnologyRadar
 
     validates :package_name, :version, :advisory_id, :advisory_url, :source_url, :retrieved_at, presence: true
     validates :ecosystem, inclusion: { in: ECOSYSTEMS }
-    validates :severity, inclusion: { in: AdvisoryPolicy::SEVERITIES }
+    validates :severity, inclusion: { in: AdvisoryEvaluation::SEVERITIES }
     validates :severity_basis, inclusion: { in: SEVERITY_BASES }
     validates :range_check, inclusion: { in: RANGE_CHECKS }
     validates :affects_version, inclusion: { in: [ true, false ] }
