@@ -68,6 +68,10 @@ const policy = readFileSync(argv[argv.indexOf('--admin-policy') + 1], 'utf8');
 writeFileSync(process.env.RECORD_FILE, JSON.stringify({ argv, policy, cwd: process.cwd(), env: { NO_BROWSER: process.env.NO_BROWSER, GEMINI_CLI_HOME: process.env.GEMINI_CLI_HOME || null }, envKeys: Object.keys(process.env).sort() }));
 const out = (e) => process.stdout.write(JSON.stringify(e) + '\n');
 const format = argv[argv.indexOf('--output-format') + 1];
+if (mode === 'auth_exit') {
+  process.stderr.write(JSON.stringify({ session_id: 's', error: { type: 'FatalAuthenticationError', message: 'Interactive consent could not be obtained', code: 41 } }, null, 2));
+  process.exit(41);
+}
 if (format === 'json') {
   if (mode === 'auth_error') { process.stdout.write(JSON.stringify({ session_id: 's', error: { type: 'Error', message: 'Please set an Auth method' } })); process.exit(1); }
   process.stdout.write(JSON.stringify({ session_id: 'gsess', response: '{"answer": 42}', stats: { models: { 'gemini-3-flash': { api: {}, tokens: { input: 80, prompt: 100, candidates: 12, total: 130, cached: 20, thoughts: 18, tool: 0 } } }, tools: {}, files: {} } }, null, 2));
@@ -250,7 +254,7 @@ describe('official CLI adapters (Codex, Gemini)', () => {
   });
 
   it('reports Gemini error results and crashes as failures', async () => {
-    for (const [mode, code] of [['error_result', 'agent.max_turns_reached'], ['crash', 'backend.process_failed']] as const) {
+    for (const [mode, code] of [['error_result', 'agent.max_turns_reached'], ['crash', 'backend.process_failed'], ['auth_exit', 'backend.not_authenticated']] as const) {
       const repo = billingRepo();
       const adapter = new GeminiCliSessionAdapter({ descriptor: descriptorFor('gemini-cli'), spawnFn: fakeCli(FAKE_GEMINI, mode).spawnFn });
       const request = { ...createSampleRunRequest({ baseRevision: repo.baseRevision, governingRisk: 'low' }), backend_key: 'gemini-cli' };
@@ -271,6 +275,9 @@ describe('official CLI adapters (Codex, Gemini)', () => {
     expect(recorded.policy).not.toContain('write_file');
     expect(recorded.env?.GEMINI_CLI_HOME).toBe('/tmp/isolated-gemini');
     await expect(runGeminiStructured('q', {}, { cwd: tmpdir(), spawnFn: fakeCli(FAKE_GEMINI, 'auth_error').spawnFn })).rejects.toBeInstanceOf(GeminiStructuredCallError);
+    await expect(runGeminiStructured('q', {}, { cwd: tmpdir(), spawnFn: fakeCli(FAKE_GEMINI, 'auth_exit').spawnFn })).rejects.toThrow(
+      /exited with 41 \(not authenticated for headless use: AEOS never logs in/,
+    );
   });
 });
 

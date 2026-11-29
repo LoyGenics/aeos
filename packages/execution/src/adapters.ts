@@ -475,12 +475,15 @@ const CLI_PROBE_SPECS: ReadonlyArray<CliProbeSpec> = [
 ];
 
 function defaultCliProbe(command: string, args: ReadonlyArray<string>): CliProbeCommandResult {
+  // The same minimal environment the adapters give the CLI (no credentials), so the
+  // probe reports the login state a real run would see.
   const safeEnv: Record<string, string> = {
     PATH: process.env['PATH'] ?? '',
     LANG: 'C.UTF-8',
   };
-  if (process.env['HOME']) {
-    safeEnv['HOME'] = process.env['HOME'];
+  for (const key of ['HOME', 'TMPDIR', 'USER'] as const) {
+    const value = process.env[key];
+    if (value) safeEnv[key] = value;
   }
   const res = spawnSync(command, [...args], {
     shell: false,

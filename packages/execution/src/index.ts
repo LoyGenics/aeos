@@ -132,7 +132,9 @@ export {
 export type { CodexCliOptions, CodexSandbox, CodexStructuredOptions } from './codexCli.ts';
 export {
   buildGeminiArgs,
+  GEMINI_AUTH_EXIT_CODE,
   GEMINI_CLI_BACKEND_KEY,
+  geminiExitMeaning,
   GEMINI_NO_MCP_SENTINEL,
   geminiAllowedTools,
   GeminiCliSessionAdapter,

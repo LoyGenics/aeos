@@ -44,6 +44,21 @@ const SHELL_TOOLS = ['run_shell_command'];
 const NETWORK_TOOLS = ['web_fetch', 'google_web_search'];
 const FILE_EDIT_TOOL_NAMES = new Set(EDIT_TOOLS);
 
+/** `FatalAuthenticationError` exit code in the Gemini CLI 0.46.0 bundle. */
+export const GEMINI_AUTH_EXIT_CODE = 41;
+const GEMINI_EXIT_CODES: Readonly<Record<number, string>> = {
+  41: 'not authenticated for headless use: AEOS never logs in; sign in with the official CLI or configure GEMINI_API_KEY',
+  42: 'invalid input or arguments',
+  44: 'sandbox error',
+  52: 'configuration error',
+  53: 'turn limit exceeded',
+};
+
+/** Meaning of a Gemini CLI exit code (from its FatalError classes), or "general error". */
+export function geminiExitMeaning(code: number | null): string {
+  return code === null ? 'no exit code' : (GEMINI_EXIT_CODES[code] ?? 'general error');
+}
+
 export interface GeminiCliOptions {
   descriptor: ExecutionBackend;
   binary?: string;
@@ -264,10 +279,12 @@ export class GeminiCliSessionAdapter implements AgentSessionAdapter {
         message: redactSecrets(`Gemini session ended with ${String(final['status'])}: ${typeof error?.message === 'string' ? error.message : errors.join(' | ')}`).slice(0, 500),
         retryable: result.exitCode === 53,
       };
+    } else if (result.exitCode === GEMINI_AUTH_EXIT_CODE) {
+      failure = { code: 'backend.not_authenticated', message: geminiExitMeaning(result.exitCode), retryable: false };
     } else {
       failure = {
         code: 'backend.process_failed',
-        message: redactSecrets(`gemini exited with ${result.exitCode === null ? 'no exit code' : `code ${result.exitCode}`} before a result event${result.stderrTail ? `: ${result.stderrTail}` : ''}`).slice(0, 500),
+        message: redactSecrets(`gemini exited with ${result.exitCode === null ? 'no exit code' : `code ${result.exitCode}`} (${geminiExitMeaning(result.exitCode)}) before a result event${result.stderrTail ? `: ${result.stderrTail}` : ''}`).slice(0, 500),
         retryable: true,
       };
     }
@@ -340,7 +357,9 @@ export async function runGeminiStructured<T>(prompt: string, schema: unknown, op
   try {
     parsed = JSON.parse(result.stdout.trim()) as Record<string, unknown>;
   } catch {
-    throw new GeminiStructuredCallError(`gemini exited with ${String(result.exitCode)} without a JSON result${result.stderrTail ? `: ${result.stderrTail}` : ''}`);
+    throw new GeminiStructuredCallError(
+      `gemini exited with ${String(result.exitCode)} (${geminiExitMeaning(result.exitCode)}) without a JSON result${result.exitCode === GEMINI_AUTH_EXIT_CODE ? '' : result.stderrTail ? `: ${result.stderrTail}` : ''}`,
+    );
   }
   const error = parsed['error'] as { message?: unknown } | undefined;
   if (error || result.exitCode !== 0 || typeof parsed['response'] !== 'string') {
