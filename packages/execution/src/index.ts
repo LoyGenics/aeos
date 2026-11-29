@@ -129,6 +129,7 @@ export type { CliProcessResult, RunCliOptions, SpawnFn } from './cliProcess.ts';
 export {
   buildCodexExecArgs,
   CODEX_CLI_BACKEND_KEY,
+  CODEX_UNCONFINED_READS_REASON,
   CodexCliSessionAdapter,
   codexSandboxFor,
   codexSessionEnforcement,

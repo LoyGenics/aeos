@@ -76,6 +76,32 @@ describe('capability routing in the workflow worker (ADR-0022)', () => {
     expect(fallback.engineerBackend.key).toBe('claude-code-cli');
   });
 
+  it('routes to Codex only when the operator accepted its unconfined reads (ADR-0021 amendment 1)', async () => {
+    const probe = probeCliBackends({ probeFn: () => ({ status: 0, stdout: '0.116.0\n', stderr: '' }), verifiedAt: '2026-11-29' }).find((p) => p.descriptor.key === 'codex-cli');
+    if (!probe) throw new Error('no codex descriptor');
+    const codexConnection: ConnectionRecord = {
+      ...geminiConnection, key: 'codex-chatgpt-login', provider: 'openai', execution_backend_key: 'codex-cli',
+      model_defaults: { coding_agent_session: 'gpt-5-codex', structured_text: 'gpt-5-codex' },
+    };
+    const refused = setup({ extraBackends: [probe.descriptor], connections: [codexConnection] });
+    await expect(refused.env.run(refused.activities.prepareSoftwareWorkOrder, startInput(refused.repo.dir, { preferredBackendKey: 'codex-cli' }))).rejects.toMatchObject({
+      type: 'BackendIsolationUnavailable',
+      nonRetryable: true,
+      message: expect.stringContaining('does not confine reads'),
+    });
+    expect(refused.api.runs.size).toBe(0);
+
+    const accepted = setup({ extraBackends: [probe.descriptor], connections: [codexConnection] });
+    const acceptingActivities = createActivities({
+      coreApi: new CoreApiClient({ baseUrl: 'http://core-api.test', token: 'aeos_test', fetchFn: accepted.api.fetchFn }),
+      claude: { binary: 'claude', env: {}, bare: false },
+      codex: { binary: 'codex', env: {}, allowUnconfinedReads: true },
+      registryRoot: new URL('../../..', import.meta.url).pathname,
+    });
+    const prepared = await accepted.env.run(acceptingActivities.prepareSoftwareWorkOrder, startInput(accepted.repo.dir, { preferredBackendKey: 'codex-cli' }));
+    expect(prepared.engineerBackend.key).toBe('codex-cli');
+  });
+
   it('refuses explicitly when nothing qualifies, naming why', async () => {
     const none = setup({ claudeAvailability: 'unregistered' });
     await expect(none.env.run(none.activities.prepareSoftwareWorkOrder, startInput(none.repo.dir))).rejects.toMatchObject({ type: 'BackendNotRegistered', nonRetryable: true });
