@@ -2261,6 +2261,179 @@ paths:
         "401": { $ref: "#/components/responses/Unauthorized" }
         "403": { $ref: "#/components/responses/Forbidden" }
         "422": { $ref: "#/components/responses/UnprocessableContent" }
+  /api/v1/operations/work_graph:
+    get:
+      tags: [World]
+      summary: Work Dependency Graph projection (ADR-0026)
+      description: >-
+        Visible Work Orders as nodes; edges only from persisted fields: `parent_of`
+        (parent_work_order_id), `blocks` / `informs` (declared dependencies) and
+        `requested` (requesting company differs from the lead company). Without
+        `root`, the `limit` most recently updated Work Orders (optionally filtered by
+        `company` and `state`); with `root`, a breadth-first traversal up to `depth`
+        hops (filters ignored). `truncated` is true when nodes were left out.
+      parameters:
+        - { name: root, in: query, schema: { type: string }, description: Work Order key to traverse from }
+        - { name: depth, in: query, schema: { type: integer, minimum: 1, maximum: 5, default: 2 } }
+        - { name: limit, in: query, schema: { type: integer, minimum: 1, maximum: 500, default: 200 } }
+        - { name: company, in: query, schema: { type: string } }
+        - { name: state, in: query, schema: { type: string }, description: Comma-separated Work Order states }
+      responses:
+        "200":
+          description: Work dependency graph
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data: { $ref: "#/components/schemas/OperationsGraph" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "422": { $ref: "#/components/responses/UnprocessableContent" }
+  /api/v1/operations/interaction_graph:
+    get:
+      tags: [World]
+      summary: Agent Interaction Graph projection (ADR-0026)
+      description: >-
+        Agents (and companies for cross-company work) as nodes. Edges: recorded agent
+        interactions (`handoff`, `review`, `consultation`, `escalation`), `ran_after`
+        (consecutive runs by different agents on the same Work Order — an ordering
+        observation, not a recorded message), `verified` (independent reviewer named
+        by a production experience episode) and `cross_company_request`. Repeated
+        observations are merged with a `count`. Keeps the `limit` most recent edges.
+      parameters:
+        - { name: work_order, in: query, schema: { type: string }, description: Focus on one Work Order key }
+        - { name: company, in: query, schema: { type: string } }
+        - { name: since, in: query, schema: { type: string }, description: ISO 8601 date or timestamp }
+        - { name: until, in: query, schema: { type: string }, description: ISO 8601 date or timestamp }
+        - { name: limit, in: query, schema: { type: integer, minimum: 1, maximum: 1000, default: 300 } }
+      responses:
+        "200":
+          description: Agent interaction graph
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data: { $ref: "#/components/schemas/OperationsGraph" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "422": { $ref: "#/components/responses/UnprocessableContent" }
+  /api/v1/operations/experience_graph:
+    get:
+      tags: [World]
+      summary: Experience Graph projection (ADR-0026)
+      description: >-
+        Experience episodes, lessons, Work Orders and sealed impact predictions. Edges:
+        `episode_of`, `distilled_into` (lesson source episode), `retrieved_for` (listed in a
+        run's context packet `experience_decision.selected_refs` — retrieval, not proof of
+        use), `supplied_to` (pinned in an episode's `applied_experience`, ADR-0019 — shown
+        next to the episode outcome as a count, not a cause), `predicted_for`, `supersedes`
+        and `assessed_in` (prediction assessment counts as recorded). Lesson status and
+        evidence levels are copied as recorded.
+      parameters:
+        - { name: work_order, in: query, schema: { type: string }, description: Focus on one Work Order key }
+        - { name: company, in: query, schema: { type: string } }
+        - { name: limit, in: query, schema: { type: integer, minimum: 1, maximum: 500, default: 200 } }
+      responses:
+        "200":
+          description: Experience graph
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data: { $ref: "#/components/schemas/OperationsGraph" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "422": { $ref: "#/components/responses/UnprocessableContent" }
+  /api/v1/operations/organization_changes:
+    get:
+      tags: [World]
+      summary: Organization change history for replay over a date range (ADR-0026)
+      description: >-
+        Immutable organization change events, oldest first, limited to subjects in the
+        principal's visible companies (enterprise-level changes need enterprise-wide
+        visibility). `from` / `to` accept a date (whole day, UTC) or a timestamp.
+      parameters:
+        - { name: from, in: query, schema: { type: string } }
+        - { name: to, in: query, schema: { type: string } }
+        - { name: company, in: query, schema: { type: string } }
+        - { name: page, in: query, schema: { type: integer, minimum: 1, default: 1 } }
+        - { name: per_page, in: query, schema: { type: integer, minimum: 1, maximum: 500, default: 100 } }
+      responses:
+        "200":
+          description: Organization change events
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data, meta]
+                properties:
+                  data:
+                    type: array
+                    items: { $ref: "#/components/schemas/OrganizationChangeEvent" }
+                  meta: { $ref: "#/components/schemas/OrganizationChangePageMeta" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "422": { $ref: "#/components/responses/UnprocessableContent" }
+  /api/v1/operations/work_orders/{key}/trace:
+    get:
+      tags: [World]
+      summary: Ordered execution trace of a Work Order (ADR-0026)
+      description: >-
+        Transitions, run evidence events (start, prediction receipt, completion,
+        failure), run cancellations, approvals and episode recordings in order. Each
+        entry carries the Work Order state after that step for historical replay.
+        `liveness.state` is `stale` when an active run's latest evidence is older than
+        `staleness_threshold_seconds`. `qa_verdict` is the latest experience episode's
+        recorded outcome, or null.
+      parameters:
+        - { name: key, in: path, required: true, schema: { type: string } }
+        - { name: staleness_threshold_seconds, in: query, schema: { type: integer, minimum: 5, maximum: 86400, default: 120 } }
+      responses:
+        "200":
+          description: Work Order trace
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data: { $ref: "#/components/schemas/WorkOrderTrace" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "422": { $ref: "#/components/responses/UnprocessableContent" }
+  /api/v1/operations/work_orders/{key}/investigation:
+    get:
+      tags: [World]
+      summary: Root-cause investigation material for a Work Order (ADR-0026)
+      description: >-
+        Outcome, unsuccessful runs, sealed predictions and, per experience episode, QA
+        verification, prediction assessments, regressions, evidence and relations with
+        evidence levels exactly as recorded. `causal_support_recorded` is true only when
+        an episode recorded a `supported_cause_of` relation at level `supported`; the
+        API never derives causes.
+      parameters:
+        - { name: key, in: path, required: true, schema: { type: string } }
+      responses:
+        "200":
+          description: Investigation material
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data: { $ref: "#/components/schemas/WorkOrderInvestigation" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "404": { $ref: "#/components/responses/NotFound" }
 components:
   securitySchemes:
     sessionCookie:
@@ -4162,3 +4335,400 @@ components:
               event_type: { type: string }
               target_visual_state: { type: string }
               requires_evidence: { type: boolean }
+    ScalarAttributes:
+      description: Flat record facts copied from persisted columns or sealed payloads (no nested objects).
+      type: object
+      additionalProperties: { type: [string, number, boolean, "null"] }
+    OperationsEvidenceRef:
+      description: A persisted record an edge was derived from.
+      type: object
+      required: [record_type, record_id, occurred_at]
+      properties:
+        record_type:
+          type: string
+          enum: [work_order, work_order_transition, agent_run, agent_interaction, experience_episode, experience_lesson, impact_prediction, outbox_event]
+        record_id: { type: string, format: uuid }
+        occurred_at: { type: [string, "null"], format: date-time }
+    OperationsGraphNode:
+      type: object
+      required: [id, type, record_id, key, label, company_key, state, attributes]
+      properties:
+        id: { type: string, description: "`<type>:<record id>`" }
+        type: { type: string, enum: [work_order, agent, company, episode, lesson, impact_prediction] }
+        record_id: { type: string, format: uuid }
+        key: { type: string, description: "Work Order key, agent handle, company key, lesson key, episode id or prediction id" }
+        label: { type: string }
+        company_key: { type: [string, "null"] }
+        state: { type: [string, "null"], description: "Recorded state: Work Order state, agent status, lesson status, episode outcome" }
+        attributes: { $ref: "#/components/schemas/ScalarAttributes" }
+    OperationsGraphEdge:
+      type: object
+      required: [id, type, source, target, label, count, occurred_at, evidence_level, active, evidence, evidence_truncated, attributes]
+      properties:
+        id: { type: string }
+        type:
+          type: string
+          enum:
+            - parent_of
+            - blocks
+            - informs
+            - requested
+            - handoff
+            - review
+            - consultation
+            - escalation
+            - ran_after
+            - verified
+            - cross_company_request
+            - episode_of
+            - distilled_into
+            - retrieved_for
+            - predicted_for
+            - supersedes
+            - assessed_in
+            - supplied_to
+        source: { type: string, description: Node id }
+        target: { type: string, description: Node id }
+        label: { type: string }
+        count: { type: integer, minimum: 1, description: Number of persisted observations merged into this edge }
+        occurred_at: { type: [string, "null"], format: date-time, description: Latest observation }
+        evidence_level:
+          type: [string, "null"]
+          enum: [observation, hypothesis, supported, refuted, inconclusive, null]
+          description: As recorded (lesson evidence level on distilled_into); never computed
+        active: { type: [boolean, "null"], description: "Recorded agent interactions: true while no end is recorded" }
+        evidence:
+          type: array
+          items: { $ref: "#/components/schemas/OperationsEvidenceRef" }
+        evidence_truncated: { type: boolean }
+        attributes: { $ref: "#/components/schemas/ScalarAttributes" }
+    OperationsGraph:
+      type: object
+      required: [graph, generated_at, nodes, edges, limits, truncated]
+      properties:
+        graph: { type: string, enum: [work, interaction, experience] }
+        generated_at: { type: string, format: date-time }
+        nodes:
+          type: array
+          items: { $ref: "#/components/schemas/OperationsGraphNode" }
+        edges:
+          type: array
+          items: { $ref: "#/components/schemas/OperationsGraphEdge" }
+        limits: { $ref: "#/components/schemas/ScalarAttributes" }
+        truncated: { type: boolean, description: True when the size limits left records out }
+    WorkOrderTraceEntry:
+      type: object
+      required: [id, sequence, occurred_at, kind, source, actor_display, summary, work_order_state, agent_run_id, agent, attributes]
+      properties:
+        id: { type: string }
+        sequence: { type: integer, minimum: 1 }
+        occurred_at: { type: string, format: date-time }
+        kind:
+          type: string
+          enum:
+            - transition
+            - work_order_created
+            - work_order_assigned
+            - work_order_blocked
+            - approval_requested
+            - approval_resolved
+            - run_started
+            - impact_prediction_received
+            - run_completed
+            - run_failed
+            - run_cancelled
+            - episode_recorded
+            - event
+        source:
+          type: object
+          required: [record_type, record_id]
+          properties:
+            record_type: { type: string, enum: [work_order_transition, outbox_event, agent_run] }
+            record_id: { type: string, format: uuid }
+        actor_display: { type: [string, "null"] }
+        summary: { type: string }
+        work_order_state: { $ref: "#/components/schemas/WorkOrderState", description: Work Order state after this step }
+        agent_run_id: { type: [string, "null"], format: uuid }
+        agent:
+          oneOf:
+            - { type: "null" }
+            - { $ref: "#/components/schemas/AgentRef" }
+        attributes: { $ref: "#/components/schemas/ScalarAttributes" }
+    WorkOrderQaVerdict:
+      description: The latest experience episode's recorded outcome for the Work Order.
+      type: object
+      required: [source, episode_record_id, episode_id, data_origin, outcome_status, verified_by, recorded_at, criteria]
+      properties:
+        source: { type: string, enum: [experience_episode] }
+        episode_record_id: { type: string, format: uuid }
+        episode_id: { type: string, format: uuid }
+        data_origin: { type: string, enum: [production, research] }
+        outcome_status: { type: string, enum: [accepted, rejected, abandoned, partially_resolved] }
+        verified_by: { type: [string, "null"] }
+        recorded_at: { type: string, format: date-time }
+        criteria:
+          type: array
+          items:
+            type: object
+            required: [criterion_ref, result, evidence_refs]
+            properties:
+              criterion_ref: { type: string }
+              result: { type: string, enum: [pass, fail, not_verified] }
+              evidence_refs: { type: array, items: { type: string } }
+    WorkOrderTrace:
+      type: object
+      required: [work_order, runs, generated_at, liveness, qa_verdict, entries, truncated, stream_cursor]
+      properties:
+        work_order: { $ref: "#/components/schemas/WorkOrderSummary" }
+        runs:
+          type: array
+          items: { $ref: "#/components/schemas/AgentRunSummary" }
+        generated_at: { type: string, format: date-time }
+        liveness:
+          type: object
+          required: [state, active_run_ids, last_evidence_at, last_evidence_event_id, staleness_threshold_seconds, evaluated_at]
+          properties:
+            state: { type: string, enum: [live, stale, idle, terminal, no_activity_recorded] }
+            active_run_ids: { type: array, items: { type: string, format: uuid } }
+            last_evidence_at: { type: [string, "null"], format: date-time }
+            last_evidence_event_id: { type: [string, "null"], format: uuid }
+            staleness_threshold_seconds: { type: integer }
+            evaluated_at: { type: string, format: date-time }
+        qa_verdict:
+          oneOf:
+            - { type: "null" }
+            - { $ref: "#/components/schemas/WorkOrderQaVerdict" }
+        entries:
+          type: array
+          items: { $ref: "#/components/schemas/WorkOrderTraceEntry" }
+        truncated: { type: boolean }
+        stream_cursor: { type: [string, "null"], format: uuid, description: Latest outbox event id in the trace }
+    InvestigationRelation:
+      type: object
+      required: [id, type, from, to, evidence_level, evidence_refs, rationale, asserted_by_type, asserted_by_id]
+      properties:
+        id: { type: [string, "null"] }
+        type: { type: [string, "null"] }
+        from:
+          type: object
+          required: [kind, ref]
+          properties:
+            kind: { type: [string, "null"] }
+            ref: { type: [string, "null"] }
+        to:
+          type: object
+          required: [kind, ref]
+          properties:
+            kind: { type: [string, "null"] }
+            ref: { type: [string, "null"] }
+        evidence_level: { type: [string, "null"], description: Exactly as recorded in the episode }
+        evidence_refs: { type: array, items: { type: string } }
+        rationale: { type: [string, "null"] }
+        asserted_by_type: { type: [string, "null"] }
+        asserted_by_id: { type: [string, "null"] }
+    InvestigationEpisode:
+      type: object
+      required: [id, episode_id, data_origin, recorded_at, outcome_status, verified_by, verification, prediction_assessments, regressions, relations, evidence, known_limitations]
+      properties:
+        id: { type: string, format: uuid }
+        episode_id: { type: string, format: uuid }
+        data_origin: { type: string }
+        recorded_at: { type: string, format: date-time }
+        outcome_status: { type: string }
+        verified_by: { type: [string, "null"] }
+        verification:
+          type: array
+          items:
+            type: object
+            required: [criterion_ref, result, evidence_refs]
+            properties:
+              criterion_ref: { type: [string, "null"] }
+              result: { type: [string, "null"] }
+              evidence_refs: { type: array, items: { type: string } }
+        prediction_assessments:
+          type: array
+          items:
+            type: object
+            required: [id, ref, result, regression_refs, evidence_refs]
+            properties:
+              id: { type: [string, "null"] }
+              ref: { type: [string, "null"] }
+              result: { type: [string, "null"] }
+              regression_refs: { type: array, items: { type: string } }
+              evidence_refs: { type: array, items: { type: string } }
+        regressions:
+          type: array
+          items:
+            type: object
+            required: [id, description, detected_by, status, related_relations]
+            properties:
+              id: { type: [string, "null"] }
+              description: { type: [string, "null"] }
+              detected_by: { type: [string, "null"] }
+              status: { type: [string, "null"] }
+              related_relations: { type: array, items: { type: string } }
+        relations:
+          type: array
+          items: { $ref: "#/components/schemas/InvestigationRelation" }
+        evidence:
+          type: array
+          items:
+            type: object
+            required: [id, kind, ref, command, exit_code, summary, captured_at, produced_by_type, produced_by_tool]
+            properties:
+              id: { type: [string, "null"] }
+              kind: { type: [string, "null"] }
+              ref: { type: [string, "null"] }
+              command: { type: [string, "null"] }
+              exit_code: { type: [integer, "null"] }
+              summary: { type: [string, "null"] }
+              captured_at: { type: [string, "null"] }
+              produced_by_type: { type: [string, "null"], description: "tool, agent, human or external (only tool output can support a cause)" }
+              produced_by_tool: { type: [string, "null"] }
+        known_limitations: { type: array, items: { type: string } }
+    InvestigationPrediction:
+      type: object
+      required: [prediction_id, agent_run_id, agent_handle, risk_level, depth, digest, recorded_at, received_at, supersedes_prediction_id, superseded_by_prediction_id, change_summary, uncertainty, predicted_effects, invariants_at_risk, missing_tests]
+      properties:
+        prediction_id: { type: string, format: uuid }
+        agent_run_id: { type: string, format: uuid }
+        agent_handle: { type: [string, "null"] }
+        risk_level: { $ref: "#/components/schemas/RiskLevel" }
+        depth: { type: string, enum: [light, standard, deep] }
+        digest: { type: string }
+        recorded_at: { type: string, format: date-time }
+        received_at: { type: string, format: date-time }
+        supersedes_prediction_id: { type: [string, "null"], format: uuid }
+        superseded_by_prediction_id: { type: [string, "null"], format: uuid }
+        change_summary: { type: [string, "null"] }
+        uncertainty: { type: [string, "null"] }
+        predicted_effects:
+          type: array
+          items:
+            type: object
+            required: [id, effect, category, likelihood, confidence, target]
+            properties:
+              id: { type: [string, "null"] }
+              effect: { type: [string, "null"] }
+              category: { type: [string, "null"] }
+              likelihood: { type: [string, "null"] }
+              confidence: { type: [string, "null"] }
+              target: { type: [string, "null"] }
+        invariants_at_risk:
+          type: array
+          items:
+            type: object
+            required: [id, statement, source]
+            properties:
+              id: { type: [string, "null"] }
+              statement: { type: [string, "null"] }
+              source: { type: [string, "null"] }
+        missing_tests:
+          type: array
+          items:
+            type: object
+            required: [description, would_detect]
+            properties:
+              description: { type: [string, "null"] }
+              would_detect: { type: array, items: { type: string } }
+    WorkOrderInvestigation:
+      type: object
+      required: [work_order, outcome, predictions, episodes, lessons, evidence_level_counts, causal_support_recorded]
+      properties:
+        work_order: { $ref: "#/components/schemas/WorkOrderSummary" }
+        outcome:
+          type: object
+          required: [state, investigable, outcome_transition, unsuccessful_runs]
+          properties:
+            state: { $ref: "#/components/schemas/WorkOrderState" }
+            investigable: { type: boolean, description: "The Work Order is or was failed, rejected, sent to rework, blocked or cancelled" }
+            outcome_transition:
+              oneOf:
+                - { type: "null" }
+                - type: object
+                  required: [id, from_state, to_state, event, reason, actor_display, occurred_at]
+                  properties:
+                    id: { type: string, format: uuid }
+                    from_state: { $ref: "#/components/schemas/WorkOrderState" }
+                    to_state: { $ref: "#/components/schemas/WorkOrderState" }
+                    event: { type: string }
+                    reason: { type: [string, "null"] }
+                    actor_display: { type: string }
+                    occurred_at: { type: string, format: date-time }
+            unsuccessful_runs:
+              type: array
+              items:
+                type: object
+                required: [agent_run_id, agent, status, ended_at, failure, cancellation_reason]
+                properties:
+                  agent_run_id: { type: string, format: uuid }
+                  agent: { $ref: "#/components/schemas/AgentRef" }
+                  status: { $ref: "#/components/schemas/AgentRunStatus" }
+                  ended_at: { type: [string, "null"], format: date-time }
+                  failure:
+                    oneOf:
+                      - { type: "null" }
+                      - type: object
+                        required: [code, message, retryable]
+                        properties:
+                          code: { type: [string, "null"] }
+                          message: { type: [string, "null"] }
+                          retryable: { type: [boolean, "null"] }
+                  cancellation_reason: { type: [string, "null"] }
+        predictions:
+          type: array
+          items: { $ref: "#/components/schemas/InvestigationPrediction" }
+        episodes:
+          type: array
+          items: { $ref: "#/components/schemas/InvestigationEpisode" }
+        lessons:
+          type: array
+          items:
+            type: object
+            required: [id, key, version, title, status, evidence_level, source_episode_id]
+            properties:
+              id: { type: string, format: uuid }
+              key: { type: string }
+              version: { type: integer }
+              title: { type: string }
+              status: { $ref: "#/components/schemas/LessonStatus" }
+              evidence_level: { type: string, enum: [hypothesis, supported] }
+              source_episode_id: { type: [string, "null"], format: uuid }
+        evidence_level_counts:
+          type: object
+          required: [observation, hypothesis, supported, refuted, inconclusive]
+          properties:
+            observation: { type: integer }
+            hypothesis: { type: integer }
+            supported: { type: integer }
+            refuted: { type: integer }
+            inconclusive: { type: integer }
+        causal_support_recorded: { type: boolean }
+    OrganizationChangeEvent:
+      type: object
+      required: [id, change_type, subject_type, subject_id, subject_key, before, after, blueprint_import_id, organization_change_proposal_id, organization_change_application_id, correlation_id, occurred_at]
+      properties:
+        id: { type: string, format: uuid }
+        change_type: { type: string }
+        subject_type: { type: string }
+        subject_id: { type: string, format: uuid }
+        subject_key: { type: string }
+        before: { type: [object, "null"], additionalProperties: true }
+        after: { type: [object, "null"], additionalProperties: true }
+        blueprint_import_id: { type: [string, "null"], format: uuid }
+        organization_change_proposal_id: { type: [string, "null"], format: uuid }
+        organization_change_application_id: { type: [string, "null"], format: uuid, description: Applied or reverted change application (ADR-0024) that recorded this event }
+        correlation_id: { type: [string, "null"] }
+        occurred_at: { type: string, format: date-time }
+    OrganizationChangePageMeta:
+      type: object
+      required: [page, per_page, total, from, to, counts_by_change_type]
+      properties:
+        page: { type: integer }
+        per_page: { type: integer }
+        total: { type: integer }
+        from: { type: [string, "null"], format: date-time }
+        to: { type: [string, "null"], format: date-time }
+        counts_by_change_type:
+          type: object
+          additionalProperties: { type: integer }

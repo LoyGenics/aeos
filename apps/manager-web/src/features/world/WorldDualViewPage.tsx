@@ -58,6 +58,7 @@ export function WorldDualViewPage() {
   const level = parseWorldLevel(searchParams.get('level'));
   const graph = parseGraphKind(searchParams.get('graph'));
   const selectedAgentHandle = searchParams.get('agent')?.trim() || null;
+  const tracedWorkOrderKey = searchParams.get('work_order')?.trim() || null;
 
   const companiesQuery = useCompanies();
   const companies = useMemo(() => companiesQuery.data ?? [], [companiesQuery.data]);
@@ -147,6 +148,21 @@ export function WorldDualViewPage() {
     },
     [updateParams],
   );
+
+  const handleTraceWorkOrder = useCallback(
+    (workOrderKey: string) => {
+      updateParams((next) => {
+        next.set('work_order', workOrderKey);
+      });
+    },
+    [updateParams],
+  );
+
+  const handleCloseTrace = useCallback(() => {
+    updateParams((next) => {
+      next.delete('work_order');
+    });
+  }, [updateParams]);
 
   const handleZoomOut = () => setZoom((z) => Math.max(MIN_ZOOM, Number((z - ZOOM_STEP).toFixed(2))));
   const handleZoomReset = () => setZoom(1);
@@ -398,8 +414,11 @@ export function WorldDualViewPage() {
                 activeCompanyKey={activeCompanyKey}
                 selectedAgentHandle={selectedAgentHandle}
                 searchQuery={searchQuery}
+                tracedWorkOrderKey={tracedWorkOrderKey}
                 onChangeGraph={handleChangeGraph}
                 onSelectAgent={handleSelectAgent}
+                onTraceWorkOrder={handleTraceWorkOrder}
+                onCloseTrace={handleCloseTrace}
               />
             )}
           </div>

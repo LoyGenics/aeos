@@ -112,3 +112,16 @@ export type RadarEntry = Schemas['RadarEntry'];
 export type RadarRingCounts = Schemas['RadarRingCounts'];
 export type RadarScan = Schemas['RadarScan'];
 export type RadarScanDetail = Schemas['RadarScanDetail'];
+
+// Operations Network (ADR-0026)
+export type OperationsGraph = Schemas['OperationsGraph'];
+export type OperationsGraphNode = Schemas['OperationsGraphNode'];
+export type OperationsGraphEdge = Schemas['OperationsGraphEdge'];
+export type WorkOrderTrace = Schemas['WorkOrderTrace'];
+export type WorkOrderTraceEntry = Schemas['WorkOrderTraceEntry'];
+export type WorkOrderInvestigation = Schemas['WorkOrderInvestigation'];
+export type InvestigationEpisode = Schemas['InvestigationEpisode'];
+export type InvestigationRelation = Schemas['InvestigationRelation'];
+export type InvestigationPrediction = Schemas['InvestigationPrediction'];
+export type OrganizationChangeEvent = Schemas['OrganizationChangeEvent'];
+export type OrganizationChangePageMeta = Schemas['OrganizationChangePageMeta'];
