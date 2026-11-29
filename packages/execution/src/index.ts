@@ -211,6 +211,7 @@ export {
   buildClaudeCodeArgs,
   buildClaudeCodePrompt,
   CLAUDE_CODE_BACKEND_KEY,
+  claudeGitPointerDenyRules,
   claudeSessionEnforcement,
   claudeToolRules,
   ClaudeCodeSessionAdapter,
@@ -273,8 +274,10 @@ export type {
 export {
   activeWorktreeExecutionIds,
   createIsolatedWorktree,
+  hostGitEnvironment,
   REVISION_REF_PREFIX,
   revisionRefFor,
+  WorktreeIntegrityError,
   WorktreeLease,
 } from './workspace.ts';
 export type {

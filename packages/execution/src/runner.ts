@@ -53,6 +53,15 @@ export const PREDICTION_REQUIRED_ERROR_CODE = 'prediction.required_before_mutati
 export const DEFAULT_HARNESS_NAME = '@aeos/execution-local-runner';
 export const DEFAULT_HARNESS_VERSION = '0.1.0';
 
+/** Failure for a worktree whose `.git` pointer changed after creation (ADR-0021 amendment 1). */
+function workspaceTamperedFailure(problem: string): RunFailure {
+  return {
+    code: 'isolation.workspace_tampered',
+    message: `${problem}; the worktree outcome is not trusted and nothing was committed or captured.`,
+    retryable: false,
+  };
+}
+
 // ------------------------------------------------------------------ Impact prediction sealing & receipt store
 
 export type UnsignedImpactPrediction = Omit<ImpactPrediction, 'seal'>;
@@ -681,6 +690,25 @@ export class LocalRunner {
           }
           candidatePrediction = preparedRace.value;
 
+          const predictionTamper = lease.integrityProblem();
+          if (predictionTamper) {
+            return finalize({
+              status: 'failed',
+              failure: workspaceTamperedFailure(predictionTamper),
+              verifiedSummary: `Execution failed: ${predictionTamper} while preparing the pre-action impact prediction; the workspace is not trusted.`,
+              decisions: [],
+              unresolvedQuestions: [],
+              worktreeOutcome: null,
+              predictionReceipt: null,
+              actionStartedAt: null,
+              standardsLockDigest: lease.standardsLockDigest,
+              baseRevision: lease.baseRevision,
+              model: defaultModel,
+              toolCalls: 0,
+              validationMs: 0,
+            });
+          }
+
           if (lease.isDirty()) {
             predictionProblems.push({
               code: 'prediction.late',
@@ -1055,6 +1083,29 @@ export class LocalRunner {
               retryable: true,
             };
           }
+        }
+
+        // ADR-0021 amendment 1: the `.git` pointer sits in the agent-writable tree. If the session (or a
+        // host command) changed it, nothing is committed or captured from this worktree.
+        const sessionTamper = lease.integrityProblem();
+        if (sessionTamper) {
+          return finalize({
+            status: 'failed',
+            failure: workspaceTamperedFailure(sessionTamper),
+            verifiedSummary: `Execution failed: ${sessionTamper} during the agent session; no revision or patch was recorded. ${adapterOutcome.verifiedSummary}`.slice(0, 2000),
+            decisions: adapterOutcome.decisions,
+            unresolvedQuestions: adapterOutcome.unresolvedQuestions,
+            worktreeOutcome: null,
+            predictionReceipt,
+            actionStartedAt,
+            standardsLockDigest: lease.standardsLockDigest,
+            baseRevision: lease.baseRevision,
+            model: adapterOutcome.model,
+            toolCalls: adapterOutcome.toolCalls,
+            adapterUsage: adapterOutcome.usage,
+            adapterEnforcement: adapterOutcome.enforcement ?? plannedEnforcement,
+            validationMs,
+          });
         }
 
         // Commit changes into detached worktree if requested so head_revision is a distinct git commit.

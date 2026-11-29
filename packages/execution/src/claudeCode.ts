@@ -182,6 +182,18 @@ export interface ClaudeSessionPlanInput {
 
 const isShellRule = (rule: string): boolean => rule === 'Bash' || rule.startsWith('Bash(');
 
+/**
+ * Deny rules keeping the file-edit tools (Edit rules cover Write, Edit and NotebookEdit)
+ * off the worktree's `.git` pointer, in absolute (`//path`) and working-directory
+ * (`./path`) form. The sandbox's `denyWrite` covers Bash only. The runner still verifies
+ * the pointer after the session (ADR-0021 amendment 1); these rules are not proven with
+ * a real session.
+ */
+export function claudeGitPointerDenyRules(workspaceDir: string): string[] {
+  const absolute = `/${join(workspaceDir, '.git')}`;
+  return [`Edit(${absolute})`, `Edit(${absolute}/**)`, 'Edit(./.git)', 'Edit(./.git/**)'];
+}
+
 export function planClaudeSession(input: ClaudeSessionPlanInput): ClaudeSessionPlan {
   const approvalRequired = new Set(input.approvalRequiredTools);
   // Tools that need a human approval cannot run headless: they are left out of the allow-list.
@@ -199,6 +211,9 @@ export function planClaudeSession(input: ClaudeSessionPlanInput): ClaudeSessionP
     }
   }
   const tools = [...new Set(allowed.map((rule) => rule.replace(/\(.*$/, '')))];
+  if (input.workspaceDir && (allowed.includes('Edit') || allowed.includes('Write'))) {
+    disallowed.push(...claudeGitPointerDenyRules(input.workspaceDir));
+  }
   const settings =
     shell === 'sandboxed'
       ? buildClaudeSandboxSettings({

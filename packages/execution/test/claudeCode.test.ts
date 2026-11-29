@@ -158,6 +158,24 @@ describe('ClaudeCodeSessionAdapter', () => {
     expect(allowlisted.settings?.sandbox['network']).toMatchObject({ allowedDomains: ['registry.npmjs.org'], strictAllowlist: true });
   });
 
+  it('denies the file-edit tools any write to the worktree .git pointer, with or without a shell (ADR-0021 amendment 1)', () => {
+    const gitRules = ['Edit(//work/tree/.git)', 'Edit(//work/tree/.git/**)', 'Edit(./.git)', 'Edit(./.git/**)'];
+    for (const plan of [
+      planClaudeSession({ allowedTools: ['file_read', 'file_edit', 'shell'], approvalRequiredTools: [], networkEgress: 'denied', workspaceDir: '/work/tree' }),
+      planClaudeSession({ allowedTools: ['file_read', 'file_edit'], approvalRequiredTools: [], networkEgress: 'unrestricted', workspaceDir: '/work/tree' }),
+      planClaudeSession({ allowedTools: ['file_read', 'file_edit', 'shell'], approvalRequiredTools: [], networkEgress: 'denied', workspaceDir: '/work/tree', bashSandbox: 'remove' }),
+    ]) {
+      expect(plan.disallowed).toEqual(expect.arrayContaining(gitRules));
+    }
+    // Sessions without a file-edit tool have nothing to deny.
+    expect(planClaudeSession({ allowedTools: ['file_read'], approvalRequiredTools: [], networkEgress: 'denied', workspaceDir: '/work/tree' }).disallowed).toEqual([
+      'WebFetch',
+      'WebSearch',
+    ]);
+    const args = buildClaudeCodeArgs({ allowedTools: ['file_read', 'file_edit'], approvalRequiredTools: [], networkEgress: 'denied', workspaceDir: '/work/tree' }, 'x', {});
+    expect(args[args.indexOf('--disallowedTools') + 1]).toBe(['WebFetch', 'WebSearch', ...gitRules].join(','));
+  });
+
   it('removes Bash from egress-denied sessions when the native sandbox cannot be enforced', () => {
     const plan = planClaudeSession({
       allowedTools: ['file_read', 'file_edit', 'shell', 'git'], approvalRequiredTools: [], networkEgress: 'denied', bashSandbox: 'remove',
