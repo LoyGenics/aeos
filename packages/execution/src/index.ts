@@ -128,6 +128,8 @@ export type {
 export {
   activeWorktreeExecutionIds,
   createIsolatedWorktree,
+  REVISION_REF_PREFIX,
+  revisionRefFor,
   WorktreeLease,
 } from './workspace.ts';
 export type {

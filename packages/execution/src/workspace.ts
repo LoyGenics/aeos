@@ -40,6 +40,8 @@ export interface WorktreeOutcome {
   changedFiles: string[];
   commits: string[];
   dirty: boolean;
+  /** `refs/aeos/runs/<executionId>` pinning headRevision, or null when nothing was committed. */
+  revisionRef: string | null;
 }
 
 export interface GitCommitAuthor {
@@ -66,6 +68,14 @@ function assertSafeGitRef(ref: string): void {
   }
 }
 
+/** Namespace of the refs that keep agent revisions reachable after their worktree is removed. */
+export const REVISION_REF_PREFIX = 'refs/aeos/runs/';
+
+/** The ref an execution's revision is pinned under, or null when the id is not a safe ref component. */
+export function revisionRefFor(executionId: string): string | null {
+  return /^[A-Za-z0-9][A-Za-z0-9_-]*$/.test(executionId) ? `${REVISION_REF_PREFIX}${executionId}` : null;
+}
+
 export class WorktreeLease {
   readonly executionId: string;
   readonly repoDir: string;
@@ -80,6 +90,7 @@ export class WorktreeLease {
   private readonly pinnedStandardsSnapshots: ReadonlyMap<string, string>;
   private readonly excludePinnedStandardsFromDiff: boolean;
   private isReleased = false;
+  private pinnedRevisionRef: string | null = null;
 
   constructor(params: {
     executionId: string;
@@ -197,7 +208,23 @@ export class WorktreeLease {
       '-m',
       message,
     ]);
-    return this.getHeadRevision();
+    const headRevision = this.getHeadRevision();
+    this.pinRevision(headRevision);
+    return headRevision;
+  }
+
+  /**
+   * Points `refs/aeos/runs/<executionId>` at the revision. The worktree is detached and
+   * removed after the run, so without this ref the revision under review would be
+   * unreachable (lost to `git gc`) and there would be nothing to merge on acceptance.
+   * Refs outside `refs/worktree/` live in the shared repository, so the ref outlives
+   * the worktree. Ids that are not safe ref components are not pinned.
+   */
+  private pinRevision(revision: string): void {
+    const ref = revisionRefFor(this.executionId);
+    if (!ref || !REVISION_PATTERN.test(revision)) return;
+    runGit(this.worktreeDir, ['update-ref', '-m', `aeos: revision of execution ${this.executionId}`, ref, revision]);
+    this.pinnedRevisionRef = ref;
   }
 
   /**
@@ -254,6 +281,7 @@ export class WorktreeLease {
       changedFiles,
       commits,
       dirty: this.isDirty(),
+      revisionRef: this.pinnedRevisionRef,
     };
   }
 

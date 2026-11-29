@@ -115,6 +115,7 @@ serializer.
 | Database-level append-only history (threat model T2) | ✅ | `Governance::AppendOnlyGuard`, `append_only_guard_test.rb`; installed by the container entrypoint and `bin/rails aeos:db:append_only` |
 | Standing approval policies: a person pre-authorizes low-risk `before_execution` approvals for one company (≤ 90 days, revocable, never the author's own requests, never high-impact domains); matching Work Orders advance to Approved on their own | ✅ | ADR-0018, `standing_approval_policies_api_test.rb`, manager-web `operations.test.tsx` |
 | A person approving a `before_execution` approval also moves its `ready` Work Order to Approved in the same step (no second click) | ✅ | ADR-0018 amendment, `lifecycle_test.rb`, `operations_api_test.rb` |
+| Engineer revisions stay reachable after the worktree is removed: pinned at `refs/aeos/runs/<run id>` in the target repository, ready to merge on acceptance | ✅ | ADR-0016, `packages/execution/test/workspace.test.ts` |
 | Real medium-risk smoke test with Claude Code (2026-11-28, sandbox, no control-plane records) | ✅ | Sealed `standard`-depth prediction (3 effects, 3 invariants, 5 missing tests) received 11:28:51Z, first change 11:28:52Z; engineer added a RangeError guard and 13 test lines, removed none; 4/5 tests pass — the remaining failure is the pre-existing rounding test, which the prediction itself called out (PE-3). ~47.7k input / 4.0k output tokens across both calls |
 
 ## Milestone 12 — Scale hardening (partial, ADR-0015)

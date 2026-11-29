@@ -5,6 +5,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import {
   activeWorktreeExecutionIds,
   createIsolatedWorktree,
+  revisionRefFor,
 } from '../src/index.ts';
 import { createTempGitRepo, type TempGitRepo } from './helpers.ts';
 
@@ -26,6 +27,7 @@ describe('Isolated Git Worktree Manager (WorktreeLease)', () => {
 
     const executionId = 'exec-worktree-01';
     const lease = createIsolatedWorktree(repo.dir, executionId, repo.baseRevision);
+    let commitSha: string | null;
 
     try {
       expect(lease.concurrentWriters).toBe(false);
@@ -62,9 +64,10 @@ describe('Isolated Git Worktree Manager (WorktreeLease)', () => {
       expect(dirtyOutcome.patchDigest).toMatch(/^sha256:[0-9a-f]{64}$/);
       expect(dirtyOutcome.headRevision).toBe(repo.baseRevision);
       expect(dirtyOutcome.commits).toEqual([]);
+      expect(dirtyOutcome.revisionRef).toBeNull();
 
       // Commit inside detached worktree creates a real distinct commit revision
-      const commitSha = lease.commitChanges('Fix add function and add extra module');
+      commitSha = lease.commitChanges('Fix add function and add extra module');
       expect(commitSha).toMatch(/^[0-9a-f]{40}$/);
       expect(commitSha).not.toBe(repo.baseRevision);
 
@@ -75,9 +78,17 @@ describe('Isolated Git Worktree Manager (WorktreeLease)', () => {
       expect(committedOutcome.changedFiles).toEqual(['src/extra.mjs', 'src/math.mjs']);
       expect(committedOutcome.patchDigest).toMatch(/^sha256:[0-9a-f]{64}$/);
       expect(committedOutcome.patch).toContain('+  return a + b;');
+      expect(committedOutcome.revisionRef).toBe(`refs/aeos/runs/${executionId}`);
     } finally {
       lease.release();
     }
+
+    // The revision stays reachable from the shared repository after the worktree is gone.
+    const pinned = execFileSync('git', ['rev-parse', '--verify', `refs/aeos/runs/${executionId}^{commit}`], {
+      cwd: repo.dir,
+      encoding: 'utf8',
+    }).trim();
+    expect(pinned).toBe(commitSha);
 
     // Release is idempotent, removes worktree dir, and prunes git worktree metadata
     lease.release();
@@ -90,6 +101,13 @@ describe('Isolated Git Worktree Manager (WorktreeLease)', () => {
       encoding: 'utf8',
     });
     expect(worktreeList).not.toContain(lease.worktreeDir);
+  });
+
+  it('names revision refs only for execution ids that are safe ref components', () => {
+    expect(revisionRefFor('3cb854b9-cba3-44e0-8bda-3784d3acb472')).toBe('refs/aeos/runs/3cb854b9-cba3-44e0-8bda-3784d3acb472');
+    for (const unsafe of ['', '-x', '../main', 'a b', 'a..b', 'a/b', 'a.lock', '.hidden']) {
+      expect(revisionRefFor(unsafe)).toBeNull();
+    }
   });
 
   it('optionally compiles and pins .aeos/standards.lock.json via @aeos/standards without polluting agent diff', () => {

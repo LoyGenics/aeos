@@ -102,6 +102,11 @@ decided after a spike").
   still reach the network — egress `denied` only removes WebFetch/WebSearch.
 - The worker removes credentials from `process.env` after loading configuration,
   because verification commands run agent-written code with that environment.
+- Each engineer revision is pinned at `refs/aeos/runs/<engineer run id>` in the target
+  repository (added 2026-11-29). The worktree is detached and removed after the run,
+  so before this the revision under review was unreachable: `git gc` could prune it
+  and an accepted Work Order had nothing to merge. Merging an accepted revision stays
+  a person's step (`git merge refs/aeos/runs/<id>`); the worker never merges.
 
 ## Revisit when
 
