@@ -11,6 +11,8 @@ import {
   type AgentSessionAdapter,
   type AgentSessionEvent,
 } from './adapters.ts';
+import { distillCandidateLessons, type DistillComparison } from './distill.ts';
+import { harnessContextFields, type SuppliedModelContext } from './modelContext.ts';
 import { REDACTOR_VERSION, redactSecrets, redactSecretsWithReport } from './redactor.ts';
 import {
   InMemoryPredictionReceiptStore,
@@ -198,6 +200,11 @@ export interface VerticalSliceInput {
   engineerExecutionId?: string;
   /** Pre-allocated independent QA execution id. */
   qaExecutionId?: string;
+  /**
+   * Context supplied to the engineer's model input (session and impact prediction).
+   * Recorded in the engineer metadata and as the episode's `applied_experience`.
+   */
+  suppliedContext?: SuppliedModelContext | null;
 }
 
 export interface VerticalSliceResult {
@@ -496,6 +503,7 @@ export async function runSoftwareCompanyVerticalSlice(
     signal: input.signal,
     onEvent: input.onEvent,
     research: input.research,
+    suppliedContext: input.suppliedContext ?? null,
   });
 
   if (engineerRun.result.status !== 'completed' || !engineerRun.worktreeOutcome || !engineerRun.actionStartedAt) {
@@ -830,6 +838,7 @@ export async function runSoftwareCompanyVerticalSlice(
   });
 
   let latestStepAt = engineerActionStartedAt;
+  const distillComparisons: DistillComparison[] = [];
 
   // Stage 4 regression detector evidence + observation step + observed_after relation (NEVER auto-asserting supported_cause_of!)
   for (const comparison of regressionReport.comparisons) {
@@ -900,6 +909,91 @@ export async function runSoftwareCompanyVerticalSlice(
       regression_refs: [],
       evidence_refs: [beforeAfterEvidenceId],
     });
+    distillComparisons.push({
+      command: comparison.command,
+      outcome: 'regressed',
+      baseExitCode: comparison.baseRun.exitCode,
+      headExitCode: comparison.headRun.exitCode,
+      evidenceIds: [beforeAfterEvidenceId],
+      relationIds: [observedAfterRelationId],
+    });
+  }
+
+  // Recoveries (failing before, passing after) and persistent failures (failing on both
+  // revisions) are recorded as tool evidence too: they are the outcomes lessons are distilled from.
+  for (const comparison of regressionReport.comparisons) {
+    if (comparison.regressionDetected) continue;
+    if (comparison.baseRun.passed || !comparison.headRun.passed) {
+      // Passing on both revisions (the check does not discriminate the change) or failing on both.
+      const persistent = !comparison.baseRun.passed;
+      const evidenceId = allocEvidenceId();
+      evidence.push({
+        id: evidenceId,
+        kind: 'test_run',
+        ref: `artifact://${input.scope.workOrderId}/baseline-${evidenceId.toLowerCase()}.log`,
+        digest: comparison.baseRun.outputDigest,
+        command: comparison.baseRun.command,
+        exit_code: comparison.baseRun.exitCode,
+        summary: `Baseline run of "${comparison.command}" on ${baseRevision.slice(0, 7)} ${persistent ? 'failed' : 'passed'} (exit ${comparison.baseRun.exitCode}) before any change.`,
+        captured_at: maxTimestamp([latestStepAt, comparison.baseRun.capturedAt]),
+        produced_by: { type: 'tool', execution_id: engineerExecutionId, tool: comparison.baseRun.binary },
+      });
+      distillComparisons.push({
+        command: comparison.command,
+        outcome: persistent ? 'persistent_failure' : 'stable_pass',
+        baseExitCode: comparison.baseRun.exitCode,
+        headExitCode: comparison.headRun.exitCode,
+        evidenceIds: [evidenceId],
+        relationIds: [],
+      });
+    } else {
+      const capturedAt = maxTimestamp([latestStepAt, comparison.capturedAt]);
+      const evidenceId = allocEvidenceId();
+      evidence.push({
+        id: evidenceId,
+        kind: 'before_after_test',
+        ref: `artifact://${input.scope.workOrderId}/before-after-${evidenceId.toLowerCase()}.json`,
+        digest: comparison.evidenceDigest,
+        command: null,
+        exit_code: null,
+        summary: `Paired before/after test "${comparison.command}" failed on base (${baseRevision.slice(0, 7)}) and passed on head (${headRevision.slice(0, 7)}).`,
+        captured_at: capturedAt,
+        produced_by: { type: 'tool', execution_id: engineerExecutionId, tool: 'aeos-regression-detector' },
+        paired_runs: comparison.pairedRuns,
+      });
+      const stepId = allocStepId();
+      timeline.push({
+        id: stepId,
+        kind: 'observation',
+        at: capturedAt,
+        actor: input.engineer.identity.handle,
+        execution_id: engineerExecutionId,
+        summary: `Previously failing "${comparison.command}" passed after the change (failed on ${baseRevision.slice(0, 7)}, passed on ${headRevision.slice(0, 7)}).`,
+        targets: engineerRun.worktreeOutcome.changedFiles,
+        patch_ref: null,
+        evidence_refs: [evidenceId],
+      });
+      latestStepAt = capturedAt;
+      const relationId = allocRelationId();
+      relations.push({
+        id: relationId,
+        type: 'observed_after',
+        from: { kind: 'step', ref: stepId },
+        to: { kind: 'step', ref: engineerActionStepId },
+        evidence_level: 'observation',
+        evidence_refs: [evidenceId],
+        rationale: 'The command was observed passing after the engineer change in paired before/after runs; causal attribution is left to lesson evaluation.',
+        asserted_by: { type: 'tool', id: 'aeos-regression-detector' },
+      });
+      distillComparisons.push({
+        command: comparison.command,
+        outcome: 'recovered',
+        baseExitCode: comparison.baseRun.exitCode,
+        headExitCode: comparison.headRun.exitCode,
+        evidenceIds: [evidenceId],
+        relationIds: [relationId],
+      });
+    }
   }
 
   // Evidence: Independent QA runs (owned by qaExecutionId!)
@@ -1003,6 +1097,26 @@ export async function runSoftwareCompanyVerticalSlice(
   ]);
   const assemblySeconds = Math.max(0, (Date.now() - pipelineStartMs) / 1000);
 
+  // ---------------------------------------------------------------- Distillation (candidates only, ADR-0019)
+  const candidateLessons = distillCandidateLessons({
+    repositoryRef: redactSecrets(input.scope.repositoryRef),
+    baseRevision,
+    headRevision,
+    problemStatement: requirementsAnalysis.request_summary,
+    technologies: environmentEntries,
+    governingRisk: input.governingRisk,
+    verdict,
+    changedFiles: engineerRun.worktreeOutcome.changedFiles,
+    criteria: reportCriteria.map((criterion) => ({ acId: criterion.ac_id, status: criterion.status })),
+    comparisons: distillComparisons,
+    qaEvidence: allQaCommandRuns.map((run, index) => ({ id: allQaEvidenceIds[index] as string, command: run.result.command, exitCode: run.result.exitCode })),
+    diffEvidenceId,
+    prediction: predictionReceipt
+      ? { targets: predictionReceipt.prediction.targets, unpredictedRegressions: regressions.length }
+      : null,
+  });
+  const supplied = input.suppliedContext ? harnessContextFields(input.suppliedContext) : null;
+
   const unsignedEpisode: Omit<ExperienceEpisode, 'seal'> = {
     schema: 'aeos.experience-episode/v1',
     id: randomUUID(),
@@ -1073,7 +1187,21 @@ export async function runSoftwareCompanyVerticalSlice(
       })),
       verified_by: input.qa.identity.handle,
     },
-    candidate_lessons: [],
+    candidate_lessons: candidateLessons,
+    ...(supplied && supplied.context_supply
+      ? {
+          applied_experience: [
+            {
+              execution_id: engineerExecutionId,
+              context_packet: supplied.context_supply.context_packet,
+              supplied_digest: supplied.context_supply.supplied_digest,
+              memory_mode: supplied.memory_mode,
+              skip_experience: supplied.skip_experience,
+              refs: supplied.experience_refs,
+            },
+          ],
+        }
+      : {}),
     known_limitations:
       regressionReport.regressionsDetected > 0
         ? [
