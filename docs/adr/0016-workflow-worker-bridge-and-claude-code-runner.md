@@ -115,3 +115,30 @@ decided after a spike").
 - Provider terms for unattended subscription use are verified (record `permitted`
   with source URLs) or an API key is configured for unattended runs.
 - Container or microVM isolation is available for agent sessions.
+
+## Amendment (2026-11-29, W12): run heartbeats to core-api
+
+Long runs were projected as `stale` (ADR-0014) because the worker reported nothing to
+core-api between registering runs and completing them (GAP C-6.4-04).
+
+- **Endpoint.** `POST /api/v1/agent_runs/:id/heartbeat` (service principals with manage
+  rights on the run's company only; people are refused so a browser never keeps a run
+  looking alive) moves `heartbeat_at`, which the world projection and the agents'
+  activity snapshot already read as the latest evidence time. Beats closer than 5 s are
+  coalesced; terminal runs are refused (422). It writes no outbox or audit event: it is
+  liveness, not output, and `last_evidence_event_id` keeps pointing at the last real event.
+- **Worker.** `executeVerticalSlice` starts `runHeartbeat.ts` next to the Temporal
+  heartbeat: every `AEOS_RUN_HEARTBEAT_MS` (default 30 s, bounded 10–60 s) one beat per
+  run of the slice that is still active, never two beats in flight; runs core-api reports
+  as terminal or unknown are dropped, transient errors retried next interval; failures
+  never fail the activity; it stops when the activity ends. With the 120 s threshold a run
+  turns `stale` only after about four missed beats.
+- **Limitation.** All four runs of a slice are registered `running` when it starts and the
+  planning runs are completed when the outcome is recorded, so the business analyst and
+  architect also show as live until then. Heartbeats say the executor holding those runs
+  is alive, not which agent is producing output; completing planning runs at the end of
+  their stage would make that precise.
+- Alternatives considered: an outbox event per heartbeat (would grow the outbox and the
+  SSE stream by one event per run every 30 s for no new fact); raising the staleness
+  threshold (would hide a dead worker for longer); reusing Temporal's activity heartbeat
+  (core-api cannot see it).

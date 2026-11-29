@@ -173,7 +173,7 @@ function installLessonApi(initial: ExperienceLessonDetail, options: { session?: 
       () =>
         problem(422, 'Experience lesson operation rejected', {
           detail: 'rollback rejected: the lesson author cannot roll back their own lesson',
-          errors: { problems: ['rollback.author'] },
+          errors: { problems: ['rollback.is_author'] },
         }),
     )
     .on(
@@ -330,7 +330,7 @@ describe('Lesson management', () => {
     expect(api.calls('/api/v1/experience/lessons/{id}/rollback', 'POST')[0]?.body).toEqual({ to_version: 2, reason: 'v3 regressed in production' });
     const refused = await within(rollback).findByRole('alert', { name: 'Rollback refused' });
     expect(refused).toHaveTextContent('rollback rejected: the lesson author cannot roll back their own lesson');
-    expect(refused).toHaveTextContent('rollback.author');
+    expect(refused).toHaveTextContent('rollback.is_author');
 
     // Resolve the contradiction with a note.
     const resolve = screen.getByRole('form', { name: 'Resolve contradiction with avoid-shared-scope-tests' });
