@@ -17,6 +17,7 @@ module Api
           after: event.after,
           blueprint_import_id: event.blueprint_import_id,
           organization_change_proposal_id: event.organization_change_proposal_id,
+          organization_change_application_id: event.organization_change_application_id,
           correlation_id: event.correlation_id,
           occurred_at: event.occurred_at.utc.iso8601
         }

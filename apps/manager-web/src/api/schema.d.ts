@@ -2877,7 +2877,7 @@ export interface paths {
         };
         /**
          * Experience Graph projection (ADR-0026)
-         * @description Experience episodes, lessons, Work Orders and sealed impact predictions. Edges: `episode_of`, `distilled_into` (lesson source episode), `retrieved_for` (listed in a run's context packet `experience_decision.selected_refs` — retrieval, not proof of use), `predicted_for`, `supersedes` and `assessed_in` (prediction assessment counts as recorded). Lesson status and evidence levels are copied as recorded.
+         * @description Experience episodes, lessons, Work Orders and sealed impact predictions. Edges: `episode_of`, `distilled_into` (lesson source episode), `retrieved_for` (listed in a run's context packet `experience_decision.selected_refs` — retrieval, not proof of use), `supplied_to` (pinned in an episode's `applied_experience`, ADR-0019 — shown next to the episode outcome as a count, not a cause), `predicted_for`, `supersedes` and `assessed_in` (prediction assessment counts as recorded). Lesson status and evidence levels are copied as recorded.
          */
         get: {
             parameters: {
@@ -4320,7 +4320,7 @@ export interface components {
         OperationsGraphEdge: {
             id: string;
             /** @enum {string} */
-            type: "parent_of" | "blocks" | "informs" | "requested" | "handoff" | "review" | "consultation" | "escalation" | "ran_after" | "verified" | "cross_company_request" | "episode_of" | "distilled_into" | "retrieved_for" | "predicted_for" | "supersedes" | "assessed_in";
+            type: "parent_of" | "blocks" | "informs" | "requested" | "handoff" | "review" | "consultation" | "escalation" | "ran_after" | "verified" | "cross_company_request" | "episode_of" | "distilled_into" | "retrieved_for" | "predicted_for" | "supersedes" | "assessed_in" | "supplied_to";
             /** @description Node id */
             source: string;
             /** @description Node id */
@@ -4598,6 +4598,11 @@ export interface components {
             blueprint_import_id: string | null;
             /** Format: uuid */
             organization_change_proposal_id: string | null;
+            /**
+             * Format: uuid
+             * @description Applied or reverted change application (ADR-0024) that recorded this event
+             */
+            organization_change_application_id: string | null;
             correlation_id: string | null;
             /** Format: date-time */
             occurred_at: string;

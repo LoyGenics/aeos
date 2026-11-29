@@ -16,6 +16,7 @@
 | Evolution | organization_change_proposals, organization_change_applications | `app/models/evolution/`, `app/policies/evolution/` | Organizations, Workforce, Capabilities, Work Management (via `InterventionApplier`), Governance; reads Execution and Experience for gap detection |
 | Research | research_experiments | `app/models/research/`, `app/policies/research/` | Organizations, Governance |
 | World | — (read-only projection over Organizations, Workforce, Execution, Work Management) | `app/models/world/`, `app/policies/world_policy.rb` | Organizations, Workforce, Execution, Work Management |
+| Operations Network | — (read-only graphs, traces, investigations and organization history, ADR-0026) | `app/models/operations_network/`, `app/policies/operations_network_policy.rb` | Organizations, Workforce, Work Management, Execution, Experience, Evolution (read), Governance (outbox read) |
 | Governance | audit_events, outbox_events, approvals, standing_approval_policies | `app/models/governance/`, `app/policies/governance/`, `lib/aeos/contracts.rb` | none (leaf; everyone may record audit events / publish) |
 | API v1 (delivery) | — | `app/controllers/api/v1/`, `app/serializers/api/v1/` | all contexts, read-only through models/policies |
 

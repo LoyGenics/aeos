@@ -163,9 +163,11 @@ export function OrganizationHistoryPanel({ companies }: { companies: readonly Co
               <dd>
                 {current.blueprint_import_id
                   ? 'Blueprint import'
-                  : current.organization_change_proposal_id
-                    ? 'Organization change proposal'
-                    : 'Recorded change'}
+                  : current.organization_change_application_id
+                    ? 'Applied organization change proposal'
+                    : current.organization_change_proposal_id
+                      ? 'Organization change proposal'
+                      : 'Recorded change'}
               </dd>
             </dl>
           ) : null}

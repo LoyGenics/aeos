@@ -1544,8 +1544,10 @@ paths:
         Experience episodes, lessons, Work Orders and sealed impact predictions. Edges:
         `episode_of`, `distilled_into` (lesson source episode), `retrieved_for` (listed in a
         run's context packet `experience_decision.selected_refs` — retrieval, not proof of
-        use), `predicted_for`, `supersedes` and `assessed_in` (prediction assessment counts
-        as recorded). Lesson status and evidence levels are copied as recorded.
+        use), `supplied_to` (pinned in an episode's `applied_experience`, ADR-0019 — shown
+        next to the episode outcome as a count, not a cause), `predicted_for`, `supersedes`
+        and `assessed_in` (prediction assessment counts as recorded). Lesson status and
+        evidence levels are copied as recorded.
       parameters:
         - { name: work_order, in: query, schema: { type: string }, description: Focus on one Work Order key }
         - { name: company, in: query, schema: { type: string } }
@@ -3078,6 +3080,7 @@ components:
             - predicted_for
             - supersedes
             - assessed_in
+            - supplied_to
         source: { type: string, description: Node id }
         target: { type: string, description: Node id }
         label: { type: string }
@@ -3397,7 +3400,7 @@ components:
         causal_support_recorded: { type: boolean }
     OrganizationChangeEvent:
       type: object
-      required: [id, change_type, subject_type, subject_id, subject_key, before, after, blueprint_import_id, organization_change_proposal_id, correlation_id, occurred_at]
+      required: [id, change_type, subject_type, subject_id, subject_key, before, after, blueprint_import_id, organization_change_proposal_id, organization_change_application_id, correlation_id, occurred_at]
       properties:
         id: { type: string, format: uuid }
         change_type: { type: string }
@@ -3408,6 +3411,7 @@ components:
         after: { type: [object, "null"], additionalProperties: true }
         blueprint_import_id: { type: [string, "null"], format: uuid }
         organization_change_proposal_id: { type: [string, "null"], format: uuid }
+        organization_change_application_id: { type: [string, "null"], format: uuid, description: Applied or reverted change application (ADR-0024) that recorded this event }
         correlation_id: { type: [string, "null"] }
         occurred_at: { type: string, format: date-time }
     OrganizationChangePageMeta:

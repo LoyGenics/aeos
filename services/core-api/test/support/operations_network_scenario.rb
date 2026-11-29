@@ -147,9 +147,42 @@ module OperationsNetworkScenario
 
   def context_packet_selecting(lesson)
     packet = JSON.parse(Rails.configuration.x.aeos.contracts_path.join(CONTEXT_PACKET_EXAMPLE).read)
-    packet["experience_decision"]["selected_refs"] = [
-      { "kind" => "lesson", "id" => lesson.id, "version" => lesson.version, "digest" => AeosContractFixtures::SAMPLE_LOCK_DIGEST, "disclosure_level" => "insight" }
-    ]
+    packet["experience_decision"]["selected_refs"] = [ lesson_ref(lesson) ]
     packet
+  end
+
+  def lesson_ref(lesson)
+    { "kind" => "lesson", "id" => lesson.id, "version" => lesson.version, "digest" => AeosContractFixtures::SAMPLE_LOCK_DIGEST, "disclosure_level" => "insight" }
+  end
+
+  # Finishes the retrieving run with the lesson pinned in its execution
+  # metadata, has QA verify it, and records an accepted episode whose
+  # `applied_experience` (ADR-0019) matches that metadata.
+  def record_applied_experience_episode
+    harness = { "memory_mode" => "consequence_aware", "experience_refs" => [ lesson_ref(@lesson) ], "skip_experience" => false }
+    metadata = build_execution_metadata(agent_run: @retrieving_run, started_at: at("11:00:00").iso8601, ended_at: at("11:30:00").iso8601)
+    metadata["harness"] = metadata["harness"].merge(harness)
+    travel_to(at("11:30:00")) do
+      Execution::RunOrchestrator.complete!(agent_run: @retrieving_run, status: "completed", actor: @author_actor, execution_metadata: metadata)
+    end
+    @dependent_qa_run = scenario_run(@dependent, @qa, started: "11:35:00", ended: "11:45:00")
+
+    doc = build_episode(enterprise: @enterprise, company: @software, work_order: @dependent, author_run: @retrieving_run,
+                        qa_run: @dependent_qa_run, prediction: @prediction).except("seal")
+    doc["governing_risk"] = "low"
+    doc["recorded_at"] = "2026-11-22T11:50:00Z"
+    doc["predictions"] = []
+    doc["prediction_assessments"] = []
+    doc["timeline"][0]["at"] = "2026-11-22T11:10:00Z"
+    doc["timeline"][1]["at"] = "2026-11-22T11:40:00Z"
+    doc["evidence"][0]["captured_at"] = "2026-11-22T11:10:00Z"
+    doc["evidence"][1]["captured_at"] = "2026-11-22T11:40:00Z"
+    doc["applied_experience"] = [
+      { "execution_id" => @retrieving_run.id, "context_packet" => { "id" => @retrieving_run.context_packet["id"], "digest" => @retrieving_run.context_packet_digest },
+        "supplied_digest" => AeosContractFixtures::SAMPLE_LOCK_DIGEST }.merge(harness).merge("refs" => harness["experience_refs"]).except("experience_refs")
+    ]
+    travel_to(at("11:50:00")) do
+      @applied_episode = Experience::EpisodeRecorder.record!(enterprise: @enterprise, payload: seal_document(doc), actor: @author_actor)
+    end
   end
 end

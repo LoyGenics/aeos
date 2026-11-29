@@ -59,7 +59,8 @@ export function NetworkGraphCanvas({
   onTraceWorkOrder,
   onTraverseWorkOrder,
 }: NetworkGraphCanvasProps) {
-  const markerId = useId().replace(/:/g, '');
+  // useId may contain characters that are not valid inside url(#…) references.
+  const markerId = `arrow-${useId().replace(/[^a-zA-Z0-9_-]/g, '')}`;
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [focusMode, setFocusMode] = useState(false);
   const [zoom, setZoom] = useState(1);

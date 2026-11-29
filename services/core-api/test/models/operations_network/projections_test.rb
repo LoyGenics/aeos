@@ -133,6 +133,27 @@ module OperationsNetwork
       assessed = edge(graph, "assessed_in", prediction_node_id, "episode:#{@episode.id}")
       assert_equal 1, assessed.dig("attributes", "materialized")
       assert_equal 0, assessed.dig("attributes", "not_materialized")
+      assert_empty graph["edges"].select { _1["type"] == "supplied_to" }, "nothing was supplied to a model yet"
+    end
+
+    test "experience graph shows lessons supplied to a run as recorded by the episode's applied experience" do
+      record_applied_experience_episode
+      runs = Execution::AgentRunPolicy::Scope.new(@reviewer, Execution::AgentRun).resolve
+      graph = ExperienceGraph.build(
+        enterprise: @enterprise, work_order_scope: work_orders_for(@reviewer), episode_scope: episodes_for(@reviewer),
+        lesson_scope: Experience::LessonPolicy::Scope.new(@reviewer, Experience::Lesson).resolve, run_scope: runs,
+        prediction_scope: Experience::ImpactPrediction.where(enterprise: @enterprise, agent_run_id: runs.select(:id)),
+        focus: @dependent
+      )
+
+      supplied = edge(graph, "supplied_to", "lesson:#{@lesson.id}", "episode:#{@applied_episode.id}")
+      assert supplied, "lesson pinned in applied_experience"
+      assert_equal "accepted", supplied.dig("attributes", "outcome_status")
+      assert_equal "consequence_aware", supplied.dig("attributes", "memory_mode")
+      assert_includes supplied["label"], "not a cause"
+      assert edge(graph, "episode_of", "episode:#{@applied_episode.id}", "work_order:#{@dependent.id}")
+      assert_equal [ "episode:#{@applied_episode.id}" ], graph["nodes"].select { _1["type"] == "episode" }.map { _1["id"] },
+                   "the focus keeps only episodes of the dependent Work Order"
     end
 
     test "trace orders transitions, run evidence, prediction receipt, cancellations and the QA verdict with replayable state" do
@@ -230,6 +251,22 @@ module OperationsNetwork
       by_company = OrganizationChanges.new(visibility: @visibility, company: @media)
       assert by_company.scope.all? { _1.subject_key.start_with?("media") }
       assert by_company.counts_by_change_type.values.sum.positive?
+    end
+
+    test "organization changes applied by a company's proposal are visible to that company only" do
+      proposal = Evolution::ProposalManager.create!(
+        enterprise: @enterprise, payload: build_org_change_proposal(enterprise: @enterprise, company: @software, key: "OCP-9"),
+        actor: @author_actor, principal: @author
+      )
+      applied = Organizations::ChangeEvent.create!(
+        enterprise: @enterprise, change_type: "agent.created", subject_type: "Workforce::Agent", subject_id: @qa.id,
+        subject_key: @qa.handle, before: nil, after: { "status" => "active" }, organization_change_proposal_id: proposal.id,
+        occurred_at: Time.current
+      )
+
+      assert_includes OrganizationChanges.new(visibility: @software_visibility).scope.to_a, applied
+      media_viewer = create_human(@enterprise, email: "media@example.test", grants: [ [ :viewer, "media" ] ])
+      refute_includes OrganizationChanges.new(visibility: Visibility.new(media_viewer)).scope.to_a, applied
     end
   end
 end

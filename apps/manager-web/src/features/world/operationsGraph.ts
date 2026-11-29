@@ -44,6 +44,7 @@ export const EDGE_TYPE_LABEL: Record<GraphEdgeType, string> = {
   predicted_for: 'predicted for',
   supersedes: 'supersedes',
   assessed_in: 'assessed in',
+  supplied_to: 'supplied to (episode records it)',
 };
 
 export type EdgeStyle = 'structural' | 'dependency' | 'recorded' | 'observed' | 'experience';
@@ -66,6 +67,7 @@ export const EDGE_STYLE: Record<GraphEdgeType, EdgeStyle> = {
   predicted_for: 'experience',
   supersedes: 'experience',
   assessed_in: 'experience',
+  supplied_to: 'experience',
 };
 
 export const EVIDENCE_LEVEL_ORDER: readonly EvidenceLevel[] = ['supported', 'refuted', 'inconclusive', 'hypothesis', 'observation'];

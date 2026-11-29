@@ -12,6 +12,10 @@ module OperationsNetwork
   # - assessed_in: an episode's prediction_assessments refer to the prediction
   #   (counts by recorded result: materialized, partially, not materialized).
   #
+  # - supplied_to: an episode's `applied_experience` (ADR-0019) pins the lesson
+  #   or episode as supplied to the model input of one of its executions; the
+  #   episode's outcome is shown next to it, which is a count, not a cause.
+  #
   # Statuses and evidence levels are copied as recorded, never recomputed.
   class ExperienceGraph
     DEFAULT_LIMIT = 200
@@ -52,6 +56,7 @@ module OperationsNetwork
       end
 
       add_retrievals(edges, work_orders)
+      add_supplied_experience(edges, episodes)
 
       episodes.each do |episode|
         next unless node?(Graph.episode_node_id(episode.id))
@@ -126,14 +131,7 @@ module OperationsNetwork
       runs = runs.first(MAX_RETRIEVING_RUNS)
 
       refs = runs.flat_map { |run| selected_refs(run).map { [ run, _1 ] } }
-      lesson_ids = refs.filter_map { |_, ref| ref["id"] if ref["kind"] == "lesson" }.uniq
-      episode_ids = refs.filter_map { |_, ref| ref["id"] if ref["kind"] == "episode" }.uniq
-      lessons = @lesson_scope.where(id: lesson_ids).index_by(&:id)
-      episodes = {}
-      @episode_scope.where(episode_id: episode_ids).or(@episode_scope.where(id: episode_ids)).find_each do |episode|
-        episodes[episode.episode_id] = episode
-        episodes[episode.id] = episode
-      end
+      lessons, episodes = resolve_refs(refs.map(&:last))
 
       refs.each do |run, ref|
         record = ref["kind"] == "lesson" ? lessons[ref["id"]] : episodes[ref["id"]]
@@ -157,11 +155,57 @@ module OperationsNetwork
       end
     end
 
-    def selected_refs(run)
-      refs = run.context_packet.dig("experience_decision", "selected_refs")
+    def add_supplied_experience(edges, episodes)
+      supplied = episodes.flat_map do |episode|
+        Array(episode.payload["applied_experience"]).select { _1.is_a?(Hash) }.flat_map do |applied|
+          experience_refs(applied["refs"]).map { [ episode, applied, _1 ] }
+        end
+      end
+      return if supplied.empty?
+
+      lessons, episodes_by_ref = resolve_refs(supplied.map(&:last))
+      supplied.each do |episode, applied, ref|
+        next unless node?(Graph.episode_node_id(episode.id))
+
+        record = ref["kind"] == "lesson" ? lessons[ref["id"]] : episodes_by_ref[ref["id"]]
+        next unless record
+
+        source_node = ref["kind"] == "lesson" ? lesson_node(record) : episode_node(record)
+        next unless add_node(source_node)
+
+        edges.add(
+          type: "supplied_to", source: source_node["id"], target: Graph.episode_node_id(episode.id),
+          label: "Supplied to the model input of a run in this episode (outcome #{episode.outcome_status}; a count, not a cause)",
+          evidence: [ Graph.evidence("experience_episode", episode.id, occurred_at: episode.recorded_at) ],
+          occurred_at: episode.recorded_at,
+          attributes: {
+            "outcome_status" => episode.outcome_status, "memory_mode" => applied["memory_mode"],
+            "version" => ref["version"], "disclosure_level" => ref["disclosure_level"]
+          }
+        )
+      end
+    end
+
+    def resolve_refs(refs)
+      lesson_ids = refs.filter_map { _1["id"] if _1["kind"] == "lesson" }.uniq
+      episode_ids = refs.filter_map { _1["id"] if _1["kind"] == "episode" }.uniq
+      lessons = @lesson_scope.where(id: lesson_ids).index_by(&:id)
+      episodes = {}
+      @episode_scope.where(episode_id: episode_ids).or(@episode_scope.where(id: episode_ids)).find_each do |episode|
+        episodes[episode.episode_id] = episode
+        episodes[episode.id] = episode
+      end
+      [ lessons, episodes ]
+    end
+
+    def experience_refs(refs)
       Array(refs).select do |ref|
         ref.is_a?(Hash) && %w[lesson episode].include?(ref["kind"]) && WorkGraph::UUID_FORMAT.match?(ref["id"].to_s)
       end
+    end
+
+    def selected_refs(run)
+      experience_refs(run.context_packet.dig("experience_decision", "selected_refs"))
     end
 
     def add_predictions(edges, work_order_ids, episodes)
