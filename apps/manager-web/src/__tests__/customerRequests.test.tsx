@@ -73,7 +73,7 @@ function workOrder(key: string, title: string, state: WorkOrderState, overrides:
 }
 
 function workItem(ref: string, position: number, level: number, wo: WorkOrderSummary, deps: CustomerRequestWorkItem['dependencies'] = [], required = true): CustomerRequestWorkItem {
-  return { ref, position, level, required, depends_on_refs: deps.map((d) => d.work_order_key), work_order: wo, dependencies: deps };
+  return { ref, position, level, required, depends_on_refs: deps.map((d) => d.work_order_key), work_order: wo, work_order_visible: true, dependencies: deps };
 }
 
 function planItem(ref: string, title: string, dependsOn: string[] = [], extra: Partial<CustomerRequestPlan['items'][number]> = {}) {
@@ -302,6 +302,19 @@ describe('Customer Requests (ADR-0025)', () => {
     expect(screen.getByRole('list', { name: 'Request history' })).toHaveTextContent('Request received');
     expect(screen.getByRole('button', { name: 'Deliver to customer' })).toBeDisabled();
     expect(screen.getByText('0 of 2 required Work Orders accepted.')).toBeInTheDocument();
+  });
+
+  it('says when an item’s Work Order lives in a company the viewer cannot see instead of showing it unassigned', async () => {
+    const base = inDelivery();
+    const restricted = { ...base.work_items[1]!, work_order_visible: false };
+    baseApi().on('get', '/api/v1/customer_requests/{key}', { data: { ...base, work_items: [base.work_items[0]!, restricted] } });
+    renderAt('/customer-requests/CR-0001');
+
+    const planTable = await screen.findByRole('table', { name: 'Plan Work Orders' });
+    const rows = within(planTable).getAllByRole('row').slice(1);
+    expect(within(rows[1]!).getByText('Not visible to you')).toBeInTheDocument();
+    expect(within(rows[1]!).queryByText('Unassigned')).not.toBeInTheDocument();
+    expect(within(rows[0]!).getByText('Unassigned')).toBeInTheDocument();
   });
 
   it('lets a person other than the author approve a draft plan, and only reject when they authored it', async () => {

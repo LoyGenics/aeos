@@ -9,8 +9,11 @@ module Governance
       visibility.company_ids.include?(record.company_id)
     end
 
+    # Only people resolve approvals (ADR-0012, ADR-0018): services and AI
+    # principals never approve or reject. Standing approval policies resolve
+    # through Governance::ApprovalResolver.resolve_by_policy!, not this action.
     def resolve?
-      return false unless same_enterprise?
+      return false unless same_enterprise? && principal.human?
       return enterprise_admin? if record.company_id.nil?
 
       can_manage_company?(record.company_id)

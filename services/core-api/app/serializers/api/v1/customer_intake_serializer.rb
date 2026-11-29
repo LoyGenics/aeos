@@ -43,7 +43,7 @@ module Api
           customer_acceptance_recorded_at: req.customer_acceptance_recorded_at&.utc&.iso8601,
           parent_work_order: req.parent_work_order && OperationsSerializer.work_order_summary(req.parent_work_order),
           plans: req.plans.sort_by(&:version).reverse.map { plan(_1, work_order_keys:) },
-          work_items: progress.entries.map { work_item(_1) },
+          work_items: progress.entries.map { work_item(_1, progress:) },
           rollup: progress.rollup,
           blockers: progress.blockers.map { blocker(_1) },
           thresholds: { stale_run_minutes: progress.stale_run_minutes, approval_pending_hours: progress.approval_pending_hours },
@@ -74,15 +74,22 @@ module Api
         }
       end
 
-      def work_item(entry)
+      # A Work Order in a company the reader cannot see keeps what the plan and the
+      # roll-up need (key, title, state, company); its description and assignees
+      # are withheld (ADR-0025 amendment 2026-11-29).
+      def work_item(entry, progress:)
+        visible = progress.visible?(entry.work_order)
+        summary = OperationsSerializer.work_order_summary(entry.work_order)
+        summary = summary.merge(description: nil, responsible_org_unit: nil, responsible_agent: nil) unless visible
         {
           ref: entry.ref,
           position: entry.position,
           level: entry.level,
           required: entry.item["required"],
           depends_on_refs: entry.item["depends_on"],
-          work_order: OperationsSerializer.work_order_summary(entry.work_order),
-          dependencies: entry.dependencies.map do |edge|
+          work_order: summary,
+          work_order_visible: visible,
+          dependencies: progress.visible_dependencies(entry).map do |edge|
             { id: edge.id, kind: edge.kind, work_order_key: edge.depends_on.key, state: edge.depends_on.state,
               satisfied: CustomerIntake::Progress::SATISFIED_STATES.include?(edge.depends_on.state) }
           end

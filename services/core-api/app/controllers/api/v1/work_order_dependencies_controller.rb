@@ -29,7 +29,7 @@ module Api
         return render_problem(:unprocessable_content, "invalid-parameters", "Unknown depends_on_key") unless depends_on
 
         edge, created = WorkManagement::Dependencies.add!(work_order: wo, depends_on:, kind: body["kind"].presence || "blocks",
-                                                          actor: current_actor, origin: "api")
+                                                          actor: current_actor, origin: "api", visible_company_ids: visibility.company_ids)
         render json: { data: CustomerIntakeSerializer.dependency(edge) }, status: created ? :created : :ok
       end
 

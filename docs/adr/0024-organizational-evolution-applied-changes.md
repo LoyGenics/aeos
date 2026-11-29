@@ -101,3 +101,25 @@ Verified facts (this worktree, 2026-11-29):
 - Agents need per-agent capability records (training, verified skills) — steps 2–3.
 - Proposals must be re-applied after reversal, or applied partially.
 - Episode volume makes the per-request performance computation slow.
+
+## Amendment (2026-11-29, QA1 review): reviews are recorded by the reviewers themselves
+
+QA1 showed that a proposer could satisfy the review gate by sending, with the `pilot`
+transition, approving reviews written in other principals' names (a viewer and a service
+that never reviewed anything): the gate counted any `reviewer_id` of the enterprise found
+in the proposal document.
+
+- `POST /api/v1/evolution/proposals/{id}/reviews` records the caller's own review:
+  `reviewer_id` is the authenticated principal (naming anyone else is refused, 422),
+  `recorded_at` is server time, and the review is written to the document and to an
+  append-only `organization.change_reviewed` audit event whose actor is the reviewer.
+  Allowed for anyone who can see the proposal except its proposer (403), while it is in
+  review, pilot, active or reassessment.
+- The gate counts only those recorded reviews (`ProposalManager.recorded_reviews`).
+  Review entries in the submitted document — at creation, or sent with a transition in
+  someone else's name — are claims: they stay in the document as history but never
+  count. A transition entry naming the acting principal is recorded as their review. The
+  proposal record exposes `recorded_reviews`.
+- Alternatives considered: refusing foreign entries at the transition (QA1's test and
+  existing clients expect the transition itself to succeed); a new reviews table (the
+  append-only audit log already records who did what; no migration needed).

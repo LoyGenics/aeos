@@ -131,11 +131,20 @@ module Evolution
       assert_match(/at least 2 independent reviewer/, error.message)
       assert_not Workforce::Role.exists?(enterprise: @enterprise, key: "database-reliability-engineer"), "a refused application changes nothing"
 
-      # Approved by an AI principal: not a human authorization.
+      # Approved by an AI principal: not a human authorization. AI principals can no
+      # longer resolve approvals at all; an approval resolved by one before that rule
+      # (simulated below) still does not satisfy the apply gate.
       ai = Identity::Principal.create!(enterprise: @enterprise, kind: "ai", display_name: "QA agent", agent: agent("software.qa.qa-engineer"))
       by_ai = submit_proposal(enterprise: @enterprise, proposer: @proposer, company: @software, interventions:, proposal_type: "permanent_role")
-      by_ai = authorize_proposal(by_ai, approver: ai, reviews: @two_reviews, mover: @approver)
-      error = assert_raises(InterventionApplier::Error) { InterventionApplier.apply!(proposal: by_ai, principal: @approver) }
+      ProposalManager.transition!(proposal: by_ai, to_state: "review", actor: actor_for(@approver))
+      error = assert_raises(Governance::ApprovalResolver::Error) do
+        Governance::ApprovalResolver.resolve!(approval: by_ai.reload.approval, status: "approved", principal: ai)
+      end
+      assert_match(/only a person can resolve an approval/, error.message)
+      by_ai.approval.update_columns(status: "approved", resolved_by_principal_id: ai.id, resolved_at: Time.current)
+      @two_reviews.each { |review| ProposalManager.record_review!(proposal: by_ai.reload, principal: Identity::Principal.find(review["reviewer_id"]), review:, actor: actor_for(Identity::Principal.find(review["reviewer_id"]))) }
+      ProposalManager.transition!(proposal: by_ai.reload, to_state: "pilot", actor: actor_for(@approver))
+      error = assert_raises(InterventionApplier::Error) { InterventionApplier.apply!(proposal: by_ai.reload, principal: @approver) }
       assert_match(/approval by a human principal/, error.message)
 
       # A rejecting review blocks it.

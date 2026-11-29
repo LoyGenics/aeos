@@ -126,6 +126,7 @@ Rails.application.routes.draw do
         resources :proposals, only: %i[index create] do
           member do
             post :transition
+            post :reviews
             post :apply
             post :revert
           end

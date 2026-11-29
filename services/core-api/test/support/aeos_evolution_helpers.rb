@@ -19,11 +19,18 @@ module AeosEvolutionHelpers
     Evolution::ProposalManager.create!(enterprise:, payload: doc, actor: actor_for(proposer), principal: proposer)
   end
 
-  # review -> approval resolved by `approver` -> pilot with `reviews`.
+  # review -> approval resolved by `approver` -> each review recorded by its own
+  # reviewer (reviews are never authored on someone else's behalf) -> pilot.
   def authorize_proposal(proposal, approver:, reviews:, mover:)
     Evolution::ProposalManager.transition!(proposal:, to_state: "review", actor: actor_for(mover))
     Governance::ApprovalResolver.resolve!(approval: proposal.reload.approval, status: "approved", principal: approver)
-    Evolution::ProposalManager.transition!(proposal: proposal.reload, to_state: "pilot", actor: actor_for(mover), reviews:)
+    # The proposer cannot review their own proposal; such entries stay document claims.
+    own, independent = reviews.partition { _1["reviewer_id"] == proposal.proposed_by_principal_id }
+    independent.each do |review|
+      reviewer = Identity::Principal.find(review["reviewer_id"])
+      Evolution::ProposalManager.record_review!(proposal: proposal.reload, principal: reviewer, review:, actor: actor_for(reviewer))
+    end
+    Evolution::ProposalManager.transition!(proposal: proposal.reload, to_state: "pilot", actor: actor_for(mover), reviews: own)
     proposal.reload
   end
 

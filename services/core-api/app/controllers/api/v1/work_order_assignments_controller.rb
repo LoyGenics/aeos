@@ -22,7 +22,8 @@ module Api
         end
         agent = nil
         if body["responsible_agent_handle"].present?
-          agent = Workforce::Agent.find_by(enterprise:, handle: body["responsible_agent_handle"])
+          # Agents the principal cannot see are unknown here (ADR-0004).
+          agent = policy_scope(Workforce::Agent).find_by(enterprise:, handle: body["responsible_agent_handle"])
           return render_problem(:unprocessable_content, "invalid-parameters", "Unknown responsible_agent_handle") unless agent
         end
 

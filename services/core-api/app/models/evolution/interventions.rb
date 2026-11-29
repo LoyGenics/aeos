@@ -99,8 +99,11 @@ module Evolution
       problems
     end
 
+    # Counts only reviews recorded by the reviewers themselves
+    # (ProposalManager.recorded_reviews); review entries in the proposal document
+    # are claims written by whoever submitted them and never satisfy the gate.
     def review_problems(proposal:, impact:, interventions:)
-      reviews = Array(proposal.payload["reviews"])
+      reviews = ProposalManager.recorded_reviews(proposal)
       principal_ids = Identity::Principal.where(enterprise_id: proposal.enterprise_id, id: reviews.map { _1["reviewer_id"] }).pluck(:id).to_set
       independent = reviews.select do |review|
         review["reviewer_id"] != proposal.proposed_by_principal_id && principal_ids.include?(review["reviewer_id"])

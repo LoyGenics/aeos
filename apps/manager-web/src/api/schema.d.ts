@@ -948,7 +948,15 @@ export interface paths {
             };
         };
         put?: never;
-        /** Create a Work Order (supports idempotency_key) */
+        /**
+         * Create a Work Order (supports idempotency_key)
+         * @description Replaying an `idempotency_key` returns the existing Work Order only when it belongs to the
+         *     same company; a key already used in another company is refused (422,
+         *     `urn:aeos:problem:idempotency-key-conflict`) without revealing that Work Order.
+         *     `parent_work_order_id` and `responsible_agent_handle` must name records the caller can see
+         *     (otherwise they are unknown, 422); the agent must hold a position in the Work Order's company.
+         *     `approval_policy.independent_review_required: false` is accepted for low-risk work only.
+         */
         post: {
             parameters: {
                 query?: never;
@@ -1808,7 +1816,12 @@ export interface paths {
             };
         };
         put?: never;
-        /** Take in a customer request (supports idempotency_key) */
+        /**
+         * Take in a customer request (supports idempotency_key)
+         * @description Replaying an `idempotency_key` returns the existing request only when it belongs to the same
+         *     company; a key already used in another company is refused (422,
+         *     `urn:aeos:problem:idempotency-key-conflict`) without revealing that request.
+         */
         post: {
             parameters: {
                 query?: never;
@@ -4288,6 +4301,12 @@ export interface paths {
                 content: {
                     "application/json": {
                         to_state: components["schemas"]["LifecycleState"];
+                        /**
+                         * @description Review entries appended to the proposal document. An entry whose `reviewer_id` is the
+                         *     acting principal is recorded as their own review (server `recorded_at`); entries naming
+                         *     anyone else stay in the document as claims and never count towards the review gate.
+                         *     Other reviewers record their reviews with `POST /api/v1/evolution/proposals/{id}/reviews`.
+                         */
                         reviews?: {
                             [key: string]: unknown;
                         }[];
@@ -4297,6 +4316,75 @@ export interface paths {
             responses: {
                 /** @description Transitioned proposal */
                 200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            data: components["schemas"]["OrganizationChangeProposalRecord"];
+                        };
+                    };
+                };
+                401: components["responses"]["Unauthorized"];
+                403: components["responses"]["Forbidden"];
+                404: components["responses"]["NotFound"];
+                422: components["responses"]["UnprocessableContent"];
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/evolution/proposals/{id}/reviews": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Record your own independent review of an organizational change proposal
+         * @description The authenticated principal records their own review (ADR-0024 amendment 2026-11-29):
+         *     `reviewer_id` is always the caller (sending another principal's id is refused) and
+         *     `recorded_at` is the server time. Allowed for anyone who can see the proposal except its
+         *     proposer, while the proposal is in review, pilot, active or reassessment. Only reviews
+         *     recorded this way count towards the independent-review gate of `apply`.
+         */
+        post: {
+            parameters: {
+                query?: never;
+                header?: {
+                    /** @description Required for cookie-authenticated, state-changing requests. */
+                    "X-CSRF-Token"?: components["parameters"]["CsrfHeader"];
+                };
+                path: {
+                    id: string;
+                };
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": {
+                        reviewer_function: components["schemas"]["ProposalReviewerFunction"];
+                        verdict: components["schemas"]["ProposalReviewVerdict"];
+                        evidence_refs: string[];
+                        uncertainty: string;
+                        rationale?: string;
+                        /**
+                         * Format: uuid
+                         * @description Optional; must be the caller's own principal id
+                         */
+                        reviewer_id?: string;
+                    };
+                };
+            };
+            responses: {
+                /** @description Proposal with the recorded review */
+                201: {
                     headers: {
                         [name: string]: unknown;
                     };
@@ -4771,7 +4859,7 @@ export interface paths {
         };
         /**
          * Work Dependency Graph projection (ADR-0026)
-         * @description Visible Work Orders as nodes; edges only from persisted fields: `parent_of` (parent_work_order_id), `blocks` / `informs` (declared dependencies) and `requested` (requesting company differs from the lead company). Without `root`, the `limit` most recently updated Work Orders (optionally filtered by `company` and `state`); with `root`, a breadth-first traversal up to `depth` hops (filters ignored). `truncated` is true when nodes were left out.
+         * @description Visible Work Orders as nodes; edges only from persisted fields: `parent_of` (parent_work_order_id), `blocks` / `informs` (active `work_order_dependencies` edges, ADR-0025 §5) and `requested` (requesting company differs from the lead company). Without `root`, the `limit` most recently updated Work Orders (optionally filtered by `company` and `state`); with `root`, a breadth-first traversal up to `depth` hops (filters ignored). `truncated` is true when nodes were left out.
          */
         get: {
             parameters: {
@@ -5876,7 +5964,15 @@ export interface components {
             level: number;
             required: boolean;
             depends_on_refs: string[];
+            /**
+             * @description The item's Work Order. When `work_order_visible` is false (it belongs to a company the
+             *     caller cannot see) `description`, `responsible_org_unit` and `responsible_agent` are
+             *     withheld (null), not empty.
+             */
             work_order: components["schemas"]["WorkOrderSummary"];
+            /** @description Whether the caller can see the item's Work Order itself (ADR-0025 amendment 2026-11-29) */
+            work_order_visible: boolean;
+            /** @description Dependency edges of the item's Work Order whose other Work Order the caller can see */
             dependencies: {
                 /** Format: uuid */
                 id: string;
@@ -6734,15 +6830,47 @@ export interface components {
             approval_status: "pending" | "approved" | "rejected" | null;
             /** Format: uuid */
             proposed_by_principal_id: string | null;
+            /**
+             * @description The submitted proposal document. Its `reviews` entries are claims by whoever wrote
+             *     them; only `recorded_reviews` count towards the review gate.
+             */
             payload: {
                 [key: string]: unknown;
             };
+            /**
+             * @description Reviews recorded by the reviewers themselves (ADR-0024 amendment 2026-11-29), oldest
+             *     first. These, and only these, count towards the independent-review gate of `apply`.
+             */
+            recorded_reviews: components["schemas"]["RecordedProposalReview"][];
             application: components["schemas"]["ProposalApplication"];
             /** Format: date-time */
             created_at: string;
             /** Format: date-time */
             updated_at: string;
         };
+        RecordedProposalReview: {
+            /**
+             * Format: uuid
+             * @description The principal who recorded the review (always the reviewer)
+             */
+            reviewer_id: string;
+            reviewer_function: components["schemas"]["ProposalReviewerFunction"];
+            verdict: components["schemas"]["ProposalReviewVerdict"];
+            evidence_refs: string[];
+            uncertainty: string;
+            rationale: string | null;
+            /**
+             * Format: date-time
+             * @description Server time of recording
+             */
+            recorded_at: string;
+            /** Format: uuid */
+            audit_event_id: string;
+        };
+        /** @enum {string} */
+        ProposalReviewerFunction: "requesting_company" | "company_ceo" | "enterprise_architecture" | "workforce_governance" | "finance_finops" | "risk_and_security" | "independent_evaluation" | "holding_governance";
+        /** @enum {string} */
+        ProposalReviewVerdict: "approve" | "approve_with_conditions" | "request_changes" | "reject" | "abstain";
         /** @description Whether the proposal's interventions changed the organization (ADR-0024). */
         ProposalApplication: {
             /** @enum {string} */
@@ -7094,7 +7222,7 @@ export interface components {
         /** @description A persisted record an edge was derived from. */
         OperationsEvidenceRef: {
             /** @enum {string} */
-            record_type: "work_order" | "work_order_transition" | "agent_run" | "agent_interaction" | "experience_episode" | "experience_lesson" | "impact_prediction" | "outbox_event";
+            record_type: "work_order" | "work_order_dependency" | "work_order_transition" | "agent_run" | "agent_interaction" | "experience_episode" | "experience_lesson" | "impact_prediction" | "outbox_event";
             /** Format: uuid */
             record_id: string;
             /** Format: date-time */

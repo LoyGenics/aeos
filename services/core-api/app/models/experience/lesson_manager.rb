@@ -235,9 +235,13 @@ module Experience
     end
 
     # Restores the content of an earlier verified or promoted version as a new
-    # version. History is never rewritten; only a person may roll back.
+    # version. History is never rewritten; only an independent person (not the
+    # lesson's author, ADR-0020 §3) may roll back.
     def rollback!(lesson:, to_version:, principal:, reason:)
       raise Error.new("only a person can roll back a lesson", problems: [ "rollback.not_human" ]) unless principal.human?
+      if lesson.author_principal_id == principal.id
+        raise Error.new("the author of lesson #{lesson.key} cannot roll it back; an independent person must", problems: [ "rollback.is_author" ])
+      end
       raise Error, "a rollback needs a reason" if reason.blank?
 
       actor = Governance::Actor.for_principal(principal)
@@ -304,6 +308,9 @@ module Experience
     def resolve_contradiction!(contradiction:, principal:, note:)
       problems = []
       problems << "contradiction.not_human" unless principal.human?
+      # ADR-0020 §3: an independent person — not the author of either lesson.
+      authors = [ contradiction.lesson, contradiction.conflicting_lesson ].compact.map(&:author_principal_id)
+      problems << "contradiction.is_author" if authors.include?(principal.id)
       problems << "contradiction.note_required" if note.to_s.strip.empty?
       problems << "contradiction.not_open" unless contradiction.status_open?
       raise Error.new("contradiction resolution rejected: #{problems.join(', ')}", problems:) if problems.any?

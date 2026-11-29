@@ -140,8 +140,15 @@ function WorkItemRow({ item, requestCompanyKey }: { item: CustomerRequestWorkIte
         )}
       </td>
       <td data-label="Responsible">
-        {wo.responsible_agent ? wo.responsible_agent.display_name : wo.responsible_org_unit ? wo.responsible_org_unit.name : <span className={styles.muted}>Unassigned</span>}
-        <AllocationSuggestion item={item} requestCompanyKey={requestCompanyKey} />
+        {!item.work_order_visible ? (
+          // The Work Order lives in a company you cannot see; its assignees are withheld, not empty.
+          <span className={styles.muted}>Not visible to you</span>
+        ) : (
+          <>
+            {wo.responsible_agent ? wo.responsible_agent.display_name : wo.responsible_org_unit ? wo.responsible_org_unit.name : <span className={styles.muted}>Unassigned</span>}
+            <AllocationSuggestion item={item} requestCompanyKey={requestCompanyKey} />
+          </>
+        )}
       </td>
     </tr>
   );
