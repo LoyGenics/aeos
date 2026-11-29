@@ -110,9 +110,12 @@ describe('command sandbox (no Docker required)', () => {
     const dir = mkdtempSync(join(tmpdir(), 'aeos-sandbox-unit-'));
     dirs.push(dir);
     process.env['AEOS_SANDBOX_UNIT_SECRET'] = 'must-not-leak';
+    // The env check needs node to start, which can take over 500 ms on a busy host; the
+    // 500 ms limit is exercised only by the kill check below.
+    const roomy = new HostCommandSandbox({ reason: 'supervised test run', commandTimeoutMs: 30_000 });
     const sandbox = new HostCommandSandbox({ reason: 'supervised test run', commandTimeoutMs: 500 });
     try {
-      const env = await sandbox.run(dir, [process.execPath, '-e', 'console.log(JSON.stringify(Object.keys(process.env)))'], { access: 'read_only' });
+      const env = await roomy.run(dir, [process.execPath, '-e', 'console.log(JSON.stringify(Object.keys(process.env)))'], { access: 'read_only' });
       expect(env.passed).toBe(true);
       expect(env.output).not.toContain('AEOS_SANDBOX_UNIT_SECRET');
       expect(env.isolation).toMatchObject({ mode: 'host', network: 'host', image: null });
