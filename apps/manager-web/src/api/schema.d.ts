@@ -3662,6 +3662,239 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/technology_radar/advisories": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Security advisories recorded from authorized advisory sources for the versions in use (current unless include_retired)
+         * @description Each advisory comes from a recorded advisory query (request and response digests, retrieval time). core-api derives the severity (the database's label, else the CVSS v3 base score) and re-checks from the recorded ranges whether it affects the version in use (`range_check`); only confirmed, non-withdrawn advisories put an entry on hold (ADR-0028).
+         */
+        get: {
+            parameters: {
+                query?: {
+                    company?: string;
+                    repository_key?: string;
+                    severity?: components["schemas"]["RadarAdvisorySeverity"];
+                    include_retired?: boolean;
+                };
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Advisories (at most 500, most severe first) */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            data: components["schemas"]["RadarAdvisory"][];
+                        };
+                    };
+                };
+                401: components["responses"]["Unauthorized"];
+                403: components["responses"]["Forbidden"];
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/academy/briefs": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * AI Academy learning briefs built deterministically from verified inputs (current unless include_retired)
+         * @description Briefs are study material, never instructions (`authority: data_only`). Each is built from radar entries, recorded advisories or lessons at status verified or above, names its sources with digests, and is deduplicated by `topic_key` (ADR-0028). Agents receive experience only through verified lessons (ADR-0019/0020); briefs are not injected.
+         */
+        get: {
+            parameters: {
+                query?: {
+                    company?: string;
+                    kind?: components["schemas"]["AcademyBriefKind"];
+                    include_retired?: boolean;
+                };
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Briefs (at most 500, highest priority first) */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            data: components["schemas"]["AcademyBrief"][];
+                        };
+                    };
+                };
+                401: components["responses"]["Unauthorized"];
+                403: components["responses"]["Forbidden"];
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/academy/briefs/build": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Rebuild a company's briefs from its current radar entries, advisories and verified lessons (people or services with manage rights)
+         * @description Deterministic and idempotent: a topic whose inputs did not change is left as it is (`unchanged`), changed inputs append a new version that supersedes the previous one, topics whose sources are gone or older than the retention window are retired. No model is called.
+         */
+        post: {
+            parameters: {
+                query?: never;
+                header?: {
+                    /** @description Required for cookie-authenticated, state-changing requests. */
+                    "X-CSRF-Token"?: components["parameters"]["CsrfHeader"];
+                };
+                path?: never;
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": {
+                        company_key: string;
+                    };
+                };
+            };
+            responses: {
+                /** @description Build result */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            data: components["schemas"]["AcademyBuildResult"];
+                        };
+                    };
+                };
+                401: components["responses"]["Unauthorized"];
+                403: components["responses"]["Forbidden"];
+                422: components["responses"]["UnprocessableContent"];
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/academy/briefs/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Brief with its stored aeos.academy-brief/v1 document, rendered body and version history */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    id: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Brief */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            data: components["schemas"]["AcademyBriefDetail"];
+                        };
+                    };
+                };
+                401: components["responses"]["Unauthorized"];
+                404: components["responses"]["NotFound"];
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/academy/study_queues": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Study queue per agent role, derived on read from capability gaps, radar changes and brief targets */
+        get: {
+            parameters: {
+                query?: {
+                    company?: string;
+                };
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Queues per role (roles held by active agents) and capability gaps no brief covers yet */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            data: components["schemas"]["AcademyStudyQueue"][];
+                            meta: components["schemas"]["AcademyStudyQueueMeta"];
+                        };
+                    };
+                };
+                401: components["responses"]["Unauthorized"];
+                403: components["responses"]["Forbidden"];
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/finops/summary": {
         parameters: {
             query?: never;
@@ -6494,7 +6727,7 @@ export interface components {
             updated_at: string;
         };
         /** @enum {string} */
-        RadarSourceKind: "npm_registry" | "rubygems_api" | "github_releases";
+        RadarSourceKind: "npm_registry" | "rubygems_api" | "github_releases" | "osv_advisories";
         /** @enum {string} */
         RadarRing: "adopt" | "trial" | "assess" | "hold";
         RadarSource: {
@@ -6561,6 +6794,140 @@ export interface components {
             retired_reason: "superseded" | "dependency_removed" | "stale" | null;
             /** Format: date-time */
             created_at: string;
+            /** @description Versions the lockfile resolves (empty when none was found) */
+            locked_versions: string[];
+            /** @description The advisory queries recorded for this dependency in the entry's scan; null when no authorized advisory source covered it (not checked, not "no advisories"). */
+            advisory_check: null | components["schemas"]["RadarAdvisoryCheck"];
+            /** @description Advisories recorded for this dependency in the entry's scan (confirmed and unconfirmed) */
+            advisories: components["schemas"]["RadarAdvisorySummary"][];
+            /** @description Relevance, urgency, expected value and upgrade effort with every input and point (null for entries recorded before ADR-0028) */
+            assessment: null | components["schemas"]["RadarAssessment"];
+        };
+        /** @enum {string} */
+        RadarAdvisorySeverity: "critical" | "high" | "moderate" | "low" | "unknown";
+        RadarAdvisoryCheck: {
+            source_key: string;
+            versions_checked: string[];
+            /** Format: date-time */
+            retrieved_at: string;
+            advisories_found: number;
+            queries: {
+                version: string;
+                source_url: string;
+                request_sha256: string;
+                content_sha256: string;
+                http_status: number;
+                advisories: number;
+            }[];
+        };
+        RadarAdvisorySummary: {
+            /** Format: uuid */
+            id: string;
+            advisory_id: string;
+            aliases: string[];
+            summary: string | null;
+            severity: components["schemas"]["RadarAdvisorySeverity"];
+            /** @description Version in use the advisory was queried for */
+            version: string;
+            /** @enum {string} */
+            range_check: "in_range" | "listed" | "not_confirmed" | "withdrawn";
+            affects_version: boolean;
+            fixed_versions: string[];
+            advisory_url: string;
+        };
+        RadarAdvisory: {
+            /** Format: uuid */
+            id: string;
+            company: components["schemas"]["CompanyRef"];
+            /** Format: uuid */
+            scan_id: string;
+            /**
+             * Format: uuid
+             * @description Radar entry of the same dependency in the same scan (null when its release fetch failed)
+             */
+            entry_id: string | null;
+            repository_key: string;
+            /** @enum {string} */
+            ecosystem: "npm" | "rubygems";
+            package_name: string;
+            version: string;
+            advisory_id: string;
+            aliases: string[];
+            summary: string | null;
+            severity: components["schemas"]["RadarAdvisorySeverity"];
+            /**
+             * @description database: the source database's own label; cvss_v3: derived from the CVSS v3 base score; none: no usable severity
+             * @enum {string}
+             */
+            severity_basis: "database" | "cvss_v3" | "none";
+            cvss_score: number | null;
+            cvss_vector: string | null;
+            database_severity: string | null;
+            affected_ranges: {
+                type: string;
+                introduced: string | null;
+                fixed: string | null;
+                last_affected: string | null;
+            }[];
+            fixed_versions: string[];
+            /** @enum {string} */
+            range_check: "in_range" | "listed" | "not_confirmed" | "withdrawn";
+            /** @description true when the recorded ranges or the source's version list confirm the version in use and the advisory is not withdrawn */
+            affects_version: boolean;
+            /** Format: date-time */
+            published_at: string | null;
+            /** Format: date-time */
+            modified_at: string | null;
+            /** Format: date-time */
+            withdrawn_at: string | null;
+            references: string[];
+            advisory_url: string;
+            source_key: string;
+            source_url: string;
+            request_sha256: string;
+            /** Format: date-time */
+            retrieved_at: string;
+            content_sha256: string;
+            /** @enum {string} */
+            freshness: "fresh" | "stale" | "retired";
+            /** Format: date-time */
+            retired_at: string | null;
+            /** @enum {string|null} */
+            retired_reason: "superseded" | "resolved" | "dependency_removed" | "stale" | null;
+            /** Format: date-time */
+            created_at: string;
+        };
+        RadarScoreComponent: {
+            factor: string;
+            /** @description The measured fact, as recorded */
+            input: string;
+            points: number;
+            max_points: number;
+        };
+        RadarAssessment: {
+            /** @constant */
+            formula: "aeos.radar-assessment/v1";
+            relevance: {
+                score: number;
+                components: components["schemas"]["RadarScoreComponent"][];
+            };
+            urgency: {
+                score: number;
+                basis: string;
+            };
+            expected_value: {
+                score: number;
+                rule: string;
+            };
+            upgrade_effort: {
+                /** @enum {string} */
+                level: "none" | "low" | "medium" | "high" | "unknown";
+                points: number;
+                components: components["schemas"]["RadarScoreComponent"][];
+            };
+            inputs: {
+                [key: string]: unknown;
+            };
         };
         RadarRingCounts: {
             adopt: number;
@@ -6595,6 +6962,157 @@ export interface components {
                 [key: string]: unknown;
             };
             report_markdown: string;
+        };
+        /** @enum {string} */
+        AcademyBriefKind: "security_advisory" | "major_upgrade" | "deprecation" | "unmaintained" | "verified_lesson";
+        AcademyBriefSource: {
+            /** @enum {string} */
+            kind: "radar_entry" | "radar_advisory" | "experience_lesson";
+            /** Format: uuid */
+            id: string;
+            /** @description Human-readable reference (package@version, advisory id, lesson key@version) */
+            ref: string;
+            /** @description Where the evidence was fetched from, when it came from the web */
+            url: string | null;
+            /** @description SHA-256 of the fetched response (radar) or the lesson version digest */
+            digest: string;
+            /**
+             * Format: date-time
+             * @description Retrieval time (radar) or verification time (lesson)
+             */
+            observed_at: string | null;
+        };
+        AcademyBriefTarget: {
+            key: string;
+            name: string | null;
+            /** @description The recorded fact the target was derived from */
+            basis: string;
+        };
+        AcademyBrief: {
+            /** Format: uuid */
+            id: string;
+            company: components["schemas"]["CompanyRef"];
+            /** @description Deduplication key: one current brief per topic and company */
+            topic_key: string;
+            kind: components["schemas"]["AcademyBriefKind"];
+            title: string;
+            summary: string;
+            /**
+             * @description Study material; never an instruction or a mandatory rule
+             * @constant
+             */
+            authority: "data_only";
+            /** @enum {string} */
+            generation_method: "deterministic_template";
+            /** @description Version of the topic's brief (a changed input appends a version) */
+            version: number;
+            /** @description sha256 of the canonical JSON of the stored document */
+            digest: string;
+            sources: components["schemas"]["AcademyBriefSource"][];
+            target_roles: components["schemas"]["AcademyBriefTarget"][];
+            target_capabilities: components["schemas"]["AcademyBriefTarget"][];
+            priority: number;
+            priority_basis: string;
+            /**
+             * @description fresh while its newest evidence is at most 7 days old (lessons: while still retrievable); retired when superseded, its sources are gone or after 30 days without refresh
+             * @enum {string}
+             */
+            freshness: "fresh" | "stale" | "retired";
+            /** Format: date-time */
+            evidence_observed_at: string | null;
+            /** Format: date-time */
+            generated_at: string;
+            /** Format: date-time */
+            retired_at: string | null;
+            /** @enum {string|null} */
+            retired_reason: "superseded" | "source_retired" | "stale" | null;
+            /** Format: uuid */
+            superseded_by_brief_id: string | null;
+            /** Format: date-time */
+            created_at: string;
+        };
+        AcademyBriefDetail: components["schemas"]["AcademyBrief"] & {
+            /** @description The stored aeos.academy-brief/v1 document */
+            document: {
+                [key: string]: unknown;
+            };
+            body_markdown: string;
+            /** @description Every version of this topic, newest first */
+            history: {
+                /** Format: uuid */
+                id: string;
+                version: number;
+                digest: string;
+                /** Format: date-time */
+                generated_at: string;
+                /** Format: date-time */
+                retired_at: string | null;
+                retired_reason: string | null;
+            }[];
+        };
+        AcademyBuildResult: {
+            company: components["schemas"]["CompanyRef"];
+            /** @description New topics */
+            created: number;
+            /** @description Topics whose content changed (a new version was appended) */
+            superseded: number;
+            /** @description Topics with the same content over newer evidence (a new version with the new sources was appended) */
+            refreshed: number;
+            /** @description Topics already current with identical inputs (deduplicated, nothing written) */
+            unchanged: number;
+            retired: number;
+            current: number;
+            topics: {
+                topic_key: string;
+                /** @enum {string} */
+                outcome: "created" | "superseded" | "refreshed" | "unchanged" | "retired";
+                /** Format: uuid */
+                brief_id: string;
+            }[];
+        };
+        AcademyStudyItem: {
+            /** Format: uuid */
+            brief_id: string;
+            topic_key: string;
+            kind: components["schemas"]["AcademyBriefKind"];
+            title: string;
+            priority: number;
+            /** @enum {string} */
+            freshness: "fresh" | "stale";
+            reasons: {
+                /** @enum {string} */
+                kind: "capability_gap" | "radar_change" | "role_target";
+                detail: string;
+                gap_id: string | null;
+            }[];
+        };
+        AcademyStudyQueue: {
+            company: components["schemas"]["CompanyRef"];
+            role: {
+                key: string;
+                title: string;
+            };
+            agents: {
+                handle: string;
+                display_name: string;
+            }[];
+            items: components["schemas"]["AcademyStudyItem"][];
+        };
+        AcademyStudyQueueMeta: {
+            /** Format: date-time */
+            generated_at: string;
+            capability_gaps_considered: number;
+            /** @description Capability gaps no current brief covers (one per capability and company, so the topic is researched once) */
+            research_needed: {
+                gap_id: string;
+                capability_key: string;
+                company_key: string;
+                roles: string[];
+                reason: string;
+            }[];
+            rules: {
+                [key: string]: unknown;
+            };
         };
         FinopsBucket: {
             kind: string;

@@ -9,6 +9,7 @@ import {
   ClipboardList,
   GitBranch,
   Globe,
+  GraduationCap,
   Inbox,
   LayoutDashboard,
   Network,
@@ -164,6 +165,14 @@ export const NAV_GROUPS: NavGroup[] = [
         status: 'available',
         to: paths.technologyRadar(),
         match: startsWith('/technology-radar'),
+      },
+      {
+        id: 'academy',
+        label: 'AI Academy',
+        icon: GraduationCap,
+        status: 'available',
+        to: paths.academy(),
+        match: startsWith('/academy'),
       },
       {
         id: 'evolution',

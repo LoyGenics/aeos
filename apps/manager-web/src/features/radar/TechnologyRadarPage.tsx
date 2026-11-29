@@ -13,6 +13,7 @@ import { formatDate, formatDateTime } from '../../lib/format';
 import { paths } from '../../lib/routes';
 import { useDocumentTitle } from '../../lib/useDocumentTitle';
 import { useSearchParamSetter } from '../../lib/useSearchParamState';
+import { AdvisoriesPanel, EntryAdvisories, EntryAssessment } from './RadarInsights';
 import { RadarSourcesPanel } from './RadarSourcesPanel';
 import styles from './TechnologyRadarPage.module.css';
 
@@ -25,7 +26,12 @@ const RINGS: ReadonlyArray<{ ring: RadarRing; label: string; meaning: string; to
     meaning: 'Very new major, ahead of the source, or not comparable; assess before acting.',
     tone: 'warning',
   },
-  { ring: 'hold', label: 'Hold', meaning: 'Deprecated, unpublished or unmaintained; do not expand its use.', tone: 'danger' },
+  {
+    ring: 'hold',
+    label: 'Hold',
+    meaning: 'A confirmed security advisory affects the version in use, or it is deprecated, unpublished or unmaintained; do not expand its use.',
+    tone: 'danger',
+  },
 ];
 
 const SCAN_STATUS_TONE: Record<RadarScan['status'], BadgeTone> = { completed: 'success', partial: 'warning', failed: 'danger' };
@@ -61,7 +67,7 @@ export function TechnologyRadarPage() {
       <PageHeader
         eyebrow="Governance & Insight"
         title="Technology Radar"
-        description="The dependencies this repository actually uses, compared with the latest releases on authorized public sources. Every entry links to the response it came from; nothing is adopted automatically."
+        description="The dependencies this repository actually uses, compared with the latest releases and security advisories on authorized public sources. Every entry links to the response it came from and shows how its relevance and effort were scored; nothing is adopted automatically."
       />
       <div className={styles.page}>
         <div className={styles.filterBar}>
@@ -109,6 +115,7 @@ export function TechnologyRadarPage() {
         ) : (
           <>
             <RingBoard entries={entries.data ?? []} updating={entries.isPlaceholderData} />
+            <AdvisoriesPanel companyFilter={companyFilter} />
             <LatestReport scan={latest} />
             <ScanHistory scans={scanList} />
           </>
@@ -174,6 +181,8 @@ function EntryCard({ entry }: { entry: RadarEntry }) {
       </span>
       <span className={styles.rationale}>{entry.rationale}</span>
       {entry.deprecated_message ? <span className={styles.deprecated}>Deprecated: {entry.deprecated_message}</span> : null}
+      <EntryAdvisories entry={entry} />
+      <EntryAssessment assessment={entry.assessment} />
       <span className={styles.evidence}>
         Latest released {formatDate(entry.latest_released_at)} · retrieved {formatDateTime(entry.retrieved_at)} from{' '}
         <a href={entry.source_url} target="_blank" rel="noreferrer noopener">

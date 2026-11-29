@@ -331,6 +331,10 @@ function makeEntry(overrides: Partial<RadarEntry> = {}): RadarEntry {
     retired_at: null,
     retired_reason: null,
     created_at: T1,
+    locked_versions: [],
+    advisory_check: null,
+    advisories: [],
+    assessment: null,
     ...overrides,
   };
 }
@@ -410,6 +414,7 @@ describe('Technology Radar page', () => {
       .on('get', '/api/v1/technology_radar/entries', { data: entries })
       .on('get', '/api/v1/technology_radar/scans', { data: [scan] })
       .on('get', '/api/v1/technology_radar/scans/{id}', { data: detail })
+      .on('get', '/api/v1/technology_radar/advisories', { data: [] })
       .on('get', '/api/v1/technology_radar/sources', { data: [source()] });
 
     renderPage('/technology-radar');
@@ -440,6 +445,128 @@ describe('Technology Radar page', () => {
     const history = screen.getByRole('table', { name: 'Scan history' });
     expect(within(history).getByText('1/1/0/1')).toBeInTheDocument();
     expect(within(history).getByText('Schedule')).toBeInTheDocument();
+  });
+
+  it('shows advisories, what was checked and how relevance and effort were scored', async () => {
+    const api = installMockApi();
+    const lodash = makeEntry({
+      id: '77777777-7777-4777-8777-777777777704',
+      package_name: 'lodash',
+      current_version: '4.17.20',
+      latest_version: '4.17.21',
+      version_gap: 'patch',
+      ring: 'hold',
+      rationale: '1 security advisory affects 4.17.20 in use (most severe: high): GHSA-35jh-r3h4-6jhm (high). Do not expand use.',
+      locked_versions: ['4.17.20'],
+      advisory_check: {
+        source_key: 'osv',
+        versions_checked: ['4.17.20'],
+        retrieved_at: T1,
+        advisories_found: 1,
+        queries: [{ version: '4.17.20', source_url: 'https://api.osv.dev/v1/query', request_sha256: 'b'.repeat(64), content_sha256: 'c'.repeat(64), http_status: 200, advisories: 1 }],
+      },
+      advisories: [
+        {
+          id: '99999999-9999-4999-8999-999999999901',
+          advisory_id: 'GHSA-35jh-r3h4-6jhm',
+          aliases: ['CVE-2021-23337'],
+          summary: 'Command Injection in lodash',
+          severity: 'high',
+          version: '4.17.20',
+          range_check: 'in_range',
+          affects_version: true,
+          fixed_versions: ['4.17.21'],
+          advisory_url: 'https://osv.dev/vulnerability/GHSA-35jh-r3h4-6jhm',
+        },
+      ],
+      assessment: {
+        formula: 'aeos.radar-assessment/v1',
+        relevance: {
+          score: 60,
+          components: [
+            { factor: 'manifests', input: '1 manifest(s): apps/web/package.json', points: 6, max_points: 30 },
+            { factor: 'importing_files', input: '14 source file(s) import it', points: 14, max_points: 20 },
+          ],
+        },
+        urgency: { score: 85, basis: 'advisory_high: 1 confirmed advisory(ies), most severe high' },
+        expected_value: { score: 51, rule: 'relevance x urgency / 100' },
+        upgrade_effort: { level: 'low', points: 0, components: [] },
+        inputs: {},
+      },
+    });
+    const unchecked = makeEntry({ id: '77777777-7777-4777-8777-777777777705', package_name: 'left-pad' });
+    const typescript = makeEntry({
+      id: '77777777-7777-4777-8777-777777777706',
+      package_name: 'typescript',
+      advisory_check: { source_key: 'osv', versions_checked: ['6.0.3'], retrieved_at: T1, advisories_found: 0, queries: [] },
+    });
+    api
+      .on('get', '/api/v1/companies', { data: fx.companies })
+      .on('get', '/api/v1/technology_radar/entries', { data: [lodash, unchecked, typescript] })
+      .on('get', '/api/v1/technology_radar/scans', { data: [scan] })
+      .on('get', '/api/v1/technology_radar/scans/{id}', { data: { ...scan, report: {}, report_markdown: '# Technology Radar' } })
+      .on('get', '/api/v1/technology_radar/sources', { data: [source({ key: 'osv', kind: 'osv_advisories', base_url: 'https://api.osv.dev' })] })
+      .on('get', '/api/v1/technology_radar/advisories', {
+        data: [
+          {
+            id: '99999999-9999-4999-8999-999999999901',
+            company: fx.companyRefs.software,
+            scan_id: scan.id,
+            entry_id: lodash.id,
+            repository_key: 'aeos',
+            ecosystem: 'npm',
+            package_name: 'lodash',
+            version: '4.17.20',
+            advisory_id: 'GHSA-35jh-r3h4-6jhm',
+            aliases: ['CVE-2021-23337'],
+            summary: 'Command Injection in lodash',
+            severity: 'high',
+            severity_basis: 'database',
+            cvss_score: 7.2,
+            cvss_vector: 'CVSS:3.1/AV:N/AC:L/PR:H/UI:N/S:U/C:H/I:H/A:H',
+            database_severity: 'HIGH',
+            affected_ranges: [{ type: 'SEMVER', introduced: '0', fixed: '4.17.21', last_affected: null }],
+            fixed_versions: ['4.17.21'],
+            range_check: 'in_range',
+            affects_version: true,
+            published_at: '2021-05-06T16:05:51Z',
+            modified_at: '2025-09-29T21:12:31Z',
+            withdrawn_at: null,
+            references: [],
+            advisory_url: 'https://osv.dev/vulnerability/GHSA-35jh-r3h4-6jhm',
+            source_key: 'osv',
+            source_url: 'https://api.osv.dev/v1/query',
+            request_sha256: 'b'.repeat(64),
+            retrieved_at: T1,
+            content_sha256: 'c'.repeat(64),
+            freshness: 'fresh',
+            retired_at: null,
+            retired_reason: null,
+            created_at: T1,
+          },
+        ],
+      });
+
+    const { user } = renderPage('/technology-radar');
+    const hold = await screen.findByRole('region', { name: 'Hold ring' });
+    const card = within(hold).getByRole('listitem', { name: 'lodash (npm)' });
+    const advisories = within(card).getByRole('list', { name: 'Advisories for lodash' });
+    expect(within(advisories).getByRole('link', { name: /GHSA-35jh-r3h4-6jhm/ })).toHaveAttribute('href', 'https://osv.dev/vulnerability/GHSA-35jh-r3h4-6jhm');
+    expect(within(advisories).getByText(/inside a recorded affected range; fixed in 4\.17\.21/)).toBeInTheDocument();
+
+    await user.click(within(card).getByText(/Expected value/, { selector: 'summary' }));
+    expect(within(card).getByText('14/20')).toBeInTheDocument();
+    expect(within(card).getByText('14 source file(s) import it')).toBeInTheDocument();
+    expect(within(card).getByText(/Urgency basis: advisory_high/)).toBeInTheDocument();
+
+    const adopt = screen.getByRole('region', { name: 'Adopt ring' });
+    expect(within(within(adopt).getByRole('listitem', { name: 'left-pad (npm)' })).getByText(/not checked in this scan/)).toBeInTheDocument();
+    expect(within(within(adopt).getByRole('listitem', { name: 'typescript (npm)' })).getByText(/No known advisories for 6\.0\.3/)).toBeInTheDocument();
+    expect(within(within(adopt).getByRole('listitem', { name: 'left-pad (npm)' })).getByText(/No assessment recorded/)).toBeInTheDocument();
+
+    const table = await screen.findByRole('table', { name: 'Security advisories' });
+    expect(within(table).getByText('label HIGH')).toBeInTheDocument();
+    expect(within(table).getByText('Yes')).toBeInTheDocument();
   });
 
   it('says no scan has been recorded instead of showing entries when there is none', async () => {

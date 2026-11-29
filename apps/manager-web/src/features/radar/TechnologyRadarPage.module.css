@@ -218,3 +218,60 @@
   opacity: 0.65;
   transition: opacity var(--duration-fast) var(--ease-standard);
 }
+
+.advisoryList {
+  display: grid;
+  gap: var(--space-1);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font-size: var(--text-xs);
+}
+
+.advisoryItem {
+  overflow-wrap: anywhere;
+}
+
+.assessment {
+  font-size: var(--text-xs);
+  color: var(--color-text-secondary);
+}
+
+.assessment summary {
+  cursor: pointer;
+}
+
+.assessment summary:focus-visible {
+  outline: var(--focus-ring-width) solid var(--color-focus);
+  outline-offset: 2px;
+}
+
+.assessmentBody {
+  display: grid;
+  gap: var(--space-1-5);
+  padding-top: var(--space-2);
+}
+
+.assessmentHeading {
+  margin: 0;
+  font-size: var(--text-xs);
+  font-weight: var(--weight-semibold);
+  color: var(--color-text);
+}
+
+.scoreList {
+  display: grid;
+  gap: var(--space-1);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.scoreFactor {
+  font-weight: var(--weight-semibold);
+  text-transform: capitalize;
+}
+
+.scorePoints {
+  font-family: var(--font-mono);
+}
