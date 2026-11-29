@@ -15,6 +15,7 @@ describe('app shell', () => {
       ['Operations Network', '/world?view=network'],
       ['Organization Explorer', '/organization'],
       ['Work Orders', '/work-orders'],
+      ['Customer Requests', '/customer-requests'],
       ['Agents & Skills', '/agents'],
       ['AI Connections & Runners', '/connections'],
       ['Scheduled Operations', '/schedules'],

@@ -31,6 +31,8 @@ Rails.application.routes.draw do
       resources :work_orders, only: %i[index show create], param: :key, format: false, constraints: { key: %r{[^/]+} } do
         post :transitions, on: :member
         resources :execution_requests, only: :create
+        resources :dependencies, only: %i[index create], controller: "work_order_dependencies"
+        resource :assignment, only: :create, controller: "work_order_assignments"
       end
       resources :execution_requests, only: :index do
         member do
@@ -45,6 +47,19 @@ Rails.application.routes.draw do
       resources :standing_approval_policies, only: %i[index create] do
         post :revoke, on: :member
       end
+
+      # Enterprise operations lifecycle: customer requests, plans, delivery (ADR-0025)
+      resources :customer_requests, only: %i[index show create], param: :key, format: false, constraints: { key: %r{[^/]+} } do
+        member do
+          post :transitions
+          post :delivery
+          post :customer_acceptance
+        end
+        resources :plans, only: :create, controller: "customer_request_plans", param: :version do
+          post :decision, on: :member
+        end
+      end
+      get "allocation/suggestions", to: "allocation_suggestions#index"
 
       # Execution Backends & Agent Runs (Milestones 3–4)
       resources :execution_backends, only: %i[index create]

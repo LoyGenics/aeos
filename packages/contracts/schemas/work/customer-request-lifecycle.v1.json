@@ -1,0 +1,26 @@
+{
+  "$comment": "Customer request state machine (constitution 7.3, 7.4; ADR-0025). Owned by the Control Plane (Customer Intake). `approve_plan` happens only when a person approves a plan version; `deliver` and `request_revision` are recorded by a person. Contract tests check reachability.",
+  "schema": "aeos.customer-request-lifecycle/v1",
+  "initial": "received",
+  "final": ["delivered", "declined"],
+  "terminal": ["declined"],
+  "states": {
+    "received": { "description": "Request captured from the requester; nobody has analysed it yet." },
+    "analyzing": { "description": "Being analysed; a plan of Work Orders is being drafted." },
+    "planned": { "description": "A person approved a plan; parent and child Work Orders exist." },
+    "in_delivery": { "description": "Child Work Orders are being executed, verified and accepted." },
+    "delivered": { "description": "A person delivered the accepted work. Reopened only when the customer asks for a revision." },
+    "declined": { "description": "Declined with a recorded reason. Terminal." }
+  },
+  "transitions": [
+    { "from": "received", "to": "analyzing", "event": "start_analysis" },
+    { "from": "received", "to": "declined", "event": "decline", "requires_reason": true, "human_only": true },
+    { "from": "analyzing", "to": "planned", "event": "approve_plan", "via": "plan_decision" },
+    { "from": "analyzing", "to": "declined", "event": "decline", "requires_reason": true, "human_only": true },
+    { "from": "planned", "to": "in_delivery", "event": "start_delivery", "human_only": true },
+    { "from": "planned", "to": "delivered", "event": "deliver", "via": "delivery" },
+    { "from": "planned", "to": "declined", "event": "decline", "requires_reason": true, "human_only": true },
+    { "from": "in_delivery", "to": "delivered", "event": "deliver", "via": "delivery" },
+    { "from": "delivered", "to": "in_delivery", "event": "request_revision", "via": "customer_acceptance" }
+  ]
+}

@@ -1,0 +1,14 @@
+{
+  "summary": "Dependency reference that is not a plan ref.",
+  "items": [
+    {
+      "ref": "build",
+      "title": "Build the thing",
+      "required_capabilities": ["software.product"],
+      "acceptance_criteria": [
+        { "id": "AC-1", "statement": "It is built", "verification": { "method": "build", "evidence": "Build log" } }
+      ],
+      "depends_on": ["Not A Ref!"]
+    }
+  ]
+}

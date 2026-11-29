@@ -15,6 +15,8 @@ import type {
   AiConnection,
   AiConnectionCreateRequest,
   OperationsGraph,
+  CustomerRequestCreateRequest,
+  CustomerRequestPlanSubmission,
   Approval,
   ExecutionRequest,
   ExecutionRequestAgents,
@@ -54,6 +56,9 @@ export const queryKeys = {
   registryGoldenPaths: ['registry', 'golden-paths'] as const,
   workOrders: (params: WorkOrdersParams) => ['work-orders', 'list', params] as const,
   workOrder: (key: string) => ['work-orders', 'detail', key] as const,
+  customerRequests: (params: CustomerRequestsParams) => ['customer-requests', 'list', params] as const,
+  customerRequest: (key: string) => ['customer-requests', 'detail', key] as const,
+  allocationSuggestions: (capabilities: string, company: string) => ['allocation', capabilities, company] as const,
   approvals: (params: ApprovalsParams) => ['approvals', params] as const,
   executionRequests: (workOrderKey: string) => ['execution-requests', workOrderKey] as const,
   standingApprovalPolicies: ['standing-approval-policies'] as const,
@@ -84,6 +89,7 @@ export type RolesParams = QueryParams<'/api/v1/roles'>;
 export type CapabilitiesParams = QueryParams<'/api/v1/capabilities'>;
 export type RegistryStandardsParams = QueryParams<'/api/v1/registry/standards'>;
 export type WorkOrdersParams = QueryParams<'/api/v1/work_orders'>;
+export type CustomerRequestsParams = QueryParams<'/api/v1/customer_requests'>;
 export type ApprovalsParams = QueryParams<'/api/v1/approvals'>;
 export type AgentRunsParams = QueryParams<'/api/v1/agent_runs'>;
 export type FinopsParams = QueryParams<'/api/v1/finops/summary'>;
@@ -354,6 +360,107 @@ export function useTransitionWorkOrder(key: string) {
       void queryClient.invalidateQueries({ queryKey: ['approvals'] });
       void queryClient.invalidateQueries({ queryKey: ['world'] });
     },
+  });
+}
+
+// Customer requests, plans, delivery and allocation (ADR-0025)
+export function useCustomerRequests(params: CustomerRequestsParams = {}) {
+  return useQuery({
+    queryKey: queryKeys.customerRequests(params),
+    // Keeps `meta` so the page can report the total behind the current page.
+    queryFn: ({ signal }) => api.get('/api/v1/customer_requests', { query: params, signal }),
+    placeholderData: keepPreviousData,
+  });
+}
+
+export function useCustomerRequest(key: string | undefined) {
+  return useQuery({
+    queryKey: queryKeys.customerRequest(key ?? ''),
+    queryFn: ({ signal }) =>
+      api.get('/api/v1/customer_requests/{key}', { path: { key: key ?? '' }, signal }).then((r) => r.data),
+    enabled: Boolean(key),
+  });
+}
+
+function invalidateCustomerRequests(queryClient: ReturnType<typeof useQueryClient>) {
+  void queryClient.invalidateQueries({ queryKey: ['customer-requests'] });
+  void queryClient.invalidateQueries({ queryKey: ['work-orders'] });
+  void queryClient.invalidateQueries({ queryKey: ['approvals'] });
+}
+
+export function useCreateCustomerRequest() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (body: CustomerRequestCreateRequest) =>
+      api.post('/api/v1/customer_requests', { body }).then((r) => r.data),
+    onSuccess: () => invalidateCustomerRequests(queryClient),
+  });
+}
+
+export function useTransitionCustomerRequest(key: string) {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (body: { event: 'start_analysis' | 'decline' | 'start_delivery'; reason?: string | null }) =>
+      api.post('/api/v1/customer_requests/{key}/transitions', { path: { key }, body }).then((r) => r.data),
+    onSuccess: () => invalidateCustomerRequests(queryClient),
+  });
+}
+
+export function useSubmitPlan(key: string) {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (body: CustomerRequestPlanSubmission) =>
+      api.post('/api/v1/customer_requests/{key}/plans', { path: { key }, body }).then((r) => r.data),
+    onSuccess: () => invalidateCustomerRequests(queryClient),
+  });
+}
+
+export function useDecidePlan(key: string) {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: ({ version, decision, note }: { version: number; decision: 'approved' | 'rejected'; note: string | null }) =>
+      api
+        .post('/api/v1/customer_requests/{key}/plans/{version}/decision', { path: { key, version }, body: { decision, note } })
+        .then((r) => r.data),
+    onSuccess: () => invalidateCustomerRequests(queryClient),
+  });
+}
+
+export function useDeliverCustomerRequest(key: string) {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (note: string | null) =>
+      api.post('/api/v1/customer_requests/{key}/delivery', { path: { key }, body: { note } }).then((r) => r.data),
+    onSuccess: () => invalidateCustomerRequests(queryClient),
+  });
+}
+
+export function useRecordCustomerAcceptance(key: string) {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (body: { decision: 'accepted' | 'revision_requested'; note: string | null }) =>
+      api.post('/api/v1/customer_requests/{key}/customer_acceptance', { path: { key }, body }).then((r) => r.data),
+    onSuccess: () => invalidateCustomerRequests(queryClient),
+  });
+}
+
+export function useAllocationSuggestions(capabilities: string, company: string, enabled: boolean) {
+  return useQuery({
+    queryKey: queryKeys.allocationSuggestions(capabilities, company),
+    queryFn: ({ signal }) =>
+      api
+        .get('/api/v1/allocation/suggestions', { query: { capabilities, company: company || undefined }, signal })
+        .then((r) => r.data),
+    enabled: enabled && capabilities.length > 0,
+  });
+}
+
+export function useAssignWorkOrder(key: string) {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (body: { responsible_org_unit_key: string | null; responsible_agent_handle: string | null }) =>
+      api.post('/api/v1/work_orders/{key}/assignment', { path: { key }, body }).then((r) => r.data),
+    onSuccess: () => invalidateCustomerRequests(queryClient),
   });
 }
 

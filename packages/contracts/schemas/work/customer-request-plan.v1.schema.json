@@ -1,0 +1,72 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:aeos:schema:work:customer-request-plan:v1",
+  "title": "AEOS Customer Request Plan v1",
+  "description": "A plan version that turns a customer request into dependency-aware child Work Orders under one parent Work Order (ADR-0025). Submitted by a person or an analysis agent as a draft; it takes effect only when a different person approves it. Plan content is immutable once submitted; a revision is a new version.",
+  "type": "object",
+  "required": ["summary", "items"],
+  "additionalProperties": false,
+  "properties": {
+    "summary": { "type": "string", "minLength": 3, "maxLength": 4000 },
+    "revision_reason": { "type": ["string", "null"], "maxLength": 2000, "description": "Why this version revises the current plan (for example a failed or rejected child Work Order)." },
+    "trigger_work_order_key": { "type": ["string", "null"], "pattern": "^WO-[0-9]{4,}$", "description": "Child Work Order whose failure or rejection prompted this revision." },
+    "items": {
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 25,
+      "items": { "$ref": "#/$defs/item" }
+    }
+  },
+  "$defs": {
+    "item": {
+      "type": "object",
+      "required": ["ref", "title", "required_capabilities", "acceptance_criteria"],
+      "additionalProperties": false,
+      "properties": {
+        "ref": { "type": "string", "pattern": "^[a-z0-9][a-z0-9-]{0,39}$", "description": "Stable reference of the item within the plan; dependencies name refs." },
+        "title": { "type": "string", "minLength": 3, "maxLength": 200 },
+        "description": { "type": ["string", "null"], "maxLength": 4000 },
+        "company_key": { "type": ["string", "null"], "description": "Company that does this work. Defaults to the request's company; another subsidiary makes it a cross-company Work Order requested by the request's company." },
+        "required_capabilities": { "type": "array", "minItems": 1, "maxItems": 10, "uniqueItems": true, "items": { "type": "string", "minLength": 1, "maxLength": 120 } },
+        "acceptance_criteria": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 20,
+          "items": {
+            "type": "object",
+            "required": ["id", "statement", "verification"],
+            "additionalProperties": false,
+            "properties": {
+              "id": { "type": "string", "pattern": "^AC-[0-9]+$" },
+              "statement": { "type": "string", "minLength": 3, "maxLength": 2000 },
+              "requirement_ids": { "type": "array", "items": { "type": "string" } },
+              "verification": {
+                "type": "object",
+                "required": ["method", "evidence"],
+                "additionalProperties": false,
+                "properties": {
+                  "method": { "enum": ["automated_test", "build", "static_analysis", "manual_review", "measurement", "demo"] },
+                  "evidence": { "type": "string", "minLength": 3, "maxLength": 2000, "description": "What concrete evidence the reviewer must inspect (never an agent's self-report)." }
+                }
+              }
+            }
+          }
+        },
+        "depends_on": { "type": "array", "maxItems": 25, "uniqueItems": true, "items": { "type": "string", "pattern": "^[a-z0-9][a-z0-9-]{0,39}$" } },
+        "required": { "type": "boolean", "description": "Whether the request can be delivered only after this item is accepted. Defaults to true." },
+        "risk": {
+          "type": "object",
+          "required": ["classification"],
+          "additionalProperties": false,
+          "properties": {
+            "classification": { "enum": ["low", "medium", "high", "critical"] },
+            "domains": { "type": "array", "items": { "enum": ["medical", "financial", "legal", "security", "privacy", "production_infrastructure", "external_commitment"] }, "uniqueItems": true }
+          }
+        },
+        "responsible_org_unit_key": { "type": ["string", "null"] },
+        "responsible_agent_handle": { "type": ["string", "null"] },
+        "work_order_key": { "type": ["string", "null"], "pattern": "^WO-[0-9]{4,}$", "description": "Carry an existing child Work Order of this request into the revised plan instead of creating a new one." }
+      }
+    }
+  }
+}

@@ -1,0 +1,6 @@
+{
+  "summary": "Plan with an item nobody can verify.",
+  "items": [
+    { "ref": "build", "title": "Build the thing", "required_capabilities": ["software.product"], "acceptance_criteria": [] }
+  ]
+}

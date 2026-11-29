@@ -125,3 +125,21 @@ export type InvestigationRelation = Schemas['InvestigationRelation'];
 export type InvestigationPrediction = Schemas['InvestigationPrediction'];
 export type OrganizationChangeEvent = Schemas['OrganizationChangeEvent'];
 export type OrganizationChangePageMeta = Schemas['OrganizationChangePageMeta'];
+
+// Enterprise operations lifecycle (ADR-0025)
+export type CustomerRequestState = Schemas['CustomerRequestState'];
+export type CustomerRequestPriority = Schemas['CustomerRequestPriority'];
+export type CustomerRequestAttachment = Schemas['CustomerRequestAttachment'];
+export type CustomerRequestCreateRequest = Schemas['CustomerRequestCreateRequest'];
+export type CustomerRequestSummary = Schemas['CustomerRequestSummary'];
+export type CustomerRequestDetail = Schemas['CustomerRequestDetail'];
+export type CustomerRequestPlan = Schemas['CustomerRequestPlan'];
+export type CustomerRequestPlanItem = Schemas['CustomerRequestPlanItem'];
+export type CustomerRequestPlanSubmission = Schemas['CustomerRequestPlanSubmission'];
+export type CustomerRequestWorkItem = Schemas['CustomerRequestWorkItem'];
+export type CustomerRequestRollup = Schemas['CustomerRequestRollup'];
+export type CustomerRequestBlocker = Schemas['CustomerRequestBlocker'];
+export type CustomerRequestEvent = Schemas['CustomerRequestEvent'];
+export type AllocationSuggestions = Schemas['AllocationSuggestions'];
+export type AllocationCandidate = Schemas['AllocationCandidate'];
+export type WorkOrderDependency = Schemas['WorkOrderDependency'];

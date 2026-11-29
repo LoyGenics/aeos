@@ -1,0 +1,15 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:aeos:schema:events:work_order.dependency_retired:v1",
+  "title": "work_order.dependency_retired v1 — data payload",
+  "description": "A dependency edge stopped applying (for example superseded by a revised plan). The row is kept with its retirement reason; history is never deleted.",
+  "type": "object",
+  "required": ["dependency_id", "work_order_id", "depends_on_work_order_id", "reason"],
+  "additionalProperties": false,
+  "properties": {
+    "dependency_id": { "type": "string", "format": "uuid" },
+    "work_order_id": { "type": "string", "format": "uuid" },
+    "depends_on_work_order_id": { "type": "string", "format": "uuid" },
+    "reason": { "type": "string", "minLength": 1, "maxLength": 2000 }
+  }
+}

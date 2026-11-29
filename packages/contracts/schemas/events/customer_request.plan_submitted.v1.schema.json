@@ -1,0 +1,19 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:aeos:schema:events:customer_request.plan_submitted:v1",
+  "title": "customer_request.plan_submitted v1 — data payload",
+  "description": "A draft plan version was submitted by a person or an analysis agent; it has no effect until a different person approves it.",
+  "type": "object",
+  "required": ["customer_request_id", "customer_request_key", "plan_id", "version", "item_count", "digest", "author_kind", "trigger_work_order_id"],
+  "additionalProperties": false,
+  "properties": {
+    "customer_request_id": { "type": "string", "format": "uuid" },
+    "customer_request_key": { "type": "string", "pattern": "^CR-[0-9]{4,}$" },
+    "plan_id": { "type": "string", "format": "uuid" },
+    "version": { "type": "integer", "minimum": 1 },
+    "item_count": { "type": "integer", "minimum": 1 },
+    "digest": { "type": "string", "pattern": "^sha256:[0-9a-f]{64}$" },
+    "author_kind": { "enum": ["human", "ai", "service"] },
+    "trigger_work_order_id": { "type": ["string", "null"], "format": "uuid" }
+  }
+}
