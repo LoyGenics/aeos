@@ -1,14 +1,25 @@
 import { spawn, type ChildProcess, type SpawnOptions } from 'node:child_process';
-import { isAbsolute, relative } from 'node:path';
-import type { AgentSessionAdapter, AgentSessionContext, AgentSessionEvent, AgentSessionOutcome } from './adapters.ts';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { isAbsolute, join, relative } from 'node:path';
+import type {
+  AgentSessionAdapter,
+  AgentSessionContext,
+  AgentSessionEnforcementReport,
+  AgentSessionEvent,
+  AgentSessionOutcome,
+} from './adapters.ts';
 import { redactSecrets } from './redactor.ts';
+import { advisoryLimit, buildClaudeSandboxSettings, runtimeLimit } from './sandbox.ts';
 import { assertExecutionBackend } from './schemas.ts';
 import {
   formatNormalizedDecimal,
   toUtcSecondTimestamp,
   type AgentRunRequest,
+  type AgentSessionEnforcement,
   type ExecutionBackend,
   type ImpactPrediction,
+  type LimitEnforcement,
   type RunFailure,
   type UsageItem,
 } from './types.ts';
@@ -20,10 +31,19 @@ import {
  * LocalRunner created, with:
  * - an explicit tool allow-list mapped from the run request (anything else is
  *   denied: `--permission-mode dontAsk`, `--permission-prompts none`);
- * - no user MCP servers, hooks, plugins, slash commands or saved sessions
- *   (`--strict-mcp-config`, `--setting-sources project`,
- *   `--disable-slash-commands`, `--no-session-persistence`), or `--bare` when an
- *   API key is supplied;
+ * - no user or project settings, hooks, plugins, MCP servers, slash commands or
+ *   saved sessions (`--restricted`, `--strict-mcp-config`,
+ *   `--disable-slash-commands`, `--no-session-persistence`), plus `--bare` when
+ *   an API key is supplied; `--restricted` also confines the file tools to the
+ *   worktree and `--tools` limits the available tools to the allow-list;
+ * - the Bash tool inside Claude Code's native sandbox (`--settings`, ADR-0021):
+ *   no network unless allow-listed, writes only in the worktree and a private
+ *   TMPDIR, credentials unreadable; the CLI refuses to start without it. When
+ *   the sandbox is not available (`bashSandbox: 'remove'`), Bash is removed from
+ *   sessions whose egress is not unrestricted;
+ * - budgets enforced by the CLI (`--max-budget-usd`, `--max-turns`) and a
+ *   tool-call cap enforced from the event stream, all reported as `runtime`
+ *   limits in execution metadata;
  * - a minimal environment: credentials never leave the local runner
  *   (`credential_boundary: runner_local`) and are never logged.
  *
@@ -62,6 +82,17 @@ export interface ClaudeCodeAdapterOptions {
   env?: Readonly<Record<string, string>>;
   /** Use `--bare` (requires ANTHROPIC_API_KEY in `env`; OAuth logins are not read). */
   bare?: boolean;
+  /**
+   * Bash boundary (ADR-0021). `native` (default): Claude Code's sandbox through
+   * `--settings`, and the CLI refuses to start when it is unavailable. `remove`:
+   * for hosts without the sandbox — Bash is removed unless egress is unrestricted,
+   * and checks run only through the command sandbox.
+   */
+  bashSandbox?: ClaudeBashSandboxMode;
+  /** Extra paths sandboxed Bash may not read (e.g. the worker's `.env.local`). */
+  sandboxDenyReadPaths?: ReadonlyArray<string>;
+  /** Enforce the request's USD `cost_limit` with `--max-budget-usd` (default true). */
+  enforceCostLimit?: boolean;
   /** Verification commands the runner executes after the session. */
   verificationCommands?: ReadonlyArray<ReadonlyArray<string>>;
   /** Extra instructions appended to the generated prompt (trusted, operator-authored). */
@@ -115,16 +146,77 @@ export function claudeToolRules(allowedTools: ReadonlyArray<string>): string[] {
   return rules;
 }
 
+export type ClaudeBashSandboxMode = 'native' | 'remove';
+
+/** Session boundary derived from the run's tool policy (pure; exported for tests and audit logs). */
+export interface ClaudeSessionPlan {
+  /** `--allowedTools` rules. */
+  allowed: string[];
+  /** `--disallowedTools` rules. */
+  disallowed: string[];
+  /** `--tools`: the only built-in tools available in the session. */
+  tools: string[];
+  /** `--settings` JSON enabling the native Bash sandbox, or null when no shell is available. */
+  settings: { sandbox: Record<string, unknown> } | null;
+  shell: AgentSessionEnforcement['shell'];
+}
+
+export interface ClaudeSessionPlanInput {
+  allowedTools: ReadonlyArray<string>;
+  approvalRequiredTools: ReadonlyArray<string>;
+  networkEgress: AgentSessionContext['networkEgress'];
+  allowedHosts?: ReadonlyArray<string>;
+  /** Worktree directory: its `.git` pointer is made unwritable for sandboxed Bash. */
+  workspaceDir?: string;
+  bashSandbox?: ClaudeBashSandboxMode;
+  sandboxDenyReadPaths?: ReadonlyArray<string>;
+}
+
+const isShellRule = (rule: string): boolean => rule === 'Bash' || rule.startsWith('Bash(');
+
+export function planClaudeSession(input: ClaudeSessionPlanInput): ClaudeSessionPlan {
+  const approvalRequired = new Set(input.approvalRequiredTools);
+  // Tools that need a human approval cannot run headless: they are left out of the allow-list.
+  let allowed = claudeToolRules(input.allowedTools.filter((tool) => !approvalRequired.has(tool)));
+  const disallowed = input.networkEgress === 'unrestricted' ? [] : [...NETWORK_TOOLS];
+  let shell: ClaudeSessionPlan['shell'] = allowed.some(isShellRule) ? 'sandboxed' : 'not_allowed';
+  if (shell === 'sandboxed' && input.bashSandbox === 'remove') {
+    if (input.networkEgress === 'unrestricted') {
+      shell = 'unsandboxed';
+    } else {
+      // No OS sandbox for Bash: a shell could reach the network, so it is removed.
+      allowed = allowed.filter((rule) => !isShellRule(rule));
+      disallowed.push('Bash');
+      shell = 'removed';
+    }
+  }
+  const tools = [...new Set(allowed.map((rule) => rule.replace(/\(.*$/, '')))];
+  const settings =
+    shell === 'sandboxed'
+      ? buildClaudeSandboxSettings({
+          networkEgress: input.networkEgress,
+          ...(input.allowedHosts ? { allowedHosts: input.allowedHosts } : {}),
+          ...(input.sandboxDenyReadPaths ? { denyReadPaths: input.sandboxDenyReadPaths } : {}),
+          ...(input.workspaceDir ? { denyWritePaths: [join(input.workspaceDir, '.git')] } : {}),
+        })
+      : null;
+  return { allowed, disallowed, tools, settings, shell };
+}
+
 /** Builds the CLI argv (without the binary). Exported for tests and audit logs. */
 export function buildClaudeCodeArgs(
-  context: Pick<AgentSessionContext, 'allowedTools' | 'approvalRequiredTools' | 'networkEgress'>,
+  context: Omit<ClaudeSessionPlanInput, 'bashSandbox' | 'sandboxDenyReadPaths'>,
   prompt: string,
-  options: Pick<ClaudeCodeAdapterOptions, 'model' | 'maxTurns' | 'bare'>,
+  options: Pick<ClaudeCodeAdapterOptions, 'model' | 'maxTurns' | 'bare' | 'bashSandbox' | 'sandboxDenyReadPaths'> & {
+    /** `--max-budget-usd` value (normalized decimal string). */
+    maxBudgetUsd?: string;
+  },
 ): string[] {
-  const approvalRequired = new Set(context.approvalRequiredTools);
-  // Tools that need a human approval cannot run headless: they are left out of the allow-list.
-  const allowed = claudeToolRules(context.allowedTools.filter((tool) => !approvalRequired.has(tool)));
-  const disallowed = context.networkEgress === 'unrestricted' ? [] : [...NETWORK_TOOLS];
+  const plan = planClaudeSession({
+    ...context,
+    ...(options.bashSandbox ? { bashSandbox: options.bashSandbox } : {}),
+    ...(options.sandboxDenyReadPaths ? { sandboxDenyReadPaths: options.sandboxDenyReadPaths } : {}),
+  });
 
   const args = [
     '-p',
@@ -139,17 +231,59 @@ export function buildClaudeCodeArgs(
     '--no-session-persistence',
     '--strict-mcp-config',
     '--disable-slash-commands',
+    // Ignores user, project and local settings (no repository hooks), confines file tools to the worktree.
+    '--restricted',
+    '--tools',
+    plan.tools.join(','),
   ];
-  if (options.bare) {
-    args.push('--bare');
-  } else {
-    args.push('--setting-sources', 'project');
-  }
-  if (allowed.length > 0) args.push('--allowedTools', allowed.join(','));
-  if (disallowed.length > 0) args.push('--disallowedTools', disallowed.join(','));
+  if (options.bare) args.push('--bare');
+  if (plan.settings) args.push('--settings', JSON.stringify(plan.settings));
+  if (plan.allowed.length > 0) args.push('--allowedTools', plan.allowed.join(','));
+  if (plan.disallowed.length > 0) args.push('--disallowedTools', plan.disallowed.join(','));
   if (options.model) args.push('--model', options.model);
   if (options.maxTurns !== undefined) args.push('--max-turns', String(options.maxTurns));
+  if (options.maxBudgetUsd !== undefined) args.push('--max-budget-usd', options.maxBudgetUsd);
   return args;
+}
+
+const COST_MECHANISM = 'claude-code-cli --max-budget-usd (client-side cost estimate, checked between turns; may overshoot by one turn)';
+const TOOL_CALL_MECHANISM = 'aeos claude-code adapter stops the session when the event stream exceeds the cap (the call in flight may still run)';
+
+/** USD cost cap passed to the CLI, or undefined when the budget cannot be expressed in USD. */
+export function maxBudgetUsdFor(request: AgentRunRequest, enforce = true): string | undefined {
+  return enforce && request.budgets.currency === 'USD' ? request.budgets.cost_limit : undefined;
+}
+
+/** What a Claude Code session enforces outside the model, for execution metadata. */
+export function claudeSessionEnforcement(
+  plan: ClaudeSessionPlan,
+  context: Pick<AgentSessionContext, 'request' | 'networkEgress'>,
+  options: { maxTurns?: number; maxBudgetUsd?: string },
+): AgentSessionEnforcementReport {
+  const { budgets } = context.request;
+  const limits: LimitEnforcement[] = [
+    options.maxBudgetUsd !== undefined
+      ? runtimeLimit('cost_limit', options.maxBudgetUsd, COST_MECHANISM)
+      : advisoryLimit('cost_limit', budgets.cost_limit),
+    options.maxTurns !== undefined
+      ? runtimeLimit('max_turns', String(options.maxTurns), 'claude-code-cli --max-turns')
+      : advisoryLimit('max_turns', null),
+    runtimeLimit('max_tool_calls', String(budgets.max_tool_calls), TOOL_CALL_MECHANISM),
+    advisoryLimit('token_limit', budgets.token_limit),
+  ];
+  const sandboxName = `claude-code-native (${process.platform === 'darwin' ? 'macOS Seatbelt' : 'Linux bubblewrap'}, failIfUnavailable)`;
+  return {
+    agentSession: {
+      workspace: 'git_worktree',
+      shell: plan.shell,
+      shell_sandbox: plan.shell === 'sandboxed' ? sandboxName : null,
+      network_egress: context.networkEgress,
+      // WebFetch/WebSearch are outside --tools; a sandboxed Bash uses a strict allowlist; otherwise there is no shell.
+      network_enforced: context.networkEgress !== 'unrestricted' && plan.shell !== 'unsandboxed',
+      file_tools_confined: true,
+    },
+    limits,
+  };
 }
 
 /** Operator-facing task prompt built only from the structured run request. */
@@ -244,7 +378,12 @@ export function usageFromResult(result: ResultEvent | null): UsageItem[] {
 function failureFor(result: ResultEvent | null, exitCode: number | null, stderrTail: string): RunFailure | null {
   if (result && result.subtype === 'success' && result.is_error !== true) return null;
   if (result) {
-    const code = result.subtype === 'error_max_turns' ? 'agent.max_turns_reached' : 'agent.session_error';
+    const code =
+      result.subtype === 'error_max_turns'
+        ? 'agent.max_turns_reached'
+        : result.subtype === 'error_max_budget_usd'
+          ? 'budget.cost_limit_reached'
+          : 'agent.session_error';
     return {
       code,
       message: redactSecrets(`Claude Code session ended with ${result.subtype ?? 'error'}${result.is_error ? ' (is_error)' : ''}.`),
@@ -290,13 +429,38 @@ export class ClaudeCodeSessionAdapter implements AgentSessionAdapter {
     return toUtcSecondTimestamp((this.options.clock ?? (() => new Date()))());
   }
 
-  private childEnv(): Record<string, string> {
+  /**
+   * Minimal CLI environment. TMPDIR points at a private per-session directory,
+   * because the native sandbox lets Bash write to `$TMPDIR` (other runs' worktrees
+   * may live under the runner's TMPDIR). Subprocess credential scrubbing is on.
+   */
+  private childEnv(scratchDir: string): Record<string, string> {
     const env: Record<string, string> = { LANG: process.env['LANG'] ?? 'C.UTF-8', PATH: process.env['PATH'] ?? '' };
-    for (const key of ['HOME', 'TMPDIR', 'USER'] as const) {
+    for (const key of ['HOME', 'USER'] as const) {
       const value = process.env[key];
       if (value) env[key] = value;
     }
-    return { ...env, ...(this.options.env ?? {}) };
+    return { ...env, ...(this.options.env ?? {}), TMPDIR: scratchDir, CLAUDE_CODE_SUBPROCESS_ENV_SCRUB: '1' };
+  }
+
+  private plan(context: AgentSessionContext): ClaudeSessionPlan {
+    return planClaudeSession({
+      allowedTools: context.allowedTools,
+      approvalRequiredTools: context.approvalRequiredTools,
+      networkEgress: context.networkEgress,
+      ...(context.request.tool_policy.allowed_hosts ? { allowedHosts: context.request.tool_policy.allowed_hosts } : {}),
+      workspaceDir: context.workspaceDir,
+      ...(this.options.bashSandbox ? { bashSandbox: this.options.bashSandbox } : {}),
+      ...(this.options.sandboxDenyReadPaths ? { sandboxDenyReadPaths: this.options.sandboxDenyReadPaths } : {}),
+    });
+  }
+
+  describeEnforcement(context: AgentSessionContext): AgentSessionEnforcementReport {
+    const maxBudgetUsd = maxBudgetUsdFor(context.request, this.options.enforceCostLimit !== false);
+    return claudeSessionEnforcement(this.plan(context), context, {
+      ...(this.options.maxTurns !== undefined ? { maxTurns: this.options.maxTurns } : {}),
+      ...(maxBudgetUsd !== undefined ? { maxBudgetUsd } : {}),
+    });
   }
 
   async preparePrediction(input: PredictionInput): Promise<ImpactPrediction | null> {
@@ -317,7 +481,24 @@ export class ClaudeCodeSessionAdapter implements AgentSessionAdapter {
   async execute(context: AgentSessionContext): Promise<AgentSessionOutcome> {
     const binary = this.options.binary ?? 'claude';
     const prompt = buildClaudeCodePrompt(context, this.options.operatorInstructions);
-    const args = buildClaudeCodeArgs(context, prompt, this.options);
+    const maxBudgetUsd = maxBudgetUsdFor(context.request, this.options.enforceCostLimit !== false);
+    const plan = this.plan(context);
+    const args = buildClaudeCodeArgs(
+      {
+        allowedTools: context.allowedTools,
+        approvalRequiredTools: context.approvalRequiredTools,
+        networkEgress: context.networkEgress,
+        ...(context.request.tool_policy.allowed_hosts ? { allowedHosts: context.request.tool_policy.allowed_hosts } : {}),
+        workspaceDir: context.workspaceDir,
+      },
+      prompt,
+      { ...this.options, ...(maxBudgetUsd !== undefined ? { maxBudgetUsd } : {}) },
+    );
+    const enforcement = claudeSessionEnforcement(plan, context, {
+      ...(this.options.maxTurns !== undefined ? { maxTurns: this.options.maxTurns } : {}),
+      ...(maxBudgetUsd !== undefined ? { maxBudgetUsd } : {}),
+    });
+    const maxToolCalls = context.request.budgets.max_tool_calls;
     const emit = (event: AgentSessionEvent) => context.onEvent?.(event);
     const spawnFn = this.options.spawnFn ?? ((cmd, argv, opts) => spawn(cmd, [...argv], opts));
     const requestedModel = this.options.model ?? 'cli-default';
@@ -326,95 +507,113 @@ export class ClaudeCodeSessionAdapter implements AgentSessionAdapter {
     let sessionId: string | null = null;
     let result: ResultEvent | null = null;
     let toolCalls = 0;
+    let toolCapExceeded = false;
     const stderrChunks: string[] = [];
+    const scratchDir = mkdtempSync(join(tmpdir(), 'aeos-claude-tmp-'));
 
-    const exitCode = await new Promise<number | null>((resolvePromise, rejectPromise) => {
-      let child: ChildProcess;
-      try {
-        child = spawnFn(binary, args, {
-          cwd: context.workspaceDir,
-          shell: false,
-          stdio: ['ignore', 'pipe', 'pipe'],
-          env: this.childEnv(),
-        });
-      } catch (error) {
-        rejectPromise(error);
-        return;
-      }
-
-      const onAbort = () => {
-        if (child.exitCode === null) child.kill('SIGTERM');
-        const timer = setTimeout(() => {
-          if (child.exitCode === null) child.kill('SIGKILL');
-        }, 2000);
-        timer.unref();
-      };
-      if (context.signal.aborted) onAbort();
-      context.signal.addEventListener('abort', onAbort, { once: true });
-
-      let buffer = '';
-      const handleLine = (line: string) => {
-        const trimmed = line.trim();
-        if (trimmed.length === 0) return;
-        let event: Record<string, unknown>;
+    let exitCode: number | null;
+    try {
+      exitCode = await new Promise<number | null>((resolvePromise, rejectPromise) => {
+        let child: ChildProcess;
         try {
-          event = JSON.parse(trimmed) as Record<string, unknown>;
-        } catch {
-          return; // Non-JSON noise is ignored, never interpreted.
+          child = spawnFn(binary, args, {
+            cwd: context.workspaceDir,
+            shell: false,
+            stdio: ['ignore', 'pipe', 'pipe'],
+            env: this.childEnv(scratchDir),
+          });
+        } catch (error) {
+          rejectPromise(error);
+          return;
         }
-        if (event['type'] === 'system' && event['subtype'] === 'init') {
-          sessionId = typeof event['session_id'] === 'string' ? event['session_id'] : null;
-          resolvedModel = typeof event['model'] === 'string' ? event['model'] : resolvedModel;
-          emit({ type: 'session_started', at: this.now(), sessionId: sessionId ?? 'unknown', workspaceDir: context.workspaceDir });
-        } else if (event['type'] === 'assistant') {
-          const message = event['message'] as { model?: unknown; content?: unknown } | undefined;
-          if (message && typeof message.model === 'string') resolvedModel = message.model;
-          const content = Array.isArray(message?.content) ? (message.content as Array<Record<string, unknown>>) : [];
-          for (const block of content) {
-            if (block['type'] !== 'tool_use' || typeof block['name'] !== 'string') continue;
-            toolCalls += 1;
-            const { summary, path } = summarizeToolInput(block['name'], block['input'], context.workspaceDir);
-            emit({ type: 'tool_call', at: this.now(), tool: block['name'], summary });
-            if (path && (block['name'] === 'Edit' || block['name'] === 'Write')) {
-              emit({ type: 'file_changed', at: this.now(), path });
-            }
-          }
-        } else if (event['type'] === 'result') {
-          result = event as unknown as ResultEvent;
-        }
-      };
 
-      child.stdout?.setEncoding('utf8');
-      child.stdout?.on('data', (chunk: string) => {
-        buffer += chunk;
-        let newline = buffer.indexOf('\n');
-        while (newline >= 0) {
-          handleLine(buffer.slice(0, newline));
-          buffer = buffer.slice(newline + 1);
-          newline = buffer.indexOf('\n');
-        }
+        const onAbort = () => {
+          if (child.exitCode === null) child.kill('SIGTERM');
+          const timer = setTimeout(() => {
+            if (child.exitCode === null) child.kill('SIGKILL');
+          }, 2000);
+          timer.unref();
+        };
+        if (context.signal.aborted) onAbort();
+        context.signal.addEventListener('abort', onAbort, { once: true });
+
+        let buffer = '';
+        const handleLine = (line: string) => {
+          const trimmed = line.trim();
+          if (trimmed.length === 0) return;
+          let event: Record<string, unknown>;
+          try {
+            event = JSON.parse(trimmed) as Record<string, unknown>;
+          } catch {
+            return; // Non-JSON noise is ignored, never interpreted.
+          }
+          if (event['type'] === 'system' && event['subtype'] === 'init') {
+            sessionId = typeof event['session_id'] === 'string' ? event['session_id'] : null;
+            resolvedModel = typeof event['model'] === 'string' ? event['model'] : resolvedModel;
+            emit({ type: 'session_started', at: this.now(), sessionId: sessionId ?? 'unknown', workspaceDir: context.workspaceDir });
+          } else if (event['type'] === 'assistant') {
+            const message = event['message'] as { model?: unknown; content?: unknown } | undefined;
+            if (message && typeof message.model === 'string') resolvedModel = message.model;
+            const content = Array.isArray(message?.content) ? (message.content as Array<Record<string, unknown>>) : [];
+            for (const block of content) {
+              if (block['type'] !== 'tool_use' || typeof block['name'] !== 'string') continue;
+              toolCalls += 1;
+              const { summary, path } = summarizeToolInput(block['name'], block['input'], context.workspaceDir);
+              emit({ type: 'tool_call', at: this.now(), tool: block['name'], summary });
+              if (path && (block['name'] === 'Edit' || block['name'] === 'Write')) {
+                emit({ type: 'file_changed', at: this.now(), path });
+              }
+              if (toolCalls > maxToolCalls && !toolCapExceeded) {
+                // Runtime cap on tool calls (budgets.max_tool_calls): stop the session.
+                toolCapExceeded = true;
+                onAbort();
+              }
+            }
+          } else if (event['type'] === 'result') {
+            result = event as unknown as ResultEvent;
+          }
+        };
+
+        child.stdout?.setEncoding('utf8');
+        child.stdout?.on('data', (chunk: string) => {
+          buffer += chunk;
+          let newline = buffer.indexOf('\n');
+          while (newline >= 0) {
+            handleLine(buffer.slice(0, newline));
+            buffer = buffer.slice(newline + 1);
+            newline = buffer.indexOf('\n');
+          }
+        });
+        child.stderr?.setEncoding('utf8');
+        child.stderr?.on('data', (chunk: string) => {
+          stderrChunks.push(chunk);
+          if (stderrChunks.length > 50) stderrChunks.shift();
+        });
+        child.on('error', (error) => {
+          context.signal.removeEventListener('abort', onAbort);
+          rejectPromise(error);
+        });
+        child.on('close', (code) => {
+          context.signal.removeEventListener('abort', onAbort);
+          if (buffer.length > 0) handleLine(buffer);
+          resolvePromise(code);
+        });
       });
-      child.stderr?.setEncoding('utf8');
-      child.stderr?.on('data', (chunk: string) => {
-        stderrChunks.push(chunk);
-        if (stderrChunks.length > 50) stderrChunks.shift();
-      });
-      child.on('error', (error) => {
-        context.signal.removeEventListener('abort', onAbort);
-        rejectPromise(error);
-      });
-      child.on('close', (code) => {
-        context.signal.removeEventListener('abort', onAbort);
-        if (buffer.length > 0) handleLine(buffer);
-        resolvePromise(code);
-      });
-    });
+    } finally {
+      rmSync(scratchDir, { recursive: true, force: true });
+    }
 
     const finalResult = result as ResultEvent | null;
     const stderrTail = redactSecrets(stderrChunks.join('').trim().split(/\r?\n/).slice(-3).join(' | '));
-    const failure = context.signal.aborted
+    const failure: RunFailure | null = context.signal.aborted
       ? { code: 'execution.cancelled', message: 'Claude Code session interrupted via AbortSignal.', retryable: true }
-      : failureFor(finalResult, exitCode, stderrTail);
+      : toolCapExceeded
+        ? {
+            code: 'budget.max_tool_calls_exceeded',
+            message: `Claude Code session stopped after exceeding max_tool_calls (${maxToolCalls}).`,
+            retryable: false,
+          }
+        : failureFor(finalResult, exitCode, stderrTail);
     const status = context.signal.aborted ? 'cancelled' : failure ? 'failed' : 'completed';
     emit({ type: 'session_finished', at: this.now(), status });
 
@@ -440,6 +639,7 @@ export class ClaudeCodeSessionAdapter implements AgentSessionAdapter {
       usage: [...usageFromResult(finalResult), ...this.takePredictionUsage()],
       ...(this.options.verificationCommands ? { verificationCommands: this.options.verificationCommands } : {}),
       commitMessage: `AEOS ${context.request.scope.agent_handle}: ${context.request.objective}`.slice(0, 200),
+      enforcement,
     };
   }
 }

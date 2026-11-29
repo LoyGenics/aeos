@@ -23,6 +23,14 @@ import {
   type WorkspaceCommandResult,
 } from './runner.ts';
 import {
+  advisoryLimit,
+  commandTimeoutLimit,
+  mergeLimits,
+  NO_COMMANDS_ENFORCEMENT,
+  runtimeLimit,
+  type CommandSandbox,
+} from './sandbox.ts';
+import {
   assertExecutionMetadata,
   assertExperienceEpisode,
   assertRequirementsAnalysis,
@@ -187,6 +195,14 @@ export interface VerticalSliceInput {
   solutionArchitect: SolutionArchitectAgent;
   engineer: EngineerStageParticipant;
   qa: QaStageParticipant;
+  /**
+   * Boundary for every verification, regression and QA command (ADR-0021):
+   * engineer checks get the worktree read-write, regression and QA read-only.
+   * Prepared before any agent work, so an unavailable runtime fails the slice first.
+   */
+  commandSandbox: CommandSandbox;
+  /** Engineer run budgets (e.g. from the Work Order); unset fields keep the defaults. */
+  budgets?: Partial<AgentRunRequest['budgets']>;
   receiptStore?: ImpactPredictionReceiptStore;
   worktreeOptions?: CreateWorktreeOptions;
   clock?: () => Date;
@@ -220,13 +236,15 @@ export interface VerticalSliceResult {
 /**
  * Executes each regression command inside two separate isolated read-only git
  * worktrees — one at `baseRevision` and one at `headRevision` — producing real
- * `paired_runs` evidence at distinct revisions.
+ * `paired_runs` evidence at distinct revisions. Commands run in the command
+ * sandbox with the worktree mounted read-only (ADR-0021).
  */
 export async function detectBeforeAfterRegressions(params: {
   repoDir: string;
   baseRevision: string;
   headRevision: string;
   commands: ReadonlyArray<ReadonlyArray<string>>;
+  sandbox: CommandSandbox;
   signal?: AbortSignal;
   clock?: () => Date;
   worktreeParentDir?: string;
@@ -255,6 +273,8 @@ export async function detectBeforeAfterRegressions(params: {
       baseRun = await runCommandInWorkspace(baseLease.worktreeDir, argv, {
         signal: params.signal,
         clock,
+        sandbox: params.sandbox,
+        access: 'read_only',
       });
     } finally {
       baseLease.release();
@@ -271,6 +291,8 @@ export async function detectBeforeAfterRegressions(params: {
       headRun = await runCommandInWorkspace(headLease.worktreeDir, argv, {
         signal: params.signal,
         clock,
+        sandbox: params.sandbox,
+        access: 'read_only',
       });
     } finally {
       headLease.release();
@@ -320,6 +342,16 @@ export async function detectBeforeAfterRegressions(params: {
 }
 
 // ------------------------------------------------------------------ Helpers
+
+/** Engineer run budgets when the caller supplies none. */
+export const DEFAULT_ENGINEER_BUDGETS: Readonly<AgentRunRequest['budgets']> = Object.freeze({
+  cost_limit: '5',
+  currency: 'USD',
+  token_limit: null,
+  max_wall_clock_minutes: 30,
+  max_retries: 1,
+  max_tool_calls: 100,
+});
 
 function stripSha256Prefix(digest: string): string {
   return digest.startsWith('sha256:') ? digest.slice('sha256:'.length) : digest;
@@ -379,6 +411,9 @@ export async function runSoftwareCompanyVerticalSlice(
     );
   }
 
+  // Guard 3: the command boundary must be usable before any agent spends budget (ADR-0021).
+  await input.commandSandbox.prepare();
+
   const clock = input.clock ?? (() => new Date());
   const receiptStore = input.receiptStore ?? new InMemoryPredictionReceiptStore({ clock });
   // Pass the clock only when the caller supplied one: with a real clock the runner
@@ -420,6 +455,7 @@ export async function runSoftwareCompanyVerticalSlice(
   const planDigest = digestOf(architecturalPlan);
 
   // ---------------------------------------------------------------- Stage 3: Engineer (LocalRunner)
+  const engineerBudgets: AgentRunRequest['budgets'] = { ...DEFAULT_ENGINEER_BUDGETS, ...(input.budgets ?? {}) };
   const engineerExecutionId = input.engineerExecutionId ?? randomUUID();
   const requestId = randomUUID();
   const contextPacketRef = input.contextPacketRef ?? {
@@ -470,14 +506,7 @@ export async function runSoftwareCompanyVerticalSlice(
       network_egress: 'denied',
       approval_required_tools: ['git_push'],
     },
-    budgets: {
-      cost_limit: '5',
-      currency: 'USD',
-      token_limit: null,
-      max_wall_clock_minutes: 30,
-      max_retries: 1,
-      max_tool_calls: 100,
-    },
+    budgets: engineerBudgets,
     pre_action_prediction_required: input.governingRisk !== 'low',
     handoff_from: null,
   };
@@ -487,6 +516,7 @@ export async function runSoftwareCompanyVerticalSlice(
     prediction: input.engineer.prediction,
     receiptStore,
     verificationCommands: architecturalPlan.engineerVerificationCommands,
+    commandSandbox: input.commandSandbox,
     commitChangesOnComplete: true,
     gitAuthor: {
       name: input.engineer.identity.handle,
@@ -519,6 +549,7 @@ export async function runSoftwareCompanyVerticalSlice(
     baseRevision,
     headRevision,
     commands: regressionCommands,
+    sandbox: input.commandSandbox,
     signal: input.signal,
     clock,
     worktreeParentDir: input.worktreeOptions?.worktreeParentDir,
@@ -536,11 +567,26 @@ export async function runSoftwareCompanyVerticalSlice(
     worktreeParentDir: input.worktreeOptions?.worktreeParentDir,
   });
 
+  // QA wall clock: each command's timeout is capped by what remains of the QA budget.
+  const qaWallClockMinutes = engineerBudgets.max_wall_clock_minutes;
+  const qaDeadlineMs = qaStartWallMs + qaWallClockMinutes * 60_000;
+  const sandboxTimeoutMs = input.commandSandbox.commandTimeoutMs;
+  let qaDeadlineReached = false;
+
   try {
     for (const checkSpec of architecturalPlan.qaVerificationCommands) {
+      const remainingMs = qaDeadlineMs - Date.now();
+      if (remainingMs <= 0) {
+        // Remaining criteria stay not_verified (no executed evidence).
+        qaDeadlineReached = true;
+        break;
+      }
       const cmdRes = await runCommandInWorkspace(qaLease.worktreeDir, checkSpec.command, {
         signal: input.signal,
         clock,
+        sandbox: input.commandSandbox,
+        access: 'read_only',
+        timeoutMs: sandboxTimeoutMs ? Math.min(sandboxTimeoutMs, remainingMs) : remainingMs,
       });
       allQaCommandRuns.push({
         acIds: checkSpec.acIds,
@@ -561,6 +607,8 @@ export async function runSoftwareCompanyVerticalSlice(
     qaLease.release();
   }
 
+  const qaCommandsEnforcement =
+    allQaCommandRuns.length > 0 ? input.commandSandbox.describe('read_only') : { ...NO_COMMANDS_ENFORCEMENT };
   const qaEndedAtRaw = toUtcSecondTimestamp(clock());
   const qaEndedAt = Date.parse(qaEndedAtRaw) < Date.parse(qaStartedAt) ? qaStartedAt : qaEndedAtRaw;
   const qaDurationSeconds = Math.max(0, (Date.now() - qaStartWallMs) / 1000);
@@ -624,13 +672,13 @@ export async function runSoftwareCompanyVerticalSlice(
       os: process.platform,
       arch: process.arch,
       runtimes: [{ name: 'node', version: process.versions.node }],
-      container_image_digest: null,
+      container_image_digest: qaCommandsEnforcement.image_digest,
     },
     budgets: {
       token_limit: null,
-      cost_limit: '5',
-      currency: 'USD',
-      max_wall_clock_minutes: 30,
+      cost_limit: engineerBudgets.cost_limit,
+      currency: engineerBudgets.currency,
+      max_wall_clock_minutes: qaWallClockMinutes,
       max_retries: 0,
     },
     usage: [
@@ -669,6 +717,23 @@ export async function runSoftwareCompanyVerticalSlice(
       condition: qaResearch.condition,
       track: qaResearch.track,
       seed: qaResearch.seed,
+    },
+    enforcement: {
+      // Deterministic QA has no model-driven session.
+      agent_session: null,
+      commands: qaCommandsEnforcement,
+      limits: mergeLimits(
+        [
+          advisoryLimit('cost_limit', engineerBudgets.cost_limit),
+          runtimeLimit(
+            'max_wall_clock_minutes',
+            String(qaWallClockMinutes),
+            'aeos independent QA: each command timeout is capped by the remaining QA wall clock',
+          ),
+          advisoryLimit('max_retries', 0),
+        ],
+        allQaCommandRuns.length > 0 ? [commandTimeoutLimit(input.commandSandbox)] : [],
+      ),
     },
   };
 
@@ -1074,12 +1139,16 @@ export async function runSoftwareCompanyVerticalSlice(
       verified_by: input.qa.identity.handle,
     },
     candidate_lessons: [],
-    known_limitations:
-      regressionReport.regressionsDetected > 0
+    known_limitations: [
+      ...(regressionReport.regressionsDetected > 0
         ? [
             'Detected regressions are recorded as observed_after observations; causal isolation via patch reversal has not yet been performed.',
           ]
-        : [],
+        : []),
+      ...(qaDeadlineReached
+        ? [`Independent QA stopped at its ${qaWallClockMinutes}-minute wall clock; criteria without executed evidence are not_verified.`]
+        : []),
+    ],
     usage: [
       {
         execution_id: null,

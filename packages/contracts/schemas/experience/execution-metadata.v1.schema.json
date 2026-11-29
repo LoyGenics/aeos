@@ -495,6 +495,351 @@
           }
         }
       ]
+    },
+    "enforcement": {
+      "description": "What the runtime actually enforced for this execution (ADR-0021). Optional so records written before ADR-0021 stay valid. A limit is `runtime` only when a named mechanism outside the model stops the execution; a configured limit nothing enforces is `advisory`, and no interface may present it as enforced.",
+      "type": "object",
+      "required": [
+        "agent_session",
+        "commands",
+        "limits"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "agent_session": {
+          "description": "Boundary of the model-driven agent session; null when the execution had no agent session (for example deterministic QA) or the adapter reported none.",
+          "type": [
+            "object",
+            "null"
+          ],
+          "required": [
+            "workspace",
+            "shell",
+            "shell_sandbox",
+            "network_egress",
+            "network_enforced",
+            "file_tools_confined"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "workspace": {
+              "enum": [
+                "git_worktree",
+                "container",
+                "microvm",
+                "remote_sandbox"
+              ]
+            },
+            "shell": {
+              "enum": [
+                "sandboxed",
+                "removed",
+                "not_allowed",
+                "unsandboxed"
+              ],
+              "description": "sandboxed: the shell tool runs inside an OS sandbox enforced by the client; removed: the shell tool was taken away because no sandbox could be enforced; not_allowed: the policy grants no shell; unsandboxed: the shell runs with the runner's privileges."
+            },
+            "shell_sandbox": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "maxLength": 200,
+              "description": "Enforcing mechanism, e.g. `claude-code-native`; null unless shell is sandboxed."
+            },
+            "network_egress": {
+              "enum": [
+                "denied",
+                "allowlist",
+                "unrestricted"
+              ],
+              "description": "Configured egress policy of the run request."
+            },
+            "network_enforced": {
+              "type": "boolean",
+              "description": "True only when every network-capable tool of the session is blocked or allow-listed by a mechanism outside the model."
+            },
+            "file_tools_confined": {
+              "type": "boolean",
+              "description": "True when the client itself limits file edit tools to the workspace (not merely an instruction)."
+            }
+          },
+          "allOf": [
+            {
+              "if": {
+                "properties": {
+                  "shell": {
+                    "const": "sandboxed"
+                  }
+                },
+                "required": [
+                  "shell"
+                ]
+              },
+              "then": {
+                "properties": {
+                  "shell_sandbox": {
+                    "type": "string",
+                    "minLength": 1
+                  }
+                }
+              },
+              "else": {
+                "properties": {
+                  "shell_sandbox": {
+                    "type": "null"
+                  }
+                }
+              }
+            }
+          ]
+        },
+        "commands": {
+          "description": "Isolation of the verification commands the runner executed (agent-written code). `none` when no command ran.",
+          "type": "object",
+          "required": [
+            "isolation",
+            "network",
+            "workspace_mount",
+            "image",
+            "image_digest",
+            "resources",
+            "timeout_seconds",
+            "host_execution_reason"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "isolation": {
+              "enum": [
+                "container",
+                "host",
+                "none"
+              ]
+            },
+            "network": {
+              "enum": [
+                "none",
+                "egress",
+                "host",
+                null
+              ]
+            },
+            "workspace_mount": {
+              "enum": [
+                "read_write",
+                "read_only",
+                null
+              ]
+            },
+            "image": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "minLength": 1,
+              "maxLength": 300
+            },
+            "image_digest": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "pattern": "^sha256:[0-9a-f]{64}$"
+            },
+            "resources": {
+              "type": [
+                "object",
+                "null"
+              ],
+              "required": [
+                "memory_bytes",
+                "cpus",
+                "pids_limit",
+                "read_only_root",
+                "capabilities_dropped",
+                "no_new_privileges",
+                "non_root_user",
+                "host_environment_forwarded"
+              ],
+              "additionalProperties": false,
+              "properties": {
+                "memory_bytes": {
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 9007199254740991
+                },
+                "cpus": {
+                  "type": "string",
+                  "pattern": "^(0|[1-9][0-9]*)(\\.[0-9]*[1-9])?$"
+                },
+                "pids_limit": {
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 4194304
+                },
+                "read_only_root": {
+                  "type": "boolean"
+                },
+                "capabilities_dropped": {
+                  "type": "boolean"
+                },
+                "no_new_privileges": {
+                  "type": "boolean"
+                },
+                "non_root_user": {
+                  "type": "boolean"
+                },
+                "host_environment_forwarded": {
+                  "const": false
+                }
+              }
+            },
+            "timeout_seconds": {
+              "type": [
+                "integer",
+                "null"
+              ],
+              "minimum": 1,
+              "maximum": 86400
+            },
+            "host_execution_reason": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "maxLength": 500
+            }
+          },
+          "allOf": [
+            {
+              "description": "Container runs name the image they ran, pinned by digest, and their resource limits.",
+              "if": {
+                "properties": {
+                  "isolation": {
+                    "const": "container"
+                  }
+                },
+                "required": [
+                  "isolation"
+                ]
+              },
+              "then": {
+                "properties": {
+                  "network": {
+                    "enum": [
+                      "none",
+                      "egress"
+                    ]
+                  },
+                  "workspace_mount": {
+                    "enum": [
+                      "read_write",
+                      "read_only"
+                    ]
+                  },
+                  "image": {
+                    "type": "string"
+                  },
+                  "image_digest": {
+                    "type": "string"
+                  },
+                  "resources": {
+                    "type": "object"
+                  },
+                  "timeout_seconds": {
+                    "type": "integer"
+                  },
+                  "host_execution_reason": {
+                    "type": "null"
+                  }
+                }
+              }
+            },
+            {
+              "description": "Host execution is never presented as isolated: no image, no container limits, and a recorded reason.",
+              "if": {
+                "properties": {
+                  "isolation": {
+                    "const": "host"
+                  }
+                },
+                "required": [
+                  "isolation"
+                ]
+              },
+              "then": {
+                "properties": {
+                  "network": {
+                    "const": "host"
+                  },
+                  "workspace_mount": {
+                    "enum": [
+                      "read_write",
+                      "read_only"
+                    ]
+                  },
+                  "image": {
+                    "type": "null"
+                  },
+                  "image_digest": {
+                    "type": "null"
+                  },
+                  "resources": {
+                    "type": "null"
+                  },
+                  "host_execution_reason": {
+                    "type": "string",
+                    "minLength": 1
+                  }
+                }
+              }
+            },
+            {
+              "if": {
+                "properties": {
+                  "isolation": {
+                    "const": "none"
+                  }
+                },
+                "required": [
+                  "isolation"
+                ]
+              },
+              "then": {
+                "properties": {
+                  "network": {
+                    "type": "null"
+                  },
+                  "workspace_mount": {
+                    "type": "null"
+                  },
+                  "image": {
+                    "type": "null"
+                  },
+                  "image_digest": {
+                    "type": "null"
+                  },
+                  "resources": {
+                    "type": "null"
+                  },
+                  "timeout_seconds": {
+                    "type": "null"
+                  },
+                  "host_execution_reason": {
+                    "type": "null"
+                  }
+                }
+              }
+            }
+          ]
+        },
+        "limits": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/limitEnforcement"
+          }
+        }
+      }
     }
   },
   "allOf": [
@@ -744,6 +1089,122 @@
               "rate_card_ref": {
                 "type": "string",
                 "minLength": 1
+              }
+            }
+          }
+        }
+      ]
+    },
+    "limitEnforcement": {
+      "type": "object",
+      "required": [
+        "name",
+        "value",
+        "enforcement",
+        "mechanism"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "enum": [
+            "cost_limit",
+            "token_limit",
+            "max_turns",
+            "max_tool_calls",
+            "max_wall_clock_minutes",
+            "max_retries",
+            "command_timeout_seconds"
+          ]
+        },
+        "value": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "pattern": "^(0|[1-9][0-9]*)(\\.[0-9]*[1-9])?$",
+          "description": "Configured value as a normalized decimal string (cost in the budget currency)."
+        },
+        "enforcement": {
+          "enum": [
+            "runtime",
+            "advisory",
+            "not_set"
+          ],
+          "description": "runtime: a mechanism outside the model stops the execution at the limit; advisory: configured but nothing enforces it; not_set: no limit configured."
+        },
+        "mechanism": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "minLength": 1,
+          "maxLength": 300,
+          "description": "What enforces a runtime limit (e.g. `claude-code-cli --max-budget-usd`); null otherwise."
+        }
+      },
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "enforcement": {
+                "const": "runtime"
+              }
+            },
+            "required": [
+              "enforcement"
+            ]
+          },
+          "then": {
+            "properties": {
+              "value": {
+                "type": "string"
+              },
+              "mechanism": {
+                "type": "string"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "enforcement": {
+                "const": "advisory"
+              }
+            },
+            "required": [
+              "enforcement"
+            ]
+          },
+          "then": {
+            "properties": {
+              "value": {
+                "type": "string"
+              },
+              "mechanism": {
+                "type": "null"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "enforcement": {
+                "const": "not_set"
+              }
+            },
+            "required": [
+              "enforcement"
+            ]
+          },
+          "then": {
+            "properties": {
+              "value": {
+                "type": "null"
+              },
+              "mechanism": {
+                "type": "null"
               }
             }
           }

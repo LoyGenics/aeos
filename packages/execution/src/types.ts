@@ -164,6 +164,8 @@ export interface AgentRunRequest {
   tool_policy: {
     allowed_tools: string[];
     network_egress: 'denied' | 'allowlist' | 'unrestricted';
+    /** Required and non-empty when network_egress is allowlist. */
+    allowed_hosts?: string[];
     approval_required_tools: string[];
   };
   budgets: {
@@ -391,6 +393,65 @@ export interface ExecutionMetadata {
     track: 'model_capability' | 'adaptive_agent' | null;
     seed: number | null;
   };
+  /** What the runtime actually enforced (ADR-0021); absent on records written before it. */
+  enforcement?: ExecutionEnforcement;
+}
+
+// ------------------------------------------------------------------ Enforcement record (ADR-0021)
+
+export type LimitName =
+  | 'cost_limit'
+  | 'token_limit'
+  | 'max_turns'
+  | 'max_tool_calls'
+  | 'max_wall_clock_minutes'
+  | 'max_retries'
+  | 'command_timeout_seconds';
+
+/**
+ * One configured limit and whether anything outside the model enforces it.
+ * `runtime` requires a named mechanism; `advisory` means configured but not enforced.
+ */
+export type LimitEnforcement =
+  | { name: LimitName; value: string; enforcement: 'runtime'; mechanism: string }
+  | { name: LimitName; value: string; enforcement: 'advisory'; mechanism: null }
+  | { name: LimitName; value: null; enforcement: 'not_set'; mechanism: null };
+
+export interface AgentSessionEnforcement {
+  workspace: 'git_worktree' | 'container' | 'microvm' | 'remote_sandbox';
+  shell: 'sandboxed' | 'removed' | 'not_allowed' | 'unsandboxed';
+  shell_sandbox: string | null;
+  network_egress: 'denied' | 'allowlist' | 'unrestricted';
+  network_enforced: boolean;
+  file_tools_confined: boolean;
+}
+
+export interface CommandResourceLimits {
+  memory_bytes: number;
+  cpus: string;
+  pids_limit: number;
+  read_only_root: boolean;
+  capabilities_dropped: boolean;
+  no_new_privileges: boolean;
+  non_root_user: boolean;
+  host_environment_forwarded: false;
+}
+
+export interface CommandsEnforcement {
+  isolation: 'container' | 'host' | 'none';
+  network: 'none' | 'egress' | 'host' | null;
+  workspace_mount: 'read_write' | 'read_only' | null;
+  image: string | null;
+  image_digest: string | null;
+  resources: CommandResourceLimits | null;
+  timeout_seconds: number | null;
+  host_execution_reason: string | null;
+}
+
+export interface ExecutionEnforcement {
+  agent_session: AgentSessionEnforcement | null;
+  commands: CommandsEnforcement;
+  limits: LimitEnforcement[];
 }
 
 export interface RequirementsAnalysis {
