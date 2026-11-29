@@ -148,6 +148,7 @@ module Aeos
       check_references(episode, steps, evidence, relations, regressions, executions, referenced_predictions, add)
       check_causal_evidence(episode, steps, evidence, add)
       check_lessons(episode, evidence, relations, add)
+      check_applied_experience(episode, metadata, executions, add)
       check_regressions(episode, add)
       check_verification(episode, evidence, executions, change_steps, add)
 
@@ -427,6 +428,7 @@ module Aeos
           lesson["supporting_relations"].each do |id|
             add.call("reference.unknown_relation", "#{lesson['id']} references unknown relation #{id}") unless relations.key?(id)
           end
+          cite_evidence(evidence, lesson["id"], lesson["evidence_refs"] || [], add)
           next unless lesson["evidence_level"] == "supported"
 
           qualifies = lesson["supporting_relations"].any? do |id|
@@ -440,6 +442,37 @@ module Aeos
             add.call("lesson.overstated", "#{lesson['id']} is labelled supported but no supporting relation is a supported cause or a test-backed prevention")
           end
         end
+      end
+
+      # What the episode says its executions were given must equal what their
+      # pinned metadata says (usefulness record, ADR-0019).
+      def check_applied_experience(episode, metadata, executions, add)
+        (episode["applied_experience"] || []).each do |applied|
+          unless executions.key?(applied["execution_id"])
+            add.call("reference.unknown_execution", "applied experience names execution #{applied['execution_id']}, which is not part of this episode")
+            next
+          end
+          record = metadata.find { |item| item["execution_id"] == applied["execution_id"] }
+          next unless record
+
+          harness = record["harness"]
+          supply = harness["context_supply"]
+          matches = experience_ref_key(applied["refs"]) == experience_ref_key(harness["experience_refs"]) &&
+            applied["memory_mode"] == harness["memory_mode"] &&
+            applied["skip_experience"] == harness["skip_experience"] &&
+            (supply.nil? || (
+              supply["supplied_digest"] == applied["supplied_digest"] &&
+              supply["context_packet"]["id"] == applied["context_packet"]["id"] &&
+              supply["context_packet"]["digest"] == applied["context_packet"]["digest"]
+            ))
+          unless matches
+            add.call("experience.applied_mismatch", "applied experience of execution #{applied['execution_id']} differs from its execution metadata")
+          end
+        end
+      end
+
+      def experience_ref_key(refs)
+        refs.map { |ref| "#{ref['kind']}:#{ref['id']}@#{ref['version']}##{ref['digest']}/#{ref['disclosure_level']}" }.sort.join("|")
       end
 
       def check_regressions(episode, add)
