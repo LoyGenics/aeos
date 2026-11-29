@@ -16,13 +16,18 @@ content, credentials or secrets.
 | `standards.registry_imported` | 1 | `Standards::RegistryImporter` | registry_import_id, registry_version, digest, outcome, stats | One per snapshot import attempt, including `unchanged` |
 | `organization.change_applied` | 1 | `Evolution::ProposalManager` (lifecycle), `Evolution::InterventionApplier` (structure) | proposal_id, proposal_key, proposal_type, state, change_event_count, application_id? | `application_id` set when interventions changed the organization (ADR-0024) |
 | `organization.change_reverted` | 1 | `Evolution::InterventionApplier` | proposal_id, proposal_key, proposal_type, application_id, reverted_application_id, change_event_count | Prior structure restored with new rows; nothing deleted (ADR-0024) |
+| `schedule.occurrence_finished` | 1 | `Scheduling::Dispatcher` | schedule_id, occurrence_id, occurrence_key, trigger, status, attempts, work_order_id, radar_scan_id, reason | One per occurrence reaching succeeded, failed, skipped or cancelled (ADR-0023) |
+| `schedule.notification_raised` | 1 | `Scheduling::Dispatcher` | schedule_id, occurrence_id, recipient_principal_id, level, kind, message | Addressed to the schedule owner; also an audit event (ADR-0023) |
+| `technology_radar.scan_recorded` | 1 | `TechnologyRadar::ScanRecorder` | scan_id, repository_key, status, dependencies_found, entries_recorded, errors_count, ring_counts | Counts only; may trigger event schedules (ADR-0023) |
 
 ## Audit actions (Governance::AuditEvent, not integration events)
 
 `organization.blueprint_imported`, `workforce.role_catalog_applied`,
 `workforce.initial_staffing_completed`, `identity.principal_created`,
 `identity.session_started`, `identity.session_ended`, `identity.api_token_issued`,
-`standards.registry_imported`.
+`standards.registry_imported`, `schedule.created|paused|resumed|cancelled|completed`,
+`schedule.occurrence_created|requested|claimed|retry_scheduled|succeeded|failed|skipped|cancelled`,
+`schedule.notification_raised`, `technology_radar.source_authorized|source_retired|scan_recorded`.
 
 ## Planned (schemas to be added with their producers — none implemented yet)
 

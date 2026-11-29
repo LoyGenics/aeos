@@ -1,0 +1,94 @@
+{
+  "schema": "aeos.technology-radar-scan/v1",
+  "repository_key": "aeos",
+  "schedule_occurrence_id": "019acd7e-8a11-7c3e-9d5a-1f2e3d4c5b6a",
+  "occurrence_attempt": 1,
+  "started_at": "2026-11-29T09:00:00Z",
+  "finished_at": "2026-11-29T09:00:41Z",
+  "dependencies": [
+    {
+      "ecosystem": "npm",
+      "name": "vitest",
+      "current_version": "5.1.1",
+      "used_in": [
+        {
+          "manifest": "packages/contracts/package.json",
+          "declared": "5.1.1",
+          "scope": "devDependencies"
+        },
+        {
+          "manifest": "apps/manager-web/package.json",
+          "declared": "5.1.1",
+          "scope": "devDependencies"
+        }
+      ]
+    },
+    {
+      "ecosystem": "rubygems",
+      "name": "pundit",
+      "current_version": "2.5.2",
+      "used_in": [
+        {
+          "manifest": "services/core-api/Gemfile.lock",
+          "declared": "~> 2.5",
+          "scope": "DEPENDENCIES"
+        }
+      ]
+    },
+    {
+      "ecosystem": "github",
+      "name": "ruby/ruby",
+      "current_version": "3.4.13",
+      "used_in": [
+        {
+          "manifest": ".ruby-version",
+          "declared": "3.4.13",
+          "scope": "runtime"
+        }
+      ]
+    }
+  ],
+  "observations": [
+    {
+      "ecosystem": "npm",
+      "name": "vitest",
+      "source_key": "npm-registry",
+      "source_url": "http://registry.npmjs.org/vitest",
+      "retrieved_at": "2026-11-29T09:00:12Z",
+      "http_status": 200,
+      "content_sha256": "3f1d2c4b5a69788766554433221100ffeeddccbbaa99887766554433221100ff",
+      "latest_version": "5.1.2",
+      "latest_released_at": "2026-11-25T11:52:10Z",
+      "latest_major_released_at": "2026-09-30T08:00:00Z",
+      "current_released_at": "2026-11-12T10:00:00Z",
+      "current_version_published": true,
+      "deprecated": null
+    },
+    {
+      "ecosystem": "github",
+      "name": "ruby/ruby",
+      "source_key": "github-releases",
+      "source_url": "https://api.github.com/repos/ruby/ruby/releases?per_page=100",
+      "retrieved_at": "2026-11-29T09:00:30Z",
+      "http_status": 200,
+      "content_sha256": "aa11bb22cc33dd44ee55ff66778899aabbccddeeff00112233445566778899aa",
+      "latest_version": "4.0.10",
+      "latest_released_at": "2026-11-18T23:35:46Z",
+      "latest_major_released_at": "2025-12-25T00:00:00Z",
+      "current_released_at": "2026-11-18T23:39:39Z",
+      "current_version_published": true,
+      "deprecated": null
+    }
+  ],
+  "errors": [
+    {
+      "ecosystem": "rubygems",
+      "name": "pundit",
+      "source_key": "rubygems",
+      "source_url": "https://rubygems.org/api/v1/versions/pundit.json",
+      "retrieved_at": "2026-11-29T09:00:20Z",
+      "http_status": 503,
+      "message": "HTTP 503 Service Unavailable"
+    }
+  ]
+}

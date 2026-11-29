@@ -1,0 +1,26 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:aeos:schema:events:schedule.notification_raised:v1",
+  "title": "schedule.notification_raised v1 — data payload",
+  "description": "A notification for the schedule's owner (ADR-0023), raised for the outcomes listed in the schedule's notify_on, budget exhaustion, missed run times and owner authorization loss. Also recorded as an audit event.",
+  "type": "object",
+  "required": ["schedule_id", "occurrence_id", "recipient_principal_id", "level", "kind", "message"],
+  "additionalProperties": false,
+  "properties": {
+    "schedule_id": { "type": "string", "format": "uuid" },
+    "occurrence_id": { "type": ["string", "null"], "format": "uuid" },
+    "recipient_principal_id": { "type": "string", "format": "uuid" },
+    "level": { "enum": ["info", "warning", "error"] },
+    "kind": {
+      "enum": [
+        "occurrence_succeeded",
+        "occurrence_failed",
+        "occurrence_skipped",
+        "budget_exhausted",
+        "owner_unauthorized",
+        "runs_missed"
+      ]
+    },
+    "message": { "type": "string", "minLength": 1, "maxLength": 1000 }
+  }
+}

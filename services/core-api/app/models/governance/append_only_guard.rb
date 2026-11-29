@@ -9,7 +9,9 @@ module Governance
   module AppendOnlyGuard
     TABLES = %w[
       audit_events organization_change_events organization_change_applications work_order_transitions
-      impact_predictions experience_episodes customer_request_events
+      impact_predictions experience_episodes
+      experience_lesson_versions experience_lesson_sources experience_lesson_evaluations experience_lesson_evaluation_cases
+      experience_lesson_events experience_lesson_outcomes customer_request_events
     ].freeze
     FUNCTION = "aeos_forbid_history_mutation".freeze
 

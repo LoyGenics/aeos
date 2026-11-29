@@ -572,6 +572,7 @@ describe('operations UI (Work Orders, Approvals, AI Connections & Runners)', () 
 
     api
       .on('get', '/api/v1/execution_backends', { data: [agentSessionBackend, modelExecutionBackend] })
+      .on('get', '/api/v1/ai_connections', { data: [] })
       .on('get', '/api/v1/capabilities/match', { data: matchResult });
 
     const { user } = renderOperations('/connections');

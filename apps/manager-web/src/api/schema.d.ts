@@ -2264,6 +2264,268 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/ai_connections": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List AI connections attributed to visible companies (ADR-0022; credential references only, never secrets) */
+        get: {
+            parameters: {
+                query?: {
+                    status?: "active" | "retired";
+                };
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description AI connections ordered by provider and key (at most 500) */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            data: components["schemas"]["AiConnection"][];
+                        };
+                    };
+                };
+                401: components["responses"]["Unauthorized"];
+                403: components["responses"]["Forbidden"];
+            };
+        };
+        put?: never;
+        /** Create an AI connection (people who manage the cost company, or enterprise admins) */
+        post: {
+            parameters: {
+                query?: never;
+                header?: {
+                    /** @description Required for cookie-authenticated, state-changing requests. */
+                    "X-CSRF-Token"?: components["parameters"]["CsrfHeader"];
+                };
+                path?: never;
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["AiConnectionCreateRequest"];
+                };
+            };
+            responses: {
+                /** @description Created AI connection */
+                201: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            data: components["schemas"]["AiConnection"];
+                        };
+                    };
+                };
+                401: components["responses"]["Unauthorized"];
+                403: components["responses"]["Forbidden"];
+                422: components["responses"]["UnprocessableContent"];
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/ai_connections/{key}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Show one AI connection (404 when not visible) */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    key: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description AI connection */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            data: components["schemas"]["AiConnection"];
+                        };
+                    };
+                };
+                401: components["responses"]["Unauthorized"];
+                404: components["responses"]["NotFound"];
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /** Change an active connection's settings (people only; key, provider and auth method are fixed — create a new connection instead) */
+        patch: {
+            parameters: {
+                query?: never;
+                header?: {
+                    /** @description Required for cookie-authenticated, state-changing requests. */
+                    "X-CSRF-Token"?: components["parameters"]["CsrfHeader"];
+                };
+                path: {
+                    key: string;
+                };
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["AiConnectionUpdateRequest"];
+                };
+            };
+            responses: {
+                /** @description Updated AI connection */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            data: components["schemas"]["AiConnection"];
+                        };
+                    };
+                };
+                401: components["responses"]["Unauthorized"];
+                403: components["responses"]["Forbidden"];
+                404: components["responses"]["NotFound"];
+                422: components["responses"]["UnprocessableContent"];
+            };
+        };
+        trace?: never;
+    };
+    "/api/v1/ai_connections/{key}/health": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Report a connection's health and quota (people or the workflow worker's probes; status changes are audited) */
+        post: {
+            parameters: {
+                query?: never;
+                header?: {
+                    /** @description Required for cookie-authenticated, state-changing requests. */
+                    "X-CSRF-Token"?: components["parameters"]["CsrfHeader"];
+                };
+                path: {
+                    key: string;
+                };
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": {
+                        health_status: components["schemas"]["AiConnectionHealth"];
+                        detail?: string | null;
+                        quota_status?: components["schemas"]["AiConnectionQuota"];
+                        quota_detail?: string | null;
+                        /** Format: date-time */
+                        quota_resets_at?: string | null;
+                    };
+                };
+            };
+            responses: {
+                /** @description AI connection with the reported health */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            data: components["schemas"]["AiConnection"];
+                        };
+                    };
+                };
+                401: components["responses"]["Unauthorized"];
+                403: components["responses"]["Forbidden"];
+                404: components["responses"]["NotFound"];
+                422: components["responses"]["UnprocessableContent"];
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/ai_connections/{key}/retire": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Retire a connection (people only; the record and its history are kept) */
+        post: {
+            parameters: {
+                query?: never;
+                header?: {
+                    /** @description Required for cookie-authenticated, state-changing requests. */
+                    "X-CSRF-Token"?: components["parameters"]["CsrfHeader"];
+                };
+                path: {
+                    key: string;
+                };
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": {
+                        reason: string;
+                    };
+                };
+            };
+            responses: {
+                /** @description Retired AI connection */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            data: components["schemas"]["AiConnection"];
+                        };
+                    };
+                };
+                401: components["responses"]["Unauthorized"];
+                403: components["responses"]["Forbidden"];
+                404: components["responses"]["NotFound"];
+                422: components["responses"]["UnprocessableContent"];
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/agent_runs": {
         parameters: {
             query?: never;
@@ -2553,6 +2815,835 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/schedules": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List visible scheduled operations (ADR-0023) */
+        get: {
+            parameters: {
+                query?: {
+                    company?: string;
+                    status?: "active" | "paused" | "cancelled" | "completed";
+                };
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Schedules (newest first, at most 200) */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            data: components["schemas"]["Schedule"][];
+                        };
+                    };
+                };
+                401: components["responses"]["Unauthorized"];
+                403: components["responses"]["Forbidden"];
+            };
+        };
+        put?: never;
+        /** Create a one-time, recurring (cron + IANA timezone) or event-triggered schedule (people with manage rights on the company) */
+        post: {
+            parameters: {
+                query?: never;
+                header?: {
+                    /** @description Required for cookie-authenticated, state-changing requests. */
+                    "X-CSRF-Token"?: components["parameters"]["CsrfHeader"];
+                };
+                path?: never;
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["ScheduleCreateRequest"];
+                };
+            };
+            responses: {
+                /** @description Active schedule */
+                201: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            data: components["schemas"]["ScheduleDetail"];
+                        };
+                    };
+                };
+                401: components["responses"]["Unauthorized"];
+                403: components["responses"]["Forbidden"];
+                422: components["responses"]["UnprocessableContent"];
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/schedules/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Schedule detail with upcoming run times and occurrence counts */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    id: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Schedule */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            data: components["schemas"]["ScheduleDetail"];
+                        };
+                    };
+                };
+                401: components["responses"]["Unauthorized"];
+                404: components["responses"]["NotFound"];
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/schedules/{id}/pause": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Pause an active schedule (no new occurrences; pending ones wait) */
+        post: {
+            parameters: {
+                query?: never;
+                header?: {
+                    /** @description Required for cookie-authenticated, state-changing requests. */
+                    "X-CSRF-Token"?: components["parameters"]["CsrfHeader"];
+                };
+                path: {
+                    id: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Paused schedule */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            data: components["schemas"]["ScheduleDetail"];
+                        };
+                    };
+                };
+                401: components["responses"]["Unauthorized"];
+                403: components["responses"]["Forbidden"];
+                404: components["responses"]["NotFound"];
+                422: components["responses"]["UnprocessableContent"];
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/schedules/{id}/resume": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Resume a paused schedule (run times missed while paused are not backfilled) */
+        post: {
+            parameters: {
+                query?: never;
+                header?: {
+                    /** @description Required for cookie-authenticated, state-changing requests. */
+                    "X-CSRF-Token"?: components["parameters"]["CsrfHeader"];
+                };
+                path: {
+                    id: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Active schedule */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            data: components["schemas"]["ScheduleDetail"];
+                        };
+                    };
+                };
+                401: components["responses"]["Unauthorized"];
+                403: components["responses"]["Forbidden"];
+                404: components["responses"]["NotFound"];
+                422: components["responses"]["UnprocessableContent"];
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/schedules/{id}/cancel": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Cancel a schedule for good; pending occurrences are cancelled, leased ones finish */
+        post: {
+            parameters: {
+                query?: never;
+                header?: {
+                    /** @description Required for cookie-authenticated, state-changing requests. */
+                    "X-CSRF-Token"?: components["parameters"]["CsrfHeader"];
+                };
+                path: {
+                    id: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: {
+                content: {
+                    "application/json": {
+                        reason?: string | null;
+                    };
+                };
+            };
+            responses: {
+                /** @description Cancelled schedule */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            data: components["schemas"]["ScheduleDetail"];
+                        };
+                    };
+                };
+                401: components["responses"]["Unauthorized"];
+                403: components["responses"]["Forbidden"];
+                404: components["responses"]["NotFound"];
+                422: components["responses"]["UnprocessableContent"];
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/schedules/{id}/run_now": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Queue a manual occurrence of an active schedule (overlap, budget and retry rules still apply) */
+        post: {
+            parameters: {
+                query?: never;
+                header?: {
+                    /** @description Required for cookie-authenticated, state-changing requests. */
+                    "X-CSRF-Token"?: components["parameters"]["CsrfHeader"];
+                };
+                path: {
+                    id: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Pending occurrence */
+                201: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            data: components["schemas"]["ScheduleOccurrence"];
+                        };
+                    };
+                };
+                401: components["responses"]["Unauthorized"];
+                403: components["responses"]["Forbidden"];
+                404: components["responses"]["NotFound"];
+                422: components["responses"]["UnprocessableContent"];
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/schedules/{id}/occurrences": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Run history of a schedule (newest first) */
+        get: {
+            parameters: {
+                query?: {
+                    page?: number;
+                    per_page?: number;
+                };
+                header?: never;
+                path: {
+                    id: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Occurrences */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            data: components["schemas"]["ScheduleOccurrence"][];
+                            meta: components["schemas"]["PageMeta"];
+                        };
+                    };
+                };
+                401: components["responses"]["Unauthorized"];
+                404: components["responses"]["NotFound"];
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/schedule_occurrences/claim": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Materialize due occurrences and lease the claimable ones (workflow worker service principals only)
+         * @description Due run times and matching domain events become occurrences with idempotent keys (unique per schedule), so each fires at most once. Overlap, budget and owner-authorization rules are applied here; expired leases are retried with backoff or failed when attempts are exhausted.
+         */
+        post: {
+            parameters: {
+                query?: never;
+                header?: {
+                    /** @description Required for cookie-authenticated, state-changing requests. */
+                    "X-CSRF-Token"?: components["parameters"]["CsrfHeader"];
+                };
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: {
+                content: {
+                    "application/json": {
+                        limit?: number;
+                        lease_seconds?: number;
+                    };
+                };
+            };
+            responses: {
+                /** @description Occurrences leased to the caller */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            data: components["schemas"]["ScheduleOccurrence"][];
+                        };
+                    };
+                };
+                401: components["responses"]["Unauthorized"];
+                403: components["responses"]["Forbidden"];
+                422: components["responses"]["UnprocessableContent"];
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/schedule_occurrences/{id}/work_order": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Fire a work_order_template occurrence — creates the Work Order exactly once and completes the occurrence (claiming worker only)
+         * @description The Work Order is requested by the schedule's owner and, when the template asks for it, marked ready, which requests its before-execution approval. Only a person or a standing approval policy can approve it (ADR-0018).
+         */
+        post: {
+            parameters: {
+                query?: never;
+                header?: {
+                    /** @description Required for cookie-authenticated, state-changing requests. */
+                    "X-CSRF-Token"?: components["parameters"]["CsrfHeader"];
+                };
+                path: {
+                    id: string;
+                };
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": {
+                        attempt: number;
+                    };
+                };
+            };
+            responses: {
+                /** @description Succeeded occurrence */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            data: components["schemas"]["ScheduleOccurrence"];
+                        };
+                    };
+                };
+                401: components["responses"]["Unauthorized"];
+                403: components["responses"]["Forbidden"];
+                404: components["responses"]["NotFound"];
+                422: components["responses"]["UnprocessableContent"];
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/schedule_occurrences/{id}/fail": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Report a failed attempt (claiming worker only); retried with exponential backoff until max_attempts */
+        post: {
+            parameters: {
+                query?: never;
+                header?: {
+                    /** @description Required for cookie-authenticated, state-changing requests. */
+                    "X-CSRF-Token"?: components["parameters"]["CsrfHeader"];
+                };
+                path: {
+                    id: string;
+                };
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": {
+                        attempt: number;
+                        error: string;
+                    };
+                };
+            };
+            responses: {
+                /** @description Occurrence pending a retry, or failed */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            data: components["schemas"]["ScheduleOccurrence"];
+                        };
+                    };
+                };
+                401: components["responses"]["Unauthorized"];
+                403: components["responses"]["Forbidden"];
+                404: components["responses"]["NotFound"];
+                422: components["responses"]["UnprocessableContent"];
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/technology_radar/sources": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Authorized radar sources (the only endpoints a radar scan may fetch) */
+        get: {
+            parameters: {
+                query?: {
+                    company?: string;
+                };
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Sources (active first) */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            data: components["schemas"]["RadarSource"][];
+                        };
+                    };
+                };
+                401: components["responses"]["Unauthorized"];
+                403: components["responses"]["Forbidden"];
+            };
+        };
+        put?: never;
+        /** Authorize a public source for a company (people with manage rights; HTTPS on the kind's canonical host only) */
+        post: {
+            parameters: {
+                query?: never;
+                header?: {
+                    /** @description Required for cookie-authenticated, state-changing requests. */
+                    "X-CSRF-Token"?: components["parameters"]["CsrfHeader"];
+                };
+                path?: never;
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": {
+                        company_key: string;
+                        key: string;
+                        name: string;
+                        kind: components["schemas"]["RadarSourceKind"];
+                        base_url: string;
+                        note?: string | null;
+                    };
+                };
+            };
+            responses: {
+                /** @description Authorized source */
+                201: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            data: components["schemas"]["RadarSource"];
+                        };
+                    };
+                };
+                401: components["responses"]["Unauthorized"];
+                403: components["responses"]["Forbidden"];
+                422: components["responses"]["UnprocessableContent"];
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/technology_radar/sources/{id}/retire": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Withdraw a source's authorization (history is kept) */
+        post: {
+            parameters: {
+                query?: never;
+                header?: {
+                    /** @description Required for cookie-authenticated, state-changing requests. */
+                    "X-CSRF-Token"?: components["parameters"]["CsrfHeader"];
+                };
+                path: {
+                    id: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Retired source */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            data: components["schemas"]["RadarSource"];
+                        };
+                    };
+                };
+                401: components["responses"]["Unauthorized"];
+                403: components["responses"]["Forbidden"];
+                404: components["responses"]["NotFound"];
+                422: components["responses"]["UnprocessableContent"];
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/technology_radar/entries": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Radar entries with evidence, ring and freshness (current entries unless include_retired) */
+        get: {
+            parameters: {
+                query?: {
+                    company?: string;
+                    repository_key?: string;
+                    ring?: components["schemas"]["RadarRing"];
+                    include_retired?: boolean;
+                };
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Entries (at most 500) */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            data: components["schemas"]["RadarEntry"][];
+                        };
+                    };
+                };
+                401: components["responses"]["Unauthorized"];
+                403: components["responses"]["Forbidden"];
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/technology_radar/scans": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Recorded radar scans (newest first) */
+        get: {
+            parameters: {
+                query?: {
+                    company?: string;
+                };
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Scans (at most 100) */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            data: components["schemas"]["RadarScan"][];
+                        };
+                    };
+                };
+                401: components["responses"]["Unauthorized"];
+                403: components["responses"]["Forbidden"];
+            };
+        };
+        put?: never;
+        /**
+         * Record a scan of fetched observations (workflow worker service principals only; idempotent per schedule occurrence)
+         * @description `scan` is an `aeos.technology-radar-scan/v1` document (`packages/contracts/schemas/radar/technology-radar-scan.v1.schema.json`). core-api derives rings and rationale from the observations, supersedes previous entries, retires entries of removed dependencies, stores the report and, when the scan names a leased schedule occurrence, completes that occurrence in the same transaction.
+         */
+        post: {
+            parameters: {
+                query?: never;
+                header?: {
+                    /** @description Required for cookie-authenticated, state-changing requests. */
+                    "X-CSRF-Token"?: components["parameters"]["CsrfHeader"];
+                };
+                path?: never;
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": {
+                        company_key: string;
+                        scan: {
+                            [key: string]: unknown;
+                        };
+                    };
+                };
+            };
+            responses: {
+                /** @description Scan already recorded for this occurrence (idempotent replay) */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            data: components["schemas"]["RadarScanDetail"];
+                        };
+                    };
+                };
+                /** @description Recorded scan */
+                201: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            data: components["schemas"]["RadarScanDetail"];
+                        };
+                    };
+                };
+                401: components["responses"]["Unauthorized"];
+                403: components["responses"]["Forbidden"];
+                422: components["responses"]["UnprocessableContent"];
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/technology_radar/scans/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Scan with its stored report */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    id: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Scan */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            data: components["schemas"]["RadarScanDetail"];
+                        };
+                    };
+                };
+                401: components["responses"]["Unauthorized"];
+                404: components["responses"]["NotFound"];
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/finops/summary": {
         parameters: {
             query?: never;
@@ -2683,12 +3774,12 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** List distilled experience lessons */
+        /** List distilled experience lessons (each with its current version and digest) */
         get: {
             parameters: {
                 query?: {
                     status?: components["schemas"]["LessonStatus"];
-                    distillation_level?: "L1" | "L2" | "L3";
+                    distillation_level?: components["schemas"]["DistillationLevel"];
                 };
                 header?: never;
                 path?: never;
@@ -2712,7 +3803,10 @@ export interface paths {
             };
         };
         put?: never;
-        /** Create a candidate experience lesson */
+        /**
+         * Create a candidate lesson (L0 or L1) distilled from recorded episodes
+         * @description The lesson starts as `candidate` at version 1. Source episodes must be recorded episodes of the same enterprise (and the lesson's company), all production or all research. Submitted evaluation evidence is rejected: evaluation is recorded only by a held-out evaluation of recorded episodes (ADR-0020).
+         */
         post: {
             parameters: {
                 query?: never;
@@ -2751,6 +3845,48 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/experience/lessons/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** A lesson with its full append-only history (versions, evaluations, events, contradictions, outcomes) */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    id: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Lesson detail */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            data: components["schemas"]["ExperienceLessonDetail"];
+                        };
+                    };
+                };
+                401: components["responses"]["Unauthorized"];
+                404: components["responses"]["NotFound"];
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/experience/lessons/{id}/transition": {
         parameters: {
             query?: never;
@@ -2760,7 +3896,10 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Transition a lesson through the evidence-gated promotion pipeline */
+        /**
+         * Move a lesson through the evidence-gated lifecycle
+         * @description `evaluated` records an independent held-out evaluation of recorded episodes from other Work Orders (`held_out_episode_ids`); integrity problems are rejected, real negative results are kept as a failed evaluation. `verified` needs a passed evaluation of the current version, a structured recommendation, no open contradiction and an independent person. `promoted` (L2/L3) needs `registry_ref` resolving to a released Standards registry version with the same digest; it appends a version. `monitored`, `deprecated`, `retired` and `rejected` follow the transition table. Claimed metadata (`evaluation_evidence`) and a bare `promoted_registry_item_key` are refused. Rejections list problem codes in `errors.problems` (ADR-0020).
+         */
         post: {
             parameters: {
                 query?: never;
@@ -2777,9 +3916,16 @@ export interface paths {
                 content: {
                     "application/json": {
                         to_status: components["schemas"]["LessonStatus"];
+                        held_out_episode_ids?: string[];
+                        registry_ref?: components["schemas"]["LessonRegistryRefRequest"];
+                        /** @enum {string} */
+                        target_level?: "L2" | "L3";
+                        reason?: string | null;
+                        /** @deprecated */
                         evaluation_evidence?: {
                             [key: string]: unknown;
                         } | null;
+                        /** @deprecated */
                         promoted_registry_item_key?: string | null;
                     };
                 };
@@ -2793,6 +3939,236 @@ export interface paths {
                     content: {
                         "application/json": {
                             data: components["schemas"]["ExperienceLesson"];
+                        };
+                    };
+                };
+                401: components["responses"]["Unauthorized"];
+                403: components["responses"]["Forbidden"];
+                404: components["responses"]["NotFound"];
+                422: components["responses"]["UnprocessableContent"];
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/experience/lessons/{id}/revise": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Append an L0/L1 content version (back to candidate)
+         * @description Merges the given fields over the current content, appends a version with a new digest and returns the lesson to `candidate` (an evaluation of earlier content never verifies new content). L2/L3 lessons change only by promotion or rollback.
+         */
+        post: {
+            parameters: {
+                query?: never;
+                header?: {
+                    /** @description Required for cookie-authenticated, state-changing requests. */
+                    "X-CSRF-Token"?: components["parameters"]["CsrfHeader"];
+                };
+                path: {
+                    id: string;
+                };
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["LessonReviseRequest"];
+                };
+            };
+            responses: {
+                /** @description Revised lesson */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            data: components["schemas"]["ExperienceLesson"];
+                        };
+                    };
+                };
+                401: components["responses"]["Unauthorized"];
+                403: components["responses"]["Forbidden"];
+                404: components["responses"]["NotFound"];
+                422: components["responses"]["UnprocessableContent"];
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/experience/lessons/{id}/rollback": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Restore an earlier verified or promoted version as a new version (people only) */
+        post: {
+            parameters: {
+                query?: never;
+                header?: {
+                    /** @description Required for cookie-authenticated, state-changing requests. */
+                    "X-CSRF-Token"?: components["parameters"]["CsrfHeader"];
+                };
+                path: {
+                    id: string;
+                };
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": {
+                        to_version: number;
+                        reason: string;
+                    };
+                };
+            };
+            responses: {
+                /** @description Rolled-back lesson */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            data: components["schemas"]["ExperienceLesson"];
+                        };
+                    };
+                };
+                401: components["responses"]["Unauthorized"];
+                403: components["responses"]["Forbidden"];
+                404: components["responses"]["NotFound"];
+                422: components["responses"]["UnprocessableContent"];
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/experience/lessons/{id}/outcomes": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Record the outcome of a completed run that pinned this lesson
+         * @description The run's finalized execution metadata must pin this lesson (id, version, digest) and the episode must include the run. Whether the outcome regressed is read from the recorded episode. Two consecutive regressions, or more than 1 in 4 over at least 3 outcomes, deprecate a verified, promoted or monitored lesson.
+         */
+        post: {
+            parameters: {
+                query?: never;
+                header?: {
+                    /** @description Required for cookie-authenticated, state-changing requests. */
+                    "X-CSRF-Token"?: components["parameters"]["CsrfHeader"];
+                };
+                path: {
+                    id: string;
+                };
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": {
+                        agent_run_id: string;
+                        episode_id: string;
+                    };
+                };
+            };
+            responses: {
+                /** @description Recorded outcome and the monitoring decision */
+                201: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            data: {
+                                outcome: components["schemas"]["LessonOutcome"];
+                                decision: {
+                                    flagged: boolean;
+                                    /** @enum {string|null} */
+                                    reason: "consecutive_regressions" | "regression_rate" | null;
+                                    total: number;
+                                    regressions: number;
+                                    consecutive: number;
+                                };
+                                lesson: components["schemas"]["ExperienceLesson"];
+                            };
+                        };
+                    };
+                };
+                401: components["responses"]["Unauthorized"];
+                403: components["responses"]["Forbidden"];
+                404: components["responses"]["NotFound"];
+                422: components["responses"]["UnprocessableContent"];
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/experience/lessons/{id}/contradictions/{contradiction_id}/resolve": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** A person records that two flagged lessons do not conflict (note required) */
+        post: {
+            parameters: {
+                query?: never;
+                header?: {
+                    /** @description Required for cookie-authenticated, state-changing requests. */
+                    "X-CSRF-Token"?: components["parameters"]["CsrfHeader"];
+                };
+                path: {
+                    id: string;
+                    contradiction_id: string;
+                };
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": {
+                        note: string;
+                    };
+                };
+            };
+            responses: {
+                /** @description Resolved contradiction */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            data: components["schemas"]["LessonContradiction"];
                         };
                     };
                 };
@@ -3817,7 +5193,12 @@ export interface components {
         /** @enum {string} */
         AgentRunStatus: "queued" | "running" | "completed" | "failed" | "cancelled" | "timed_out" | "blocked";
         /** @enum {string} */
-        LessonStatus: "candidate" | "evaluated" | "verified" | "promoted" | "monitored" | "deprecated" | "retired";
+        LessonStatus: "candidate" | "evaluated" | "verified" | "promoted" | "monitored" | "deprecated" | "retired" | "rejected";
+        /**
+         * @description L0 raw episode pointer, L1 verified insight, L2 procedure, L3 executable capability (L2/L3 carried by a released registry version).
+         * @enum {string}
+         */
+        DistillationLevel: "L0" | "L1" | "L2" | "L3";
         CapabilityMatchResult: {
             requested: string[];
             unmatched: string[];
@@ -4295,6 +5676,106 @@ export interface components {
             /** Format: date-time */
             updated_at: string;
         };
+        /** @enum {string} */
+        AiConnectionAuthMethod: "api_key_env" | "official_cli_login" | "oauth_via_official_tool" | "byor" | "local_model";
+        /** @enum {string} */
+        AiConnectionCapability: "coding_agent_session" | "structured_text" | "vision" | "image_generation" | "speech_synthesis" | "video_generation" | "embedding" | "research";
+        /** @enum {string} */
+        AiConnectionHealth: "unknown" | "healthy" | "degraded" | "unhealthy";
+        /** @enum {string} */
+        AiConnectionQuota: "unknown" | "available" | "limited" | "exhausted";
+        /**
+         * @description Where the credential lives, never the credential: `env:VARIABLE_NAME` (an environment
+         *     variable on the runner), `keychain:label`, or `cli:binary` (the official CLI holding the login).
+         *     `api_key_env` requires `env:`; `official_cli_login` requires `cli:`; `local_model` takes none.
+         */
+        AiConnectionCredentialRef: string | null;
+        AiConnectionPricing: {
+            /** @description USD per million input tokens (decimal string) */
+            input_per_mtok_usd?: string | null;
+            /** @description USD per million output tokens (decimal string) */
+            output_per_mtok_usd?: string | null;
+        };
+        AiConnectionSettings: {
+            display_name?: string;
+            credential_ref?: components["schemas"]["AiConnectionCredentialRef"];
+            execution_backend_key?: string | null;
+            capabilities?: components["schemas"]["AiConnectionCapability"][];
+            /** @description Default model per capability. */
+            model_defaults?: {
+                [key: string]: string;
+            };
+            /** @description Where the provider processes data, e.g. us, eu, local */
+            data_residency?: string | null;
+            /** @enum {string} */
+            max_data_classification?: "internal" | "confidential" | "restricted";
+            /** @enum {string} */
+            max_risk?: "low" | "medium" | "high";
+            /** @enum {string} */
+            billing_mode?: "metered_api" | "subscription" | "local_compute" | "free_tier" | "unknown";
+            pricing?: components["schemas"]["AiConnectionPricing"];
+            /** @description Company the connection's cost is attributed to */
+            cost_company_key?: string;
+        };
+        AiConnectionCreateRequest: components["schemas"]["AiConnectionSettings"] & {
+            key: string;
+            provider: string;
+            auth_method: components["schemas"]["AiConnectionAuthMethod"];
+        };
+        AiConnectionUpdateRequest: components["schemas"]["AiConnectionSettings"];
+        AiConnection: {
+            /** Format: uuid */
+            id: string;
+            key: string;
+            display_name: string;
+            provider: string;
+            auth_method: components["schemas"]["AiConnectionAuthMethod"];
+            credential_ref: components["schemas"]["AiConnectionCredentialRef"];
+            execution_backend_key: string | null;
+            capabilities: components["schemas"]["AiConnectionCapability"][];
+            model_defaults: {
+                [key: string]: string;
+            };
+            data_residency: string | null;
+            /** @enum {string} */
+            max_data_classification: "internal" | "confidential" | "restricted";
+            /** @enum {string} */
+            max_risk: "low" | "medium" | "high";
+            /** @enum {string} */
+            billing_mode: "metered_api" | "subscription" | "local_compute" | "free_tier" | "unknown";
+            pricing: {
+                input_per_mtok_usd: string | null;
+                output_per_mtok_usd: string | null;
+            };
+            cost_company: components["schemas"]["CompanyRef"];
+            health_status: components["schemas"]["AiConnectionHealth"];
+            health_detail: string | null;
+            /** Format: date-time */
+            health_checked_at: string | null;
+            quota_status: components["schemas"]["AiConnectionQuota"];
+            quota_detail: string | null;
+            /** Format: date-time */
+            quota_resets_at: string | null;
+            /** @enum {string} */
+            status: "active" | "retired";
+            /** Format: date-time */
+            retired_at: string | null;
+            /** Format: uuid */
+            retired_by_principal_id: string | null;
+            retirement_reason: string | null;
+            /** Format: uuid */
+            created_by_principal_id: string;
+            /** @description Recorded agent runs on the connection's execution backend in the window (completed vs failed or timed out); null without a backend. */
+            backend_performance: {
+                window_days: number;
+                completed: number;
+                unsuccessful: number;
+            } | null;
+            /** Format: date-time */
+            created_at: string;
+            /** Format: date-time */
+            updated_at: string;
+        };
         AgentRunCreateRequest: {
             /** Format: uuid */
             id?: string;
@@ -4401,6 +5882,257 @@ export interface components {
             approvals: components["schemas"]["Approval"][];
             agent_runs: components["schemas"]["AgentRunSummary"][];
         };
+        /** @enum {string} */
+        ScheduleStatus: "active" | "paused" | "cancelled" | "completed";
+        /** @enum {string} */
+        ScheduleTriggerKind: "once" | "cron" | "event";
+        /** @enum {string} */
+        ScheduleTargetKind: "work_order_template" | "technology_radar_scan";
+        /** @enum {string} */
+        ScheduleOverlapPolicy: "skip" | "queue" | "allow";
+        /** @enum {string} */
+        ScheduleBudgetPeriod: "day" | "week" | "month";
+        /** @enum {string} */
+        ScheduleNotifyOn: "succeeded" | "failed" | "skipped";
+        /** @enum {string} */
+        ScheduleOccurrenceStatus: "pending" | "claimed" | "succeeded" | "failed" | "skipped" | "cancelled";
+        /** @description Equality match on top-level fields of the event's data payload (at most 5 keys). */
+        ScheduleEventFilter: {
+            [key: string]: string | boolean | null;
+        };
+        ScheduleCreateRequest: {
+            company_key: string;
+            name: string;
+            description?: string | null;
+            trigger_kind: components["schemas"]["ScheduleTriggerKind"];
+            /**
+             * Format: date-time
+             * @description once: the single run time
+             */
+            run_at?: string | null;
+            /** @description cron: five fields (minute hour day-of-month month day-of-week) or @hourly/@daily/@weekly/@monthly/@yearly; at most every 5 minutes */
+            cron_expression?: string | null;
+            /** @description IANA time zone the cron expression and budget periods are evaluated in (default UTC) */
+            timezone?: string;
+            /** @description event: work_order.state_changed, approval.resolved, agent_run.completed, agent_run.failed, experience.episode_recorded or technology_radar.scan_recorded */
+            event_type?: string | null;
+            event_filter?: components["schemas"]["ScheduleEventFilter"];
+            target_kind: components["schemas"]["ScheduleTargetKind"];
+            /** @description work_order_template: { title (may contain {{date}}), description?, risk?: { classification, domains }, budget?: { limit, currency }, requirements?, acceptance_criteria?, required_capabilities?, submit_for_approval? }. technology_radar_scan: { repository_key }. */
+            target: {
+                [key: string]: unknown;
+            };
+            overlap_policy?: components["schemas"]["ScheduleOverlapPolicy"];
+            max_attempts?: number;
+            retry_backoff_seconds?: number;
+            budget_limit_usd: string;
+            budget_period?: components["schemas"]["ScheduleBudgetPeriod"];
+            notify_on?: components["schemas"]["ScheduleNotifyOn"][];
+        };
+        Schedule: {
+            /** Format: uuid */
+            id: string;
+            company: components["schemas"]["CompanyRef"];
+            name: string;
+            description: string | null;
+            status: components["schemas"]["ScheduleStatus"];
+            trigger_kind: components["schemas"]["ScheduleTriggerKind"];
+            /** Format: date-time */
+            run_at: string | null;
+            cron_expression: string | null;
+            timezone: string;
+            event_type: string | null;
+            event_filter: components["schemas"]["ScheduleEventFilter"];
+            target_kind: components["schemas"]["ScheduleTargetKind"];
+            target: {
+                [key: string]: unknown;
+            };
+            overlap_policy: components["schemas"]["ScheduleOverlapPolicy"];
+            max_attempts: number;
+            retry_backoff_seconds: number;
+            budget_limit_usd: string;
+            budget_period: components["schemas"]["ScheduleBudgetPeriod"];
+            /** @description Committed in the current budget period (each Work Order occurrence commits its template budget limit; deterministic operations make no paid calls and commit 0). */
+            budget_committed_usd: string;
+            notify_on: components["schemas"]["ScheduleNotifyOn"][];
+            /** Format: date-time */
+            next_run_at: string | null;
+            /** Format: date-time */
+            last_occurrence_at: string | null;
+            /** Format: uuid */
+            created_by_principal_id: string;
+            created_by_display: string;
+            /** Format: date-time */
+            paused_at: string | null;
+            /** Format: date-time */
+            cancelled_at: string | null;
+            status_reason: string | null;
+            /** Format: date-time */
+            created_at: string;
+            /** Format: date-time */
+            updated_at: string;
+        };
+        ScheduleDetail: components["schemas"]["Schedule"] & {
+            /** @description Next run times (cron and pending one-time schedules; empty for event triggers) */
+            upcoming_runs: string[];
+            occurrence_counts: {
+                pending: number;
+                claimed: number;
+                succeeded: number;
+                failed: number;
+                skipped: number;
+                cancelled: number;
+            };
+        };
+        ScheduleOccurrence: {
+            /** Format: uuid */
+            id: string;
+            /** Format: uuid */
+            schedule_id: string;
+            schedule_name: string;
+            company: components["schemas"]["CompanyRef"];
+            /** @description Idempotency key unique per schedule: at:<UTC time>, event:<event id> or manual:<uuid> */
+            occurrence_key: string;
+            /** @enum {string} */
+            trigger: "schedule" | "event" | "manual";
+            /** Format: date-time */
+            scheduled_for: string;
+            /** Format: uuid */
+            trigger_event_id: string | null;
+            status: components["schemas"]["ScheduleOccurrenceStatus"];
+            attempts: number;
+            max_attempts: number;
+            /** Format: date-time */
+            next_attempt_at: string | null;
+            /** Format: uuid */
+            claimed_by_principal_id: string | null;
+            /** Format: date-time */
+            claimed_at: string | null;
+            /** Format: date-time */
+            lease_expires_at: string | null;
+            /** Format: date-time */
+            finished_at: string | null;
+            committed_cost_usd: string;
+            work_order_key: string | null;
+            /** Format: uuid */
+            radar_scan_id: string | null;
+            result: {
+                [key: string]: unknown;
+            };
+            last_error: string | null;
+            skip_reason: string | null;
+            target_kind: components["schemas"]["ScheduleTargetKind"];
+            target: {
+                [key: string]: unknown;
+            };
+            /** Format: date-time */
+            created_at: string;
+            /** Format: date-time */
+            updated_at: string;
+        };
+        /** @enum {string} */
+        RadarSourceKind: "npm_registry" | "rubygems_api" | "github_releases";
+        /** @enum {string} */
+        RadarRing: "adopt" | "trial" | "assess" | "hold";
+        RadarSource: {
+            /** Format: uuid */
+            id: string;
+            company: components["schemas"]["CompanyRef"];
+            key: string;
+            name: string;
+            kind: components["schemas"]["RadarSourceKind"];
+            base_url: string;
+            /** @enum {string} */
+            status: "active" | "retired";
+            note: string | null;
+            /** Format: uuid */
+            authorized_by_principal_id: string;
+            authorized_by_display: string;
+            /** Format: date-time */
+            authorized_at: string;
+            /** Format: date-time */
+            retired_at: string | null;
+            /** Format: date-time */
+            created_at: string;
+        };
+        RadarEntry: {
+            /** Format: uuid */
+            id: string;
+            company: components["schemas"]["CompanyRef"];
+            /** Format: uuid */
+            scan_id: string;
+            repository_key: string;
+            /** @enum {string} */
+            ecosystem: "npm" | "rubygems" | "github";
+            package_name: string;
+            current_version: string;
+            latest_version: string;
+            /** Format: date-time */
+            current_released_at: string | null;
+            /** Format: date-time */
+            latest_released_at: string | null;
+            /** @enum {string} */
+            version_gap: "none" | "patch" | "minor" | "major" | "ahead" | "unknown";
+            ring: components["schemas"]["RadarRing"];
+            rationale: string;
+            deprecated_message: string | null;
+            used_in: {
+                manifest: string;
+                declared: string;
+                scope: string;
+            }[];
+            source_key: string;
+            source_url: string;
+            /** Format: date-time */
+            retrieved_at: string;
+            content_sha256: string;
+            /**
+             * @description fresh: retrieved within 7 days; stale: older; retired: superseded, removed from the repository or past the 30-day retention
+             * @enum {string}
+             */
+            freshness: "fresh" | "stale" | "retired";
+            age_days: number;
+            /** Format: date-time */
+            retired_at: string | null;
+            /** @enum {string|null} */
+            retired_reason: "superseded" | "dependency_removed" | "stale" | null;
+            /** Format: date-time */
+            created_at: string;
+        };
+        RadarRingCounts: {
+            adopt: number;
+            trial: number;
+            assess: number;
+            hold: number;
+        };
+        RadarScan: {
+            /** Format: uuid */
+            id: string;
+            company: components["schemas"]["CompanyRef"];
+            repository_key: string;
+            /** @enum {string} */
+            status: "completed" | "partial" | "failed";
+            /** Format: uuid */
+            schedule_occurrence_id: string | null;
+            /** Format: date-time */
+            started_at: string;
+            /** Format: date-time */
+            finished_at: string;
+            dependencies_found: number;
+            entries_recorded: number;
+            errors_count: number;
+            ring_counts: components["schemas"]["RadarRingCounts"];
+            /** Format: uuid */
+            recorded_by_principal_id: string;
+            /** Format: date-time */
+            created_at: string;
+        };
+        RadarScanDetail: components["schemas"]["RadarScan"] & {
+            report: {
+                [key: string]: unknown;
+            };
+            report_markdown: string;
+        };
         FinopsBucket: {
             kind: string;
             unit: string;
@@ -4451,21 +6183,101 @@ export interface components {
             company_key?: string | null;
             /** Format: uuid */
             source_episode_id?: string | null;
+            source_episode_ids?: string[];
             key: string;
+            /** @description Always 1; later versions are appended by revise, promotion or rollback. */
             version?: number;
-            /** @enum {string} */
-            distillation_level: "L1" | "L2" | "L3";
+            /**
+             * @description L2/L3 are reached only by promotion through a released registry version.
+             * @enum {string}
+             */
+            distillation_level: "L0" | "L1";
             /** @enum {string} */
             evidence_level: "hypothesis" | "supported";
+            /**
+             * @description Must match the source episodes.
+             * @enum {string}
+             */
+            data_origin?: "production" | "research";
             title: string;
             mechanism: string;
+            /** @description aeos.experience-lesson-version/v1 applicability (technologies, conditions, not_applicable_when, retrieval axes). */
             applicability?: {
                 [key: string]: unknown;
             };
             limitations?: string[];
+            recommendation?: components["schemas"]["LessonRecommendation"];
+            /**
+             * @deprecated
+             * @description Rejected when non-empty: claimed metadata is not evidence.
+             */
             evaluation_evidence?: {
                 [key: string]: unknown;
             };
+        };
+        LessonReviseRequest: {
+            title?: string;
+            mechanism?: string;
+            /** @enum {string} */
+            evidence_level?: "hypothesis" | "supported";
+            /** @enum {string} */
+            distillation_level?: "L0" | "L1";
+            applicability?: {
+                [key: string]: unknown;
+            };
+            limitations?: string[];
+            recommendation?: components["schemas"]["LessonRecommendation"];
+            reason?: string | null;
+        };
+        /** @description What the lesson recommends, as data (never an instruction). Required before verification; used for contradiction detection. */
+        LessonRecommendation: {
+            /** @enum {string} */
+            action: "prefer" | "require" | "avoid" | "forbid";
+            subject: string;
+        } | null;
+        LessonRegistryRefRequest: {
+            /** @enum {string} */
+            item_type?: "standard" | "skill" | "golden_path";
+            key?: string;
+            version?: string;
+            digest?: string;
+        } | null;
+        LessonRegistryRef: {
+            /** Format: uuid */
+            registry_item_version_id: string;
+            /** @enum {string} */
+            item_type: "standard" | "skill" | "golden_path";
+            key: string;
+            version: string;
+            digest: string;
+        };
+        UsageTotal: {
+            kind: string;
+            unit: string;
+            /** @enum {string} */
+            measurement: "actual" | "estimated" | "allocated_subscription" | "unknown";
+            /** @description Normalized decimal; null when unknown (never a fake zero). */
+            amount: string | null;
+            entries: number;
+        };
+        LessonEvaluationSummary: {
+            /** Format: uuid */
+            id: string;
+            lesson_version: number;
+            lesson_digest: string;
+            /** Format: uuid */
+            evaluator_principal_id: string;
+            passed: boolean;
+            case_count: number;
+            passed_case_count: number;
+            regression_count: number;
+            /** @description Held-out cases whose runs pinned this lesson version. */
+            applied_case_count: number;
+            outcome_problems: string[];
+            learning_cost: components["schemas"]["UsageTotal"][];
+            digest: string;
+            /** Format: date-time */
+            evaluated_at: string;
         };
         ExperienceLesson: {
             /** Format: uuid */
@@ -4475,26 +6287,133 @@ export interface components {
             /** Format: uuid */
             source_episode_id: string | null;
             key: string;
+            /** @description Current immutable content version; pin it with `digest`. */
             version: number;
-            /** @enum {string} */
-            distillation_level: "L1" | "L2" | "L3";
+            /** @description sha256 of the canonical aeos.experience-lesson-version/v1 document of `version`. */
+            digest: string;
+            distillation_level: components["schemas"]["DistillationLevel"];
             status: components["schemas"]["LessonStatus"];
             /** @enum {string} */
             evidence_level: "hypothesis" | "supported";
+            /** @enum {string} */
+            data_origin: "production" | "research";
             title: string;
             mechanism: string;
             applicability: {
                 [key: string]: unknown;
             };
             limitations: string[];
+            recommendation: components["schemas"]["LessonRecommendation"];
+            /** @deprecated */
             evaluation_evidence: {
                 [key: string]: unknown;
             };
+            evaluation: null | components["schemas"]["LessonEvaluationSummary"];
             promoted_registry_item_key: string | null;
+            registry_ref: null | components["schemas"]["LessonRegistryRef"];
+            /** Format: uuid */
+            author_principal_id: string | null;
+            /** Format: uuid */
+            verified_by_principal_id: string | null;
+            /** Format: date-time */
+            verified_at: string | null;
+            open_contradiction_count: number;
             /** Format: date-time */
             created_at: string;
             /** Format: date-time */
             updated_at: string;
+        };
+        ExperienceLessonDetail: components["schemas"]["ExperienceLesson"] & {
+            source_episode_ids: string[];
+            versions: {
+                version: number;
+                distillation_level: components["schemas"]["DistillationLevel"];
+                /** @enum {string} */
+                change_kind: "created" | "revised" | "promoted" | "rolled_back";
+                rolled_back_to_version: number | null;
+                /** Format: uuid */
+                registry_item_version_id: string | null;
+                /** Format: uuid */
+                created_by_principal_id: string | null;
+                digest: string;
+                /** @description aeos.experience-lesson-version/v1, stored verbatim. */
+                document: {
+                    [key: string]: unknown;
+                };
+                /** Format: date-time */
+                created_at: string;
+            }[];
+            evaluations: (components["schemas"]["LessonEvaluationSummary"] & {
+                cases: {
+                    /** Format: uuid */
+                    episode_id: string;
+                    /** Format: uuid */
+                    work_order_id: string;
+                    /** @enum {string} */
+                    result: "pass" | "fail";
+                    failure_codes: string[];
+                    regression_count: number;
+                    lesson_applied: boolean;
+                }[];
+            })[];
+            events: {
+                /** Format: uuid */
+                id: string;
+                /** @enum {string} */
+                event_type: "created" | "transitioned" | "evaluated" | "revised" | "promoted" | "rolled_back" | "contradiction_flagged" | "contradiction_resolved" | "outcome_recorded";
+                from_status: null | components["schemas"]["LessonStatus"];
+                to_status: null | components["schemas"]["LessonStatus"];
+                lesson_version: number;
+                /** @enum {string} */
+                actor_type: "human" | "ai" | "service" | "system";
+                /** Format: uuid */
+                actor_principal_id: string | null;
+                reason: string | null;
+                data: {
+                    [key: string]: unknown;
+                };
+                /** Format: date-time */
+                occurred_at: string;
+            }[];
+            contradictions: components["schemas"]["LessonContradiction"][];
+            outcomes: components["schemas"]["LessonOutcome"][];
+        };
+        LessonContradiction: {
+            /** Format: uuid */
+            id: string;
+            /** Format: uuid */
+            lesson_id: string;
+            /** Format: uuid */
+            conflicting_lesson_id: string;
+            lesson_version: number;
+            /** @enum {string} */
+            status: "open" | "resolved";
+            /** @enum {string|null} */
+            resolution: "not_conflicting" | "superseded_by_revision" | "counterpart_inactive" | null;
+            note: string | null;
+            /** Format: uuid */
+            resolved_by_principal_id: string | null;
+            /** Format: date-time */
+            detected_at: string;
+            /** Format: date-time */
+            resolved_at: string | null;
+        };
+        LessonOutcome: {
+            /** Format: uuid */
+            id: string;
+            pinned_version: number;
+            /** Format: uuid */
+            agent_run_id: string;
+            /** Format: uuid */
+            episode_id: string;
+            regressed: boolean;
+            regression_count: number;
+            /** @enum {string} */
+            action: "none" | "deprecated";
+            /** Format: uuid */
+            recorded_by_principal_id: string | null;
+            /** Format: date-time */
+            observed_at: string;
         };
         OrganizationChangeProposalRecord: {
             /** Format: uuid */

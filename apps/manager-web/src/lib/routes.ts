@@ -29,6 +29,8 @@ export const paths = {
   evolution: () => '/evolution',
   finops: () => '/finops',
   research: () => '/research',
+  schedules: () => '/schedules',
+  technologyRadar: () => '/technology-radar',
 };
 
 /** DOM id of a standard's card on the Standards tab (also its URL fragment). */

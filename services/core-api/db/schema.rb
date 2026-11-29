@@ -10,7 +10,7 @@
 #
 # It's strongly recommended that you check this file into your version control system.
 
-ActiveRecord::Schema[8.1].define(version: 2026_11_29_070001) do
+ActiveRecord::Schema[8.1].define(version: 2026_11_29_120201) do
   # These are extensions that must be enabled in order to support this database
   enable_extension "pg_catalog.plpgsql"
 
@@ -95,6 +95,53 @@ ActiveRecord::Schema[8.1].define(version: 2026_11_29_070001) do
     t.check_constraint "kind::text = 'ai'::text", name: "agents_kind_check"
     t.check_constraint "origin::text = ANY (ARRAY['initial_staffing'::character varying, 'org_change'::character varying, 'manual'::character varying]::text[])", name: "agents_origin_check"
     t.check_constraint "status::text = ANY (ARRAY['active'::character varying, 'suspended'::character varying, 'retired'::character varying]::text[])", name: "agents_status_check"
+  end
+
+  create_table "ai_connections", id: :uuid, default: -> { "uuidv7()" }, force: :cascade do |t|
+    t.uuid "enterprise_id", null: false
+    t.string "key", null: false
+    t.string "display_name", null: false
+    t.string "provider", null: false
+    t.string "auth_method", null: false
+    t.string "credential_ref"
+    t.uuid "execution_backend_id"
+    t.jsonb "capabilities", default: [], null: false
+    t.jsonb "model_defaults", default: {}, null: false
+    t.string "data_residency"
+    t.string "max_data_classification", default: "internal", null: false
+    t.string "max_risk", default: "high", null: false
+    t.string "billing_mode", default: "unknown", null: false
+    t.jsonb "pricing", default: {}, null: false
+    t.uuid "cost_company_id", null: false
+    t.string "health_status", default: "unknown", null: false
+    t.text "health_detail"
+    t.datetime "health_checked_at"
+    t.string "quota_status", default: "unknown", null: false
+    t.text "quota_detail"
+    t.datetime "quota_resets_at"
+    t.string "status", default: "active", null: false
+    t.datetime "retired_at"
+    t.uuid "retired_by_principal_id"
+    t.text "retirement_reason"
+    t.uuid "created_by_principal_id", null: false
+    t.datetime "created_at", null: false
+    t.datetime "updated_at", null: false
+    t.index ["enterprise_id", "key"], name: "index_ai_connections_on_enterprise_id_and_key", unique: true
+    t.index ["enterprise_id", "provider"], name: "index_ai_connections_on_enterprise_id_and_provider"
+    t.index ["id", "enterprise_id"], name: "index_ai_connections_on_id_and_enterprise_id", unique: true
+    t.check_constraint "(status::text = 'retired'::text) = (retired_at IS NOT NULL AND retired_by_principal_id IS NOT NULL AND retirement_reason IS NOT NULL)", name: "ai_connections_retirement_complete"
+    t.check_constraint "auth_method::text <> 'api_key_env'::text OR credential_ref::text ~~ 'env:%'::text", name: "ai_connections_api_key_env_names_variable"
+    t.check_constraint "auth_method::text = ANY (ARRAY['api_key_env'::character varying, 'official_cli_login'::character varying, 'oauth_via_official_tool'::character varying, 'byor'::character varying, 'local_model'::character varying]::text[])", name: "ai_connections_auth_method_check"
+    t.check_constraint "billing_mode::text = ANY (ARRAY['metered_api'::character varying, 'subscription'::character varying, 'local_compute'::character varying, 'free_tier'::character varying, 'unknown'::character varying]::text[])", name: "ai_connections_billing_mode_check"
+    t.check_constraint "credential_ref IS NULL OR credential_ref::text ~ '^(env:[A-Z_][A-Z0-9_]{0,127}|keychain:[A-Za-z0-9][A-Za-z0-9 ._@/-]{0,127}|cli:[a-z0-9][a-z0-9._-]{0,63})$'::text", name: "ai_connections_credential_ref_is_reference"
+    t.check_constraint "health_status::text = ANY (ARRAY['unknown'::character varying, 'healthy'::character varying, 'degraded'::character varying, 'unhealthy'::character varying]::text[])", name: "ai_connections_health_status_check"
+    t.check_constraint "jsonb_typeof(capabilities) = 'array'::text", name: "ai_connections_capabilities_array"
+    t.check_constraint "jsonb_typeof(model_defaults) = 'object'::text", name: "ai_connections_model_defaults_object"
+    t.check_constraint "jsonb_typeof(pricing) = 'object'::text", name: "ai_connections_pricing_object"
+    t.check_constraint "max_data_classification::text = ANY (ARRAY['internal'::character varying, 'confidential'::character varying, 'restricted'::character varying]::text[])", name: "ai_connections_classification_check"
+    t.check_constraint "max_risk::text = ANY (ARRAY['low'::character varying, 'medium'::character varying, 'high'::character varying]::text[])", name: "ai_connections_max_risk_check"
+    t.check_constraint "quota_status::text = ANY (ARRAY['unknown'::character varying, 'available'::character varying, 'limited'::character varying, 'exhausted'::character varying]::text[])", name: "ai_connections_quota_status_check"
+    t.check_constraint "status::text = ANY (ARRAY['active'::character varying, 'retired'::character varying]::text[])", name: "ai_connections_status_check"
   end
 
   create_table "api_tokens", id: :uuid, default: -> { "uuidv7()" }, force: :cascade do |t|
@@ -400,6 +447,132 @@ ActiveRecord::Schema[8.1].define(version: 2026_11_29_070001) do
     t.check_constraint "outcome_status::text = ANY (ARRAY['accepted'::character varying, 'rejected'::character varying, 'abandoned'::character varying, 'partially_resolved'::character varying]::text[])", name: "experience_episodes_outcome_status_check"
   end
 
+  create_table "experience_lesson_contradictions", id: :uuid, default: -> { "uuidv7()" }, force: :cascade do |t|
+    t.uuid "enterprise_id", null: false
+    t.uuid "lesson_id", null: false
+    t.uuid "conflicting_lesson_id", null: false
+    t.integer "lesson_version", null: false
+    t.string "status", default: "open", null: false
+    t.string "resolution"
+    t.text "note"
+    t.uuid "resolved_by_principal_id"
+    t.datetime "detected_at", null: false
+    t.datetime "resolved_at"
+    t.datetime "created_at", null: false
+    t.datetime "updated_at", null: false
+    t.index ["conflicting_lesson_id"], name: "idx_on_conflicting_lesson_id_e309462dbc"
+    t.index ["lesson_id", "conflicting_lesson_id", "lesson_version"], name: "index_experience_lesson_contradictions_unique_pair", unique: true
+    t.check_constraint "(status::text = 'open'::text) = (resolution IS NULL AND resolved_at IS NULL)", name: "experience_lesson_contradictions_resolution_state"
+    t.check_constraint "lesson_id <> conflicting_lesson_id", name: "experience_lesson_contradictions_not_self"
+    t.check_constraint "resolution IS NULL OR (resolution::text = ANY (ARRAY['not_conflicting'::character varying, 'superseded_by_revision'::character varying, 'counterpart_inactive'::character varying]::text[]))", name: "experience_lesson_contradictions_resolution_check"
+    t.check_constraint "status::text = ANY (ARRAY['open'::character varying, 'resolved'::character varying]::text[])", name: "experience_lesson_contradictions_status_check"
+  end
+
+  create_table "experience_lesson_evaluation_cases", id: :uuid, default: -> { "uuidv7()" }, force: :cascade do |t|
+    t.uuid "enterprise_id", null: false
+    t.uuid "evaluation_id", null: false
+    t.uuid "episode_id", null: false
+    t.uuid "work_order_id", null: false
+    t.string "result", null: false
+    t.jsonb "failure_codes", default: [], null: false
+    t.integer "regression_count", null: false
+    t.boolean "lesson_applied", null: false
+    t.datetime "created_at", null: false
+    t.index ["episode_id"], name: "index_experience_lesson_evaluation_cases_on_episode_id"
+    t.index ["evaluation_id", "episode_id"], name: "idx_on_evaluation_id_episode_id_c0ba29dfb0", unique: true
+    t.check_constraint "regression_count >= 0", name: "experience_lesson_evaluation_cases_regressions"
+    t.check_constraint "result::text = ANY (ARRAY['pass'::character varying, 'fail'::character varying]::text[])", name: "experience_lesson_evaluation_cases_result_check"
+  end
+
+  create_table "experience_lesson_evaluations", id: :uuid, default: -> { "uuidv7()" }, force: :cascade do |t|
+    t.uuid "enterprise_id", null: false
+    t.uuid "lesson_id", null: false
+    t.integer "lesson_version", null: false
+    t.string "lesson_digest", null: false
+    t.uuid "evaluator_principal_id", null: false
+    t.string "data_origin", null: false
+    t.boolean "passed", null: false
+    t.integer "case_count", null: false
+    t.integer "passed_case_count", null: false
+    t.integer "regression_count", null: false
+    t.integer "applied_case_count", null: false
+    t.jsonb "outcome_problems", default: [], null: false
+    t.jsonb "learning_cost", default: [], null: false
+    t.string "digest", null: false
+    t.datetime "evaluated_at", null: false
+    t.datetime "created_at", null: false
+    t.index ["id", "enterprise_id"], name: "index_experience_lesson_evaluations_on_id_and_enterprise_id", unique: true
+    t.index ["lesson_id", "evaluated_at"], name: "idx_on_lesson_id_evaluated_at_4609fbd9bc"
+    t.check_constraint "case_count >= 1 AND passed_case_count >= 0 AND passed_case_count <= case_count AND regression_count >= 0 AND applied_case_count >= 0 AND applied_case_count <= case_count", name: "experience_lesson_evaluations_counts"
+    t.check_constraint "data_origin::text = ANY (ARRAY['production'::character varying, 'research'::character varying]::text[])", name: "experience_lesson_evaluations_data_origin_check"
+    t.check_constraint "digest::text ~ '^sha256:[0-9a-f]{64}$'::text AND lesson_digest::text ~ '^sha256:[0-9a-f]{64}$'::text", name: "experience_lesson_evaluations_digest_format"
+  end
+
+  create_table "experience_lesson_events", id: :uuid, default: -> { "uuidv7()" }, force: :cascade do |t|
+    t.uuid "enterprise_id", null: false
+    t.uuid "lesson_id", null: false
+    t.string "event_type", null: false
+    t.string "from_status"
+    t.string "to_status"
+    t.integer "lesson_version", null: false
+    t.string "actor_type", null: false
+    t.uuid "actor_principal_id"
+    t.text "reason"
+    t.jsonb "data", default: {}, null: false
+    t.datetime "occurred_at", null: false
+    t.datetime "created_at", null: false
+    t.index ["lesson_id", "occurred_at"], name: "index_experience_lesson_events_on_lesson_id_and_occurred_at"
+    t.check_constraint "actor_type::text = ANY (ARRAY['human'::character varying, 'ai'::character varying, 'service'::character varying, 'system'::character varying]::text[])", name: "experience_lesson_events_actor_type_check"
+    t.check_constraint "event_type::text = ANY (ARRAY['created'::character varying, 'transitioned'::character varying, 'evaluated'::character varying, 'revised'::character varying, 'promoted'::character varying, 'rolled_back'::character varying, 'contradiction_flagged'::character varying, 'contradiction_resolved'::character varying, 'outcome_recorded'::character varying]::text[])", name: "experience_lesson_events_type_check"
+  end
+
+  create_table "experience_lesson_outcomes", id: :uuid, default: -> { "uuidv7()" }, force: :cascade do |t|
+    t.uuid "enterprise_id", null: false
+    t.uuid "lesson_id", null: false
+    t.integer "pinned_version", null: false
+    t.uuid "agent_run_id", null: false
+    t.uuid "episode_id", null: false
+    t.boolean "regressed", null: false
+    t.integer "regression_count", null: false
+    t.string "action", null: false
+    t.uuid "recorded_by_principal_id"
+    t.datetime "observed_at", null: false
+    t.datetime "created_at", null: false
+    t.index ["lesson_id", "agent_run_id"], name: "index_experience_lesson_outcomes_on_lesson_id_and_agent_run_id", unique: true
+    t.index ["lesson_id", "observed_at"], name: "index_experience_lesson_outcomes_on_lesson_id_and_observed_at"
+    t.check_constraint "action::text = ANY (ARRAY['none'::character varying, 'deprecated'::character varying]::text[])", name: "experience_lesson_outcomes_action_check"
+    t.check_constraint "regressed = (regression_count > 0)", name: "experience_lesson_outcomes_regressed_matches_count"
+  end
+
+  create_table "experience_lesson_sources", id: :uuid, default: -> { "uuidv7()" }, force: :cascade do |t|
+    t.uuid "enterprise_id", null: false
+    t.uuid "lesson_id", null: false
+    t.uuid "episode_id", null: false
+    t.datetime "created_at", null: false
+    t.index ["episode_id"], name: "index_experience_lesson_sources_on_episode_id"
+    t.index ["lesson_id", "episode_id"], name: "index_experience_lesson_sources_on_lesson_id_and_episode_id", unique: true
+  end
+
+  create_table "experience_lesson_versions", id: :uuid, default: -> { "uuidv7()" }, force: :cascade do |t|
+    t.uuid "enterprise_id", null: false
+    t.uuid "lesson_id", null: false
+    t.integer "version", null: false
+    t.string "distillation_level", null: false
+    t.string "change_kind", null: false
+    t.integer "rolled_back_to_version"
+    t.uuid "registry_item_version_id"
+    t.uuid "created_by_principal_id"
+    t.string "digest", null: false
+    t.jsonb "document", null: false
+    t.datetime "created_at", null: false
+    t.index ["id", "enterprise_id"], name: "index_experience_lesson_versions_on_id_and_enterprise_id", unique: true
+    t.index ["lesson_id", "version"], name: "index_experience_lesson_versions_on_lesson_id_and_version", unique: true
+    t.check_constraint "change_kind::text = ANY (ARRAY['created'::character varying, 'revised'::character varying, 'promoted'::character varying, 'rolled_back'::character varying]::text[])", name: "experience_lesson_versions_change_kind_check"
+    t.check_constraint "digest::text ~ '^sha256:[0-9a-f]{64}$'::text", name: "experience_lesson_versions_digest_format"
+    t.check_constraint "distillation_level::text = ANY (ARRAY['L0'::character varying, 'L1'::character varying, 'L2'::character varying, 'L3'::character varying]::text[])", name: "experience_lesson_versions_level_check"
+    t.check_constraint "version >= 1", name: "experience_lesson_versions_version_positive"
+  end
+
   create_table "experience_lessons", id: :uuid, default: -> { "uuidv7()" }, force: :cascade do |t|
     t.uuid "enterprise_id", null: false
     t.uuid "company_id"
@@ -417,11 +590,23 @@ ActiveRecord::Schema[8.1].define(version: 2026_11_29_070001) do
     t.string "promoted_registry_item_key"
     t.datetime "created_at", null: false
     t.datetime "updated_at", null: false
+    t.string "digest", null: false
+    t.string "data_origin", default: "production", null: false
+    t.uuid "author_principal_id"
+    t.jsonb "recommendation"
+    t.uuid "registry_item_version_id"
+    t.uuid "verified_by_principal_id"
+    t.datetime "verified_at"
     t.index ["enterprise_id", "key", "version"], name: "index_experience_lessons_on_enterprise_id_and_key_and_version", unique: true
+    t.index ["enterprise_id", "key"], name: "index_experience_lessons_one_live_row_per_key", unique: true, where: "((status)::text <> 'retired'::text)"
     t.index ["enterprise_id", "status"], name: "index_experience_lessons_on_enterprise_id_and_status"
-    t.check_constraint "distillation_level::text = ANY (ARRAY['L1'::character varying, 'L2'::character varying, 'L3'::character varying]::text[])", name: "experience_lessons_distillation_level_check"
+    t.index ["id", "enterprise_id"], name: "index_experience_lessons_on_id_and_enterprise_id", unique: true
+    t.check_constraint "(distillation_level::text <> ALL (ARRAY['L2'::character varying, 'L3'::character varying]::text[])) OR registry_item_version_id IS NOT NULL OR status::text = 'retired'::text", name: "experience_lessons_registry_backed_levels"
+    t.check_constraint "data_origin::text = ANY (ARRAY['production'::character varying, 'research'::character varying]::text[])", name: "experience_lessons_data_origin_check"
+    t.check_constraint "digest::text ~ '^sha256:[0-9a-f]{64}$'::text", name: "experience_lessons_digest_format"
+    t.check_constraint "distillation_level::text = ANY (ARRAY['L0'::character varying, 'L1'::character varying, 'L2'::character varying, 'L3'::character varying]::text[])", name: "experience_lessons_distillation_level_check"
     t.check_constraint "evidence_level::text = ANY (ARRAY['hypothesis'::character varying, 'supported'::character varying]::text[])", name: "experience_lessons_evidence_level_check"
-    t.check_constraint "status::text = ANY (ARRAY['candidate'::character varying, 'evaluated'::character varying, 'verified'::character varying, 'promoted'::character varying, 'monitored'::character varying, 'deprecated'::character varying, 'retired'::character varying]::text[])", name: "experience_lessons_status_check"
+    t.check_constraint "status::text = ANY (ARRAY['candidate'::character varying, 'evaluated'::character varying, 'verified'::character varying, 'promoted'::character varying, 'monitored'::character varying, 'deprecated'::character varying, 'retired'::character varying, 'rejected'::character varying]::text[])", name: "experience_lessons_status_check"
   end
 
   create_table "identity_sessions", id: :uuid, default: -> { "uuidv7()" }, force: :cascade do |t|
@@ -635,6 +820,92 @@ ActiveRecord::Schema[8.1].define(version: 2026_11_29_070001) do
     t.check_constraint "status::text = ANY (ARRAY['active'::character varying, 'disabled'::character varying]::text[])", name: "principals_status_check"
   end
 
+  create_table "radar_entries", id: :uuid, default: -> { "uuidv7()" }, force: :cascade do |t|
+    t.uuid "enterprise_id", null: false
+    t.uuid "company_id", null: false
+    t.uuid "radar_scan_id", null: false
+    t.uuid "radar_source_id", null: false
+    t.string "repository_key", null: false
+    t.string "ecosystem", null: false
+    t.string "package_name", null: false
+    t.string "current_version", null: false
+    t.string "latest_version", null: false
+    t.datetime "current_released_at"
+    t.datetime "latest_released_at"
+    t.string "version_gap", null: false
+    t.string "ring", null: false
+    t.text "rationale", null: false
+    t.text "deprecated_message"
+    t.jsonb "used_in", default: [], null: false
+    t.string "source_url", null: false
+    t.datetime "retrieved_at", null: false
+    t.string "content_sha256", null: false
+    t.jsonb "evidence", default: {}, null: false
+    t.datetime "retired_at"
+    t.string "retired_reason"
+    t.uuid "superseded_by_entry_id"
+    t.datetime "created_at", null: false
+    t.datetime "updated_at", null: false
+    t.index ["enterprise_id", "company_id", "repository_key", "ecosystem", "package_name"], name: "index_radar_entries_one_current_per_dependency", unique: true, where: "(retired_at IS NULL)"
+    t.index ["id", "enterprise_id"], name: "index_radar_entries_on_id_and_enterprise_id", unique: true
+    t.index ["radar_scan_id"], name: "index_radar_entries_on_radar_scan_id"
+    t.check_constraint "(retired_at IS NULL) = (retired_reason IS NULL)", name: "radar_entries_retirement_complete"
+    t.check_constraint "content_sha256::text ~ '^[a-f0-9]{64}$'::text", name: "radar_entries_content_digest"
+    t.check_constraint "ecosystem::text = ANY (ARRAY['npm'::character varying, 'rubygems'::character varying, 'github'::character varying]::text[])", name: "radar_entries_ecosystem_check"
+    t.check_constraint "retired_reason IS NULL OR (retired_reason::text = ANY (ARRAY['superseded'::character varying, 'dependency_removed'::character varying, 'stale'::character varying]::text[]))", name: "radar_entries_retired_reason_check"
+    t.check_constraint "ring::text = ANY (ARRAY['adopt'::character varying, 'trial'::character varying, 'assess'::character varying, 'hold'::character varying]::text[])", name: "radar_entries_ring_check"
+    t.check_constraint "source_url::text ~ '^https://'::text", name: "radar_entries_https_evidence"
+    t.check_constraint "version_gap::text = ANY (ARRAY['none'::character varying, 'patch'::character varying, 'minor'::character varying, 'major'::character varying, 'ahead'::character varying, 'unknown'::character varying]::text[])", name: "radar_entries_gap_check"
+  end
+
+  create_table "radar_scans", id: :uuid, default: -> { "uuidv7()" }, force: :cascade do |t|
+    t.uuid "enterprise_id", null: false
+    t.uuid "company_id", null: false
+    t.string "repository_key", null: false
+    t.uuid "schedule_occurrence_id"
+    t.uuid "recorded_by_principal_id", null: false
+    t.string "status", null: false
+    t.datetime "started_at", null: false
+    t.datetime "finished_at", null: false
+    t.integer "dependencies_found", default: 0, null: false
+    t.integer "entries_recorded", default: 0, null: false
+    t.integer "errors_count", default: 0, null: false
+    t.jsonb "ring_counts", default: {}, null: false
+    t.jsonb "report", default: {}, null: false
+    t.text "report_markdown", default: "", null: false
+    t.string "document_sha256", null: false
+    t.datetime "created_at", null: false
+    t.datetime "updated_at", null: false
+    t.index ["enterprise_id", "company_id", "created_at"], name: "idx_on_enterprise_id_company_id_created_at_f2357ac374"
+    t.index ["id", "enterprise_id"], name: "index_radar_scans_on_id_and_enterprise_id", unique: true
+    t.index ["schedule_occurrence_id"], name: "index_radar_scans_on_schedule_occurrence_id", unique: true, where: "(schedule_occurrence_id IS NOT NULL)"
+    t.check_constraint "repository_key::text ~ '^[a-z0-9][a-z0-9._-]{0,62}$'::text", name: "radar_scans_repository_key_format"
+    t.check_constraint "status::text = ANY (ARRAY['completed'::character varying, 'partial'::character varying, 'failed'::character varying]::text[])", name: "radar_scans_status_check"
+  end
+
+  create_table "radar_sources", id: :uuid, default: -> { "uuidv7()" }, force: :cascade do |t|
+    t.uuid "enterprise_id", null: false
+    t.uuid "company_id", null: false
+    t.string "key", null: false
+    t.string "name", null: false
+    t.string "kind", null: false
+    t.string "base_url", null: false
+    t.string "status", default: "active", null: false
+    t.text "note"
+    t.uuid "authorized_by_principal_id", null: false
+    t.datetime "authorized_at", null: false
+    t.datetime "retired_at"
+    t.uuid "retired_by_principal_id"
+    t.datetime "created_at", null: false
+    t.datetime "updated_at", null: false
+    t.index ["enterprise_id", "company_id", "key"], name: "index_radar_sources_on_enterprise_id_and_company_id_and_key", unique: true
+    t.index ["id", "enterprise_id"], name: "index_radar_sources_on_id_and_enterprise_id", unique: true
+    t.check_constraint "(status::text = 'retired'::text) = (retired_at IS NOT NULL)", name: "radar_sources_retirement_complete"
+    t.check_constraint "base_url::text ~ '^https://'::text", name: "radar_sources_https_only"
+    t.check_constraint "kind::text = ANY (ARRAY['npm_registry'::character varying, 'rubygems_api'::character varying, 'github_releases'::character varying]::text[])", name: "radar_sources_kind_check"
+    t.check_constraint "status::text = ANY (ARRAY['active'::character varying, 'retired'::character varying]::text[])", name: "radar_sources_status_check"
+  end
+
   create_table "registry_imports", id: :uuid, default: -> { "uuidv7()" }, force: :cascade do |t|
     t.uuid "enterprise_id", null: false
     t.string "registry_version", null: false
@@ -737,6 +1008,86 @@ ActiveRecord::Schema[8.1].define(version: 2026_11_29_070001) do
     t.index ["enterprise_id", "key"], name: "index_roles_on_enterprise_id_and_key", unique: true
     t.index ["id", "enterprise_id"], name: "index_roles_on_id_and_enterprise_id", unique: true
     t.check_constraint "source::text = ANY (ARRAY['blueprint'::character varying, 'role_catalog'::character varying, 'org_change'::character varying]::text[])", name: "roles_source_check"
+  end
+
+  create_table "schedule_occurrences", id: :uuid, default: -> { "uuidv7()" }, force: :cascade do |t|
+    t.uuid "enterprise_id", null: false
+    t.uuid "company_id", null: false
+    t.uuid "schedule_id", null: false
+    t.string "occurrence_key", null: false
+    t.string "trigger", null: false
+    t.datetime "scheduled_for", null: false
+    t.uuid "trigger_event_id"
+    t.string "status", default: "pending", null: false
+    t.integer "attempts", default: 0, null: false
+    t.datetime "next_attempt_at"
+    t.uuid "claimed_by_principal_id"
+    t.datetime "claimed_at"
+    t.datetime "lease_expires_at"
+    t.datetime "finished_at"
+    t.decimal "committed_cost_usd", precision: 12, scale: 2, default: "0.0", null: false
+    t.uuid "work_order_id"
+    t.uuid "requested_by_principal_id"
+    t.jsonb "result", default: {}, null: false
+    t.text "last_error"
+    t.text "skip_reason"
+    t.datetime "created_at", null: false
+    t.datetime "updated_at", null: false
+    t.uuid "radar_scan_id"
+    t.index ["enterprise_id", "status", "next_attempt_at"], name: "idx_on_enterprise_id_status_next_attempt_at_3d954795d0"
+    t.index ["id", "enterprise_id"], name: "index_schedule_occurrences_on_id_and_enterprise_id", unique: true
+    t.index ["schedule_id", "created_at"], name: "index_schedule_occurrences_on_schedule_id_and_created_at"
+    t.index ["schedule_id", "occurrence_key"], name: "index_schedule_occurrences_on_schedule_id_and_occurrence_key", unique: true
+    t.check_constraint "attempts >= 0", name: "schedule_occurrences_attempts_non_negative"
+    t.check_constraint "status::text <> 'claimed'::text OR claimed_by_principal_id IS NOT NULL AND lease_expires_at IS NOT NULL", name: "schedule_occurrences_claim_complete"
+    t.check_constraint "status::text <> 'pending'::text OR next_attempt_at IS NOT NULL", name: "schedule_occurrences_pending_has_due_time"
+    t.check_constraint "status::text = ANY (ARRAY['pending'::character varying, 'claimed'::character varying, 'succeeded'::character varying, 'failed'::character varying, 'skipped'::character varying, 'cancelled'::character varying]::text[])", name: "schedule_occurrences_status_check"
+    t.check_constraint "trigger::text = ANY (ARRAY['schedule'::character varying, 'event'::character varying, 'manual'::character varying]::text[])", name: "schedule_occurrences_trigger_check"
+  end
+
+  create_table "schedules", id: :uuid, default: -> { "uuidv7()" }, force: :cascade do |t|
+    t.uuid "enterprise_id", null: false
+    t.uuid "company_id", null: false
+    t.uuid "created_by_principal_id", null: false
+    t.string "name", null: false
+    t.text "description"
+    t.string "status", default: "active", null: false
+    t.string "trigger_kind", null: false
+    t.datetime "run_at"
+    t.string "cron_expression"
+    t.string "timezone", default: "UTC", null: false
+    t.string "event_type"
+    t.jsonb "event_filter", default: {}, null: false
+    t.datetime "event_cursor_at"
+    t.string "target_kind", null: false
+    t.jsonb "target", default: {}, null: false
+    t.string "overlap_policy", default: "skip", null: false
+    t.integer "max_attempts", default: 3, null: false
+    t.integer "retry_backoff_seconds", default: 60, null: false
+    t.decimal "budget_limit_usd", precision: 12, scale: 2, null: false
+    t.string "budget_period", default: "month", null: false
+    t.string "notify_on", default: ["failed", "skipped"], null: false, array: true
+    t.datetime "next_run_at"
+    t.datetime "last_occurrence_at"
+    t.datetime "paused_at"
+    t.datetime "cancelled_at"
+    t.text "status_reason"
+    t.datetime "created_at", null: false
+    t.datetime "updated_at", null: false
+    t.index ["enterprise_id", "company_id"], name: "index_schedules_on_enterprise_id_and_company_id"
+    t.index ["enterprise_id", "status", "next_run_at"], name: "index_schedules_on_enterprise_id_and_status_and_next_run_at"
+    t.index ["id", "company_id"], name: "index_schedules_on_id_and_company_id", unique: true
+    t.index ["id", "enterprise_id"], name: "index_schedules_on_id_and_enterprise_id", unique: true
+    t.check_constraint "budget_limit_usd >= 0::numeric", name: "schedules_budget_non_negative"
+    t.check_constraint "budget_period::text = ANY (ARRAY['day'::character varying, 'week'::character varying, 'month'::character varying]::text[])", name: "schedules_budget_period_check"
+    t.check_constraint "max_attempts >= 1 AND max_attempts <= 10", name: "schedules_max_attempts_bounded"
+    t.check_constraint "notify_on <@ ARRAY['succeeded'::character varying, 'failed'::character varying, 'skipped'::character varying]", name: "schedules_notify_on_check"
+    t.check_constraint "overlap_policy::text = ANY (ARRAY['skip'::character varying, 'queue'::character varying, 'allow'::character varying]::text[])", name: "schedules_overlap_policy_check"
+    t.check_constraint "retry_backoff_seconds >= 10 AND retry_backoff_seconds <= 3600", name: "schedules_backoff_bounded"
+    t.check_constraint "status::text = ANY (ARRAY['active'::character varying, 'paused'::character varying, 'cancelled'::character varying, 'completed'::character varying]::text[])", name: "schedules_status_check"
+    t.check_constraint "target_kind::text = ANY (ARRAY['work_order_template'::character varying, 'technology_radar_scan'::character varying]::text[])", name: "schedules_target_kind_check"
+    t.check_constraint "trigger_kind::text = 'once'::text AND run_at IS NOT NULL OR trigger_kind::text = 'cron'::text AND cron_expression IS NOT NULL OR trigger_kind::text = 'event'::text AND event_type IS NOT NULL", name: "schedules_trigger_complete"
+    t.check_constraint "trigger_kind::text = ANY (ARRAY['once'::character varying, 'cron'::character varying, 'event'::character varying]::text[])", name: "schedules_trigger_kind_check"
   end
 
   create_table "standing_approval_policies", id: :uuid, default: -> { "uuidv7()" }, force: :cascade do |t|
@@ -872,6 +1223,11 @@ ActiveRecord::Schema[8.1].define(version: 2026_11_29_070001) do
   add_foreign_key "agent_runs", "execution_backends", column: ["execution_backend_id", "enterprise_id"], primary_key: ["id", "enterprise_id"]
   add_foreign_key "agent_runs", "work_orders", column: ["work_order_id", "enterprise_id"], primary_key: ["id", "enterprise_id"]
   add_foreign_key "agents", "enterprises"
+  add_foreign_key "ai_connections", "companies", column: ["cost_company_id", "enterprise_id"], primary_key: ["id", "enterprise_id"]
+  add_foreign_key "ai_connections", "enterprises"
+  add_foreign_key "ai_connections", "execution_backends", column: ["execution_backend_id", "enterprise_id"], primary_key: ["id", "enterprise_id"]
+  add_foreign_key "ai_connections", "principals", column: ["created_by_principal_id", "enterprise_id"], primary_key: ["id", "enterprise_id"]
+  add_foreign_key "ai_connections", "principals", column: ["retired_by_principal_id", "enterprise_id"], primary_key: ["id", "enterprise_id"]
   add_foreign_key "api_tokens", "principals", column: ["principal_id", "enterprise_id"], primary_key: ["id", "enterprise_id"]
   add_foreign_key "approvals", "companies", column: ["company_id", "enterprise_id"], primary_key: ["id", "enterprise_id"]
   add_foreign_key "approvals", "enterprises"
@@ -913,9 +1269,38 @@ ActiveRecord::Schema[8.1].define(version: 2026_11_29_070001) do
   add_foreign_key "experience_episodes", "companies", column: ["company_id", "enterprise_id"], primary_key: ["id", "enterprise_id"]
   add_foreign_key "experience_episodes", "enterprises"
   add_foreign_key "experience_episodes", "work_orders", column: ["work_order_id", "enterprise_id"], primary_key: ["id", "enterprise_id"]
+  add_foreign_key "experience_lesson_contradictions", "enterprises"
+  add_foreign_key "experience_lesson_contradictions", "experience_lessons", column: ["conflicting_lesson_id", "enterprise_id"], primary_key: ["id", "enterprise_id"]
+  add_foreign_key "experience_lesson_contradictions", "experience_lessons", column: ["lesson_id", "enterprise_id"], primary_key: ["id", "enterprise_id"]
+  add_foreign_key "experience_lesson_contradictions", "principals", column: ["resolved_by_principal_id", "enterprise_id"], primary_key: ["id", "enterprise_id"]
+  add_foreign_key "experience_lesson_evaluation_cases", "enterprises"
+  add_foreign_key "experience_lesson_evaluation_cases", "experience_episodes", column: ["episode_id", "enterprise_id"], primary_key: ["id", "enterprise_id"]
+  add_foreign_key "experience_lesson_evaluation_cases", "experience_lesson_evaluations", column: ["evaluation_id", "enterprise_id"], primary_key: ["id", "enterprise_id"]
+  add_foreign_key "experience_lesson_evaluation_cases", "work_orders", column: ["work_order_id", "enterprise_id"], primary_key: ["id", "enterprise_id"]
+  add_foreign_key "experience_lesson_evaluations", "enterprises"
+  add_foreign_key "experience_lesson_evaluations", "experience_lessons", column: ["lesson_id", "enterprise_id"], primary_key: ["id", "enterprise_id"]
+  add_foreign_key "experience_lesson_evaluations", "principals", column: ["evaluator_principal_id", "enterprise_id"], primary_key: ["id", "enterprise_id"]
+  add_foreign_key "experience_lesson_events", "enterprises"
+  add_foreign_key "experience_lesson_events", "experience_lessons", column: ["lesson_id", "enterprise_id"], primary_key: ["id", "enterprise_id"]
+  add_foreign_key "experience_lesson_events", "principals", column: ["actor_principal_id", "enterprise_id"], primary_key: ["id", "enterprise_id"]
+  add_foreign_key "experience_lesson_outcomes", "agent_runs", column: ["agent_run_id", "enterprise_id"], primary_key: ["id", "enterprise_id"]
+  add_foreign_key "experience_lesson_outcomes", "enterprises"
+  add_foreign_key "experience_lesson_outcomes", "experience_episodes", column: ["episode_id", "enterprise_id"], primary_key: ["id", "enterprise_id"]
+  add_foreign_key "experience_lesson_outcomes", "experience_lessons", column: ["lesson_id", "enterprise_id"], primary_key: ["id", "enterprise_id"]
+  add_foreign_key "experience_lesson_outcomes", "principals", column: ["recorded_by_principal_id", "enterprise_id"], primary_key: ["id", "enterprise_id"]
+  add_foreign_key "experience_lesson_sources", "enterprises"
+  add_foreign_key "experience_lesson_sources", "experience_episodes", column: ["episode_id", "enterprise_id"], primary_key: ["id", "enterprise_id"]
+  add_foreign_key "experience_lesson_sources", "experience_lessons", column: ["lesson_id", "enterprise_id"], primary_key: ["id", "enterprise_id"]
+  add_foreign_key "experience_lesson_versions", "enterprises"
+  add_foreign_key "experience_lesson_versions", "experience_lessons", column: ["lesson_id", "enterprise_id"], primary_key: ["id", "enterprise_id"]
+  add_foreign_key "experience_lesson_versions", "principals", column: ["created_by_principal_id", "enterprise_id"], primary_key: ["id", "enterprise_id"]
+  add_foreign_key "experience_lesson_versions", "registry_item_versions", column: ["registry_item_version_id", "enterprise_id"], primary_key: ["id", "enterprise_id"]
   add_foreign_key "experience_lessons", "companies", column: ["company_id", "enterprise_id"], primary_key: ["id", "enterprise_id"]
   add_foreign_key "experience_lessons", "enterprises"
   add_foreign_key "experience_lessons", "experience_episodes", column: ["source_episode_id", "enterprise_id"], primary_key: ["id", "enterprise_id"]
+  add_foreign_key "experience_lessons", "principals", column: ["author_principal_id", "enterprise_id"], primary_key: ["id", "enterprise_id"]
+  add_foreign_key "experience_lessons", "principals", column: ["verified_by_principal_id", "enterprise_id"], primary_key: ["id", "enterprise_id"]
+  add_foreign_key "experience_lessons", "registry_item_versions", column: ["registry_item_version_id", "enterprise_id"], primary_key: ["id", "enterprise_id"]
   add_foreign_key "identity_sessions", "principals", column: ["principal_id", "enterprise_id"], primary_key: ["id", "enterprise_id"]
   add_foreign_key "impact_predictions", "agent_runs", column: ["agent_run_id", "enterprise_id"], primary_key: ["id", "enterprise_id"]
   add_foreign_key "impact_predictions", "companies", column: ["company_id", "enterprise_id"], primary_key: ["id", "enterprise_id"]
@@ -946,6 +1331,19 @@ ActiveRecord::Schema[8.1].define(version: 2026_11_29_070001) do
   add_foreign_key "positions", "roles", column: ["role_id", "enterprise_id"], primary_key: ["id", "enterprise_id"]
   add_foreign_key "principals", "agents", column: ["agent_id", "enterprise_id"], primary_key: ["id", "enterprise_id"]
   add_foreign_key "principals", "enterprises"
+  add_foreign_key "radar_entries", "companies", column: ["company_id", "enterprise_id"], primary_key: ["id", "enterprise_id"]
+  add_foreign_key "radar_entries", "enterprises"
+  add_foreign_key "radar_entries", "radar_entries", column: ["superseded_by_entry_id", "enterprise_id"], primary_key: ["id", "enterprise_id"]
+  add_foreign_key "radar_entries", "radar_scans", column: ["radar_scan_id", "enterprise_id"], primary_key: ["id", "enterprise_id"]
+  add_foreign_key "radar_entries", "radar_sources", column: ["radar_source_id", "enterprise_id"], primary_key: ["id", "enterprise_id"]
+  add_foreign_key "radar_scans", "companies", column: ["company_id", "enterprise_id"], primary_key: ["id", "enterprise_id"]
+  add_foreign_key "radar_scans", "enterprises"
+  add_foreign_key "radar_scans", "principals", column: ["recorded_by_principal_id", "enterprise_id"], primary_key: ["id", "enterprise_id"]
+  add_foreign_key "radar_scans", "schedule_occurrences", column: ["schedule_occurrence_id", "enterprise_id"], primary_key: ["id", "enterprise_id"]
+  add_foreign_key "radar_sources", "companies", column: ["company_id", "enterprise_id"], primary_key: ["id", "enterprise_id"]
+  add_foreign_key "radar_sources", "enterprises"
+  add_foreign_key "radar_sources", "principals", column: ["authorized_by_principal_id", "enterprise_id"], primary_key: ["id", "enterprise_id"]
+  add_foreign_key "radar_sources", "principals", column: ["retired_by_principal_id", "enterprise_id"], primary_key: ["id", "enterprise_id"]
   add_foreign_key "registry_imports", "enterprises"
   add_foreign_key "registry_item_versions", "registry_imports", column: ["registry_import_id", "enterprise_id"], primary_key: ["id", "enterprise_id"]
   add_foreign_key "registry_item_versions", "registry_items", column: ["registry_item_id", "enterprise_id"], primary_key: ["id", "enterprise_id"]
@@ -956,6 +1354,17 @@ ActiveRecord::Schema[8.1].define(version: 2026_11_29_070001) do
   add_foreign_key "reporting_lines", "positions", column: ["position_id", "enterprise_id"], primary_key: ["id", "enterprise_id"]
   add_foreign_key "research_experiments", "enterprises"
   add_foreign_key "roles", "enterprises"
+  add_foreign_key "schedule_occurrences", "companies", column: ["company_id", "enterprise_id"], primary_key: ["id", "enterprise_id"]
+  add_foreign_key "schedule_occurrences", "enterprises"
+  add_foreign_key "schedule_occurrences", "principals", column: ["claimed_by_principal_id", "enterprise_id"], primary_key: ["id", "enterprise_id"]
+  add_foreign_key "schedule_occurrences", "principals", column: ["requested_by_principal_id", "enterprise_id"], primary_key: ["id", "enterprise_id"]
+  add_foreign_key "schedule_occurrences", "radar_scans", column: ["radar_scan_id", "enterprise_id"], primary_key: ["id", "enterprise_id"]
+  add_foreign_key "schedule_occurrences", "schedules", column: ["schedule_id", "company_id"], primary_key: ["id", "company_id"]
+  add_foreign_key "schedule_occurrences", "schedules", column: ["schedule_id", "enterprise_id"], primary_key: ["id", "enterprise_id"]
+  add_foreign_key "schedule_occurrences", "work_orders", column: ["work_order_id", "enterprise_id"], primary_key: ["id", "enterprise_id"]
+  add_foreign_key "schedules", "companies", column: ["company_id", "enterprise_id"], primary_key: ["id", "enterprise_id"]
+  add_foreign_key "schedules", "enterprises"
+  add_foreign_key "schedules", "principals", column: ["created_by_principal_id", "enterprise_id"], primary_key: ["id", "enterprise_id"]
   add_foreign_key "standing_approval_policies", "companies", column: ["company_id", "enterprise_id"], primary_key: ["id", "enterprise_id"]
   add_foreign_key "standing_approval_policies", "enterprises"
   add_foreign_key "standing_approval_policies", "principals", column: ["created_by_principal_id", "enterprise_id"], primary_key: ["id", "enterprise_id"]
