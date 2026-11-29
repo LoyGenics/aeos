@@ -1,7 +1,8 @@
 module WorkManagement
   # Sets the responsible org unit and agent of a Work Order that has not started
-  # executing (ADR-0025). The org unit must belong to the Work Order's company;
-  # work for another subsidiary is routed by a plan revision, not reassignment.
+  # executing (ADR-0025). The org unit must belong to the Work Order's company and
+  # the agent must hold a current position there; work for another subsidiary is
+  # routed by a plan revision, not reassignment.
   module Assignments
     class Error < StandardError; end
 
@@ -21,6 +22,9 @@ module WorkManagement
           raise Error, "#{org_unit.key} belongs to another company; route the work there with a plan revision"
         end
         raise Error, "agent #{agent.handle} is #{agent.status}" if agent && !agent.status_active?
+        if agent && agent.current_company_ids.exclude?(work_order.company_id)
+          raise Error, "agent #{agent.handle} holds no position in #{work_order.company.key}; route the work there with a plan revision"
+        end
 
         now = Time.current
         work_order.update!(responsible_org_unit: org_unit || work_order.responsible_org_unit, responsible_agent: agent || work_order.responsible_agent)

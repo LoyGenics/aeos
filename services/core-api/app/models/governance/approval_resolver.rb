@@ -90,6 +90,9 @@ module Governance
       status = status.to_s
       raise Error, "status must be 'approved' or 'rejected'" unless %w[approved rejected].include?(status)
       raise Error, "principal must belong to the same enterprise" unless principal.enterprise_id == approval.enterprise_id
+      # Agents and services never approve (ADR-0012, ADR-0018 amendment 2026-11-29);
+      # standing approval policies resolve through resolve_by_policy!.
+      raise Error, "only a person can resolve an approval; #{principal.kind} principals never approve" unless principal.human?
 
       actor = Actor.for_principal(principal)
       now = Time.current
@@ -98,7 +101,10 @@ module Governance
         approval.lock!
         raise Error, "approval is already resolved (#{approval.status})" unless approval.status_pending?
 
-        if approval.independent_review_required? && approval.author_principal_id.present? && approval.author_principal_id == principal.id
+        # A Work Order of medium risk or above always needs an independent reviewer,
+        # even when its approval was requested under a waived policy.
+        independent = approval.independent_review_required? || approval.work_order&.independent_review_required?
+        if independent && approval.author_principal_id.present? && approval.author_principal_id == principal.id
           raise Error, "independent review required: author cannot resolve their own approval"
         end
 

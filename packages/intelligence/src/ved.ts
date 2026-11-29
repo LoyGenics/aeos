@@ -1597,6 +1597,13 @@ export class LessonLifecycleStore {
     if (input.actor.kind !== 'human') {
       throw new LessonLifecycleError('human_required', `Only a person can roll back lesson ${lessonId}`);
     }
+    if (input.actor.principalId === lesson.author.principalId) {
+      throw new LessonLifecycleError(
+        'self_verification_forbidden',
+        `The author of lesson ${lessonId} cannot roll it back; an independent person must`,
+        [problem('rollback.is_author', 'the lesson author cannot roll back their own lesson')],
+      );
+    }
     if (lesson.status === 'retired') {
       throw new LessonLifecycleError('invalid_transition', `Cannot roll back retired lesson ${lessonId}`);
     }
@@ -1738,6 +1745,14 @@ export class LessonLifecycleStore {
     );
     const open = this.contradictions[idx];
     if (!open) throw new LessonLifecycleError('not_found', `No open contradiction between ${lessonId} and ${conflictingLessonId}`);
+    const authors = [open.lessonId, open.conflictingLessonId].map((id) => this.lessons.get(id)?.author.principalId);
+    if (authors.includes(input.actor.principalId)) {
+      throw new LessonLifecycleError(
+        'self_verification_forbidden',
+        'The author of a lesson cannot resolve its contradiction; an independent person must',
+        [problem('contradiction.is_author', 'the author of either lesson cannot resolve their contradiction')],
+      );
+    }
     const resolved: LessonContradiction = {
       ...open,
       status: 'resolved',

@@ -128,3 +128,13 @@ keyboard and screen-reader users. Graphs are bounded server-side (default 200 no
   event column.
 - A producer of `agent_interactions` lands — the interaction graph then shows recorded
   handoffs without change.
+
+## Amendment (2026-11-29, QA1 review): dependency edges come from `work_order_dependencies`
+
+Decision 1 drew `blocks`/`informs` from the declared `work_orders.dependencies` input,
+which ADR-0025 §5 (merged the same day) made non-authoritative ("captured input, not
+read"). The work graph therefore hid recorded edges and showed edges nobody recorded
+(QA1, `qa1_work_graph_dependencies_test.rb`), contrary to ADR-0014. It now reads only
+active `work_order_dependencies` edges between included Work Orders (evidence
+`record_type: work_order_dependency`, the edge id and `created_at`); the root traversal
+follows those edges in both directions; retired edges are not drawn.

@@ -23,6 +23,14 @@ module Evolution
     def apply? = transition?
     def revert? = transition?
 
+    # Anyone who can see the proposal may record their own independent review
+    # (ADR-0024: a principal of the enterprise), except its proposer.
+    def review?
+      return false unless same_enterprise? && record.proposed_by_principal_id != principal.id
+
+      visibility.enterprise_wide? || visibility.company_ids.include?(record.company_id)
+    end
+
     class Scope < ApplicationPolicy::Scope
       def resolve
         base = scope.where(enterprise_id: principal.enterprise_id)

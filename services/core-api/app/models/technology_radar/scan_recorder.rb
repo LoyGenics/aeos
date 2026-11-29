@@ -25,6 +25,10 @@ module TechnologyRadar
 
       occurrence_id = doc["schedule_occurrence_id"]
       if occurrence_id && (existing = Scan.find_by(enterprise_id: company.enterprise_id, schedule_occurrence_id: occurrence_id))
+        # A replay is answered only within the scan's own company; the caller is
+        # authorized for `company`, never for another company's scan (ADR-0004).
+        raise Error, "schedule occurrence belongs to another company" unless existing.company_id == company.id
+
         return Result.new(existing, false)
       end
 

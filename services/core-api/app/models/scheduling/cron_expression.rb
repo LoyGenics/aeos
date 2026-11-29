@@ -80,15 +80,55 @@ module Scheduling
       runs
     end
 
-    # Smallest gap between consecutive runs among the next `sample` runs (seconds).
+    # Smallest gap between consecutive runs (seconds), whenever it is asked. A
+    # sample of upcoming runs alone can miss a short gap further ahead (twelve
+    # runs five minutes apart, then one a minute later), so the gap is also
+    # derived from the expression itself: consecutive minutes in an hour, the
+    # last minute of an hour to the first of the next (when consecutive hours,
+    # or 23 and 0, both match) and the runs around the zone's daylight-saving
+    # transitions in the next two years, where a skipped hour shortens a gap.
     def min_interval_seconds(from: Time.current, sample: 12)
+      gaps = []
       runs = upcoming(from, sample)
-      return nil if runs.size < 2
-
-      runs.each_cons(2).map { |a, b| (b - a).to_i }.min
+      gaps.concat(runs.each_cons(2).map { |a, b| (b - a).to_i })
+      structural = structural_min_gap_minutes
+      gaps << structural * 60 if structural
+      gaps.concat(transition_gaps(from))
+      gaps.compact.min
     end
 
     private
+
+    TRANSITION_WINDOW = 3.hours
+    TRANSITION_HORIZON = 2.years
+    TRANSITION_MAX_RUNS = 100
+
+    # Smallest local-time gap in minutes, or nil when at most one run per day
+    # matches and no two hours are adjacent (the sampled runs cover that case).
+    # Treats 23:xx → 00:xx as adjacent whenever both hours match, even if no two
+    # consecutive days match (conservative).
+    def structural_min_gap_minutes
+      gaps = minutes.each_cons(2).map { |a, b| b - a }
+      adjacent_hours = hours.each_cons(2).any? { |a, b| b == a + 1 } || (hours.include?(0) && hours.include?(23))
+      gaps << (60 - minutes.last + minutes.first) if adjacent_hours
+      gaps.min
+    end
+
+    # Gaps between runs near each daylight-saving transition of the time zone.
+    def transition_gaps(from)
+      transitions = time_zone.tzinfo.transitions_up_to(from + TRANSITION_HORIZON, from)
+      transitions.flat_map do |transition|
+        at = transition.at.to_time.utc
+        runs = []
+        cursor = at - TRANSITION_WINDOW
+        while (cursor = next_after(cursor)) && cursor <= at + TRANSITION_WINDOW && runs.size < TRANSITION_MAX_RUNS
+          runs << cursor
+        end
+        runs.each_cons(2).map { |a, b| (b - a).to_i }
+      end
+    rescue TZInfo::InvalidTimezoneIdentifier, NotImplementedError
+      []
+    end
 
     def day_matches?(day)
       return false unless months.include?(day.month)

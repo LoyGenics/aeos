@@ -14,7 +14,9 @@ module WorkManagement
     module_function
 
     # Returns [edge, created]. Re-adding an active edge of the same kind is a no-op.
-    def add!(work_order:, depends_on:, actor:, origin:, kind: "blocks")
+    # visible_company_ids (nil = all): a cycle is checked over the whole graph, but
+    # the error names only Work Orders the caller can see (ADR-0004).
+    def add!(work_order:, depends_on:, actor:, origin:, kind: "blocks", visible_company_ids: nil)
       kind = kind.to_s
       raise Error, "kind must be one of #{WorkOrderDependency::KINDS.join(', ')}" unless WorkOrderDependency::KINDS.include?(kind)
       raise Error, "a work order cannot depend on itself" if work_order.id == depends_on.id
@@ -33,7 +35,9 @@ module WorkManagement
         end
         if (path = path_between(enterprise_id: work_order.enterprise_id, from_id: depends_on.id, to_id: work_order.id))
           chain_ids = [ work_order.id, depends_on.id ] + path
-          keys = WorkOrder.where(id: chain_ids).pluck(:id, :key).to_h
+          keys = WorkOrder.where(id: chain_ids).pluck(:id, :key, :company_id).to_h do |id, key, company_id|
+            [ id, visible_company_ids.nil? || visible_company_ids.include?(company_id) ? key : "(a Work Order you cannot see)" ]
+          end
           chain = chain_ids.map { keys.fetch(_1) }
           raise Error, "dependency cycle: #{chain.join(' → ')} (each depends on the next)"
         end

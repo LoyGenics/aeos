@@ -15,6 +15,9 @@ module Api
       rescue_from CustomerIntake::Lifecycle::Error, CustomerIntake::Delivery::Error, WorkManagement::Lifecycle::TransitionError do |error|
         render_problem(:unprocessable_content, "customer-request-rejected", "Customer request change rejected", detail: error.message)
       end
+      rescue_from CustomerIntake::Lifecycle::IdempotencyConflict do |error|
+        render_problem(:unprocessable_content, "idempotency-key-conflict", "Idempotency key already used", detail: error.message)
+      end
       rescue_from CustomerIntake::Delivery::NotPermitted do |error|
         render_problem(:forbidden, "forbidden", "You are not permitted to perform this action", detail: error.message)
       end
@@ -97,7 +100,8 @@ module Api
         progress = CustomerIntake::Progress.new(
           req,
           stale_run_minutes: bounded_param(:stale_run_minutes, CustomerIntake::Progress::DEFAULT_STALE_RUN_MINUTES, 1..1440),
-          approval_pending_hours: bounded_param(:approval_pending_hours, CustomerIntake::Progress::DEFAULT_APPROVAL_PENDING_HOURS, 1..720)
+          approval_pending_hours: bounded_param(:approval_pending_hours, CustomerIntake::Progress::DEFAULT_APPROVAL_PENDING_HOURS, 1..720),
+          visible_company_ids: visibility.company_ids
         )
         work_order_keys = WorkManagement::WorkOrder.where(id: req.plans.flat_map { _1.work_order_map.values }).pluck(:id, :key).to_h
         events = req.events.order(:occurred_at, :created_at)

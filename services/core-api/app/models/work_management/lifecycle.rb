@@ -7,6 +7,9 @@ module WorkManagement
   # records, and transactional outbox event publication.
   module Lifecycle
     class TransitionError < StandardError; end
+    # An idempotency key already names a Work Order of another company. The
+    # replay never returns it: the caller may not be able to see it (ADR-0004).
+    class IdempotencyConflict < TransitionError; end
 
     module_function
 
@@ -20,11 +23,18 @@ module WorkManagement
 
       if idempotency_key
         existing = WorkOrder.find_by(enterprise:, idempotency_key:)
-        return [ existing, false ] if existing
+        if existing
+          # A replay is answered only within the company it was first made for.
+          raise IdempotencyConflict, "idempotency_key is already used; choose a different key" unless existing.company_id == company.id
+
+          return [ existing, false ]
+        end
       end
 
       parent = nil
       if attrs["parent_work_order_id"].present?
+        # Callers resolve the parent through the principal's policy scope first
+        # (an invisible parent is "not found"); this lookup only fixes the tenant.
         parent = WorkOrder.find_by(enterprise:, id: attrs["parent_work_order_id"])
         raise TransitionError, "parent work order not found in enterprise" unless parent
 
@@ -276,12 +286,23 @@ module WorkManagement
     end
     private_class_method :enforce_approval_gate!
 
+    # Accepting work is a person's decision (ADR-0012: agents never approve or
+    # accept; ADR-0018: acceptance stays a manual, independent decision). Services
+    # (the workflow worker) and AI principals keep their own transitions — enqueue,
+    # start, submit_for_review, fail — but never one flagged
+    # requires_independent_reviewer. When independent review is required (always
+    # for medium risk and above) the person must not be an author of the work.
     def enforce_independent_reviewer!(work_order, spec, actor:, reviewer_principal:)
       return unless spec["requires_independent_reviewer"]
-      return unless work_order.independent_review_required?
 
       reviewer_id = reviewer_principal&.id || actor.principal_id
       raise TransitionError, "independent review requires an authenticated reviewer principal" if reviewer_id.blank?
+
+      reviewer_kind = reviewer_principal&.kind || actor.type
+      unless reviewer_kind == "human" && actor.type == "human"
+        raise TransitionError, "only a person can #{spec['event']} work; #{reviewer_kind} principals never accept work (ADR-0012)"
+      end
+      return unless work_order.independent_review_required?
 
       author_principal_ids = Set.new
       author_principal_ids.merge(work_order.transitions.where(event: "submit_for_review").where.not(actor_principal_id: nil).pluck(:actor_principal_id))

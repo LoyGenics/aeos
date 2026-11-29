@@ -7,6 +7,9 @@ module CustomerIntake
   # customer acceptance); `human_only` transitions refuse non-human actors.
   module Lifecycle
     class Error < StandardError; end
+    # The idempotency key already names a request of another company; it is never
+    # returned to this caller (who may not be able to see it, ADR-0004).
+    class IdempotencyConflict < Error; end
 
     module_function
 
@@ -19,7 +22,11 @@ module CustomerIntake
       idempotency_key = attrs["idempotency_key"].presence
       if idempotency_key
         existing = CustomerRequest.find_by(enterprise:, idempotency_key:)
-        return [ existing, false ] if existing
+        if existing
+          raise IdempotencyConflict, "idempotency_key is already used; choose a different key" unless existing.company_id == company.id
+
+          return [ existing, false ]
+        end
       end
 
       now = Time.current

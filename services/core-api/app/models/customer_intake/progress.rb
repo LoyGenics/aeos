@@ -16,12 +16,27 @@ module CustomerIntake
 
     attr_reader :request, :plan, :now, :stale_run_minutes, :approval_pending_hours
 
-    def initialize(request, now: Time.current, stale_run_minutes: DEFAULT_STALE_RUN_MINUTES, approval_pending_hours: DEFAULT_APPROVAL_PENDING_HOURS)
+    # visible_company_ids: the companies the reader can see (nil = all). Items whose
+    # Work Order lives elsewhere still report their state for the roll-up, but
+    # their transition reasons and run details are withheld, and dependency edges
+    # to Work Orders the reader cannot see are left out (ADR-0025 amendment 2026-11-29).
+    def initialize(request, now: Time.current, stale_run_minutes: DEFAULT_STALE_RUN_MINUTES, approval_pending_hours: DEFAULT_APPROVAL_PENDING_HOURS,
+                   visible_company_ids: nil)
       @request = request
       @plan = request.plans.find(&:status_approved?)
       @now = now
       @stale_run_minutes = stale_run_minutes
       @approval_pending_hours = approval_pending_hours
+      @visible_company_ids = visible_company_ids&.to_set
+    end
+
+    def visible?(work_order)
+      @visible_company_ids.nil? || @visible_company_ids.include?(work_order.company_id)
+    end
+
+    # Dependency edges of an entry whose other Work Order the reader can see.
+    def visible_dependencies(entry)
+      entry.dependencies.select { visible?(_1.depends_on) }
     end
 
     def entries
@@ -98,7 +113,7 @@ module CustomerIntake
       list = []
       case wo.state
       when "blocked"
-        list << blocker("work_order_blocked", "critical", wo, "#{wo.key} is blocked#{reason_suffix(wo)}", entered_at(wo))
+        list << blocker("work_order_blocked", "critical", wo, "#{wo.key} is blocked#{reason_suffix(wo) if visible?(wo)}", entered_at(wo))
       when "failed"
         list << blocker("work_order_failed", "critical", wo,
                         "#{wo.key} failed (retries used #{wo.retries_used} of #{wo.max_retries}); retry it or revise the plan", entered_at(wo))
@@ -113,7 +128,8 @@ module CustomerIntake
       if WAITING_STATES.include?(wo.state)
         entry.dependencies.select(&:kind_blocks?).map(&:depends_on).reject { SATISFIED_STATES.include?(_1.state) }.each do |dep|
           severity = %w[failed rejected cancelled].include?(dep.state) ? "critical" : "warning"
-          list << blocker("dependency_not_delivered", severity, wo, "#{wo.key} waits for #{dep.key} (#{dep.state})", nil)
+          detail = visible?(dep) ? "#{wo.key} waits for #{dep.key} (#{dep.state})" : "#{wo.key} waits for a dependency in a company you cannot see"
+          list << blocker("dependency_not_delivered", severity, wo, detail, nil)
         end
       end
       list
@@ -130,8 +146,9 @@ module CustomerIntake
         next if evidence_at > threshold
 
         minutes = ((now - evidence_at) / 60).floor
-        blocker("run_stale", "warning", by_id.fetch(run.work_order_id),
-                "Run #{run.id.first(8)} of #{run.agent.handle} has recorded no evidence for #{minutes} minutes", evidence_at)
+        wo = by_id.fetch(run.work_order_id)
+        subject = visible?(wo) ? "Run #{run.id.first(8)} of #{run.agent.handle}" : "A run of #{wo.key}"
+        blocker("run_stale", "warning", wo, "#{subject} has recorded no evidence for #{minutes} minutes", evidence_at)
       end
     end
 

@@ -22,7 +22,7 @@ module OperationsNetwork
       graph["edges"].find { _1["type"] == type && _1["source"] == source && _1["target"] == target }
     end
 
-    test "work graph links parent/child, declared dependencies and cross-company requests from persisted fields only" do
+    test "work graph links parent/child, recorded dependency edges and cross-company requests from persisted records only" do
       graph = WorkGraph.build(scope: work_orders_for(@reviewer))
 
       keys = graph["nodes"].select { _1["type"] == "work_order" }.map { _1["key"] }
@@ -33,7 +33,10 @@ module OperationsNetwork
       assert parent_edge, "parent_of edge expected"
       assert_equal [ { "record_type" => "work_order", "record_id" => @child.id, "occurred_at" => Graph.iso(@child.created_at) } ], parent_edge["evidence"]
 
-      assert edge(graph, "blocks", "work_order:#{@blocker.id}", "work_order:#{@dependent.id}"), "declared blocks dependency expected"
+      blocks = edge(graph, "blocks", "work_order:#{@blocker.id}", "work_order:#{@dependent.id}")
+      assert blocks, "recorded blocks dependency expected"
+      assert_equal [ { "record_type" => "work_order_dependency", "record_id" => @dependency_edge.id, "occurred_at" => Graph.iso(@dependency_edge.created_at) } ],
+                   blocks["evidence"]
       assert edge(graph, "requested", "company:#{@media.id}", "work_order:#{@cross.id}"), "cross-company request expected"
       assert_equal 3, graph["edges"].size
       assert_equal "rejected", graph["nodes"].find { _1["key"] == @child.key }["state"]

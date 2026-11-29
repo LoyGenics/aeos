@@ -115,3 +115,14 @@ Verified on 2026-11-29 at `320dfcb`:
   require `lesson_applied` for every case.
 - Monitoring thresholds prove too noisy or too slow on real outcomes.
 - Recommendations need richer semantics than (action, subject).
+
+## Amendment (2026-11-29, QA1 review): independence for rollback and contradictions
+
+§3 says only an independent person rolls back or resolves a contradiction, but
+`LessonManager.rollback!` and `resolve_contradiction!` checked only `principal.human?`,
+so an author could roll back their own lesson or clear the contradiction blocking it
+(QA1, `test/models/experience/qa1_lesson_independence_test.rb`). Both now refuse the
+lesson's author — for a contradiction, the author of either lesson — with the problem
+codes `rollback.is_author` and `contradiction.is_author`. `ved.ts` (`rollbackLesson`,
+`resolveContradiction`) applies the same rule with the same problem codes (error code
+`self_verification_forbidden`), tested in `packages/intelligence/test/ved.test.ts`.

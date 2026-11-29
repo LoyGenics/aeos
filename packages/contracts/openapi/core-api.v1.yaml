@@ -485,6 +485,13 @@ paths:
     post:
       tags: [WorkManagement]
       summary: Create a Work Order (supports idempotency_key)
+      description: |
+        Replaying an `idempotency_key` returns the existing Work Order only when it belongs to the
+        same company; a key already used in another company is refused (422,
+        `urn:aeos:problem:idempotency-key-conflict`) without revealing that Work Order.
+        `parent_work_order_id` and `responsible_agent_handle` must name records the caller can see
+        (otherwise they are unknown, 422); the agent must hold a position in the Work Order's company.
+        `approval_policy.independent_review_required: false` is accepted for low-risk work only.
       parameters:
         - $ref: "#/components/parameters/CsrfHeader"
       requestBody:
@@ -957,6 +964,10 @@ paths:
     post:
       tags: [CustomerIntake]
       summary: Take in a customer request (supports idempotency_key)
+      description: |
+        Replaying an `idempotency_key` returns the existing request only when it belongs to the same
+        company; a key already used in another company is refused (422,
+        `urn:aeos:problem:idempotency-key-conflict`) without revealing that request.
       parameters:
         - $ref: "#/components/parameters/CsrfHeader"
       requestBody:
@@ -2356,10 +2367,57 @@ paths:
                 to_state: { $ref: "#/components/schemas/LifecycleState" }
                 reviews:
                   type: array
+                  description: |
+                    Review entries appended to the proposal document. An entry whose `reviewer_id` is the
+                    acting principal is recorded as their own review (server `recorded_at`); entries naming
+                    anyone else stay in the document as claims and never count towards the review gate.
+                    Other reviewers record their reviews with `POST /api/v1/evolution/proposals/{id}/reviews`.
                   items: { type: object, additionalProperties: true }
       responses:
         "200":
           description: Transitioned proposal
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data: { $ref: "#/components/schemas/OrganizationChangeProposalRecord" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "422": { $ref: "#/components/responses/UnprocessableContent" }
+  /api/v1/evolution/proposals/{id}/reviews:
+    post:
+      tags: [Evolution]
+      summary: Record your own independent review of an organizational change proposal
+      description: |
+        The authenticated principal records their own review (ADR-0024 amendment 2026-11-29):
+        `reviewer_id` is always the caller (sending another principal's id is refused) and
+        `recorded_at` is the server time. Allowed for anyone who can see the proposal except its
+        proposer, while the proposal is in review, pilot, active or reassessment. Only reviews
+        recorded this way count towards the independent-review gate of `apply`.
+      parameters:
+        - $ref: "#/components/parameters/CsrfHeader"
+        - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [reviewer_function, verdict, evidence_refs, uncertainty]
+              additionalProperties: false
+              properties:
+                reviewer_function: { $ref: "#/components/schemas/ProposalReviewerFunction" }
+                verdict: { $ref: "#/components/schemas/ProposalReviewVerdict" }
+                evidence_refs: { type: array, minItems: 1, items: { type: string, minLength: 1 } }
+                uncertainty: { type: string, minLength: 5, maxLength: 2000 }
+                rationale: { type: string, minLength: 5, maxLength: 2000 }
+                reviewer_id: { type: string, format: uuid, description: Optional; must be the caller's own principal id }
+      responses:
+        "201":
+          description: Proposal with the recorded review
           content:
             application/json:
               schema:
@@ -2658,7 +2716,7 @@ paths:
       summary: Work Dependency Graph projection (ADR-0026)
       description: >-
         Visible Work Orders as nodes; edges only from persisted fields: `parent_of`
-        (parent_work_order_id), `blocks` / `informs` (declared dependencies) and
+        (parent_work_order_id), `blocks` / `informs` (active `work_order_dependencies` edges, ADR-0025 §5) and
         `requested` (requesting company differs from the lead company). Without
         `root`, the `limit` most recently updated Work Orders (optionally filtered by
         `company` and `state`); with `root`, a breadth-first traversal up to `depth`
@@ -3810,15 +3868,24 @@ components:
         created_at: { type: string, format: date-time }
     CustomerRequestWorkItem:
       type: object
-      required: [ref, position, level, required, depends_on_refs, work_order, dependencies]
+      required: [ref, position, level, required, depends_on_refs, work_order, work_order_visible, dependencies]
       properties:
         ref: { type: string }
         position: { type: integer, minimum: 1, description: Position in dependency order (dependencies first) }
         level: { type: integer, minimum: 0, description: Longest chain of plan dependencies before this item }
         required: { type: boolean }
         depends_on_refs: { type: array, items: { type: string } }
-        work_order: { $ref: "#/components/schemas/WorkOrderSummary" }
+        work_order:
+          $ref: "#/components/schemas/WorkOrderSummary"
+          description: |
+            The item's Work Order. When `work_order_visible` is false (it belongs to a company the
+            caller cannot see) `description`, `responsible_org_unit` and `responsible_agent` are
+            withheld (null), not empty.
+        work_order_visible:
+          type: boolean
+          description: Whether the caller can see the item's Work Order itself (ADR-0025 amendment 2026-11-29)
         dependencies:
+          description: Dependency edges of the item's Work Order whose other Work Order the caller can see
           type: array
           items:
             type: object
@@ -4596,7 +4663,7 @@ components:
         observed_at: { type: string, format: date-time }
     OrganizationChangeProposalRecord:
       type: object
-      required: [id, company_id, key, version, proposal_type, state, title, capability_gap, human_authorization_required, approval_id, approval_status, proposed_by_principal_id, payload, application, created_at, updated_at]
+      required: [id, company_id, key, version, proposal_type, state, title, capability_gap, human_authorization_required, approval_id, approval_status, proposed_by_principal_id, payload, recorded_reviews, application, created_at, updated_at]
       properties:
         id: { type: string, format: uuid }
         company_id: { type: [string, "null"], format: uuid }
@@ -4610,10 +4677,39 @@ components:
         approval_id: { type: [string, "null"], format: uuid }
         approval_status: { type: [string, "null"], enum: [pending, approved, rejected, null] }
         proposed_by_principal_id: { type: [string, "null"], format: uuid }
-        payload: { type: object, additionalProperties: true }
+        payload:
+          type: object
+          additionalProperties: true
+          description: |
+            The submitted proposal document. Its `reviews` entries are claims by whoever wrote
+            them; only `recorded_reviews` count towards the review gate.
+        recorded_reviews:
+          type: array
+          description: |
+            Reviews recorded by the reviewers themselves (ADR-0024 amendment 2026-11-29), oldest
+            first. These, and only these, count towards the independent-review gate of `apply`.
+          items: { $ref: "#/components/schemas/RecordedProposalReview" }
         application: { $ref: "#/components/schemas/ProposalApplication" }
         created_at: { type: string, format: date-time }
         updated_at: { type: string, format: date-time }
+    RecordedProposalReview:
+      type: object
+      required: [reviewer_id, reviewer_function, verdict, evidence_refs, uncertainty, rationale, recorded_at, audit_event_id]
+      properties:
+        reviewer_id: { type: string, format: uuid, description: The principal who recorded the review (always the reviewer) }
+        reviewer_function: { $ref: "#/components/schemas/ProposalReviewerFunction" }
+        verdict: { $ref: "#/components/schemas/ProposalReviewVerdict" }
+        evidence_refs: { type: array, items: { type: string } }
+        uncertainty: { type: string }
+        rationale: { type: [string, "null"] }
+        recorded_at: { type: string, format: date-time, description: Server time of recording }
+        audit_event_id: { type: string, format: uuid }
+    ProposalReviewerFunction:
+      type: string
+      enum: [requesting_company, company_ceo, enterprise_architecture, workforce_governance, finance_finops, risk_and_security, independent_evaluation, holding_governance]
+    ProposalReviewVerdict:
+      type: string
+      enum: [approve, approve_with_conditions, request_changes, reject, abstain]
     ProposalApplication:
       type: object
       description: Whether the proposal's interventions changed the organization (ADR-0024).
@@ -5264,7 +5360,7 @@ components:
       properties:
         record_type:
           type: string
-          enum: [work_order, work_order_transition, agent_run, agent_interaction, experience_episode, experience_lesson, impact_prediction, outbox_event]
+          enum: [work_order, work_order_dependency, work_order_transition, agent_run, agent_interaction, experience_episode, experience_lesson, impact_prediction, outbox_event]
         record_id: { type: string, format: uuid }
         occurred_at: { type: [string, "null"], format: date-time }
     OperationsGraphNode:

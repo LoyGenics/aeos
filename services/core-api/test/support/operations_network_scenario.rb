@@ -83,6 +83,9 @@ module OperationsNetworkScenario
         enterprise: @enterprise, work_order: @dependent, agent: @engineer, execution_backend: @backend, actor: @author_actor,
         standards_lock_digest: AeosContractFixtures::SAMPLE_LOCK_DIGEST, context_packet: context_packet_selecting(@lesson)
       )
+      # The work graph reads this authoritative edge (ADR-0025 §5), never the
+      # captured `dependencies` input above. Recorded once the export is running.
+      @dependency_edge, = WorkManagement::Dependencies.add!(work_order: @dependent, depends_on: @blocker, actor: @author_actor, origin: "api")
     end
   end
 

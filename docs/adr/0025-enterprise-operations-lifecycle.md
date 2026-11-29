@@ -108,3 +108,27 @@ delivered. Customers are not principals yet (no portal, C-7.3-01).
 - A worker needs to schedule dependent children automatically.
 - Requests need budgets, deadlines or estimates rolled up from their children.
 - Delivery needs artifacts (C-5.2-10) rather than Work Order states as evidence.
+
+## Amendment (2026-11-29, QA1 review): replays and references stay within what the caller can see
+
+QA1 (`qa1_idempotency_replay_test.rb`, `qa1_cross_company_references_test.rb`) and the
+follow-up tests in `governance_hardening_api_test.rb` showed company-scoped managers
+reading or reaching into companies they cannot see:
+
+- **Idempotent replays** (`WorkManagement::Lifecycle.create!`, `CustomerIntake::Lifecycle.create!`)
+  returned whatever matched `(enterprise, idempotency_key)`. A replay now returns the
+  record only when it belongs to the same company; a key used in another company is
+  refused with 422 `urn:aeos:problem:idempotency-key-conflict`, revealing nothing about
+  that record. The unique index stays enterprise-wide (no migration).
+- **References in request bodies.** `parent_work_order_id` and `responsible_agent_handle`
+  on Work Order creation, and the agent in `…/assignment`, are resolved through the
+  caller's policy scope (invisible = unknown, 422); the agent must also hold a current
+  position in the Work Order's company (decision 8, "within their own company").
+  Approving a plan needs manage rights on every company its assigned agents are staffed
+  in (an agent without a position: enterprise admins only).
+- **Cycle errors** are still checked over the whole enterprise graph but name only Work
+  Orders the caller can see ("(a Work Order you cannot see)" otherwise).
+- **Progress** keeps each item's key, title, state and company (the roll-up needs them)
+  but, for a Work Order in a company the reader cannot see, withholds its description and
+  assignees (`work_order_visible: false`), its transition reason and run details in
+  blockers, and dependency edges to Work Orders the reader cannot see.

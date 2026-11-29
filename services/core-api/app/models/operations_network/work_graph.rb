@@ -1,15 +1,15 @@
 module OperationsNetwork
   # Work Dependency Graph (ADR-0026): Work Orders as nodes; edges only from
-  # persisted fields — `parent_work_order_id` (parent_of), declared
-  # `dependencies` entries (blocks / informs) and `requesting_company_id`
-  # (requested, cross-company work). Bounded by a node limit and, around a
-  # root Work Order, by a traversal depth.
+  # persisted records — `parent_work_order_id` (parent_of), active
+  # `work_order_dependencies` edges (blocks / informs; authoritative per
+  # ADR-0025 §5 — the `work_orders.dependencies` input is never read) and
+  # `requesting_company_id` (requested, cross-company work). Bounded by a node
+  # limit and, around a root Work Order, by a traversal depth.
   class WorkGraph
     DEFAULT_LIMIT = 200
     MAX_LIMIT = 500
     DEFAULT_DEPTH = 2
     MAX_DEPTH = 5
-    DEPENDENCY_TYPES = %w[blocks informs].freeze
     UUID_FORMAT = /\A\h{8}-\h{4}-\h{4}-\h{4}-\h{12}\z/
 
     def self.build(...) = new(...).build
@@ -29,6 +29,16 @@ module OperationsNetwork
       nodes = included.values.map { Graph.work_order_node(_1) }
       edges = Graph::EdgeSet.new
 
+      dependency_edges(included.keys).each do |edge|
+        dependency = included[edge.depends_on_work_order_id]
+        wo = included[edge.work_order_id]
+        edges.add(
+          type: edge.kind, source: Graph.work_order_node_id(dependency.id), target: Graph.work_order_node_id(wo.id),
+          label: "#{wo.key} depends on #{dependency.key} (#{edge.kind})",
+          evidence: [ Graph.evidence("work_order_dependency", edge.id, occurred_at: edge.created_at) ], occurred_at: edge.created_at
+        )
+      end
+
       included.each_value do |wo|
         if wo.parent_work_order_id && included.key?(wo.parent_work_order_id)
           parent = included[wo.parent_work_order_id]
@@ -36,17 +46,6 @@ module OperationsNetwork
             type: "parent_of", source: Graph.work_order_node_id(parent.id), target: Graph.work_order_node_id(wo.id),
             label: "#{parent.key} is the parent of #{wo.key}",
             evidence: [ Graph.evidence("work_order", wo.id, occurred_at: wo.created_at) ], occurred_at: wo.created_at
-          )
-        end
-
-        declared_dependencies(wo).each do |dependency_id, type|
-          next unless included.key?(dependency_id)
-
-          dependency = included[dependency_id]
-          edges.add(
-            type:, source: Graph.work_order_node_id(dependency.id), target: Graph.work_order_node_id(wo.id),
-            label: "#{dependency.key} #{type} #{wo.key} (declared dependency)",
-            evidence: [ Graph.evidence("work_order", wo.id, occurred_at: wo.updated_at) ], occurred_at: wo.updated_at
           )
         end
       end
@@ -90,9 +89,8 @@ module OperationsNetwork
         break if frontier.empty?
 
         frontier_records = included.values_at(*frontier)
-        linked_ids = frontier_records.flat_map { |wo| declared_dependencies(wo).map(&:first) + [ wo.parent_work_order_id ] }.compact.uniq
+        linked_ids = (frontier_records.filter_map(&:parent_work_order_id) + dependency_neighbour_ids(frontier)).uniq
         neighbours = @scope.where("work_orders.id IN (?) OR work_orders.parent_work_order_id IN (?)", linked_ids.presence || [ nil ], frontier).to_a
-        neighbours += dependents_of(frontier)
         fresh = neighbours.uniq(&:id).reject { included.key?(_1.id) }.sort_by { [ -_1.updated_at.to_f, _1.id ] }
 
         room = @limit - included.size
@@ -105,28 +103,18 @@ module OperationsNetwork
       [ included, truncated ]
     end
 
-    # Work Orders whose declared `dependencies` name one of the given ids.
-    def dependents_of(ids)
+    # Active dependency edges between Work Orders that are both in the graph.
+    def dependency_edges(ids)
       return [] if ids.empty?
 
-      @scope.where(<<~SQL.squish, ids).to_a
-        CASE WHEN jsonb_typeof(work_orders.dependencies) = 'array'
-        THEN EXISTS (
-          SELECT 1 FROM jsonb_array_elements(work_orders.dependencies) AS dependency
-          WHERE dependency->>'work_order_id' IN (?)
-        )
-        ELSE false END
-      SQL
+      WorkManagement::WorkOrderDependency.active.where(work_order_id: ids, depends_on_work_order_id: ids).order(:created_at, :id).to_a
     end
 
-    def declared_dependencies(work_order)
-      Array(work_order.dependencies).filter_map do |entry|
-        next unless entry.is_a?(Hash)
-
-        id = entry["work_order_id"]
-        type = entry["type"]
-        [ id, type ] if id.is_a?(String) && UUID_FORMAT.match?(id) && DEPENDENCY_TYPES.include?(type)
-      end
+    # Work Orders linked to the given ones by an active dependency edge, either
+    # way (the traversal still keeps only visible ones through @scope).
+    def dependency_neighbour_ids(ids)
+      edges = WorkManagement::WorkOrderDependency.active
+      (edges.where(work_order_id: ids).pluck(:depends_on_work_order_id) + edges.where(depends_on_work_order_id: ids).pluck(:work_order_id)).uniq
     end
   end
 end

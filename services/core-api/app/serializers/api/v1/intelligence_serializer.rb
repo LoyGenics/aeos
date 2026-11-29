@@ -164,9 +164,18 @@ module Api
           approval_status: proposal.approval&.status,
           proposed_by_principal_id: proposal.proposed_by_principal_id,
           payload: proposal.payload,
+          recorded_reviews: ::Evolution::ProposalManager.recorded_reviews(proposal).map { proposal_review(_1) },
           application: proposal_application(proposal),
           created_at: proposal.created_at.utc.iso8601,
           updated_at: proposal.updated_at.utc.iso8601
+        }
+      end
+
+      def proposal_review(review)
+        {
+          reviewer_id: review["reviewer_id"], reviewer_function: review["reviewer_function"], verdict: review["verdict"],
+          evidence_refs: Array(review["evidence_refs"]), uncertainty: review["uncertainty"], rationale: review["rationale"],
+          recorded_at: review["recorded_at"], audit_event_id: review["audit_event_id"]
         }
       end
 

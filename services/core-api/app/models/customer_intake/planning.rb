@@ -91,10 +91,14 @@ module CustomerIntake
       previous_children = previous ? WorkManagement::WorkOrder.where(id: previous.work_order_map.values).to_a : []
       dropped = previous_children.reject { |wo| resolved.carried.values.any? { _1.id == wo.id } }
 
-      affected_company_ids = [ request.company_id ] + resolved.companies.values.map(&:id) + dropped.map(&:company_id)
+      # Assigning an agent routes work to the companies it is staffed in; an agent
+      # with no current position can only be assigned by an enterprise admin.
+      agent_company_ids = resolved.agents.values.uniq.flat_map { _1.current_company_ids.presence || [ nil ] }
+      affected_company_ids = [ request.company_id ] + resolved.companies.values.map(&:id) + dropped.map(&:company_id) + agent_company_ids
       unmanageable = affected_company_ids.uniq.reject { can_manage_company?(principal, _1) }
       if unmanageable.any?
-        names = Organizations::Company.where(id: unmanageable).order(:key).pluck(:key)
+        names = Organizations::Company.where(id: unmanageable.compact).order(:key).pluck(:key)
+        names << "unassigned agents (enterprise admins only)" if unmanageable.include?(nil)
         raise NotPermitted, "approving this plan needs manage rights on #{names.join(', ')}"
       end
       refused = dropped.select { DROP_REFUSED_STATES.include?(_1.state) }
@@ -113,7 +117,7 @@ module CustomerIntake
       dropped.select { DROP_CANCELLED_STATES.include?(_1.state) }.each do |wo|
         WorkManagement::Lifecycle.transition!(work_order: wo, event: "cancel", actor:, reason:)
       end
-      sync_dependencies!(request, plan, items, map, actor, reason)
+      sync_dependencies!(request, plan, items, map, actor, reason, visible_company_ids: Visibility.new(principal).company_ids)
 
       previous&.update!(status: "superseded")
       plan.update!(status: "approved", decided_by: principal, decided_at: now, decision_note: note, work_order_map: map)
@@ -171,7 +175,7 @@ module CustomerIntake
     # Edges of earlier versions that this version no longer lists are retired;
     # missing ones are added (each addition is cycle-checked against the whole
     # enterprise graph, including edges people added directly).
-    def sync_dependencies!(request, plan, items, map, actor, reason)
+    def sync_dependencies!(request, plan, items, map, actor, reason, visible_company_ids:)
       desired = items.flat_map { |item| item["depends_on"].map { |ref| [ map.fetch(item["ref"]), map.fetch(ref) ] } }.to_set
       origin_prefix = "customer_request:#{request.key}:"
       WorkManagement::WorkOrderDependency.active.where(enterprise_id: request.enterprise_id)
@@ -185,7 +189,7 @@ module CustomerIntake
       work_orders = WorkManagement::WorkOrder.where(id: map.values).index_by(&:id)
       desired.each do |work_order_id, depends_on_id|
         WorkManagement::Dependencies.add!(work_order: work_orders.fetch(work_order_id), depends_on: work_orders.fetch(depends_on_id),
-                                          actor:, origin: "#{origin_prefix}v#{plan.version}")
+                                          actor:, origin: "#{origin_prefix}v#{plan.version}", visible_company_ids:)
       end
     rescue WorkManagement::Dependencies::Error => e
       raise Error, e.message
@@ -282,6 +286,7 @@ module CustomerIntake
 
     def can_manage_company?(principal, company_id)
       return true if principal.has_role?(:enterprise_admin)
+      return false if company_id.nil?
 
       principal.grant_roles.any? { _1.role == "company_manager" && _1.company_id == company_id }
     end
