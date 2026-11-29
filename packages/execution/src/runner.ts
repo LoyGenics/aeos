@@ -6,6 +6,7 @@ import {
   type InvariantProblem,
 } from '@aeos/contracts';
 import type { AgentSessionAdapter, AgentSessionEvent, AgentSessionOutcome } from './adapters.ts';
+import { harnessContextFields, type SuppliedModelContext } from './modelContext.ts';
 import { redactSecrets } from './redactor.ts';
 import {
   advisoryLimit,
@@ -228,6 +229,8 @@ export interface LocalRunOptions {
   timeoutMs?: number;
   onEvent?: (event: AgentSessionEvent) => void;
   research?: LocalRunResearchConfig;
+  /** Context supplied to the agent's model input; recorded in the harness metadata (ADR-0019). */
+  suppliedContext?: SuppliedModelContext | null;
 }
 
 export interface LocalRunOutput {
@@ -457,9 +460,7 @@ export class LocalRunner {
           version: this.harnessVersion,
           prompt_template_digest: null,
           tools: [...request.tool_policy.allowed_tools],
-          memory_mode: 'none',
-          experience_refs: [],
-          skip_experience: true,
+          ...harnessContextFields(options.suppliedContext),
           standards_lock_digest: params.standardsLockDigest ?? request.standards_lock_digest,
         },
         repository: {

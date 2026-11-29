@@ -83,7 +83,7 @@ describe('workflow-worker activities', () => {
     );
     expect(outcome.qaMetadata.enforcement?.commands).toMatchObject({ isolation: 'host', workspace_mount: 'read_write' });
 
-    const argv = claude.sessionArgv();
+    const argv = claude.takeInvocations().find((i) => i.kind === 'engineer_session')?.argv ?? [];
     expect(argv).toContain('--restricted');
     expect(argv[argv.indexOf('--max-budget-usd') + 1]).toBe('12.5');
     const settings = JSON.parse(argv[argv.indexOf('--settings') + 1] as string) as { sandbox: { failIfUnavailable: boolean; credentials: { files: Array<{ path: string }> } } };

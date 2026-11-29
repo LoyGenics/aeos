@@ -3,7 +3,15 @@ import { existsSync, statSync } from 'node:fs';
 import { isAbsolute } from 'node:path';
 import { Context } from '@temporalio/activity';
 import { ApplicationFailure } from '@temporalio/common';
-import { assembleContextPacket } from '@aeos/context-intelligence';
+import {
+  assembleContextPacket,
+  buildContextSupply,
+  ContextAssemblyError,
+  renderContextSupply,
+  verifyContextSupply,
+  type ContextPacket,
+  type WorkOrderContextInput,
+} from '@aeos/context-intelligence';
 import { digestOf } from '@aeos/contracts';
 import {
   buildStructuredCallMetadata,
@@ -18,6 +26,7 @@ import {
   type ClaudeStructuredCallOptions,
   type CommandSandbox,
   type ExecutionBackend,
+  type SuppliedModelContext,
 } from '@aeos/execution';
 import { DEFAULT_COMMAND_ISOLATION, type ClaudeRunnerConfig, type CommandIsolationConfig } from './config.ts';
 import {
@@ -27,7 +36,9 @@ import {
   runBudgetsFromWorkOrder,
 } from './executionPolicy.ts';
 import { CoreApiReceiptStore } from './receiptStore.ts';
-import { CoreApiError, type AgentDetail, type CoreApiClient, type WorkOrderDetail } from './coreApi.ts';
+import { CoreApiError, type AgentDetail, type CoreApiClient, type LessonRecord, type WorkOrderDetail } from './coreApi.ts';
+import { candidateLessonBodies, recordCandidateLessons } from './lessonRecorder.ts';
+import { decideMemory, lessonContent } from './memoryPolicy.ts';
 import type {
   AgentIdentityRef,
   PlanningCallRecord,
@@ -117,16 +128,39 @@ export function createActivities(deps: ActivityDeps) {
   async function ensureRun(
     id: string,
     body: Parameters<CoreApiClient['createAgentRun']>[0],
-  ): Promise<{ standardsLockDigest: string; contextPacket: unknown }> {
+  ): Promise<{ standardsLockDigest: string; contextPacket: unknown; contextPacketDigest: string | null }> {
     const existing = await coreApi.findAgentRun(id);
     if (existing) {
       if (existing.work_order_key !== body.work_order_key || existing.backend_key !== body.backend_key) {
         throw permanent(`Agent run ${id} already exists for a different work order or backend`, 'RunConflict');
       }
-      return { standardsLockDigest: existing.standards_lock_digest, contextPacket: (existing as { context_packet?: unknown }).context_packet };
+      return {
+        standardsLockDigest: existing.standards_lock_digest,
+        contextPacket: (existing as { context_packet?: unknown }).context_packet,
+        contextPacketDigest: existing.context_packet_digest ?? null,
+      };
     }
     const created = await coreApi.createAgentRun(body).catch(rethrowCoreApi);
-    return { standardsLockDigest: created.standards_lock_digest, contextPacket: body.context_packet };
+    return { standardsLockDigest: created.standards_lock_digest, contextPacket: body.context_packet, contextPacketDigest: created.context_packet_digest ?? null };
+  }
+
+  /** Verifies the registered context supply and renders the block every model input of the run receives. */
+  function suppliedContextFor(prepared: PreparedWorkOrder): SuppliedModelContext {
+    try {
+      verifyContextSupply(prepared.contextSupply, {
+        enterprise_id: prepared.enterpriseId,
+        company_id: prepared.company.id,
+        work_order_id: prepared.workOrder.id,
+        execution_id: prepared.engineerRunId,
+        packet_digest: prepared.contextPacketRef.digest,
+      });
+    } catch (error) {
+      if (error instanceof ContextAssemblyError) {
+        throw permanent(error.message, 'ContextSupplyInvalid');
+      }
+      throw error;
+    }
+    return renderContextSupply(prepared.contextSupply);
   }
 
   return {
@@ -206,6 +240,42 @@ export function createActivities(deps: ActivityDeps) {
       const baseRevision = input.baseRevision ?? headRevision(input.repoDir);
       const requirements = workOrder.requirements.map(statementOf);
       const acceptanceCriteria = workOrder.acceptance_criteria.map(statementOf);
+      const requiredCapabilities = workOrder.required_capabilities ?? [];
+
+      // Memory policy (ADR-0019): lessons are read only when the run may receive experience.
+      const experienceArm = input.experienceArm ?? null;
+      const mayUseMemory =
+        input.skipExperience !== true && experienceArm !== 'baseline' && !(input.dataOrigin === 'research' && experienceArm !== 'with_experience');
+      let lessons: LessonRecord[] | null = null;
+      if (mayUseMemory) lessons = await coreApi.listLessons().catch(rethrowCoreApi);
+      const memory = decideMemory({
+        skipExperience: input.skipExperience === true,
+        experienceArm,
+        dataOrigin: input.dataOrigin,
+        enterpriseId: enterprise.id,
+        companyId: company.id,
+        companyKey: company.key,
+        task: {
+          title: workOrder.title,
+          description: workOrder.description,
+          requirements: requirements.map((r) => r.statement),
+          acceptanceCriteria: acceptanceCriteria.map((a) => a.statement),
+          risk: governingRisk,
+          repositoryRef: input.repositoryRef,
+          capabilities: requiredCapabilities,
+        },
+        lessons,
+      });
+
+      const workOrderContext: WorkOrderContextInput = {
+        id: workOrder.id,
+        title: workOrder.title,
+        objective: input.problemStatement ?? workOrder.description ?? workOrder.title,
+        requirements: requirements.map((r) => ({ id: r.id, text: r.statement })),
+        acceptanceCriteria: acceptanceCriteria.map((a) => ({ id: a.id, text: a.statement })),
+        constraints: input.constraints ?? [],
+        sourceRef: `core-api:work_orders/${workOrder.key}`,
+      };
 
       const packet = assembleContextPacket({
         dataOrigin: input.dataOrigin,
@@ -218,17 +288,11 @@ export function createActivities(deps: ActivityDeps) {
         },
         taskProfile: { task_type: 'implementation', risk_level: governingRisk, complexity: 'standard', role: identityOf(engineer).roleKey },
         standards: { registryRoot: deps.registryRoot, lockDigest: registry.digest },
-        workOrder: {
-          id: workOrder.id,
-          title: workOrder.title,
-          objective: input.problemStatement ?? workOrder.description ?? workOrder.title,
-          requirements: requirements.map((r) => ({ id: r.id, text: r.statement })),
-          acceptanceCriteria: acceptanceCriteria.map((a) => ({ id: a.id, text: a.statement })),
-          constraints: input.constraints ?? [],
-          sourceRef: `core-api:work_orders/${workOrder.key}`,
-        },
+        workOrder: workOrderContext,
         repoDir: input.repoDir,
-        memoryMode: 'none',
+        memoryMode: memory.memoryMode,
+        ...(memory.memoryMode === 'none' ? { memorySkipReason: memory.reason } : {}),
+        experienceCandidates: memory.candidates,
         budget: { modelContextWindow: 200_000, outputReserveTokens: 16_000 },
       });
 
@@ -272,15 +336,42 @@ export function createActivities(deps: ActivityDeps) {
         await coreApi.transitionWorkOrder(workOrder.key, 'start', `Execution started by ${workflowRef}.`).catch(rethrowCoreApi);
       }
 
-      const storedPacket = (engineerRun.contextPacket ?? packet) as { id: string };
+      const storedPacket = (engineerRun.contextPacket ?? packet) as ContextPacket;
+      const storedDigest = digestOf(storedPacket);
+      if (engineerRun.contextPacketDigest && engineerRun.contextPacketDigest !== storedDigest) {
+        throw permanent(`Context packet of run ${input.engineerRunId} does not match the digest core-api recorded`, 'ContextSupplyInvalid');
+      }
+      // Pair the registered packet with the exact content of its items (verified digest by digest).
+      let contextSupply;
+      try {
+        contextSupply = buildContextSupply({
+          packet: storedPacket,
+          registryRoot: deps.registryRoot,
+          workOrder: workOrderContext,
+          experience: (lessons ?? []).flatMap((lesson) => {
+            try {
+              const content = lessonContent(lesson);
+              digestOf(content);
+              return [{ id: lesson.id, version: lesson.version, content }];
+            } catch {
+              return [];
+            }
+          }),
+        });
+      } catch (error) {
+        if (error instanceof ContextAssemblyError) {
+          throw permanent(`The registered context packet cannot be supplied: ${error.message}`, 'ContextSupplyInvalid');
+        }
+        throw error;
+      }
       return {
         enterpriseId: enterprise.id,
         company: { id: company.id, key: company.key },
-        workOrder: { id: workOrder.id, key: workOrder.key, title: workOrder.title, description: workOrder.description, requirements, acceptanceCriteria },
+        workOrder: { id: workOrder.id, key: workOrder.key, title: workOrder.title, description: workOrder.description, requirements, acceptanceCriteria, requiredCapabilities },
         governingRisk,
         standardsLockDigest: engineerRun.standardsLockDigest,
         baseRevision,
-        contextPacketRef: { id: storedPacket.id, digest: digestOf(storedPacket) },
+        contextPacketRef: { id: storedPacket.id, digest: storedDigest },
         agents: { businessAnalyst: identityOf(ba), architect: identityOf(architect), engineer: identityOf(engineer), qa: identityOf(qa) },
         engineerBackend: {
           key: engineerBackend.key,
@@ -295,6 +386,8 @@ export function createActivities(deps: ActivityDeps) {
         dataOrigin: input.dataOrigin,
         commandIsolation,
         budgets: runBudgetsFromWorkOrder(workOrder.budget),
+        contextSupply,
+        memory: { mode: storedPacket.experience_decision.memory_mode, reason: storedPacket.experience_decision.skip_reason ?? memory.reason },
       };
     },
 
@@ -308,9 +401,18 @@ export function createActivities(deps: ActivityDeps) {
       const heartbeat = setInterval(() => context.heartbeat({ phase }), HEARTBEAT_MS);
       context.heartbeat({ phase });
 
-      const backends = await coreApi.listExecutionBackends().catch(rethrowCoreApi);
-      const descriptor = backends.find((b) => b.key === CLAUDE_CODE_BACKEND_KEY)?.descriptor as ExecutionBackend | undefined;
-      if (!descriptor) throw permanent(`Execution backend "${CLAUDE_CODE_BACKEND_KEY}" disappeared`, 'BackendNotRegistered');
+      // Validate the packet digest, scope and every supplied content digest before any model sees it.
+      let suppliedContext: SuppliedModelContext;
+      let descriptor: ExecutionBackend | undefined;
+      try {
+        suppliedContext = suppliedContextFor(prepared);
+        const backends = await coreApi.listExecutionBackends().catch(rethrowCoreApi);
+        descriptor = backends.find((b) => b.key === CLAUDE_CODE_BACKEND_KEY)?.descriptor as ExecutionBackend | undefined;
+        if (!descriptor) throw permanent(`Execution backend "${CLAUDE_CODE_BACKEND_KEY}" disappeared`, 'BackendNotRegistered');
+      } catch (error) {
+        clearInterval(heartbeat);
+        throw error;
+      }
 
       const model = input.claude?.model ?? undefined;
       const callOptions: ClaudeStructuredCallOptions = {
@@ -325,8 +427,8 @@ export function createActivities(deps: ActivityDeps) {
         ...(deps.spawnFn ? { spawnFn: deps.spawnFn } : {}),
       };
       const brief = prepared.workOrder;
-      const ba = new ClaudeBusinessAnalyst(prepared.agents.businessAnalyst, brief, callOptions);
-      const architect = new ClaudeSolutionArchitect(prepared.agents.architect, input.verificationCommands, callOptions);
+      const ba = new ClaudeBusinessAnalyst(prepared.agents.businessAnalyst, brief, callOptions, { modelContext: suppliedContext });
+      const architect = new ClaudeSolutionArchitect(prepared.agents.architect, input.verificationCommands, callOptions, { modelContext: suppliedContext });
       const { cwd: _planningCwd, signal: _planningSignal, ...predictionCallOptions } = callOptions; // eslint-disable-line @typescript-eslint/no-unused-vars
       const isolationConfig = deps.isolation ?? DEFAULT_COMMAND_ISOLATION;
       let commandSandbox: CommandSandbox;
@@ -350,7 +452,8 @@ export function createActivities(deps: ActivityDeps) {
         maxTurns: input.claude?.maxTurns ?? DEFAULT_MAX_TURNS,
         ...(model ? { model } : {}),
         ...(deps.spawnFn ? { spawnFn: deps.spawnFn } : {}),
-        // Read-only prediction inside the engineer's worktree, before any change.
+        modelContext: suppliedContext,
+        // Read-only prediction inside the engineer's worktree, before any change (receives the same context).
         predictor: async (predictionInput) => {
           phase = 'impact_prediction';
           const { prediction, call } = await predictImpactWithClaude(predictionInput, predictionCallOptions);
@@ -404,9 +507,11 @@ export function createActivities(deps: ActivityDeps) {
           },
           engineerExecutionId: prepared.engineerRunId,
           qaExecutionId: prepared.qaRunId,
+          suppliedContext,
         });
         return {
           kind: 'completed',
+          suppliedContext,
           engineer: { status: result.engineerRun.result.status, metadata: result.engineerRun.metadata, result: result.engineerRun.result },
           qaMetadata: result.qaMetadata,
           verdict: result.verificationReport.verdict,
@@ -419,6 +524,7 @@ export function createActivities(deps: ActivityDeps) {
           const run = error.engineerRun;
           return {
             kind: 'engineer_unsuccessful',
+            suppliedContext,
             engineer: { status: run.result.status, metadata: run.metadata, result: run.result },
             message: error.message,
             planningCalls: planningCalls(),
@@ -459,6 +565,7 @@ export function createActivities(deps: ActivityDeps) {
               standardsLockDigest: prepared.standardsLockDigest,
               repository: { ref: prepared.repositoryRef, revision: prepared.baseRevision },
               dataOrigin: prepared.dataOrigin,
+              suppliedContext: outcome.suppliedContext,
             }),
           });
         }
@@ -476,6 +583,7 @@ export function createActivities(deps: ActivityDeps) {
         const qaRun = await coreApi.findAgentRun(prepared.qaRunId);
         let qaStatus: 'completed' | 'cancelled' = 'cancelled';
         let episode: SoftwareWorkOrderResult['episode'] = null;
+        let candidateLessons: SoftwareWorkOrderResult['candidateLessons'] = [];
         if (outcome.kind === 'completed') {
           qaStatus = 'completed';
           if (qaRun && !TERMINAL.has(qaRun.status)) {
@@ -486,8 +594,23 @@ export function createActivities(deps: ActivityDeps) {
           episode = {
             episodeId: recorded.episode_id,
             version: recorded.version,
-            digest: (recorded as { digest?: string }).digest ?? digestOf(outcome.episode),
+            digest: recorded.digest ?? digestOf(outcome.episode),
           };
+          // Distilled candidates become candidate lessons linked to the episode; never verified or promoted here.
+          const lessons = await recordCandidateLessons(
+            coreApi,
+            candidateLessonBodies({
+              episode: outcome.episode,
+              episodeRecordId: recorded.id,
+              episodeDigest: episode.digest,
+              companyKey: prepared.company.key,
+              workOrderKey: prepared.workOrder.key,
+              engineerRunId: prepared.engineerRunId,
+              repositoryRef: prepared.repositoryRef,
+              capabilities: prepared.workOrder.requiredCapabilities,
+            }),
+          );
+          candidateLessons = lessons.map((lesson) => ({ id: lesson.id, key: lesson.key, status: lesson.status }));
         } else if (qaRun && !TERMINAL.has(qaRun.status)) {
           await coreApi.cancelAgentRun(
             prepared.qaRunId,
@@ -519,6 +642,9 @@ export function createActivities(deps: ActivityDeps) {
           episode,
           failure: outcome.engineer.result.failure,
           planningCalls: outcome.planningCalls,
+          suppliedContextDigest: outcome.suppliedContext.digest,
+          appliedExperience: outcome.suppliedContext.experience_refs,
+          candidateLessons,
         };
       } catch (error) {
         rethrowCoreApi(error);

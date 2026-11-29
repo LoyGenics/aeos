@@ -258,6 +258,36 @@
             }
           }
         },
+        "context_supply": {
+          "description": "Optional. The context packet this execution received and the sha256 of the context text actually placed in its model input (ADR-0013, ADR-0019).",
+          "type": "object",
+          "required": [
+            "context_packet",
+            "supplied_digest"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "context_packet": {
+              "type": "object",
+              "required": [
+                "id",
+                "digest"
+              ],
+              "additionalProperties": false,
+              "properties": {
+                "id": {
+                  "$ref": "#/$defs/uuid"
+                },
+                "digest": {
+                  "$ref": "#/$defs/digest"
+                }
+              }
+            },
+            "supplied_digest": {
+              "$ref": "#/$defs/digest"
+            }
+          }
+        },
         "skip_experience": {
           "type": "boolean",
           "description": "True when retrieval decided no experience was likely to help"

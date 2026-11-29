@@ -364,6 +364,11 @@ export interface ExecutionMetadata {
       digest: string;
       disclosure_level: 'insight' | 'relations' | 'evidence' | 'trace';
     }>;
+    /** Context packet received and sha256 of the context text placed in the model input (ADR-0019). */
+    context_supply?: {
+      context_packet: { id: string; digest: string };
+      supplied_digest: string;
+    };
     skip_experience: boolean;
     standards_lock_digest: string | null;
   };
@@ -695,6 +700,19 @@ export interface ExperienceEpisode {
       not_applicable_when: string[];
     };
     limitations: string[];
+    context?: string;
+    consequence?: string;
+    uncertainty?: string;
+    evidence_refs?: string[];
+  }>;
+  /** Experience supplied to each execution's model input (usefulness record, ADR-0019). */
+  applied_experience?: Array<{
+    execution_id: string;
+    context_packet: { id: string; digest: string };
+    supplied_digest: string;
+    memory_mode: ExecutionMetadata['harness']['memory_mode'];
+    skip_experience: boolean;
+    refs: ExecutionMetadata['harness']['experience_refs'];
   }>;
   known_limitations: string[];
   usage: EpisodeUsageItem[];
