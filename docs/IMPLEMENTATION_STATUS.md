@@ -143,7 +143,7 @@ serializer.
 | `cd services/core-api && bin/rails db:migrate && RAILS_ENV=test bin/rails db:prepare && bin/rails db:seed` (twice) | exit 0 — idempotent (`deterministic-local-runner: available`, 347 staffed) |
 
 ## Known limitations / honest open items
-- **Human decisions pending (by design, not missing features)**: WO-0002 (medium risk) waits for an independent reviewer's approval before it can be run from the UI; approvals and acceptance are never automated by agents.
+- **Human decisions pending (by design, not missing features)**: approvals and acceptance are never automated by agents. WO-0002 (medium risk) was approved by the independent reviewer on 2026-11-29 and run (supervised; sealed prediction received before the first edit; BA, Architect and engineer on `claude-code-cli`, independent QA). QA **rejected** revision `f223ee9` because `node --test test/` still exits 1 on the rounding test; that test also fails on the unchanged base `50f940b` (baseline comparison: supported as pre-existing, 0 regressions). Its fix is WO-0001's revision, which can only be merged after WO-0001 is accepted. WO-0002 is in `review`.
 - **WO-0001 awaits acceptance**: it is in `review`; accepting it is the independent reviewer's decision. Unattended-use terms for `claude-code-cli` remain unverified, so every run must be started `--supervised`.
 - **Worker scope (ADR-0016/0017)**: critical-risk Work Orders are refused; agent sessions run in a git worktree on the host (no container/microVM isolation); unattended-use terms are unverified, so runs are always supervised (CLI `--supervised` or a person's request in the UI).
 - **Canonical `ai_enterprise_org_blueprint_v0_3.json`** not supplied; blueprint remains `derived` (ADR-0006).
