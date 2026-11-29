@@ -11,6 +11,7 @@ import {
   validateExecutionMetadata,
   validateExperienceEpisode,
   validateImpactPrediction,
+  type ConnectionRecord,
   type ExecutionBackend,
 } from '@aeos/execution';
 import type { FetchFn } from '../src/coreApi.ts';
@@ -124,7 +125,17 @@ interface StoredRun {
 }
 
 /** In-memory stand-in for the core-api endpoints the worker calls, validating payloads like the real API. */
-export function fakeCoreApi(options: { risk?: 'low' | 'medium' | 'high' | 'critical'; claudeAvailability?: 'unverified' | 'available'; state?: string } = {}) {
+export function fakeCoreApi(
+  options: {
+    risk?: 'low' | 'medium' | 'high' | 'critical';
+    claudeAvailability?: 'unverified' | 'available' | 'unavailable' | 'unregistered';
+    state?: string;
+    /** Extra registered CLI backends (ADR-0022 routing). */
+    extraBackends?: ExecutionBackend[];
+    /** Active AI connections served by GET /api/v1/ai_connections; undefined mimics a control plane without the endpoint. */
+    connections?: ConnectionRecord[];
+  } = {},
+) {
   const enterpriseId = randomUUID();
   // Mirrors core-api serializers: company_ref has no id; GET /companies/:key does.
   const company = { id: randomUUID(), key: 'software', name: 'Software' };
@@ -143,7 +154,9 @@ export function fakeCoreApi(options: { risk?: 'low' | 'medium' | 'high' | 'criti
     claude.availability = { ...claude.availability, status: 'available' };
     claude.terms = { ...claude.terms, unattended_use: 'permitted' };
   }
-  const backends = [claude, DETERMINISTIC_LOCAL_RUNNER_DESCRIPTOR].map((d) => ({
+  if (options.claudeAvailability === 'unavailable') claude.availability = { ...claude.availability, status: 'unavailable' };
+  const registered = [...(options.claudeAvailability === 'unregistered' ? [] : [claude]), ...(options.extraBackends ?? []), DETERMINISTIC_LOCAL_RUNNER_DESCRIPTOR];
+  const backends = registered.map((d) => ({
     key: d.key, availability_status: d.availability.status, unattended_use: d.terms.unattended_use, descriptor: d,
   }));
   const registryDigest = `sha256:${'a'.repeat(64)}`;
@@ -182,6 +195,7 @@ export function fakeCoreApi(options: { risk?: 'low' | 'medium' | 'high' | 'criti
       return agent ? json(200, { data: agent }) : problem(404, 'not-found');
     }
     if (method === 'GET' && pathname === '/api/v1/execution_backends') return json(200, { data: backends });
+    if (method === 'GET' && pathname === '/api/v1/ai_connections' && options.connections) return json(200, { data: options.connections });
     if (pathname === '/api/v1/agent_runs' && method === 'POST') {
       if (runs.has(body.id)) return problem(422, 'agent-run-error');
       const run: StoredRun = {

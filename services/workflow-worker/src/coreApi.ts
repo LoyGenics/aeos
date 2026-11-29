@@ -1,4 +1,4 @@
-import type { ExecutionBackend } from '@aeos/execution';
+import type { ConnectionRecord, ExecutionBackend } from '@aeos/execution';
 
 /**
  * Minimal typed client for the core-api endpoints the worker uses. core-api
@@ -174,6 +174,16 @@ export class CoreApiClient {
 
   listExecutionBackends(): Promise<ExecutionBackendSummary[]> {
     return this.request('GET', '/api/v1/execution_backends');
+  }
+
+  /** Active AI connections visible to the worker (ADR-0022); an older control plane without the endpoint has none. */
+  async listAiConnections(): Promise<ConnectionRecord[]> {
+    try {
+      return await this.request<ConnectionRecord[]>('GET', '/api/v1/ai_connections?status=active');
+    } catch (error) {
+      if (error instanceof CoreApiError && error.status === 404) return [];
+      throw error;
+    }
   }
 
   async findAgentRun(id: string): Promise<AgentRunSummary | null> {

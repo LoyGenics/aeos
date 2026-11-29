@@ -23,11 +23,26 @@ export interface SoftwareWorkOrderInput {
    */
   supervised: boolean;
   claude?: { model?: string | null; maxTurns?: number | null };
+  /** Backend the router should prefer when it qualifies (ADR-0022); never forces an unqualified one. */
+  preferredBackendKey?: string | null;
   engineerRunId: string;
   qaRunId: string;
   /** Run ids for the read-only planning calls, recorded as agent runs (token usage in FinOps). */
   businessAnalystRunId: string;
   architectRunId: string;
+}
+
+/** A router decision for one capability (ADR-0022). */
+export interface RoutedBackend {
+  key: string;
+  connectionKey: string | null;
+  model: string | null;
+  availabilityStatus: string;
+  unattendedUse: string;
+  /** Ranking facts, in ranking order. */
+  rationale: string[];
+  /** Ranked alternatives that also qualified (not used within a run: each run is registered against one backend). */
+  fallbacks: string[];
 }
 
 export interface AgentIdentityRef {
@@ -57,7 +72,9 @@ export interface PreparedWorkOrder {
     engineer: AgentIdentityRef;
     qa: AgentIdentityRef;
   };
-  engineerBackend: { key: string; availabilityStatus: string; unattendedUse: string };
+  engineerBackend: { key: string; availabilityStatus: string; unattendedUse: string } & Partial<RoutedBackend>;
+  /** Backend of the read-only planning calls (absent in workflows prepared before ADR-0022: Claude Code). */
+  planningBackend?: RoutedBackend;
   engineerRunId: string;
   qaRunId: string;
   businessAnalystRunId: string;

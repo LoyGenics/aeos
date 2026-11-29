@@ -9,16 +9,15 @@ import {
   buildStructuredCallMetadata,
   CLAUDE_CODE_BACKEND_KEY,
   ClaudeBusinessAnalyst,
-  ClaudeCodeSessionAdapter,
   ClaudeSolutionArchitect,
   DETERMINISTIC_LOCAL_RUNNER_DESCRIPTOR,
   PipelineStageError,
-  predictImpactWithClaude,
   runSoftwareCompanyVerticalSlice,
   type ClaudeStructuredCallOptions,
   type ExecutionBackend,
 } from '@aeos/execution';
-import type { ClaudeRunnerConfig } from './config.ts';
+import type { ClaudeRunnerConfig, CliRunnerConfig } from './config.ts';
+import { engineerAdapterFor, harnessNameFor, routeWorkOrderBackends, structuredCallerFor } from './routing.ts';
 import { CoreApiReceiptStore } from './receiptStore.ts';
 import { CoreApiError, type AgentDetail, type CoreApiClient, type WorkOrderDetail } from './coreApi.ts';
 import type {
@@ -39,6 +38,8 @@ const PLANNING_TIMEOUT_MS = 15 * 60_000;
 export interface ActivityDeps {
   coreApi: CoreApiClient;
   claude: ClaudeRunnerConfig;
+  codex?: CliRunnerConfig;
+  gemini?: CliRunnerConfig;
   registryRoot: string;
   worktreeParentDir?: string;
   /** Test seam for Claude CLI process creation. */
@@ -143,25 +144,8 @@ export function createActivities(deps: ActivityDeps) {
       // company_ref carries no id; the company detail endpoint does.
       const company = await coreApi.getCompany(workOrder.company.key).catch(rethrowCoreApi);
 
-      const engineerBackend = backends.find((b) => b.key === CLAUDE_CODE_BACKEND_KEY);
-      if (!engineerBackend) {
-        throw permanent(
-          `Execution backend "${CLAUDE_CODE_BACKEND_KEY}" is not registered. Run \`pnpm --filter @aeos/workflow-worker cli probe-backends --out <file>\` and \`bin/rails "aeos:execution_backends:register[<file>]"\`.`,
-          'BackendNotRegistered',
-        );
-      }
       if (!backends.some((b) => b.key === DETERMINISTIC_LOCAL_RUNNER_DESCRIPTOR.key)) {
         throw permanent(`Execution backend "${DETERMINISTIC_LOCAL_RUNNER_DESCRIPTOR.key}" (independent QA) is not registered`, 'BackendNotRegistered');
-      }
-      if (engineerBackend.availability_status === 'unavailable') {
-        throw permanent(`Execution backend "${CLAUDE_CODE_BACKEND_KEY}" is unavailable on this runner`, 'BackendUnavailable');
-      }
-      const unattendedAllowed = engineerBackend.availability_status === 'available' && engineerBackend.unattended_use === 'permitted';
-      if (!unattendedAllowed && !input.supervised) {
-        throw permanent(
-          `Unattended dispatch to "${CLAUDE_CODE_BACKEND_KEY}" is blocked (availability ${engineerBackend.availability_status}, unattended_use ${engineerBackend.unattended_use}). Start the run with --supervised while a person watches it.`,
-          'UnattendedDispatchBlocked',
-        );
       }
 
       if (!['approved', 'queued', 'running'].includes(workOrder.state)) {
@@ -181,6 +165,12 @@ export function createActivities(deps: ActivityDeps) {
       if (!registry.digest) {
         throw permanent('No standards registry snapshot is imported in core-api (run bin/rails aeos:standards:import)', 'StandardsMissing');
       }
+      // Capability routing (ADR-0022) replaces the fixed Claude Code choice; unattended runs
+      // still need an available backend with permitted unattended-use terms.
+      const connections = await coreApi.listAiConnections().catch(rethrowCoreApi);
+      const routing = routeWorkOrderBackends({
+        backends, connections, risk: governingRisk, supervised: input.supervised, preferredBackendKey: input.preferredBackendKey ?? null,
+      });
 
       const baseRevision = input.baseRevision ?? headRevision(input.repoDir);
       const requirements = workOrder.requirements.map(statementOf);
@@ -215,7 +205,7 @@ export function createActivities(deps: ActivityDeps) {
         id: input.engineerRunId,
         work_order_key: workOrder.key,
         agent_handle: engineer.handle,
-        backend_key: CLAUDE_CODE_BACKEND_KEY,
+        backend_key: routing.engineer.key,
         governing_risk: governingRisk,
         standards_lock_digest: registry.digest,
         context_packet: packet,
@@ -228,7 +218,7 @@ export function createActivities(deps: ActivityDeps) {
           id: runId,
           work_order_key: workOrder.key,
           agent_handle: agent.handle,
-          backend_key: CLAUDE_CODE_BACKEND_KEY,
+          backend_key: routing.planning.key,
           governing_risk: governingRisk,
           standards_lock_digest: registry.digest,
           context_packet: packet,
@@ -261,11 +251,8 @@ export function createActivities(deps: ActivityDeps) {
         baseRevision,
         contextPacketRef: { id: storedPacket.id, digest: digestOf(storedPacket) },
         agents: { businessAnalyst: identityOf(ba), architect: identityOf(architect), engineer: identityOf(engineer), qa: identityOf(qa) },
-        engineerBackend: {
-          key: engineerBackend.key,
-          availabilityStatus: engineerBackend.availability_status,
-          unattendedUse: engineerBackend.unattended_use,
-        },
+        engineerBackend: routing.engineer,
+        planningBackend: routing.planning,
         engineerRunId: input.engineerRunId,
         qaRunId: input.qaRunId,
         businessAnalystRunId: input.businessAnalystRunId,
@@ -286,10 +273,20 @@ export function createActivities(deps: ActivityDeps) {
       context.heartbeat({ phase });
 
       const backends = await coreApi.listExecutionBackends().catch(rethrowCoreApi);
-      const descriptor = backends.find((b) => b.key === CLAUDE_CODE_BACKEND_KEY)?.descriptor as ExecutionBackend | undefined;
-      if (!descriptor) throw permanent(`Execution backend "${CLAUDE_CODE_BACKEND_KEY}" disappeared`, 'BackendNotRegistered');
+      const engineerKey = prepared.engineerBackend.key;
+      const planningKey = prepared.planningBackend?.key ?? CLAUDE_CODE_BACKEND_KEY;
+      const descriptor = backends.find((b) => b.key === engineerKey)?.descriptor as ExecutionBackend | undefined;
+      if (!descriptor) throw permanent(`Execution backend "${engineerKey}" disappeared`, 'BackendNotRegistered');
 
-      const model = input.claude?.model ?? undefined;
+      // An explicit model request names a Claude model; other backends use their connection's default.
+      const modelFor = (key: string, routed: string | null | undefined) =>
+        (key === CLAUDE_CODE_BACKEND_KEY ? (input.claude?.model ?? routed) : routed) ?? undefined;
+      const model = modelFor(planningKey, prepared.planningBackend?.model);
+      const engineerModel = modelFor(engineerKey, prepared.engineerBackend.model);
+      const runnerDeps = { claude: deps.claude, ...(deps.codex ? { codex: deps.codex } : {}), ...(deps.gemini ? { gemini: deps.gemini } : {}), ...(deps.spawnFn ? { spawnFn: deps.spawnFn } : {}) };
+      const planningCaller = planningKey === CLAUDE_CODE_BACKEND_KEY
+        ? undefined
+        : structuredCallerFor(planningKey, runnerDeps, { ...(model ? { model } : {}), maxTurns: PLANNING_MAX_TURNS, timeoutMs: PLANNING_TIMEOUT_MS, signal: context.cancellationSignal });
       const callOptions: ClaudeStructuredCallOptions = {
         cwd: input.repoDir,
         binary: deps.claude.binary,
@@ -302,22 +299,15 @@ export function createActivities(deps: ActivityDeps) {
         ...(deps.spawnFn ? { spawnFn: deps.spawnFn } : {}),
       };
       const brief = prepared.workOrder;
-      const ba = new ClaudeBusinessAnalyst(prepared.agents.businessAnalyst, brief, callOptions);
-      const architect = new ClaudeSolutionArchitect(prepared.agents.architect, input.verificationCommands, callOptions);
-      const { cwd: _planningCwd, signal: _planningSignal, ...predictionCallOptions } = callOptions; // eslint-disable-line @typescript-eslint/no-unused-vars
-      const engineerAdapter = new ClaudeCodeSessionAdapter({
-        descriptor,
-        binary: deps.claude.binary,
-        env: deps.claude.env,
-        bare: deps.claude.bare,
+      const ba = new ClaudeBusinessAnalyst(prepared.agents.businessAnalyst, brief, callOptions, planningCaller);
+      const architect = new ClaudeSolutionArchitect(prepared.agents.architect, input.verificationCommands, callOptions, planningCaller);
+      // Read-only prediction inside the engineer's worktree, before any change, on the engineer's backend.
+      const engineerAdapter = engineerAdapterFor(engineerKey, descriptor, runnerDeps, {
+        ...(engineerModel ? { model: engineerModel } : {}),
         maxTurns: input.claude?.maxTurns ?? DEFAULT_MAX_TURNS,
-        ...(model ? { model } : {}),
-        ...(deps.spawnFn ? { spawnFn: deps.spawnFn } : {}),
-        // Read-only prediction inside the engineer's worktree, before any change.
-        predictor: async (predictionInput) => {
+        prediction: { ...(engineerModel ? { model: engineerModel } : {}), maxTurns: PLANNING_MAX_TURNS, timeoutMs: PLANNING_TIMEOUT_MS },
+        onPredicting: () => {
           phase = 'impact_prediction';
-          const { prediction, call } = await predictImpactWithClaude(predictionInput, predictionCallOptions);
-          return { prediction, usage: call.usage };
         },
       });
       const record = (stage: PlanningCallRecord['stage'], handle: string) => (c: (typeof ba.calls)[number] | (typeof architect.calls)[number]): PlanningCallRecord => ({
@@ -397,7 +387,9 @@ export function createActivities(deps: ActivityDeps) {
     async recordSliceOutcome(prepared: PreparedWorkOrder, outcome: SliceOutcome): Promise<SoftwareWorkOrderResult> {
       try {
         // Planning calls: one agent run each, completed with real provider token usage.
-        const descriptor = (await coreApi.listExecutionBackends()).find((b) => b.key === CLAUDE_CODE_BACKEND_KEY)?.descriptor;
+        const planningKey = prepared.planningBackend?.key ?? CLAUDE_CODE_BACKEND_KEY;
+        const descriptor = (await coreApi.listExecutionBackends()).find((b) => b.key === planningKey)?.descriptor;
+        const harnessName = harnessNameFor(planningKey);
         for (const [stage, runId, agent] of [
           ['business_analyst', prepared.businessAnalystRunId, prepared.agents.businessAnalyst],
           ['solution_architect', prepared.architectRunId, prepared.agents.architect],
@@ -420,6 +412,7 @@ export function createActivities(deps: ActivityDeps) {
               standardsLockDigest: prepared.standardsLockDigest,
               repository: { ref: prepared.repositoryRef, revision: prepared.baseRevision },
               dataOrigin: prepared.dataOrigin,
+              ...(harnessName ? { harnessName } : {}),
             }),
           });
         }

@@ -1,0 +1,186 @@
+import { ApplicationFailure } from '@temporalio/common';
+import {
+  candidatesFromRecords,
+  CLAUDE_CODE_BACKEND_KEY,
+  ClaudeCodeSessionAdapter,
+  CODEX_CLI_BACKEND_KEY,
+  CodexCliSessionAdapter,
+  GEMINI_CLI_BACKEND_KEY,
+  GeminiCliSessionAdapter,
+  predictImpact,
+  predictImpactWithClaude,
+  routeTask,
+  runClaudeStructured,
+  runCodexStructured,
+  runGeminiStructured,
+  type AgentSessionAdapter,
+  type ClaudeStructuredCallOptions,
+  type ConnectionRecord,
+  type ExecutionBackend,
+  type RoutingDecision,
+  type StructuredCaller,
+  type TaskCapability,
+} from '@aeos/execution';
+import type { ClaudeRunnerConfig, CliRunnerConfig } from './config.ts';
+import type { ExecutionBackendSummary } from './coreApi.ts';
+import type { RoutedBackend } from './types.ts';
+
+/**
+ * Backend selection for a software Work Order (ADR-0022): the engineer session
+ * and the read-only planning calls are routed by capability through
+ * `@aeos/execution`'s router over the registered backends and active AI
+ * connections, instead of a hard-coded provider. Only backends this worker has
+ * an adapter for are eligible.
+ */
+
+export const WORKER_AGENT_BACKENDS: ReadonlyArray<string> = [CLAUDE_CODE_BACKEND_KEY, CODEX_CLI_BACKEND_KEY, GEMINI_CLI_BACKEND_KEY];
+
+export interface RouteWorkOrderInput {
+  backends: ReadonlyArray<ExecutionBackendSummary>;
+  connections: ReadonlyArray<ConnectionRecord>;
+  risk: 'low' | 'medium' | 'high' | 'critical';
+  supervised: boolean;
+  preferredBackendKey?: string | null;
+}
+
+function refusal(capability: TaskCapability, decision: Extract<RoutingDecision, { kind: 'refused' }>): ApplicationFailure {
+  const relevant = decision.rejected.filter((r) => !r.reasons.some((x) => x.code === 'capability_missing' || x.code === 'no_adapter_on_runner'));
+  const detail = decision.reasons.join(' | ');
+  if (relevant.length === 0) {
+    return ApplicationFailure.nonRetryable(
+      `No execution backend offering "${capability}" is registered (${WORKER_AGENT_BACKENDS.join(', ')}). Run \`pnpm --filter @aeos/workflow-worker cli probe-backends --out <file>\` and \`bin/rails "aeos:execution_backends:register[<file>]"\`.`,
+      'BackendNotRegistered',
+    );
+  }
+  const all = (codes: ReadonlyArray<string>) => relevant.every((r) => r.reasons.some((x) => codes.includes(x.code)));
+  if (all(['unavailable'])) return ApplicationFailure.nonRetryable(`Every backend offering "${capability}" is unavailable on this runner: ${detail}`, 'BackendUnavailable');
+  if (all(['unattended_not_permitted', 'unverified_requires_supervision'])) {
+    return ApplicationFailure.nonRetryable(
+      `Unattended dispatch is blocked: ${detail}. Start the run with --supervised while a person watches it.`,
+      'UnattendedDispatchBlocked',
+    );
+  }
+  return ApplicationFailure.nonRetryable(`No backend qualifies for "${capability}": ${detail}`, 'NoQualifiedBackend');
+}
+
+function routeOne(input: RouteWorkOrderInput, capability: TaskCapability): RoutedBackend {
+  const records = input.backends.map((b) => ({ key: b.key, descriptor: b.descriptor }));
+  const decision = routeTask(candidatesFromRecords(records, input.connections, capability), {
+    capability,
+    risk: input.risk,
+    // Work Orders carry no data classification yet: route as internal data (descriptor-only candidates accept only that).
+    dataClassification: 'internal',
+    unattended: !input.supervised,
+    supportedBackendKeys: WORKER_AGENT_BACKENDS,
+    preferredBackendKey: input.preferredBackendKey ?? null,
+  });
+  if (decision.kind === 'refused') throw refusal(capability, decision);
+  const { candidate, rationale } = decision.primary;
+  return {
+    key: candidate.backendKey,
+    connectionKey: candidate.connectionKey,
+    model: candidate.model,
+    availabilityStatus: candidate.availability,
+    unattendedUse: candidate.unattendedUse,
+    rationale,
+    fallbacks: decision.fallbacks.map((f) => f.candidate.backendKey),
+  };
+}
+
+/** Routes the engineer session (`coding_agent_session`) and planning calls (`structured_text`). */
+export function routeWorkOrderBackends(input: RouteWorkOrderInput): { engineer: RoutedBackend; planning: RoutedBackend } {
+  return { engineer: routeOne(input, 'coding_agent_session'), planning: routeOne(input, 'structured_text') };
+}
+
+export interface RunnerDeps {
+  claude: ClaudeRunnerConfig;
+  codex?: CliRunnerConfig;
+  gemini?: CliRunnerConfig;
+  spawnFn?: ClaudeStructuredCallOptions['spawnFn'];
+}
+
+export interface CallLimits {
+  model?: string;
+  maxTurns: number;
+  timeoutMs: number;
+  signal?: AbortSignal;
+}
+
+/** Read-only structured caller on the routed backend (planning and impact prediction). */
+export function structuredCallerFor(key: string, deps: RunnerDeps, limits: CallLimits): StructuredCaller {
+  const spawn = deps.spawnFn ? { spawnFn: deps.spawnFn } : {};
+  const model = limits.model ? { model: limits.model } : {};
+  const signalOf = (own: AbortSignal | undefined): { signal?: AbortSignal } => {
+    const signal = own ?? limits.signal;
+    return signal ? { signal } : {};
+  };
+  if (key === CODEX_CLI_BACKEND_KEY) {
+    return (prompt, schema, o) =>
+      runCodexStructured(prompt, schema, {
+        cwd: o.cwd, binary: deps.codex?.binary ?? 'codex', env: deps.codex?.env ?? {}, timeoutMs: limits.timeoutMs,
+        ...signalOf(o.signal), ...model, ...spawn,
+      });
+  }
+  if (key === GEMINI_CLI_BACKEND_KEY) {
+    return (prompt, schema, o) =>
+      runGeminiStructured(prompt, schema, {
+        cwd: o.cwd, binary: deps.gemini?.binary ?? 'gemini', env: deps.gemini?.env ?? {}, timeoutMs: limits.timeoutMs,
+        ...signalOf(o.signal), ...model, ...spawn,
+      });
+  }
+  if (key === CLAUDE_CODE_BACKEND_KEY) {
+    return (prompt, schema, o) =>
+      runClaudeStructured(prompt, schema, {
+        cwd: o.cwd, binary: deps.claude.binary, env: deps.claude.env, bare: deps.claude.bare, maxTurns: limits.maxTurns, timeoutMs: limits.timeoutMs,
+        ...signalOf(o.signal), ...model, ...spawn,
+      });
+  }
+  throw ApplicationFailure.nonRetryable(`This worker has no structured-call adapter for "${key}"`, 'BackendNotSupported');
+}
+
+/** Harness name recorded in planning-call metadata (Claude keeps the existing default). */
+export function harnessNameFor(key: string): string | undefined {
+  if (key === CODEX_CLI_BACKEND_KEY) return '@aeos/execution-codex-structured';
+  if (key === GEMINI_CLI_BACKEND_KEY) return '@aeos/execution-gemini-structured';
+  return undefined;
+}
+
+/**
+ * Engineer session adapter for the routed backend. Each prepares its sealed
+ * impact prediction with a read-only call on the same backend, in the
+ * engineer's worktree, before any change.
+ */
+export function engineerAdapterFor(
+  key: string,
+  descriptor: ExecutionBackend,
+  deps: RunnerDeps,
+  options: { model?: string; maxTurns: number; prediction: Omit<CallLimits, 'signal'>; onPredicting: () => void },
+): AgentSessionAdapter {
+  const spawn = deps.spawnFn ? { spawnFn: deps.spawnFn } : {};
+  const model = options.model ? { model: options.model } : {};
+  if (key === CLAUDE_CODE_BACKEND_KEY) {
+    return new ClaudeCodeSessionAdapter({
+      descriptor, binary: deps.claude.binary, env: deps.claude.env, bare: deps.claude.bare, maxTurns: options.maxTurns, ...model, ...spawn,
+      predictor: async (input) => {
+        options.onPredicting();
+        const { prediction, call } = await predictImpactWithClaude(input, {
+          binary: deps.claude.binary, env: deps.claude.env, bare: deps.claude.bare, maxTurns: options.prediction.maxTurns, timeoutMs: options.prediction.timeoutMs,
+          ...(options.prediction.model ? { model: options.prediction.model } : {}), ...spawn,
+        });
+        return { prediction, usage: call.usage };
+      },
+    });
+  }
+  const predictor = async (input: Parameters<typeof predictImpact>[0]) => {
+    options.onPredicting();
+    const { prediction, call } = await predictImpact(input, structuredCallerFor(key, deps, options.prediction));
+    return { prediction, usage: call.usage };
+  };
+  if (key === CODEX_CLI_BACKEND_KEY) {
+    return new CodexCliSessionAdapter({ descriptor, binary: deps.codex?.binary ?? 'codex', env: deps.codex?.env ?? {}, ...model, ...spawn, predictor });
+  }
+  if (key === GEMINI_CLI_BACKEND_KEY) {
+    return new GeminiCliSessionAdapter({ descriptor, binary: deps.gemini?.binary ?? 'gemini', env: deps.gemini?.env ?? {}, ...model, ...spawn, predictor });
+  }
+  throw ApplicationFailure.nonRetryable(`This worker has no agent-session adapter for "${key}"`, 'BackendNotSupported');
+}
