@@ -17,7 +17,7 @@ import type {
 import { TechnologyRadarPage } from '../features/radar/TechnologyRadarPage';
 import { SchedulesPage } from '../features/schedules/SchedulesPage';
 import * as fx from '../test/fixtures';
-import { installMockApi } from '../test/mockApi';
+import { installMockApi, problem } from '../test/mockApi';
 
 const T0 = '2026-11-29T09:00:00Z';
 const T1 = '2026-11-29T09:00:41Z';
@@ -178,6 +178,49 @@ describe('Scheduled Operations page', () => {
       notify_on: ['failed', 'skipped', 'succeeded'],
     });
     expect(screen.queryByRole('form', { name: 'Create schedule' })).not.toBeInTheDocument();
+  });
+
+  it('creates the daily expiry sweep of temporary structure with an empty target and shows refusals', async () => {
+    const api = installMockApi();
+    const sweep = makeSchedule({
+      id: '44444444-4444-4444-8444-444444444407',
+      name: 'Daily expiry of temporary structure',
+      cron_expression: '0 3 * * *',
+      timezone: 'UTC',
+      target_kind: 'evolution_expire_temporary',
+      target: {},
+    });
+    let posted: ScheduleCreateRequest | null = null;
+    api
+      .on('get', '/api/v1/csrf', { csrf_token: 'csrf-schedules' })
+      .on('get', '/api/v1/companies', { data: fx.companies })
+      .on('get', '/api/v1/schedules', { data: [sweep] })
+      .on('post', '/api/v1/schedules', ({ body }) => {
+        posted = body as ScheduleCreateRequest;
+        return problem(403, 'Forbidden', { detail: 'Only enterprise admins schedule enterprise-wide operations.' });
+      });
+
+    const { user } = renderPage('/schedules');
+    const list = await screen.findByRole('list', { name: 'Schedules' });
+    const existing = within(list).getByRole('listitem', { name: 'Daily expiry of temporary structure' });
+    expect(within(existing).getByText('Expiry of temporary organizational structure')).toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: /New schedule/ }));
+    const form = await screen.findByRole('form', { name: 'Create schedule' });
+    await waitFor(() => expect(within(form).getByLabelText('Company')).not.toHaveValue(''));
+    await user.type(within(form).getByLabelText('Name'), 'Daily expiry of temporary structure');
+    await user.selectOptions(within(form).getByLabelText('Company'), fx.companyRefs.holding.key);
+    await user.type(within(form).getByLabelText('Cron expression'), '0 3 * * *');
+    await user.selectOptions(within(form).getByLabelText('Operation'), 'evolution_expire_temporary');
+    expect(within(form).getByText(/only enterprise admins can schedule it/)).toBeInTheDocument();
+    expect(within(form).queryByLabelText('Repository key')).not.toBeInTheDocument();
+    await user.clear(within(form).getByLabelText('Schedule budget limit (USD)'));
+    await user.type(within(form).getByLabelText('Schedule budget limit (USD)'), '0');
+    await user.click(within(form).getByRole('button', { name: /Create schedule/ }));
+
+    await waitFor(() => expect(api.calls('/api/v1/schedules', 'POST')).toHaveLength(1));
+    expect(posted).toMatchObject({ company_key: 'holding', target_kind: 'evolution_expire_temporary', target: {}, cron_expression: '0 3 * * *' });
+    expect(await within(form).findByRole('alert')).toHaveTextContent('Only enterprise admins schedule enterprise-wide operations.');
   });
 
   it('runs now, pauses, resumes and cancels schedules', async () => {
