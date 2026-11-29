@@ -224,6 +224,37 @@ paths:
                   data: { $ref: "#/components/schemas/AgentDetail" }
         "401": { $ref: "#/components/responses/Unauthorized" }
         "404": { $ref: "#/components/responses/NotFound" }
+  /api/v1/agents/{handle}/performance:
+    get:
+      tags: [Workforce]
+      summary: Verified contributions of one AI employee
+      description: |
+        Derived only from persisted records in the companies the caller can see:
+        human-accepted Work Orders, independent QA outcomes in production
+        experience episodes, sealed impact predictions and their assessments,
+        rework transitions and FinOps usage events. No task counts, token volume
+        or self-reported competence; no combined score.
+      parameters:
+        - { name: handle, in: path, required: true, schema: { type: string } }
+      responses:
+        "200":
+          description: Agent performance
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data:
+                    allOf:
+                      - { $ref: "#/components/schemas/AgentPerformance" }
+                      - type: object
+                        required: [agent, data_origin]
+                        properties:
+                          agent: { $ref: "#/components/schemas/AgentRef" }
+                          data_origin: { type: string, enum: [production] }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "404": { $ref: "#/components/responses/NotFound" }
   /api/v1/roles:
     get:
       tags: [Workforce]
@@ -1199,6 +1230,138 @@ paths:
         "403": { $ref: "#/components/responses/Forbidden" }
         "404": { $ref: "#/components/responses/NotFound" }
         "422": { $ref: "#/components/responses/UnprocessableContent" }
+  /api/v1/evolution/proposals/{id}/apply:
+    post:
+      tags: [Evolution]
+      summary: Apply an authorized proposal's interventions to the organization
+      description: |
+        Carries out every intervention in one transaction (ADR-0024). Requires the
+        proposal in pilot or active, its approval approved by someone other than
+        the proposer, and independent approving reviews (two distinct functions
+        for high-impact changes). High-impact changes need a human approver and a
+        human applier; AI principals never apply organizational change.
+      parameters:
+        - $ref: "#/components/parameters/CsrfHeader"
+        - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema: { type: object, additionalProperties: false }
+      responses:
+        "200":
+          description: Proposal with its application record
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data: { $ref: "#/components/schemas/OrganizationChangeProposalRecord" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "422": { $ref: "#/components/responses/UnprocessableContent" }
+  /api/v1/evolution/proposals/{id}/revert:
+    post:
+      tags: [Evolution]
+      summary: Revert an applied proposal, restoring the prior structure
+      description: |
+        Undoes the recorded effects in reverse order with lifecycle changes and
+        new rows; history is never deleted. Refused when the affected structure
+        changed since it was applied. High-impact changes need a human.
+      parameters:
+        - $ref: "#/components/parameters/CsrfHeader"
+        - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [reason]
+              properties:
+                reason: { type: string, description: "Why the change is reverted (at least 5 characters)." }
+      responses:
+        "200":
+          description: Proposal with its application and reversal records
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data: { $ref: "#/components/schemas/OrganizationChangeProposalRecord" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "422": { $ref: "#/components/responses/UnprocessableContent" }
+  /api/v1/evolution/capability_gaps:
+    get:
+      tags: [Evolution]
+      summary: Capability gaps detected from actual work, with escalation-ladder candidates
+      description: |
+        Computed on demand from Work Orders, agent runs, production experience
+        episodes and staffing in the visible companies. Nothing is created:
+        steps 1–5 are operational actions; steps 6–8 carry a partial proposal
+        draft a person completes and submits; steps 9–10 are never inferred.
+      parameters:
+        - { name: company, in: query, schema: { type: string }, description: Company key }
+      responses:
+        "200":
+          description: Capability gaps
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data, meta]
+                properties:
+                  data:
+                    type: array
+                    items: { $ref: "#/components/schemas/CapabilityGap" }
+                  meta:
+                    type: object
+                    required: [generated_at, work_orders_scanned, agent_runs_scanned, episodes_scanned, thresholds]
+                    properties:
+                      generated_at: { type: string, format: date-time }
+                      work_orders_scanned: { type: integer }
+                      agent_runs_scanned: { type: integer }
+                      episodes_scanned: { type: integer }
+                      thresholds: { type: object, additionalProperties: { type: integer } }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+  /api/v1/evolution/performance:
+    get:
+      tags: [Evolution]
+      summary: Verified contributions of agents with recorded runs (never ranked)
+      parameters:
+        - { name: company, in: query, schema: { type: string }, description: Company key }
+      responses:
+        "200":
+          description: Agents with their verified contributions, ordered by handle
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data, meta]
+                properties:
+                  data:
+                    type: array
+                    items:
+                      type: object
+                      required: [agent, performance]
+                      properties:
+                        agent: { $ref: "#/components/schemas/AgentSummary" }
+                        performance: { $ref: "#/components/schemas/AgentPerformance" }
+                  meta:
+                    type: object
+                    required: [agent_count, data_origin, ranking]
+                    properties:
+                      agent_count: { type: integer }
+                      data_origin: { type: string, enum: [production] }
+                      ranking: { type: string, enum: [none] }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
   /api/v1/research/experiments:
     get:
       tags: [Research]
@@ -2461,7 +2624,7 @@ components:
         updated_at: { type: string, format: date-time }
     OrganizationChangeProposalRecord:
       type: object
-      required: [id, company_id, key, version, proposal_type, state, title, capability_gap, human_authorization_required, approval_id, approval_status, proposed_by_principal_id, payload, created_at, updated_at]
+      required: [id, company_id, key, version, proposal_type, state, title, capability_gap, human_authorization_required, approval_id, approval_status, proposed_by_principal_id, payload, application, created_at, updated_at]
       properties:
         id: { type: string, format: uuid }
         company_id: { type: [string, "null"], format: uuid }
@@ -2476,8 +2639,243 @@ components:
         approval_status: { type: [string, "null"], enum: [pending, approved, rejected, null] }
         proposed_by_principal_id: { type: [string, "null"], format: uuid }
         payload: { type: object, additionalProperties: true }
+        application: { $ref: "#/components/schemas/ProposalApplication" }
         created_at: { type: string, format: date-time }
         updated_at: { type: string, format: date-time }
+    ProposalApplication:
+      type: object
+      description: Whether the proposal's interventions changed the organization (ADR-0024).
+      required: [status, intervention_count, impact, applied_at, applied_by, application_id, change_event_count, reverted_at, reverted_by, revert_reason, effects]
+      properties:
+        status: { type: string, enum: [not_applied, applied, reverted] }
+        intervention_count: { type: integer }
+        impact: { type: [string, "null"], enum: [low, high, null] }
+        applied_at: { type: [string, "null"], format: date-time }
+        applied_by: { type: [string, "null"] }
+        application_id: { type: [string, "null"], format: uuid }
+        change_event_count: { type: [integer, "null"] }
+        reverted_at: { type: [string, "null"], format: date-time }
+        reverted_by: { type: [string, "null"] }
+        revert_reason: { type: [string, "null"] }
+        effects:
+          type: array
+          items:
+            type: object
+            required: [op, subject_type, subject_key, intervention_id]
+            properties:
+              op: { type: string, enum: [create, update, end] }
+              subject_type: { type: string }
+              subject_key: { type: string }
+              intervention_id: { type: [string, "null"] }
+    CapabilityGapCandidate:
+      type: object
+      required: [agent, org_unit, company, active_runs]
+      properties:
+        agent:
+          type: object
+          required: [id, handle, display_name]
+          properties:
+            id: { type: string, format: uuid }
+            handle: { type: string }
+            display_name: { type: string }
+        org_unit:
+          type: object
+          required: [key, name]
+          properties: { key: { type: string }, name: { type: string } }
+        company:
+          type: object
+          required: [key, name]
+          properties: { key: { type: string }, name: { type: string } }
+        active_runs: { type: integer }
+    CapabilityGap:
+      type: object
+      required: [id, capability, company, kinds, signals, owning_units, evidence, ladder, recommendation]
+      properties:
+        id: { type: string }
+        capability:
+          type: object
+          required: [key, name, registered]
+          properties:
+            key: { type: string }
+            name: { type: [string, "null"] }
+            registered: { type: boolean }
+        company:
+          type: object
+          required: [id, key, name]
+          properties:
+            id: { type: string, format: uuid }
+            key: { type: string }
+            name: { type: string }
+        kinds:
+          type: array
+          items: { type: string, enum: [unmatched, repeated_failure] }
+        signals:
+          type: object
+          required: [open_work_orders, work_orders, failed_runs, qa_rejections, rework_requests, staffed_agents_in_company, span_days]
+          properties:
+            open_work_orders: { type: integer }
+            work_orders: { type: integer }
+            failed_runs: { type: integer }
+            qa_rejections: { type: integer }
+            rework_requests: { type: integer }
+            staffed_agents_in_company: { type: integer }
+            span_days: { type: integer }
+        owning_units:
+          type: array
+          items:
+            type: object
+            required: [key, name, company_key]
+            properties: { key: { type: string }, name: { type: string }, company_key: { type: string } }
+        evidence:
+          type: array
+          items:
+            type: object
+            required: [kind, id, work_order_key, summary]
+            properties:
+              kind: { type: string, enum: [work_order, agent_run, experience_episode, work_order_transition] }
+              id: { type: string, format: uuid }
+              work_order_key: { type: [string, "null"] }
+              summary: { type: string }
+        ladder:
+          type: array
+          items:
+            type: object
+            required: [step, option, feasible, reason, candidates, skills]
+            properties:
+              step: { type: integer, minimum: 1, maximum: 10 }
+              option:
+                type: string
+                enum: [existing_agent, existing_skill, train_existing_employee, other_department, other_subsidiary, temporary_specialist, temporary_project_team, permanent_role, new_department, new_subsidiary]
+              feasible: { type: boolean }
+              reason: { type: string }
+              candidates:
+                type: array
+                items: { $ref: "#/components/schemas/CapabilityGapCandidate" }
+              skills: { type: array, items: { type: string } }
+        recommendation:
+          type: object
+          required: [step, option, requires_proposal, proposal_type, requires_human_authorization, action, proposal_draft]
+          properties:
+            step: { type: integer }
+            option: { type: string }
+            requires_proposal: { type: boolean }
+            proposal_type: { type: [string, "null"], enum: [temporary_specialist, temporary_team, permanent_role, null] }
+            requires_human_authorization: { type: boolean }
+            action: { type: string }
+            proposal_draft:
+              description: Evidence-derived parts of an organization-change-proposal.v1; costs, risks, pilot and evaluation criteria are left to a person.
+              oneOf:
+                - { type: "null" }
+                - type: object
+                  required: [proposal_type, title, problem, capability_gap, human_authorization_required, evidence_refs, alternatives_evaluated, duplication_assessment, interventions, open_questions]
+                  properties:
+                    proposal_type: { type: string }
+                    title: { type: string }
+                    problem: { type: string }
+                    capability_gap: { type: string }
+                    human_authorization_required: { type: boolean }
+                    evidence_refs: { type: array, items: { type: object, additionalProperties: true } }
+                    alternatives_evaluated: { type: array, items: { type: object, additionalProperties: true } }
+                    duplication_assessment: { type: object, additionalProperties: true }
+                    interventions: { type: array, items: { type: object, additionalProperties: true } }
+                    open_questions: { type: array, items: { type: string } }
+    EvidenceRef:
+      type: object
+      required: [kind, id, key]
+      properties:
+        kind: { type: string, enum: [work_order, experience_episode] }
+        id: { type: string, format: uuid }
+        key: { type: [string, "null"] }
+    AgentPerformance:
+      type: object
+      description: |
+        Verified contributions only (Constitution §4.3, ADR-0024). Production
+        episodes; costs separate actual and estimated spend. Never a combined score.
+      required: [accepted_work_orders, qa_verified_runs, regressions_introduced, rework_cycles, prediction_accuracy, cost_per_accepted_outcome, independent_reviews, workload, has_verified_contributions, achievements, evidence]
+      properties:
+        accepted_work_orders:
+          type: object
+          required: [count, work_orders]
+          properties:
+            count: { type: integer }
+            work_orders:
+              type: array
+              items:
+                type: object
+                required: [key, title, state]
+                properties:
+                  key: { type: string }
+                  title: { type: string }
+                  state: { $ref: "#/components/schemas/WorkOrderState" }
+        qa_verified_runs:
+          type: object
+          required: [accepted, rejected]
+          properties:
+            accepted: { type: integer }
+            rejected: { type: integer }
+        regressions_introduced:
+          type: object
+          required: [total, open]
+          properties:
+            total: { type: integer }
+            open: { type: integer }
+        rework_cycles: { type: integer }
+        prediction_accuracy:
+          type: object
+          required: [assessed_effects, materialized, partially_materialized, not_materialized, unpredicted_regressions, awaiting_assessment, precision, recall]
+          properties:
+            assessed_effects: { type: integer }
+            materialized: { type: integer }
+            partially_materialized: { type: integer }
+            not_materialized: { type: integer }
+            unpredicted_regressions: { type: integer }
+            awaiting_assessment: { type: integer }
+            precision: { type: [number, "null"] }
+            recall: { type: [number, "null"] }
+        cost_per_accepted_outcome:
+          type: array
+          items:
+            type: object
+            required: [measurement, currency, event_count, total, per_accepted_outcome]
+            properties:
+              measurement: { type: string, enum: [actual, estimated, allocated_subscription, unknown] }
+              currency: { type: [string, "null"] }
+              event_count: { type: integer }
+              total: { type: [string, "null"] }
+              per_accepted_outcome: { type: [string, "null"] }
+        independent_reviews: { type: integer }
+        workload:
+          type: object
+          required: [active_assignments, active_runs, open_work_orders]
+          properties:
+            active_assignments: { type: integer }
+            active_runs: { type: integer }
+            open_work_orders: { type: integer }
+        has_verified_contributions: { type: boolean }
+        achievements:
+          type: array
+          items:
+            type: object
+            required: [key, title, description, earned_at, evidence]
+            properties:
+              key: { type: string, enum: [first_accepted_outcome, five_accepted_outcomes, clean_delivery, first_time_right, calibrated_forecaster, independent_verifier] }
+              title: { type: string }
+              description: { type: string }
+              earned_at: { type: [string, "null"], format: date-time }
+              evidence:
+                type: array
+                items: { $ref: "#/components/schemas/EvidenceRef" }
+        evidence:
+          type: array
+          items:
+            type: object
+            required: [episode_id, work_order_key, outcome, participation, recorded_at]
+            properties:
+              episode_id: { type: string, format: uuid }
+              work_order_key: { type: [string, "null"] }
+              outcome: { type: string, enum: [accepted, rejected, abandoned, partially_resolved] }
+              participation: { type: string, enum: [author, repairer, reviewer, advisor] }
+              recorded_at: { type: string, format: date-time }
     ResearchExperimentRecord:
       type: object
       required: [id, experiment_id, version, track, evaluation_mode, status, manifest_digest, locked_at, manifest, results, created_at, updated_at]

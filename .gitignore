@@ -37,6 +37,7 @@ services/core-api/coverage/
 
 # Machine-specific preview launcher config
 .claude/launch.json
+.claude/worktrees/
 
 # Workflow worker repository registry (operator-local absolute paths)
 services/workflow-worker/repositories.local.json

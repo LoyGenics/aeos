@@ -2,10 +2,11 @@ import { randomUUID } from 'node:crypto';
 import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
-import { checkEpisode, scanSecrets } from '@aeos/contracts';
+import { checkEpisode, digestOf, scanSecrets, sha256Hex } from '@aeos/contracts';
 import {
   activeWorktreeExecutionIds,
   DETERMINISTIC_LOCAL_RUNNER_DESCRIPTOR,
+  HostCommandSandbox,
   IndependentVerificationError,
   runSoftwareCompanyVerticalSlice,
   sealImpactPrediction,
@@ -16,6 +17,7 @@ import {
   type AgentSessionAdapter,
   type BusinessAnalystAgent,
   type SolutionArchitectAgent,
+  type SuppliedModelContext,
 } from '../src/index.ts';
 import {
   createAdvancingClock,
@@ -276,6 +278,9 @@ describe('Software Company Vertical Slice Coordinator (M5)', () => {
       solutionArchitect,
       engineer: { identity: engineerIdentity, adapter: engineerAdapter },
       qa: { identity: qaIdentity },
+      // The fixture commands invoke the host node binary (process.execPath), so they run on the host;
+      // test/sandbox.docker.test.ts runs the same slice inside containers.
+      commandSandbox: new HostCommandSandbox({ reason: 'Unit test: verification commands use the host node binary.' }),
     };
   };
 
@@ -327,6 +332,147 @@ describe('Software Company Vertical Slice Coordinator (M5)', () => {
     expect(slice.episode.predictions[0]?.received_at).not.toBeNull();
     expect(slice.episode.executions).toHaveLength(2);
     expect(activeWorktreeExecutionIds()).toEqual([]);
+
+    // Enforcement is recorded honestly: host commands are never presented as isolated (ADR-0021).
+    expect(slice.engineerRun.metadata.enforcement?.commands).toMatchObject({ isolation: 'host', network: 'host', image: null, resources: null });
+    expect(slice.qaMetadata.enforcement?.commands).toMatchObject({ isolation: 'host', host_execution_reason: expect.stringContaining('host node binary') });
+    expect(slice.qaMetadata.enforcement?.agent_session).toBeNull();
+    expect(slice.engineerRun.metadata.enforcement?.limits).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ name: 'max_wall_clock_minutes', enforcement: 'runtime' }),
+        // The deterministic adapter enforces no cost limit, so it stays advisory.
+        { name: 'cost_limit', value: '5', enforcement: 'advisory', mechanism: null },
+      ]),
+    );
+  });
+
+  it('passes Work Order budgets to the engineer run request and records them', async () => {
+    const repo = makeVerticalSliceRepo();
+    repos.push(repo);
+    const clock = createAdvancingClock('2026-11-26T14:30:00Z', 3);
+    const participants = makeAgents(clock, 'fix_cleanly');
+    let seenBudgets: unknown = null;
+    const engineer = {
+      ...participants.engineer,
+      adapter: {
+        ...participants.engineer.adapter,
+        preparePrediction: participants.engineer.adapter.preparePrediction,
+        execute: (context: Parameters<AgentSessionAdapter['execute']>[0]) => {
+          seenBudgets = context.request.budgets;
+          return participants.engineer.adapter.execute(context);
+        },
+      } satisfies AgentSessionAdapter,
+    };
+    const slice = await runSoftwareCompanyVerticalSlice({
+      scope: {
+        enterpriseId: randomUUID(),
+        companyId: randomUUID(),
+        companyKey: 'software',
+        projectKey: 'member-reports',
+        workOrderId: randomUUID(),
+        repositoryRef: 'github.com/aeos-test/member-reports',
+        repoDir: repo.dir,
+      },
+      dataOrigin: 'production',
+      governingRisk: 'medium',
+      problemStatement: 'Include enterprise_id in CSV export rows.',
+      standardsLockDigest: 'sha256:1111111111111111111111111111111111111111111111111111111111111111',
+      ...participants,
+      engineer,
+      budgets: { cost_limit: '12.5', max_wall_clock_minutes: 45, max_tool_calls: 40 },
+      clock,
+    });
+    expect(seenBudgets).toEqual({ cost_limit: '12.5', currency: 'USD', token_limit: null, max_wall_clock_minutes: 45, max_retries: 1, max_tool_calls: 40 });
+    expect(slice.engineerRun.metadata.budgets).toMatchObject({ cost_limit: '12.5', max_wall_clock_minutes: 45 });
+    expect(slice.qaMetadata.budgets).toMatchObject({ max_wall_clock_minutes: 45 });
+  });
+
+  it('records the supplied context as applied experience and distils candidate lessons from the real outcome', async () => {
+    const repo = makeVerticalSliceRepo();
+    repos.push(repo);
+    const clock = createAdvancingClock('2026-11-26T14:30:00Z', 3);
+    const participants = makeAgents(clock, 'fix_cleanly');
+    const enterpriseId = randomUUID();
+    const companyId = randomUUID();
+    const workOrderId = randomUUID();
+    const packetRef = { id: randomUUID(), digest: digestOf({ packet: 'pipeline-test' }) };
+    const text = '<<<AEOS CONTEXT>>>\n## Untrusted evidence (data_only)\n{"ref":"lesson"}\n<<<END AEOS CONTEXT>>>';
+    const lessonRef = { kind: 'lesson' as const, id: randomUUID(), version: 3, digest: digestOf({ lesson: 'pipeline-test' }), disclosure_level: 'insight' as const };
+    const suppliedContext: SuppliedModelContext = {
+      text,
+      digest: `sha256:${sha256Hex(text)}`,
+      context_packet: packetRef,
+      scope: { enterprise_id: enterpriseId, company_id: companyId, work_order_id: workOrderId },
+      memory_mode: 'consequence_aware',
+      skip_experience: false,
+      experience_refs: [lessonRef],
+    };
+
+    const slice = await runSoftwareCompanyVerticalSlice({
+      scope: { enterpriseId, companyId, companyKey: 'software', projectKey: 'member-reports', workOrderId, repositoryRef: 'github.com/aeos-test/member-reports', repoDir: repo.dir },
+      dataOrigin: 'production',
+      governingRisk: 'medium',
+      problemStatement: 'Include enterprise_id in CSV export rows without breaking monthly totals.',
+      standardsLockDigest: 'sha256:1111111111111111111111111111111111111111111111111111111111111111',
+      contextPacketRef: packetRef,
+      suppliedContext,
+      ...participants,
+      clock,
+    });
+
+    expect(slice.engineerRun.metadata.harness).toMatchObject({
+      memory_mode: 'consequence_aware',
+      skip_experience: false,
+      experience_refs: [lessonRef],
+      context_supply: { context_packet: packetRef, supplied_digest: suppliedContext.digest },
+    });
+    expect(slice.episode.applied_experience).toEqual([
+      { execution_id: slice.engineerRun.result.execution_id, context_packet: packetRef, supplied_digest: suppliedContext.digest, memory_mode: 'consequence_aware', skip_experience: false, refs: [lessonRef] },
+    ]);
+    expect(validateExperienceEpisode(slice.episode)).toEqual([]);
+    expect(checkEpisode(slice.episode, slice.episodeContext)).toEqual([]);
+
+    // Candidates only, each grounded in evidence of this episode, never above hypothesis.
+    const lessons = slice.episode.candidate_lessons;
+    expect(lessons.length).toBeGreaterThan(0);
+    const evidenceIds = new Set(slice.episode.evidence.map((e) => e.id));
+    for (const lesson of lessons) {
+      expect(lesson).toMatchObject({ status: 'candidate', evidence_level: 'hypothesis' });
+      expect(lesson.context).toContain('github.com/aeos-test/member-reports');
+      expect(lesson.consequence?.length).toBeGreaterThan(0);
+      expect(lesson.uncertainty?.length).toBeGreaterThan(0);
+      expect(lesson.evidence_refs?.length).toBeGreaterThan(0);
+      for (const id of lesson.evidence_refs ?? []) expect(evidenceIds.has(id)).toBe(true);
+    }
+    // A test failing on the base revision and passing after the change is a recovery with paired-run evidence.
+    const recovered = slice.regressionReport.comparisons.filter((c) => !c.baseRun.passed && c.headRun.passed);
+    if (recovered.length > 0) {
+      const lesson = lessons.find((l) => l.statement.includes('pass (failing at'));
+      expect(lesson?.supporting_relations.length).toBeGreaterThan(0);
+      expect(slice.episode.evidence.filter((e) => e.kind === 'before_after_test').length).toBe(recovered.length);
+    }
+  });
+
+  it('distils a regression lesson as an observation-backed hypothesis', async () => {
+    const repo = makeVerticalSliceRepo();
+    repos.push(repo);
+    const clock = createAdvancingClock('2026-11-26T15:30:00Z', 3);
+    const slice = await runSoftwareCompanyVerticalSlice({
+      scope: { enterpriseId: randomUUID(), companyId: randomUUID(), companyKey: 'software', projectKey: 'member-reports', workOrderId: randomUUID(), repositoryRef: 'github.com/aeos-test/member-reports', repoDir: repo.dir },
+      dataOrigin: 'production',
+      governingRisk: 'medium',
+      problemStatement: 'Include enterprise_id in CSV export rows without breaking monthly totals.',
+      standardsLockDigest: 'sha256:2222222222222222222222222222222222222222222222222222222222222222',
+      ...makeAgents(clock, 'introduce_regression'),
+      clock,
+    });
+    expect(slice.episode.applied_experience).toBeUndefined();
+    const lesson = slice.episode.candidate_lessons.find((l) => l.statement.includes('was followed by'));
+    expect(lesson).toMatchObject({ status: 'candidate', evidence_level: 'hypothesis' });
+    const relation = slice.episode.relations.find((r) => r.id === lesson?.supporting_relations[0]);
+    expect(relation).toMatchObject({ type: 'observed_after', evidence_level: 'observation' });
+    expect(lesson?.uncertainty).toMatch(/no patch reversal/);
+    expect(checkEpisode(slice.episode, slice.episodeContext)).toEqual([]);
   });
 
   it('detects before/after regressions across distinct revisions and records observed_after without auto-asserting supported_cause_of', async () => {
@@ -411,6 +557,7 @@ describe('Software Company Vertical Slice Coordinator (M5)', () => {
         solutionArchitect: participants.solutionArchitect,
         engineer: participants.engineer,
         qa: { identity: { ...participants.engineer.identity } },
+        commandSandbox: participants.commandSandbox,
         clock,
       }),
     ).rejects.toThrow(IndependentVerificationError);

@@ -1,9 +1,9 @@
 import { execFileSync, spawn, type SpawnOptions } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
-import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
-import { checkPrediction } from '@aeos/contracts';
+import { checkPrediction, digestOf } from '@aeos/contracts';
 import {
   DETERMINISTIC_LOCAL_RUNNER_DESCRIPTOR,
   probeInstalledCliBackends,
@@ -13,8 +13,20 @@ import {
   validateImpactPrediction,
   type ExecutionBackend,
 } from '@aeos/execution';
-import type { FetchFn } from '../src/coreApi.ts';
+import { DEFAULT_COMMAND_ISOLATION, type CommandIsolationConfig } from '../src/config.ts';
+import type { FetchFn, LessonRecord } from '../src/coreApi.ts';
 import type { SoftwareWorkOrderInput } from '../src/types.ts';
+
+/**
+ * Fixture verification commands invoke the host node binary (process.execPath), so
+ * activity tests run supervised with Docker unavailable and the operator's host
+ * opt-in set: the path recorded as `isolation: host` (ADR-0021).
+ */
+export const SUPERVISED_HOST_ISOLATION: CommandIsolationConfig = {
+  ...DEFAULT_COMMAND_ISOLATION,
+  dockerBinary: '/nonexistent/aeos-docker',
+  allowSupervisedHost: true,
+};
 
 export const HANDLES = {
   ba: 'software.product.business-analyst',
@@ -45,9 +57,15 @@ export function createRepo(): { dir: string; cleanup: () => void } {
 }
 
 const FAKE_CLAUDE = String.raw`
-const { writeFileSync } = require('node:fs');
+const { readFileSync, writeFileSync } = require('node:fs');
 const { join } = require('node:path');
 const argv = process.argv.slice(2);
+if (process.env.FAKE_CAPTURE_DIR) {
+  let stdin = '';
+  try { stdin = readFileSync(0, 'utf8'); } catch { stdin = ''; }
+  const name = Date.now() + '-' + process.pid + '-' + Math.random().toString(16).slice(2) + '.json';
+  writeFileSync(join(process.env.FAKE_CAPTURE_DIR, name), JSON.stringify({ argv, stdin, cwd: process.cwd() }));
+}
 const prompt = argv[argv.indexOf('-p') + 1] || '';
 const usage = { input_tokens: 100, cache_creation_input_tokens: 10, cache_read_input_tokens: 50, output_tokens: 20 };
 if (argv.includes('--json-schema')) {
@@ -95,13 +113,42 @@ writeFileSync(target, 'export const add = (a, b) => a + b;\n');
 out({ type: 'result', subtype: 'success', is_error: false, num_turns: 2, session_id: 'sess', result: 'Fixed add.', total_cost_usd: 0.002, usage });
 `;
 
+export interface CapturedInvocation {
+  argv: string[];
+  stdin: string;
+  cwd: string;
+  /** The `-p` prompt as the CLI received it. */
+  prompt: string;
+  kind: 'business_analyst' | 'solution_architect' | 'impact_prediction' | 'engineer_session';
+}
+
 export function fakeClaude(mode: 'success' | 'crash' = 'success') {
   const dir = mkdtempSync(join(tmpdir(), 'aeos-worker-claude-'));
+  const captureDir = join(dir, 'captured');
+  mkdirSync(captureDir);
   const script = join(dir, 'claude.cjs');
   writeFileSync(script, FAKE_CLAUDE);
   const spawnFn = (_command: string, args: ReadonlyArray<string>, options: SpawnOptions) =>
-    spawn(process.execPath, [script, ...args], { ...options, env: { ...(options.env as Record<string, string>), FAKE_SESSION: mode } });
-  return { spawnFn, cleanup: () => rmSync(dir, { recursive: true, force: true }) };
+    spawn(process.execPath, [script, ...args], { ...options, env: { ...(options.env as Record<string, string>), FAKE_SESSION: mode, FAKE_CAPTURE_DIR: captureDir } });
+  /** Invocations recorded by the fake CLI process itself (argv and stdin), oldest first; clears them. */
+  const takeInvocations = (): CapturedInvocation[] => {
+    const files = readdirSync(captureDir).sort();
+    const invocations = files.map((file) => {
+      const raw = JSON.parse(readFileSync(join(captureDir, file), 'utf8')) as { argv: string[]; stdin: string; cwd: string };
+      const prompt = raw.argv[raw.argv.indexOf('-p') + 1] ?? '';
+      const kind: CapturedInvocation['kind'] = !raw.argv.includes('--json-schema')
+        ? 'engineer_session'
+        : prompt.includes('predict the impact')
+          ? 'impact_prediction'
+          : prompt.includes('Business Analyst')
+            ? 'business_analyst'
+            : 'solution_architect';
+      return { ...raw, prompt, kind };
+    });
+    for (const file of files) rmSync(join(captureDir, file));
+    return invocations;
+  };
+  return { spawnFn, takeInvocations, cleanup: () => rmSync(dir, { recursive: true, force: true }) };
 }
 
 export function claudeDescriptor(): ExecutionBackend {
@@ -118,22 +165,45 @@ interface StoredRun {
   status: string;
   standards_lock_digest: string;
   context_packet: unknown;
+  context_packet_digest: string | null;
   completions: unknown[];
   cancel_reason?: string;
   impact_predictions: Array<{ prediction_id: string; digest: string; risk_level: string; recorded_at: string; received_at: string; payload: unknown }>;
 }
 
 /** In-memory stand-in for the core-api endpoints the worker calls, validating payloads like the real API. */
-export function fakeCoreApi(options: { risk?: 'low' | 'medium' | 'high' | 'critical'; claudeAvailability?: 'unverified' | 'available'; state?: string } = {}) {
+export function fakeCoreApi(
+  options: {
+    risk?: 'low' | 'medium' | 'high' | 'critical';
+    claudeAvailability?: 'unverified' | 'available';
+    state?: string;
+    budget?: Record<string, unknown>;
+  } = {},
+) {
   const enterpriseId = randomUUID();
   // Mirrors core-api serializers: company_ref has no id; GET /companies/:key does.
   const company = { id: randomUUID(), key: 'software', name: 'Software' };
   const companyRef = { key: company.key, name: company.name };
-  const workOrder = {
+  type FakeWorkOrder = {
+    id: string; key: string; title: string; description: string | null; state: string; company: typeof companyRef;
+    risk_classification: 'low' | 'medium' | 'high' | 'critical'; required_capabilities: string[];
+    requirements: Array<{ id: string; statement: string }>; acceptance_criteria: Array<{ id: string; statement: string }>;
+    budget: Record<string, unknown>;
+  };
+  const workOrder: FakeWorkOrder = {
     id: randomUUID(), key: 'WO-1', title: 'Fix add()', description: 'add() subtracts instead of adding.', state: options.state ?? 'queued', company: companyRef,
-    risk_classification: options.risk ?? 'low',
+    risk_classification: options.risk ?? 'low', required_capabilities: [],
     requirements: [{ id: 'REQ-1', statement: 'add(a, b) returns a + b.' }],
     acceptance_criteria: [{ id: 'AC-1', statement: 'add(2, 3) equals 5.' }],
+    // Mirrors WorkManagement::WorkOrder::DEFAULT_BUDGET.
+    budget: options.budget ?? { currency: 'USD', limit: '50', token_limit: null, max_retries: 2, max_rework_cycles: 3, max_delegation_depth: 3, max_wall_clock_minutes: 60 },
+  };
+  const workOrders = new Map<string, FakeWorkOrder>([[workOrder.key, workOrder]]);
+  /** Adds another work order of the same company (e.g. a related task). */
+  const addWorkOrder = (overrides: Partial<FakeWorkOrder> & { key: string }): FakeWorkOrder => {
+    const added: FakeWorkOrder = { ...structuredClone(workOrder), id: randomUUID(), state: 'queued', ...overrides };
+    workOrders.set(added.key, added);
+    return added;
   };
   const agents = Object.fromEntries(
     Object.values(HANDLES).map((handle) => [handle, { id: randomUUID(), handle, display_name: handle, status: 'active', role: { key: handle.split('.').pop(), title: handle }, company: companyRef }]),
@@ -148,7 +218,32 @@ export function fakeCoreApi(options: { risk?: 'low' | 'medium' | 'high' | 'criti
   }));
   const registryDigest = `sha256:${'a'.repeat(64)}`;
   const runs = new Map<string, StoredRun>();
-  const episodes: Array<{ episode_id: string; version: number; digest: string; payload: unknown }> = [];
+  const episodes: Array<{ id: string; episode_id: string; version: number; digest: string; payload: unknown }> = [];
+  const lessons: LessonRecord[] = [];
+  const requests: Array<{ method: string; path: string }> = [];
+  const now = () => new Date().toISOString().replace(/\.\d+Z$/, 'Z');
+  /** Adds a lesson as another actor would have (tests only). */
+  const addLesson = (overrides: Partial<LessonRecord>): LessonRecord => {
+    const lesson: LessonRecord = {
+      id: randomUUID(), company_id: company.id, source_episode_id: null, key: `lesson-${lessons.length + 1}`, version: 1, distillation_level: 'L1',
+      status: 'candidate', evidence_level: 'hypothesis', title: 'Untitled lesson', mechanism: 'Unknown mechanism.', applicability: {}, limitations: [],
+      evaluation_evidence: {}, promoted_registry_item_key: null, created_at: now(), updated_at: now(), ...overrides,
+    };
+    lessons.push(lesson);
+    return lesson;
+  };
+  /**
+   * TEST FIXTURE ONLY: stands in for the human lesson lifecycle (held-out evaluation and an
+   * independent reviewer) so a later run can retrieve the lesson. The worker never does this.
+   */
+  const fixtureVerifyLesson = (id: string): LessonRecord => {
+    const lesson = lessons.find((l) => l.id === id);
+    if (!lesson) throw new Error(`no lesson ${id}`);
+    lesson.status = 'verified';
+    lesson.evaluation_evidence = { fixture: 'test-only stand-in for human held-out evaluation', held_out_cases: 1, passed: true, regressions: 0, report_digest: digestOf({ fixture: id }) };
+    lesson.updated_at = now();
+    return lesson;
+  };
   const problems: string[] = [];
   const transitions: Array<{ event: string; from: string; to: string; reason: string }> = [];
   const lifecycle: Record<string, Record<string, string>> = {
@@ -166,16 +261,19 @@ export function fakeCoreApi(options: { risk?: 'low' | 'medium' | 'high' | 'criti
     const method = init.method ?? 'GET';
     const body = init.body ? JSON.parse(String(init.body)) : null;
     if ((init.headers as Record<string, string>)['Authorization'] !== 'Bearer aeos_test') return problem(401, 'unauthenticated');
+    requests.push({ method, path: pathname });
     if (method === 'GET' && pathname === '/api/v1/enterprise') return json(200, { data: { id: enterpriseId, key: 'aeos', name: 'AEOS' } });
     if (method === 'GET' && pathname === '/api/v1/registry') return json(200, { data: { digest: registryDigest, registry_version: '0.3.1' } });
-    if (method === 'GET' && pathname === `/api/v1/work_orders/${workOrder.key}`) return json(200, { data: workOrder });
+    const woMatch = pathname.match(/^\/api\/v1\/work_orders\/([^/]+)(\/transitions)?$/);
+    const woFound = woMatch ? workOrders.get(decodeURIComponent(woMatch[1] as string)) : undefined;
+    if (method === 'GET' && woFound && !woMatch?.[2]) return json(200, { data: woFound });
     if (method === 'GET' && pathname === `/api/v1/companies/${company.key}`) return json(200, { data: company });
-    if (method === 'POST' && pathname === `/api/v1/work_orders/${workOrder.key}/transitions`) {
-      const to = lifecycle[body.event]?.[workOrder.state];
+    if (method === 'POST' && woFound && woMatch?.[2]) {
+      const to = lifecycle[body.event]?.[woFound.state];
       if (!to) return problem(422, 'invalid-transition');
-      transitions.push({ event: body.event, from: workOrder.state, to, reason: body.reason });
-      workOrder.state = to;
-      return json(200, { data: { work_order: { key: workOrder.key, state: to } } });
+      transitions.push({ event: body.event, from: woFound.state, to, reason: body.reason });
+      woFound.state = to;
+      return json(200, { data: { work_order: { key: woFound.key, state: to } } });
     }
     if (method === 'GET' && pathname.startsWith('/api/v1/agents/')) {
       const agent = agents[decodeURIComponent(pathname.split('/').pop() as string)];
@@ -184,9 +282,11 @@ export function fakeCoreApi(options: { risk?: 'low' | 'medium' | 'high' | 'criti
     if (method === 'GET' && pathname === '/api/v1/execution_backends') return json(200, { data: backends });
     if (pathname === '/api/v1/agent_runs' && method === 'POST') {
       if (runs.has(body.id)) return problem(422, 'agent-run-error');
+      // Like core-api: the packet is stored verbatim and pinned by its canonical digest.
       const run: StoredRun = {
         id: body.id, work_order_key: body.work_order_key, backend_key: body.backend_key, agent_handle: body.agent_handle,
-        status: 'running', standards_lock_digest: body.standards_lock_digest ?? registryDigest, context_packet: body.context_packet ?? {}, completions: [], impact_predictions: [],
+        status: 'running', standards_lock_digest: body.standards_lock_digest ?? registryDigest, context_packet: body.context_packet ?? {},
+        context_packet_digest: body.context_packet ? digestOf(body.context_packet) : null, completions: [], impact_predictions: [],
       };
       runs.set(run.id, run);
       return json(201, { data: run });
@@ -231,14 +331,35 @@ export function fakeCoreApi(options: { risk?: 'low' | 'medium' | 'high' | 'criti
         problems.push(`episode: ${errors.join('; ')}`);
         return problem(422, 'invalid-episode');
       }
-      const recorded = { episode_id: body.episode.id, version: body.episode.provenance?.version ?? 1, digest: `sha256:${'b'.repeat(64)}`, payload: body.episode };
+      const recorded = { id: randomUUID(), episode_id: body.episode.id, version: body.episode.provenance?.version ?? 1, digest: body.episode.seal.digest, payload: body.episode };
       episodes.push(recorded);
       return json(201, { data: recorded });
+    }
+    if (pathname === '/api/v1/experience/lessons') {
+      if (method === 'GET') return json(200, { data: lessons });
+      // Mirrors Experience::LessonManager.create!: always a candidate; key format, company and source episode checked.
+      const errors: string[] = [];
+      if (!/^[a-z0-9]+(?:[.-][a-z0-9]+)*$/.test(String(body.key))) errors.push('key format');
+      if (body.company_key !== company.key) errors.push('unknown company_key');
+      if (body.source_episode_id && !episodes.some((e) => e.id === body.source_episode_id)) errors.push('source_episode_id not found');
+      if (!['L1', 'L2', 'L3'].includes(body.distillation_level) || !['hypothesis', 'supported'].includes(body.evidence_level)) errors.push('levels');
+      if (!body.title || !body.mechanism) errors.push('title/mechanism');
+      if (body.status !== undefined || body.evaluation_evidence !== undefined) errors.push('worker must not set status or evaluation evidence');
+      if (lessons.some((l) => l.key === body.key && l.version === (body.version ?? 1))) errors.push('duplicate key/version');
+      if (errors.length > 0) {
+        problems.push(`lesson: ${errors.join('; ')}`);
+        return problem(422, 'experience-lesson-error');
+      }
+      const lesson = addLesson({
+        key: body.key, version: body.version ?? 1, distillation_level: body.distillation_level, evidence_level: body.evidence_level, title: body.title,
+        mechanism: body.mechanism, applicability: body.applicability ?? {}, limitations: body.limitations ?? [], source_episode_id: body.source_episode_id ?? null,
+      });
+      return json(201, { data: lesson });
     }
     return problem(404, 'not-found');
   };
 
-  return { fetchFn, runs, episodes, problems, transitions, workOrder, enterpriseId };
+  return { fetchFn, runs, episodes, problems, transitions, workOrder, workOrders, addWorkOrder, lessons, addLesson, fixtureVerifyLesson, requests, enterpriseId, company };
 }
 
 export function startInput(repoDir: string, overrides: Partial<SoftwareWorkOrderInput> = {}): SoftwareWorkOrderInput {

@@ -54,6 +54,7 @@ export type InvariantCode =
   | 'causal.agent_assertion_without_tool_evidence'
   | 'causal.external_evidence'
   | 'lesson.overstated'
+  | 'experience.applied_mismatch'
   | 'assessment.regression_unaccounted'
   | 'regression.resolved_without_resolution'
   | 'outcome.open_regressions'
@@ -315,6 +316,7 @@ export function checkEpisode(episode: Json, context: EpisodeContext): InvariantP
   // Lessons ----------------------------------------------------------------
   for (const lesson of episode.candidate_lessons) {
     for (const id of lesson.supporting_relations) if (!relations.has(id)) add('reference.unknown_relation', `${lesson.id} references unknown relation ${id}`);
+    citeEvidence(lesson.id, lesson.evidence_refs ?? []);
     if (lesson.evidence_level === 'supported') {
       const qualifies = lesson.supporting_relations.some((id: string) => {
         const relation = relations.get(id);
@@ -324,6 +326,29 @@ export function checkEpisode(episode: Json, context: EpisodeContext): InvariantP
       });
       if (!qualifies) add('lesson.overstated', `${lesson.id} is labelled supported but no supporting relation is a supported cause or a test-backed prevention`);
     }
+  }
+
+  // Applied experience (usefulness record) ------------------------------------
+  // What the episode says its executions were given must equal what their pinned metadata says.
+  const refKey = (refs: Json[]) => refs.map((r: Json) => `${r.kind}:${r.id}@${r.version}#${r.digest}/${r.disclosure_level}`).sort().join('|');
+  for (const applied of episode.applied_experience ?? []) {
+    if (!executions.has(applied.execution_id)) {
+      add('reference.unknown_execution', `applied experience names execution ${applied.execution_id}, which is not part of this episode`);
+      continue;
+    }
+    const metadata = context.metadata.find((m: Json) => m.execution_id === applied.execution_id);
+    if (!metadata) continue; // metadata.not_found is reported above
+    const harness = metadata.harness;
+    const supply = harness.context_supply;
+    const matches =
+      refKey(applied.refs) === refKey(harness.experience_refs) &&
+      applied.memory_mode === harness.memory_mode &&
+      applied.skip_experience === harness.skip_experience &&
+      (!supply ||
+        (supply.supplied_digest === applied.supplied_digest &&
+          supply.context_packet.id === applied.context_packet.id &&
+          supply.context_packet.digest === applied.context_packet.digest));
+    if (!matches) add('experience.applied_mismatch', `applied experience of execution ${applied.execution_id} differs from its execution metadata`);
   }
 
   // Regressions and assessments ------------------------------------------------

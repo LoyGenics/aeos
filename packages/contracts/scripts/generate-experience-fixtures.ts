@@ -301,6 +301,20 @@ episodeCase('weak-evidence-for-supported-cause', ['causal.weak_evidence'], (c) =
 episodeCase('strong-evidence-captured-before-step', ['evidence.captured_before_step'], (c) => { c.episode.evidence[2].captured_at = '2026-11-22T09:04:00Z'; });
 episodeCase('paired-runs-without-differing-outcomes', ['evidence.paired_runs_invalid'], (c) => { c.episode.evidence[7].paired_runs.forEach((run: Json) => { run.exit_code = 0; }); });
 episodeCase('lesson-overstated', ['lesson.overstated'], (c) => { c.episode.candidate_lessons[0].supporting_relations = ['R-3', 'R-7']; });
+episodeCase('lesson-cites-unknown-evidence', ['reference.unknown_evidence'], (c) => {
+  Object.assign(c.episode.candidate_lessons[0], { context: 'CSV export of member reports for large accounts.', consequence: 'Export completed after the date-range scope was added.', uncertainty: 'One repository; untested on other report types.', evidence_refs: ['EV-3', 'EV-42'] });
+});
+episodeCase('applied-experience-mismatch', ['experience.applied_mismatch'], (c) => {
+  // The episode claims a lesson was supplied to EXEC1, but EXEC1's pinned metadata says no experience was given.
+  c.episode.applied_experience = [{
+    execution_id: EXEC1,
+    context_packet: { id: '0193f3a0-0000-7000-8000-0000000000c9', digest: hash('context-packet') },
+    supplied_digest: hash('supplied-context'),
+    memory_mode: 'consequence_aware',
+    skip_experience: false,
+    refs: [{ kind: 'lesson', id: '0193f3a0-0000-7000-8000-0000000000d1', version: 1, digest: hash('lesson'), disclosure_level: 'insight' }],
+  }];
+});
 episodeCase('regression-without-assessment', ['assessment.regression_unaccounted'], (c) => { c.episode.prediction_assessments.splice(2, 1); });
 episodeCase('resolved-without-resolution', ['regression.resolved_without_resolution'], (c) => { c.episode.relations.splice(7, 1); c.episode.regressions[1].related_relations = ['R-4', 'R-5', 'R-6']; });
 episodeCase('accepted-with-open-regression', ['outcome.open_regressions'], (c) => { c.episode.regressions[1].status = 'open'; });

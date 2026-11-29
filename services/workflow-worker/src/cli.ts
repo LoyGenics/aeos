@@ -18,8 +18,13 @@ const USAGE = `Usage:
   cli start-run --work-order KEY --repo DIR --repository-ref REF
                 --business-analyst HANDLE --architect HANDLE --engineer HANDLE --qa HANDLE
                 --verify "CMD ARGS" [--verify ...] [--supervised] [--model ALIAS] [--max-turns N]
-                [--problem TEXT] [--constraint TEXT ...] [--data-origin production|research] [--wait]
-      Starts the softwareWorkOrderWorkflow. --verify values are split on whitespace (no shell).`;
+                [--problem TEXT] [--constraint TEXT ...] [--data-origin production|research]
+                [--skip-experience] [--experience-arm baseline|with_experience]
+                [--sandbox-image IMAGE] [--wait]
+      Starts the softwareWorkOrderWorkflow. --verify values are split on whitespace (no shell)
+      and run in a container (--sandbox-image, default per stack: node or ruby slim image).
+      --skip-experience runs without prior experience (memory "none"); research runs need an
+      explicit --experience-arm to receive experience (ADR-0019).`;
 
 export function splitCommand(value: string): string[] {
   return value.trim().split(/\s+/).filter((part) => part.length > 0);
@@ -39,6 +44,10 @@ export function buildStartInput(
   if (verify.length === 0) throw new Error(`at least one --verify command is required\n\n${USAGE}`);
   const dataOrigin = (values['data-origin'] as string | undefined) ?? 'production';
   if (dataOrigin !== 'production' && dataOrigin !== 'research') throw new Error('--data-origin must be production or research');
+  const experienceArm = (values['experience-arm'] as string | undefined) ?? null;
+  if (experienceArm !== null && experienceArm !== 'baseline' && experienceArm !== 'with_experience') {
+    throw new Error('--experience-arm must be baseline or with_experience');
+  }
   const maxTurns = values['max-turns'] ? Number(values['max-turns']) : null;
   if (maxTurns !== null && (!Number.isInteger(maxTurns) || maxTurns < 1)) throw new Error('--max-turns must be a positive integer');
   return {
@@ -55,6 +64,9 @@ export function buildStartInput(
     problemStatement: (values['problem'] as string | undefined) ?? null,
     constraints: (values['constraint'] as string[] | undefined) ?? [],
     claude: { model: (values['model'] as string | undefined) ?? null, maxTurns },
+    skipExperience: values['skip-experience'] === true,
+    experienceArm,
+    ...(typeof values['sandbox-image'] === 'string' ? { sandbox: { image: values['sandbox-image'] } } : {}),
     engineerRunId: ids?.engineerRunId ?? randomUUID(),
     qaRunId: ids?.qaRunId ?? randomUUID(),
     businessAnalystRunId: ids?.businessAnalystRunId ?? randomUUID(),
@@ -135,6 +147,9 @@ export async function main(argv: string[]): Promise<void> {
       problem: { type: 'string' },
       constraint: { type: 'string', multiple: true },
       'data-origin': { type: 'string' },
+      'skip-experience': { type: 'boolean' },
+      'experience-arm': { type: 'string' },
+      'sandbox-image': { type: 'string' },
       wait: { type: 'boolean' },
     },
   });

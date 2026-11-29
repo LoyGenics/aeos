@@ -12,13 +12,14 @@ import type {
   LessonStatus,
   LifecycleState,
   OrganizationChangeProposalRecord,
+  ProposalApplication,
   ResearchExperimentRecord,
 } from '../api/types';
 import { EvolutionPage } from '../features/evolution/EvolutionPage';
 import { ExperiencePage } from '../features/experience/ExperiencePage';
 import { FinopsPage } from '../features/finops/FinopsPage';
 import { ResearchPage } from '../features/research/ResearchPage';
-import { companies } from '../test/fixtures';
+import { agentSummaries, companies, verifiedPerformance } from '../test/fixtures';
 import { installMockApi, problem } from '../test/mockApi';
 
 function renderIntelligenceRoute(initialPath: string) {
@@ -258,6 +259,25 @@ describe('ExperiencePage', () => {
   });
 });
 
+const notApplied: ProposalApplication = {
+  status: 'not_applied',
+  intervention_count: 0,
+  impact: null,
+  applied_at: null,
+  applied_by: null,
+  application_id: null,
+  change_event_count: null,
+  reverted_at: null,
+  reverted_by: null,
+  revert_reason: null,
+  effects: [],
+};
+
+const emptyGaps = {
+  data: [],
+  meta: { generated_at: '2026-11-29T08:00:00Z', work_orders_scanned: 0, agent_runs_scanned: 0, episodes_scanned: 0, thresholds: {} },
+};
+
 describe('EvolutionPage', () => {
   it('lists OCPs with human-authorization badge, transitions state, and surfaces RFC 9457 approval errors', async () => {
     const api = installMockApi();
@@ -276,6 +296,7 @@ describe('EvolutionPage', () => {
         approval_status: 'pending',
         proposed_by_principal_id: null,
         payload: {},
+        application: notApplied,
         created_at: '2026-11-24T12:00:00Z',
         updated_at: '2026-11-24T12:00:00Z',
       },
@@ -293,6 +314,7 @@ describe('EvolutionPage', () => {
         approval_status: 'pending',
         proposed_by_principal_id: null,
         payload: {},
+        application: notApplied,
         created_at: '2026-11-25T08:00:00Z',
         updated_at: '2026-11-25T08:00:00Z',
       },
@@ -303,6 +325,8 @@ describe('EvolutionPage', () => {
       .on('get', '/api/v1/evolution/proposals', ({ query }) => ({
         data: proposalsStore.filter((item) => !query.get('state') || item.state === query.get('state')),
       }))
+      .on('get', '/api/v1/evolution/capability_gaps', emptyGaps)
+      .on('get', '/api/v1/evolution/performance', { data: [], meta: { agent_count: 0, data_origin: 'production', ranking: 'none' } })
       .on(
         'post',
         '/api/v1/evolution/proposals/{id}/transition',
@@ -351,6 +375,135 @@ describe('EvolutionPage', () => {
     // Filter by state
     await user.selectOptions(screen.getByRole('combobox', { name: 'Lifecycle state' }), 'review');
     await waitFor(() => expect(api.calls('/api/v1/evolution/proposals').at(-1)?.query.get('state')).toBe('review'));
+  });
+
+  it('applies and reverts an authorized proposal, and shows work-derived gaps and unranked contributions', async () => {
+    const api = installMockApi();
+    const pilot: OrganizationChangeProposalRecord = {
+      id: '60000000-0000-4000-8000-000000000003',
+      company_id: '30000000-0000-4000-8000-000000000001',
+      key: 'OCP-103',
+      version: 1,
+      proposal_type: 'temporary_specialist',
+      state: 'pilot',
+      title: 'Temporary QA reviewer',
+      capability_gap: 'Independent verification of migrations',
+      human_authorization_required: false,
+      approval_id: '70000000-0000-4000-8000-000000000003',
+      approval_status: 'approved',
+      proposed_by_principal_id: null,
+      payload: {},
+      application: { ...notApplied, intervention_count: 2, impact: 'low' },
+      created_at: '2026-11-25T08:00:00Z',
+      updated_at: '2026-11-25T08:00:00Z',
+    };
+    let current = pilot;
+    const applied: ProposalApplication = {
+      ...pilot.application,
+      status: 'applied',
+      applied_at: '2026-11-29T09:00:00Z',
+      applied_by: 'mgr',
+      application_id: '80000000-0000-4000-8000-000000000001',
+      change_event_count: 4,
+      effects: [
+        { op: 'create', subject_type: 'Workforce::Position', subject_key: 'software.qa.temp-reviewer', intervention_id: 'IV-1' },
+        { op: 'create', subject_type: 'Workforce::Agent', subject_key: 'software.qa.temp-reviewer-agent', intervention_id: 'IV-2' },
+      ],
+    };
+    api
+      .on('get', '/api/v1/csrf', { csrf_token: 'csrf-test-3' })
+      .on('get', '/api/v1/evolution/proposals', () => ({ data: [current] }))
+      .on(
+        'post',
+        '/api/v1/evolution/proposals/{id}/apply',
+        () => {
+          current = { ...current, application: applied };
+          return { data: current };
+        },
+        { status: 200 },
+      )
+      .on(
+        'post',
+        '/api/v1/evolution/proposals/{id}/revert',
+        ({ body }) => {
+          current = {
+            ...current,
+            application: { ...applied, status: 'reverted', reverted_at: '2026-11-29T10:00:00Z', reverted_by: 'mgr', revert_reason: (body as { reason: string }).reason },
+          };
+          return { data: current };
+        },
+        { status: 200 },
+      )
+      .on('get', '/api/v1/evolution/capability_gaps', {
+        data: [
+          {
+            id: 'software:data.science',
+            capability: { key: 'data.science', name: null, registered: false },
+            company: { id: '30000000-0000-4000-8000-000000000001', key: 'software', name: 'Software & Digital Systems' },
+            kinds: ['unmatched'],
+            signals: { open_work_orders: 1, work_orders: 1, failed_runs: 0, qa_rejections: 0, rework_requests: 0, staffed_agents_in_company: 0, span_days: 0 },
+            owning_units: [],
+            evidence: [{ kind: 'work_order', id: '40000000-0000-4000-8000-000000000009', work_order_key: 'WO-0009', summary: 'WO-0009: Train a churn model (draft)' }],
+            ladder: [
+              { step: 1, option: 'existing_agent', feasible: false, reason: 'No healthy agent with spare capacity is staffed for data.science', candidates: [], skills: [] },
+              { step: 6, option: 'temporary_specialist', feasible: true, reason: '1 open Work Order(s) are bounded', candidates: [], skills: [] },
+            ],
+            recommendation: {
+              step: 6,
+              option: 'temporary_specialist',
+              requires_proposal: true,
+              proposal_type: 'temporary_specialist',
+              requires_human_authorization: false,
+              action: 'Draft a temporary specialist proposal for data.science in software; complete costs, risks and pilot before submitting.',
+              proposal_draft: {
+                proposal_type: 'temporary_specialist',
+                title: 'Temporary specialist for data.science',
+                problem: '1 open Work Order requires data.science.',
+                capability_gap: 'data.science in software',
+                human_authorization_required: false,
+                evidence_refs: [],
+                alternatives_evaluated: [],
+                duplication_assessment: {},
+                interventions: [{}, {}],
+                open_questions: ['Estimate setup and monthly operating cost.'],
+              },
+            },
+          },
+        ],
+        meta: emptyGaps.meta,
+      })
+      .on('get', '/api/v1/evolution/performance', {
+        data: [{ agent: agentSummaries[3]!, performance: verifiedPerformance }],
+        meta: { agent_count: 1, data_origin: 'production', ranking: 'none' },
+      });
+
+    const { user } = renderIntelligenceRoute('/evolution');
+
+    const card = await screen.findByRole('article', { name: 'Temporary QA reviewer' });
+    expect(within(card).getByText('Not applied')).toBeInTheDocument();
+    await user.click(within(card).getByRole('button', { name: 'Apply changes to the organization' }));
+    await waitFor(() => expect(api.calls('/api/v1/evolution/proposals/{id}/apply', 'POST')).toHaveLength(1));
+    expect(await within(card).findByText('Applied to the organization')).toBeInTheDocument();
+    expect(within(card).getByRole('list', { name: 'Recorded changes for OCP-103' })).toHaveTextContent('software.qa.temp-reviewer created');
+
+    const revertButton = within(card).getByRole('button', { name: 'Revert changes' });
+    expect(revertButton).toBeDisabled();
+    await user.type(within(card).getByRole('textbox', { name: 'Reason for reverting' }), 'Pilot cancelled');
+    await user.click(revertButton);
+    await waitFor(() => expect(api.calls('/api/v1/evolution/proposals/{id}/revert', 'POST')[0]?.body).toEqual({ reason: 'Pilot cancelled' }));
+    expect(await within(card).findByText('Reverted')).toBeInTheDocument();
+
+    const gap = await screen.findByRole('article', { name: 'Gap data.science in Software & Digital Systems' });
+    expect(within(gap).getByText('No staffed agent')).toBeInTheDocument();
+    expect(within(gap).getByText(/Step 6: temporary specialist/)).toBeInTheDocument();
+    expect(within(gap).getByRole('link', { name: 'WO-0009' })).toHaveAttribute('href', '/work-orders/WO-0009');
+    expect(within(gap).getByText(/Draft prepared with 2 intervention/)).toBeInTheDocument();
+
+    const table = await screen.findByRole('table', { name: 'Verified contributions by agent' });
+    const row = within(table).getByRole('link', { name: agentSummaries[3]!.display_name }).closest('tr')!;
+    expect(row).toHaveTextContent('67% / 67%');
+    expect(row).toHaveTextContent('0.84 USD actual · 0.3 USD estimated');
+    expect(screen.getByText('Agents with recorded runs, listed by handle — not ranked.')).toBeInTheDocument();
   });
 });
 

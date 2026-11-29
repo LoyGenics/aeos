@@ -1,8 +1,8 @@
 import { CircleAlert, GitBranch, ShieldAlert } from 'lucide-react';
 import { useId, useState } from 'react';
 import { isApiError } from '../../api/client';
-import { useEvolutionProposals, useTransitionProposal } from '../../api/queries';
-import type { LifecycleState, OrganizationChangeProposalRecord } from '../../api/types';
+import { useApplyProposal, useEvolutionProposals, useRevertProposal, useTransitionProposal } from '../../api/queries';
+import type { LifecycleState, OrganizationChangeProposalRecord, ProposalApplication } from '../../api/types';
 import { Badge, type BadgeTone } from '../../components/Badge';
 import { Button } from '../../components/Button';
 import fieldStyles from '../../components/Field.module.css';
@@ -13,7 +13,15 @@ import { SelectField } from '../../components/SelectField';
 import { EmptyState, ErrorState, LoadingState } from '../../components/States';
 import { formatDateTime, formatNumber, lifecycleLabel } from '../../lib/format';
 import { useDocumentTitle } from '../../lib/useDocumentTitle';
+import { CapabilityGapsPanel } from './CapabilityGapsPanel';
 import styles from './EvolutionPage.module.css';
+import { WorkforcePerformancePanel } from './WorkforcePerformancePanel';
+
+const applicationMeta: Record<ProposalApplication['status'], { label: string; tone: BadgeTone }> = {
+  not_applied: { label: 'Not applied', tone: 'outline' },
+  applied: { label: 'Applied to the organization', tone: 'success' },
+  reverted: { label: 'Reverted', tone: 'neutral' },
+};
 
 const LIFECYCLE_STATES: readonly LifecycleState[] = [
   'proposed',
@@ -198,6 +206,79 @@ export function EvolutionPage() {
           </>
         )}
       </Panel>
+
+      <CapabilityGapsPanel />
+      <WorkforcePerformancePanel />
+    </div>
+  );
+}
+
+function ApplicationControls({ proposal }: { proposal: OrganizationChangeProposalRecord }) {
+  const application = proposal.application;
+  const apply = useApplyProposal();
+  const revert = useRevertProposal();
+  const [reason, setReason] = useState('');
+  const reasonId = useId();
+  if (application.intervention_count === 0) {
+    return <p className={styles.muted}>No structural interventions — this proposal records a decision only.</p>;
+  }
+
+  const meta = applicationMeta[application.status];
+  const canApply = application.status === 'not_applied' && (proposal.state === 'pilot' || proposal.state === 'active');
+  return (
+    <div className={styles.applicationBlock}>
+      <h4 className={styles.sectionTitle}>Organization changes</h4>
+      <div className={styles.cardIds}>
+        <Badge tone={meta.tone}>{meta.label}</Badge>
+        <Badge tone={application.impact === 'high' ? 'warning' : 'outline'}>
+          {application.impact === 'high' ? 'High impact: human authorization, two independent reviews' : 'Low impact'}
+        </Badge>
+        <span className={styles.muted}>
+          {formatNumber(application.intervention_count)} intervention(s)
+          {application.applied_at ? ` · applied ${formatDateTime(application.applied_at)} by ${application.applied_by ?? 'unknown'}` : ''}
+          {application.reverted_at ? ` · reverted ${formatDateTime(application.reverted_at)}: ${application.revert_reason ?? ''}` : ''}
+        </span>
+      </div>
+      {application.effects.length > 0 ? (
+        <ul role="list" className={styles.effects} aria-label={`Recorded changes for ${proposal.key}`}>
+          {application.effects.map((effect, index) => (
+            <li key={`${effect.subject_type}-${effect.subject_key}-${index}`}>
+              <KeyText>{effect.subject_key}</KeyText> {effect.op === 'create' ? 'created' : effect.op === 'end' ? 'ended' : 'changed'}
+            </li>
+          ))}
+        </ul>
+      ) : null}
+      {apply.isError ? <ProblemAlert error={apply.error} label={`Apply error for ${proposal.key}`} /> : null}
+      {revert.isError ? <ProblemAlert error={revert.error} label={`Revert error for ${proposal.key}`} /> : null}
+      {canApply ? (
+        <Button size="sm" variant="primary" disabled={apply.isPending} onClick={() => apply.mutate({ id: proposal.id })}>
+          Apply changes to the organization
+        </Button>
+      ) : null}
+      {application.status === 'applied' ? (
+        <form
+          className={styles.revertForm}
+          onSubmit={(event) => {
+            event.preventDefault();
+            revert.mutate({ id: proposal.id, reason });
+          }}
+        >
+          <label htmlFor={reasonId} className={fieldStyles.label}>
+            Reason for reverting
+          </label>
+          <input
+            id={reasonId}
+            className={fieldStyles.input}
+            value={reason}
+            onChange={(event) => setReason(event.target.value)}
+            minLength={5}
+            required
+          />
+          <Button size="sm" variant="secondary" type="submit" disabled={revert.isPending || reason.trim().length < 5}>
+            Revert changes
+          </Button>
+        </form>
+      ) : null}
     </div>
   );
 }
@@ -266,6 +347,8 @@ function ProposalCard({ proposal }: { proposal: OrganizationChangeProposalRecord
           <dd>{formatDateTime(proposal.updated_at)}</dd>
         </div>
       </dl>
+
+      <ApplicationControls proposal={proposal} />
 
       {transition.isError ? <ProblemAlert error={transition.error} label={`Transition error for ${proposal.key}`} /> : null}
 
