@@ -1,4 +1,6 @@
-import type { AgentRunResult, ExecutionMetadata, ExperienceEpisode, RunFailure, RunStatus, UsageItem } from '@aeos/execution';
+import type { ContextSupply } from '@aeos/context-intelligence';
+import type { AgentRunResult, ExecutionMetadata, ExperienceEpisode, RunFailure, RunStatus, SuppliedModelContext, UsageItem } from '@aeos/execution';
+import type { ExperienceArm } from './memoryPolicy.ts';
 
 /** Workflow input. Run ids are allocated by the starter so retries and replays stay idempotent. */
 export interface SoftwareWorkOrderInput {
@@ -28,6 +30,10 @@ export interface SoftwareWorkOrderInput {
   /** Run ids for the read-only planning calls, recorded as agent runs (token usage in FinOps). */
   businessAnalystRunId: string;
   architectRunId: string;
+  /** Run without prior experience (memory "none", ADR-0019). */
+  skipExperience?: boolean;
+  /** Controlled research arm; research runs receive experience only with "with_experience". */
+  experienceArm?: ExperienceArm | null;
 }
 
 export interface AgentIdentityRef {
@@ -46,6 +52,7 @@ export interface PreparedWorkOrder {
     description: string | null;
     requirements: Array<{ id: string; statement: string }>;
     acceptanceCriteria: Array<{ id: string; statement: string }>;
+    requiredCapabilities: string[];
   };
   governingRisk: 'low' | 'medium' | 'high' | 'critical';
   standardsLockDigest: string;
@@ -64,6 +71,10 @@ export interface PreparedWorkOrder {
   architectRunId: string;
   repositoryRef: string;
   dataOrigin: 'production' | 'research';
+  /** The registered context packet with the verified content of the items supplied to models. */
+  contextSupply: ContextSupply;
+  /** Memory policy decision (why memory is on or off). */
+  memory: { mode: ExecutionMetadata['harness']['memory_mode']; reason: string };
 }
 
 export interface PlanningCallRecord {
@@ -92,12 +103,15 @@ export type SliceOutcome =
       regressionsDetected: number;
       episode: ExperienceEpisode;
       planningCalls: PlanningCallRecord[];
+      /** Context block placed in every model input of this run (BA, architect, predictor, engineer). */
+      suppliedContext: SuppliedModelContext;
     }
   | {
       kind: 'engineer_unsuccessful';
       engineer: EngineerOutcome;
       message: string;
       planningCalls: PlanningCallRecord[];
+      suppliedContext: SuppliedModelContext;
     };
 
 export interface SoftwareWorkOrderResult {
@@ -111,4 +125,9 @@ export interface SoftwareWorkOrderResult {
   episode: { episodeId: string; version: number; digest: string } | null;
   failure: RunFailure | null;
   planningCalls: PlanningCallRecord[];
+  /** sha256 of the context block supplied to the models, and the experience it contained. */
+  suppliedContextDigest: string;
+  appliedExperience: ExecutionMetadata['harness']['experience_refs'];
+  /** Candidate lessons recorded in core-api for this episode (never verified by the worker). */
+  candidateLessons: Array<{ id: string; key: string; status: string }>;
 }

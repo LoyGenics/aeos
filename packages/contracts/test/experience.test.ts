@@ -69,6 +69,36 @@ describe('the reference episode', () => {
   });
 });
 
+describe('applied experience and distilled candidate lessons (ADR-0019)', () => {
+  const reseal = (doc: Json): Json => ({ ...doc, seal: { algorithm: 'sha256-canonical-json', digest: sealDigest(doc) } });
+
+  it('accepts an applied-experience record that matches the pinned metadata and a lesson with context, consequence, uncertainty and evidence', () => {
+    const base = read('experience-episode.v1/chain-a-b-c.json');
+    const engineer = structuredClone(metadata.find((m) => m.execution_id === base.executions[0].execution_id)) as Json;
+    const ref = { kind: 'lesson', id: '0193f3a0-0000-7000-8000-0000000000d1', version: 2, digest: digestOf({ lesson: 'fixture' }), disclosure_level: 'insight' };
+    const supply = { context_packet: { id: '0193f3a0-0000-7000-8000-0000000000c9', digest: digestOf({ packet: 'fixture' }) }, supplied_digest: digestOf({ supplied: 'fixture' }) };
+    engineer.harness = { ...engineer.harness, memory_mode: 'consequence_aware', skip_experience: false, experience_refs: [ref], context_supply: supply };
+    expect(validators.metadata(engineer), JSON.stringify(validators.metadata.errors)).toBe(true);
+
+    const episode = structuredClone(base) as Json;
+    episode.executions[0].metadata_digest = digestOf(engineer);
+    Object.assign(episode.candidate_lessons[0], { context: 'CSV export for large accounts.', consequence: 'Export completed within the timeout.', uncertainty: 'Single repository.', evidence_refs: ['EV-3'] });
+    episode.applied_experience = [{ execution_id: engineer.execution_id, ...supply, memory_mode: 'consequence_aware', skip_experience: false, refs: [ref] }];
+    const sealed = reseal(episode);
+    expect(validators.episode(sealed), JSON.stringify(validators.episode.errors)).toBe(true);
+    const others = metadata.filter((m) => m.execution_id !== engineer.execution_id);
+    expect(checkEpisode(sealed, { predictions, metadata: [engineer, ...others] })).toEqual([]);
+
+    // Skipped experience may not carry refs (schema), and an execution outside the episode is rejected.
+    const skipped = structuredClone(sealed);
+    skipped.applied_experience[0].skip_experience = true;
+    expect(validators.episode(reseal(skipped))).toBe(false);
+    const foreign = structuredClone(sealed);
+    foreign.applied_experience[0].execution_id = '0193f3a0-0000-7000-8000-0000000000e9';
+    expect(codes(checkEpisode(reseal(foreign), { predictions, metadata: [engineer, ...others] }))).toEqual(['reference.unknown_execution']);
+  });
+});
+
 describe('invariant violations', () => {
   const stems = ['impact-prediction.v1', 'execution-metadata.v1', 'experience-episode.v1'] as const;
   for (const stem of stems) {
