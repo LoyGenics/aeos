@@ -497,7 +497,7 @@ function standardToContextItem(standard: Standard, reasons: string[]): ContextIt
     trust: 'system_instruction',
     source_ref: `governance/standards/${standard.id}.yaml`,
     version: standard.version,
-    digest: digestOf({ ...standard }),
+    digest: standardContextDigest(standard),
     disclosure_level: 'full',
     token_count: estimateTokens(rendered),
     measurement: 'estimated',
@@ -525,6 +525,24 @@ function skillToContextItem(skill: Skill, reasons: string[]): ContextItem {
 
 // ------------------------------------------------------------------ work order, code, knowledge, history
 
+/** Digest pinned by the `work_order` item; recomputed when the content is supplied to a model (supply.ts). */
+export function workOrderContextDigest(workOrder: WorkOrderContextInput): string {
+  return digestOf({
+    id: workOrder.id,
+    version: workOrder.version ?? null,
+    title: workOrder.title,
+    objective: workOrder.objective,
+    requirements: workOrder.requirements ?? [],
+    acceptance_criteria: workOrder.acceptanceCriteria ?? [],
+    constraints: workOrder.constraints ?? [],
+  });
+}
+
+/** Digest pinned by a `policy`/`rule` item for a registry standard. */
+export function standardContextDigest(standard: Standard): string {
+  return digestOf({ ...standard });
+}
+
 function buildWorkOrderItem(workOrder: WorkOrderContextInput): ContextItem {
   const lines = [`Work Order ${workOrder.id}: ${workOrder.title}`, workOrder.objective];
   if (workOrder.requirements && workOrder.requirements.length > 0) {
@@ -541,15 +559,7 @@ function buildWorkOrderItem(workOrder: WorkOrderContextInput): ContextItem {
   }
 
   const rendered = lines.join('\n');
-  const digest = digestOf({
-    id: workOrder.id,
-    version: workOrder.version ?? null,
-    title: workOrder.title,
-    objective: workOrder.objective,
-    requirements: workOrder.requirements ?? [],
-    acceptance_criteria: workOrder.acceptanceCriteria ?? [],
-    constraints: workOrder.constraints ?? [],
-  });
+  const digest = workOrderContextDigest(workOrder);
 
   return {
     id: `ctx-wo-${sanitizeIdentifier(workOrder.id)}`,
