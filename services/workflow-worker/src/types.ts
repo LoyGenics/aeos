@@ -25,6 +25,8 @@ export interface SoftwareWorkOrderInput {
    */
   supervised: boolean;
   claude?: { model?: string | null; maxTurns?: number | null };
+  /** Backend the router should prefer when it qualifies (ADR-0022); never forces an unqualified one. */
+  preferredBackendKey?: string | null;
   /** Container policy for this repository (operator registry, ADR-0021); defaults come from the worker config. */
   sandbox?: RepositorySandboxPolicy;
   engineerRunId: string;
@@ -36,6 +38,19 @@ export interface SoftwareWorkOrderInput {
   skipExperience?: boolean;
   /** Controlled research arm; research runs receive experience only with "with_experience". */
   experienceArm?: ExperienceArm | null;
+}
+
+/** A router decision for one capability (ADR-0022). */
+export interface RoutedBackend {
+  key: string;
+  connectionKey: string | null;
+  model: string | null;
+  availabilityStatus: string;
+  unattendedUse: string;
+  /** Ranking facts, in ranking order. */
+  rationale: string[];
+  /** Ranked alternatives that also qualified (not used within a run: each run is registered against one backend). */
+  fallbacks: string[];
 }
 
 /** Per-repository container policy from the operator registry (never from the web request). */
@@ -87,7 +102,9 @@ export interface PreparedWorkOrder {
     engineer: AgentIdentityRef;
     qa: AgentIdentityRef;
   };
-  engineerBackend: { key: string; availabilityStatus: string; unattendedUse: string };
+  engineerBackend: { key: string; availabilityStatus: string; unattendedUse: string } & Partial<RoutedBackend>;
+  /** Backend of the read-only planning calls (absent in workflows prepared before ADR-0022: Claude Code). */
+  planningBackend?: RoutedBackend;
   engineerRunId: string;
   qaRunId: string;
   businessAnalystRunId: string;

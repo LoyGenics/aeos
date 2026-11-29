@@ -10,6 +10,7 @@ import {
 import type {
   ExperienceEpisodeRecord,
   ExperienceLesson,
+  LessonCreateRequest,
   LessonStatus,
   RiskLevel,
 } from '../../api/types';
@@ -31,7 +32,10 @@ type ExperienceTab = 'episodes' | 'lessons';
 type EpisodeOutcome = ExperienceEpisodeRecord['outcome_status'];
 type EpisodeOrigin = ExperienceEpisodeRecord['data_origin'];
 type DistillationLevel = ExperienceLesson['distillation_level'];
+type CreateLevel = LessonCreateRequest['distillation_level'];
 type EvidenceLevel = ExperienceLesson['evidence_level'];
+type RecommendationAction = NonNullable<LessonCreateRequest['recommendation']>['action'];
+type RegistryItemType = 'standard' | 'skill' | 'golden_path';
 
 const EPISODE_OUTCOMES: readonly EpisodeOutcome[] = ['accepted', 'partially_resolved', 'rejected', 'abandoned'];
 const EPISODE_ORIGINS: readonly EpisodeOrigin[] = ['production', 'research'];
@@ -43,8 +47,11 @@ const LESSON_STATUSES: readonly LessonStatus[] = [
   'monitored',
   'deprecated',
   'retired',
+  'rejected',
 ];
-const DISTILLATION_LEVELS: readonly DistillationLevel[] = ['L1', 'L2', 'L3'];
+const DISTILLATION_LEVELS: readonly DistillationLevel[] = ['L0', 'L1', 'L2', 'L3'];
+const CREATE_LEVELS: readonly CreateLevel[] = ['L0', 'L1'];
+const RECOMMENDATION_ACTIONS: readonly RecommendationAction[] = ['prefer', 'require', 'avoid', 'forbid'];
 
 const outcomeMeta: Record<EpisodeOutcome, { label: string; tone: BadgeTone }> = {
   accepted: { label: 'Accepted', tone: 'success' },
@@ -66,22 +73,28 @@ const riskMeta: Record<RiskLevel, { label: string; tone: BadgeTone }> = {
 };
 
 const distillationMeta: Record<DistillationLevel, { shortLabel: string; label: string; meaning: string; tone: BadgeTone }> = {
+  L0: {
+    shortLabel: 'L0 · Raw Trace',
+    label: 'L0 — Raw Episode Trace',
+    meaning: 'Pointer to recorded episode evidence; distilled into an L1 insight before it can be verified.',
+    tone: 'outline',
+  },
   L1: {
     shortLabel: 'L1 · Verified Insight',
     label: 'L1 — Verified Insight',
-    meaning: 'Diagnostic or causal finding grounded in sealed execution episodes.',
+    meaning: 'Diagnostic or causal finding, verified on held-out episodes from other Work Orders.',
     tone: 'neutral',
   },
   L2: {
     shortLabel: 'L2 · Procedural Intelligence',
     label: 'L2 — Procedural Intelligence',
-    meaning: 'Repeatable workflow pattern with explicit applicability bounds and limitations.',
+    meaning: 'Repeatable procedure carried by a released Standards registry version (standard or skill).',
     tone: 'accent',
   },
   L3: {
     shortLabel: 'L3 · Executable Capability',
     label: 'L3 — Executable Capability',
-    meaning: 'Candidate skill, check, or golden-path procedure eligible for registry promotion.',
+    meaning: 'Executable skill or golden path carried by a released Standards registry version.',
     tone: 'success',
   },
 };
@@ -94,6 +107,7 @@ const lessonStatusMeta: Record<LessonStatus, { label: string; tone: BadgeTone; r
   monitored: { label: 'Monitored', tone: 'success', retrievable: true },
   deprecated: { label: 'Deprecated', tone: 'warning', retrievable: false },
   retired: { label: 'Retired', tone: 'neutral', retrievable: false },
+  rejected: { label: 'Rejected', tone: 'danger', retrievable: false },
 };
 
 const evidenceLevelLabel: Record<EvidenceLevel, string> = {
@@ -157,7 +171,7 @@ export function ExperiencePage() {
       <PageHeader
         eyebrow="Experience & Learning"
         title="Experience & learning (CEE / VED)"
-        description="Evidence-sealed execution episodes and verified experience distillation across L1–L3."
+        description="Evidence-sealed execution episodes and verified experience distillation across L0–L3."
       />
 
       <div className={styles.note} role="note">
@@ -190,7 +204,7 @@ export function ExperiencePage() {
           aria-controls={lessonsPanelId}
           onClick={() => setActiveTab('lessons')}
         >
-          Distilled Lessons (VED L1–L3)
+          Distilled Lessons (VED L0–L3)
         </button>
       </div>
 
@@ -360,8 +374,11 @@ function LessonsPanel() {
         <span>
           <span className={styles.noteTitle}>Evidence-gated retrieval and promotion policy:</span> Only{' '}
           <strong>verified+</strong> lessons (<code>verified</code>, <code>promoted</code>, <code>monitored</code>) are
-          eligible for retrieval, and promotion happens exclusively through the <strong>Standards Registry</strong>.
-          Lifecycle: <code>candidate → evaluated → verified → promoted → monitored → deprecated | retired</code>.
+          eligible for retrieval. A lesson is verified only after an independent held-out evaluation of recorded episodes
+          from other Work Orders and a person's verification; L2/L3 promotion links a released{' '}
+          <strong>Standards Registry</strong> version. Lifecycle:{' '}
+          <code>candidate → evaluated → verified → promoted → monitored → deprecated | retired</code> (or{' '}
+          <code>rejected</code>).
         </span>
       </div>
 
@@ -399,7 +416,7 @@ function LessonsPanel() {
             value={level}
             onChange={(event) => setLevel(event.target.value as DistillationLevel | '')}
           >
-            <option value="">All levels (L1–L3)</option>
+            <option value="">All levels (L0–L3)</option>
             {DISTILLATION_LEVELS.map((value) => (
               <option key={value} value={value}>
                 {distillationMeta[value].label}
@@ -452,19 +469,31 @@ function LessonsPanel() {
   );
 }
 
+function splitIds(text: string): string[] {
+  return text
+    .split(/[\s,;]+/)
+    .map((item) => item.trim())
+    .filter(Boolean);
+}
+
 function RecordCandidateLessonForm() {
   const createLesson = useCreateLesson();
   const keyId = useId();
   const titleId = useId();
   const mechanismId = useId();
   const limitationsId = useId();
+  const sourcesId = useId();
+  const subjectId = useId();
 
   const [key, setKey] = useState('');
   const [title, setTitle] = useState('');
-  const [distillationLevel, setDistillationLevel] = useState<DistillationLevel>('L1');
+  const [distillationLevel, setDistillationLevel] = useState<CreateLevel>('L1');
   const [evidenceLevel, setEvidenceLevel] = useState<EvidenceLevel>('hypothesis');
   const [mechanism, setMechanism] = useState('');
   const [limitationsText, setLimitationsText] = useState('');
+  const [sourcesText, setSourcesText] = useState('');
+  const [action, setAction] = useState<RecommendationAction | ''>('');
+  const [subject, setSubject] = useState('');
 
   const handleSubmit = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
@@ -472,6 +501,7 @@ function RecordCandidateLessonForm() {
       .split(/\n|;/)
       .map((item) => item.trim())
       .filter(Boolean);
+    const sourceEpisodeIds = splitIds(sourcesText);
 
     createLesson.mutate(
       {
@@ -481,6 +511,8 @@ function RecordCandidateLessonForm() {
         evidence_level: evidenceLevel,
         mechanism: mechanism.trim(),
         limitations: limitations.length > 0 ? limitations : undefined,
+        source_episode_ids: sourceEpisodeIds.length > 0 ? sourceEpisodeIds : undefined,
+        recommendation: action && subject.trim() ? { action, subject: subject.trim() } : undefined,
       },
       {
         onSuccess: () => {
@@ -488,6 +520,9 @@ function RecordCandidateLessonForm() {
           setTitle('');
           setMechanism('');
           setLimitationsText('');
+          setSourcesText('');
+          setAction('');
+          setSubject('');
         },
       },
     );
@@ -496,7 +531,7 @@ function RecordCandidateLessonForm() {
   return (
     <Panel
       title="Record candidate lesson"
-      description="New lessons start in candidate status and cannot be retrieved until verified with held-out evidence."
+      description="New lessons start as L0/L1 candidates and are retrieved only after an independent held-out evaluation of recorded episodes and a person's verification."
     >
       <form className={styles.form} onSubmit={handleSubmit}>
         <div className={styles.formGrid}>
@@ -509,7 +544,7 @@ function RecordCandidateLessonForm() {
               className={fieldStyles.input}
               type="text"
               required
-              placeholder="LES-001"
+              placeholder="shared-scope-parity"
               value={key}
               onChange={(event) => setKey(event.target.value)}
             />
@@ -533,9 +568,9 @@ function RecordCandidateLessonForm() {
           <SelectField
             label="Distillation level"
             value={distillationLevel}
-            onChange={(event) => setDistillationLevel(event.target.value as DistillationLevel)}
+            onChange={(event) => setDistillationLevel(event.target.value as CreateLevel)}
           >
-            {DISTILLATION_LEVELS.map((value) => (
+            {CREATE_LEVELS.map((value) => (
               <option key={value} value={value}>
                 {distillationMeta[value].label}
               </option>
@@ -564,6 +599,48 @@ function RecordCandidateLessonForm() {
             value={mechanism}
             onChange={(event) => setMechanism(event.target.value)}
           />
+        </div>
+
+        <div className={fieldStyles.field}>
+          <label htmlFor={sourcesId} className={fieldStyles.label}>
+            Source episode IDs (recorded episodes the lesson was distilled from)
+          </label>
+          <input
+            id={sourcesId}
+            className={fieldStyles.input}
+            type="text"
+            placeholder="Episode record ids, separated by commas"
+            value={sourcesText}
+            onChange={(event) => setSourcesText(event.target.value)}
+          />
+        </div>
+
+        <div className={styles.formGrid}>
+          <SelectField
+            label="Recommendation"
+            value={action}
+            onChange={(event) => setAction(event.target.value as RecommendationAction | '')}
+          >
+            <option value="">None yet (required before verification)</option>
+            {RECOMMENDATION_ACTIONS.map((value) => (
+              <option key={value} value={value}>
+                {value}
+              </option>
+            ))}
+          </SelectField>
+          <div className={fieldStyles.field}>
+            <label htmlFor={subjectId} className={fieldStyles.label}>
+              Recommendation subject
+            </label>
+            <input
+              id={subjectId}
+              className={fieldStyles.input}
+              type="text"
+              placeholder="parity tests before editing shared query scopes"
+              value={subject}
+              onChange={(event) => setSubject(event.target.value)}
+            />
+          </div>
         </div>
 
         <div className={fieldStyles.field}>
@@ -596,43 +673,34 @@ function RecordCandidateLessonForm() {
 
 function LessonCard({ lesson }: { lesson: ExperienceLesson }) {
   const titleId = useId();
-  const casesId = useId();
-  const regressionsId = useId();
-  const digestId = useId();
+  const heldOutId = useId();
   const registryKeyId = useId();
+  const registryVersionId = useId();
+  const registryDigestId = useId();
 
   const transition = useTransitionLesson();
-  const [heldOutCases, setHeldOutCases] = useState('');
-  const [regressions, setRegressions] = useState('0');
-  const [reportDigest, setReportDigest] = useState('');
-  const [registryItemKey, setRegistryItemKey] = useState(lesson.promoted_registry_item_key ?? '');
+  const [heldOutText, setHeldOutText] = useState('');
+  const [registryType, setRegistryType] = useState<RegistryItemType>('skill');
+  const [registryKey, setRegistryKey] = useState('');
+  const [registryVersion, setRegistryVersion] = useState('');
+  const [registryDigest, setRegistryDigest] = useState('');
 
   const level = distillationMeta[lesson.distillation_level];
   const status = lessonStatusMeta[lesson.status];
-  const evidenceEntries = Object.entries(lesson.evaluation_evidence);
+  const evaluation = lesson.evaluation;
+  const canEvaluate = lesson.status === 'candidate' || lesson.status === 'evaluated';
+  const canPromote = lesson.status === 'verified' || lesson.status === 'promoted' || lesson.status === 'monitored';
 
   const runTransition = (toStatus: LessonStatus) => {
-    let evaluationEvidence: Record<string, unknown> | undefined;
-    if (toStatus === 'verified') {
-      const parsedCases = Number.parseInt(heldOutCases, 10);
-      const parsedRegressions = Number.parseInt(regressions, 10);
-      const trimmedDigest = reportDigest.trim();
-      if (!Number.isNaN(parsedCases) || trimmedDigest.length > 0) {
-        evaluationEvidence = {
-          ...(Number.isNaN(parsedCases) ? {} : { held_out_cases: parsedCases }),
-          passed: true,
-          ...(Number.isNaN(parsedRegressions) ? {} : { regressions: parsedRegressions }),
-          ...(trimmedDigest ? { report_digest: trimmedDigest } : {}),
-        };
-      }
-    }
-
-    const trimmedRegistryKey = registryItemKey.trim();
+    const heldOutEpisodeIds = splitIds(heldOutText);
     transition.mutate({
       id: lesson.id,
       to_status: toStatus,
-      evaluation_evidence: evaluationEvidence,
-      promoted_registry_item_key: toStatus === 'promoted' && trimmedRegistryKey ? trimmedRegistryKey : undefined,
+      held_out_episode_ids: toStatus === 'evaluated' ? heldOutEpisodeIds : undefined,
+      registry_ref:
+        toStatus === 'promoted'
+          ? { item_type: registryType, key: registryKey.trim(), version: registryVersion.trim(), digest: registryDigest.trim() }
+          : undefined,
     });
   };
 
@@ -647,7 +715,14 @@ function LessonCard({ lesson }: { lesson: ExperienceLesson }) {
           <Badge tone={status.retrievable ? 'success' : 'neutral'} size="sm">
             {status.retrievable ? 'Eligible for retrieval' : 'Not retrievable'}
           </Badge>
-          <span className={styles.cardVersion}>v{lesson.version}</span>
+          {lesson.open_contradiction_count > 0 ? (
+            <Badge tone="danger" size="sm">
+              Contradicts an active lesson
+            </Badge>
+          ) : null}
+          <span className={styles.cardVersion}>
+            v{lesson.version} · {shortDigest(lesson.digest)}
+          </span>
         </div>
         <h3 id={titleId} className={styles.cardTitle}>
           {lesson.title}
@@ -658,11 +733,19 @@ function LessonCard({ lesson }: { lesson: ExperienceLesson }) {
             <dt>Updated</dt>
             <dd>{formatDateTime(lesson.updated_at)}</dd>
           </div>
-          {lesson.promoted_registry_item_key ? (
+          {lesson.recommendation ? (
             <div>
-              <dt>Standards Registry item</dt>
+              <dt>Recommendation (data, not an instruction)</dt>
               <dd>
-                <KeyText>{lesson.promoted_registry_item_key}</KeyText>
+                {lesson.recommendation.action} · {lesson.recommendation.subject}
+              </dd>
+            </div>
+          ) : null}
+          {lesson.registry_ref ? (
+            <div>
+              <dt>Standards Registry version</dt>
+              <dd>
+                <KeyText>{`${lesson.registry_ref.key}@${lesson.registry_ref.version}`}</KeyText>
               </dd>
             </div>
           ) : null}
@@ -680,152 +763,137 @@ function LessonCard({ lesson }: { lesson: ExperienceLesson }) {
         </div>
       ) : null}
 
-      {evidenceEntries.length > 0 ? (
+      {evaluation ? (
         <div>
-          <h4 className={styles.sectionTitle}>Evaluation evidence</h4>
+          <h4 className={styles.sectionTitle}>Held-out evaluation (v{evaluation.lesson_version})</h4>
           <dl className={styles.meta}>
-            {evidenceEntries.map(([k, v]) => (
-              <div key={k}>
-                <dt>{k.replaceAll('_', ' ')}</dt>
-                <dd>{typeof v === 'string' && v.startsWith('sha256:') ? shortDigest(v) : String(v)}</dd>
-              </div>
-            ))}
+            <div>
+              <dt>Result</dt>
+              <dd>{evaluation.passed ? 'Passed' : `Failed (${evaluation.outcome_problems.join(', ')})`}</dd>
+            </div>
+            <div>
+              <dt>Cases passed</dt>
+              <dd>
+                {evaluation.passed_case_count} of {evaluation.case_count}
+              </dd>
+            </div>
+            <div>
+              <dt>Regressions</dt>
+              <dd>{evaluation.regression_count}</dd>
+            </div>
+            <div>
+              <dt>Report digest</dt>
+              <dd>{shortDigest(evaluation.digest)}</dd>
+            </div>
           </dl>
         </div>
       ) : null}
 
-      {lesson.status === 'evaluated' ? (
+      {canEvaluate ? (
         <details className={styles.evidenceDetails}>
-          <summary>Attach held-out evaluation evidence (required for verification)</summary>
+          <summary>Held-out episodes (recorded episodes from other Work Orders)</summary>
           <div className={styles.evidenceInputs}>
             <div className={fieldStyles.field}>
-              <label htmlFor={casesId} className={fieldStyles.label}>
-                Held-out cases
+              <label htmlFor={heldOutId} className={fieldStyles.label}>
+                Held-out episode IDs
               </label>
               <input
-                id={casesId}
-                className={fieldStyles.input}
-                type="number"
-                min={1}
-                placeholder="5"
-                value={heldOutCases}
-                onChange={(event) => setHeldOutCases(event.target.value)}
-              />
-            </div>
-            <div className={fieldStyles.field}>
-              <label htmlFor={regressionsId} className={fieldStyles.label}>
-                Regressions
-              </label>
-              <input
-                id={regressionsId}
-                className={fieldStyles.input}
-                type="number"
-                min={0}
-                value={regressions}
-                onChange={(event) => setRegressions(event.target.value)}
-              />
-            </div>
-            <div className={fieldStyles.field}>
-              <label htmlFor={digestId} className={fieldStyles.label}>
-                Report SHA-256 digest
-              </label>
-              <input
-                id={digestId}
+                id={heldOutId}
                 className={fieldStyles.input}
                 type="text"
-                placeholder="sha256:..."
-                value={reportDigest}
-                onChange={(event) => setReportDigest(event.target.value)}
+                placeholder="Episode record ids, separated by commas"
+                value={heldOutText}
+                onChange={(event) => setHeldOutText(event.target.value)}
               />
             </div>
           </div>
         </details>
       ) : null}
 
-      {lesson.status === 'verified' ? (
-        <div className={styles.promoteInline}>
-          <div className={[fieldStyles.field, styles.promoteField].join(' ')}>
-            <label htmlFor={registryKeyId} className={fieldStyles.label}>
-              Standards Registry item key
-            </label>
-            <input
-              id={registryKeyId}
-              className={fieldStyles.input}
-              type="text"
-              placeholder="STD-ENG-004 or skill key"
-              value={registryItemKey}
-              onChange={(event) => setRegistryItemKey(event.target.value)}
-            />
+      {canPromote ? (
+        <details className={styles.evidenceDetails}>
+          <summary>Released registry version (required for L2/L3 promotion)</summary>
+          <div className={styles.evidenceInputs}>
+            <SelectField label="Registry item type" value={registryType} onChange={(event) => setRegistryType(event.target.value as RegistryItemType)}>
+              <option value="standard">standard</option>
+              <option value="skill">skill</option>
+              <option value="golden_path">golden_path</option>
+            </SelectField>
+            <div className={fieldStyles.field}>
+              <label htmlFor={registryKeyId} className={fieldStyles.label}>
+                Registry item key
+              </label>
+              <input id={registryKeyId} className={fieldStyles.input} type="text" value={registryKey} onChange={(event) => setRegistryKey(event.target.value)} />
+            </div>
+            <div className={fieldStyles.field}>
+              <label htmlFor={registryVersionId} className={fieldStyles.label}>
+                Registry version
+              </label>
+              <input
+                id={registryVersionId}
+                className={fieldStyles.input}
+                type="text"
+                placeholder="0.2.0"
+                value={registryVersion}
+                onChange={(event) => setRegistryVersion(event.target.value)}
+              />
+            </div>
+            <div className={fieldStyles.field}>
+              <label htmlFor={registryDigestId} className={fieldStyles.label}>
+                Registry version digest
+              </label>
+              <input
+                id={registryDigestId}
+                className={fieldStyles.input}
+                type="text"
+                placeholder="sha256:..."
+                value={registryDigest}
+                onChange={(event) => setRegistryDigest(event.target.value)}
+              />
+            </div>
           </div>
-        </div>
+        </details>
       ) : null}
 
       {transition.isError ? <ProblemAlert error={transition.error} label={`Transition error for ${lesson.key}`} /> : null}
 
       <div className={styles.actionsRow}>
-        {lesson.status === 'candidate' ? (
-          <Button
-            size="sm"
-            variant="primary"
-            disabled={transition.isPending}
-            onClick={() => runTransition('evaluated')}
-          >
-            Mark evaluated
+        {canEvaluate ? (
+          <Button size="sm" variant="primary" disabled={transition.isPending} onClick={() => runTransition('evaluated')}>
+            Record held-out evaluation
           </Button>
         ) : null}
         {lesson.status === 'evaluated' ? (
-          <Button
-            size="sm"
-            variant="primary"
-            disabled={transition.isPending}
-            onClick={() => runTransition('verified')}
-          >
-            Verify with held-out evidence
+          <Button size="sm" variant="primary" disabled={transition.isPending} onClick={() => runTransition('verified')}>
+            Verify
           </Button>
         ) : null}
-        {lesson.status === 'verified' ? (
-          <Button
-            size="sm"
-            variant="primary"
-            disabled={transition.isPending}
-            onClick={() => runTransition('promoted')}
-          >
+        {canEvaluate ? (
+          <Button size="sm" variant="ghost" disabled={transition.isPending} onClick={() => runTransition('rejected')}>
+            Reject
+          </Button>
+        ) : null}
+        {canPromote ? (
+          <Button size="sm" variant="primary" disabled={transition.isPending} onClick={() => runTransition('promoted')}>
             Promote via registry
           </Button>
         ) : null}
-        {lesson.status === 'promoted' ? (
-          <Button
-            size="sm"
-            variant="secondary"
-            disabled={transition.isPending}
-            onClick={() => runTransition('monitored')}
-          >
+        {lesson.status === 'promoted' || lesson.status === 'verified' ? (
+          <Button size="sm" variant="secondary" disabled={transition.isPending} onClick={() => runTransition('monitored')}>
             Start monitoring
           </Button>
         ) : null}
-        {lesson.status !== 'deprecated' && lesson.status !== 'retired' ? (
-          <Button
-            size="sm"
-            variant="ghost"
-            disabled={transition.isPending}
-            onClick={() => runTransition('deprecated')}
-          >
+        {lesson.status !== 'deprecated' && lesson.status !== 'retired' && lesson.status !== 'rejected' ? (
+          <Button size="sm" variant="ghost" disabled={transition.isPending} onClick={() => runTransition('deprecated')}>
             Deprecate
           </Button>
         ) : null}
-        {lesson.status === 'deprecated' ? (
-          <Button
-            size="sm"
-            variant="ghost"
-            disabled={transition.isPending}
-            onClick={() => runTransition('retired')}
-          >
+        {lesson.status === 'deprecated' || lesson.status === 'rejected' ? (
+          <Button size="sm" variant="ghost" disabled={transition.isPending} onClick={() => runTransition('retired')}>
             Retire
           </Button>
         ) : null}
-        {lesson.status === 'retired' ? (
-          <span className={styles.muted}>Retired — preserved for audit history.</span>
-        ) : null}
+        {lesson.status === 'retired' ? <span className={styles.muted}>Retired — preserved for audit history.</span> : null}
       </div>
     </article>
   );

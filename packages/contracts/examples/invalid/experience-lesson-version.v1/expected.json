@@ -1,0 +1,7 @@
+{
+  "l2-without-registry-ref.json": "/registry_ref",
+  "synthetic-fixture-origin.json": "/data_origin",
+  "unknown-recommendation-action.json": "/recommendation",
+  "l1-with-registry-ref.json": "/registry_ref",
+  "created-not-version-one.json": "/version"
+}

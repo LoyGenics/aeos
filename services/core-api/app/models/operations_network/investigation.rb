@@ -25,7 +25,10 @@ module OperationsNetwork
       predictions = Experience::ImpactPrediction.where(enterprise_id: @work_order.enterprise_id, agent_run_id: runs.map(&:id))
                                                 .order(:received_at, :id).to_a
       episodes = @episode_scope.where(work_order_id: @work_order.id).order(recorded_at: :desc, id: :desc).limit(MAX_EPISODES).to_a
-      lessons = @lesson_scope.where(source_episode_id: episodes.map(&:id)).order(:key, :version).to_a
+      episode_ids = episodes.map(&:id)
+      lessons = @lesson_scope.where(source_episode_id: episode_ids)
+                             .or(@lesson_scope.where(id: Experience::LessonSource.where(episode_id: episode_ids).select(:lesson_id)))
+                             .order(:key, :version).to_a
       relations = episodes.flat_map { relations_of(_1) }
 
       {

@@ -67,10 +67,13 @@ module OperationsNetworkScenario
     end
     travel_to(at("10:40:00")) do
       WorkManagement::Lifecycle.transition!(work_order: @child, event: "reject", actor: @reviewer_actor, reason: "Regression in dashboard totals")
-      @lesson = Experience::Lesson.create!(
-        enterprise: @enterprise, company: @software, source_episode: @episode, key: "shared-scope-parity",
-        distillation_level: "L1", evidence_level: "hypothesis", title: "Check dashboard parity before editing shared scopes",
-        mechanism: "A shared date scope may feed both the dashboard and the export."
+      @lesson = Experience::LessonManager.create!(
+        enterprise: @enterprise, company: @software, principal: @author,
+        attributes: {
+          "source_episode_ids" => [ @episode.id ], "key" => "shared-scope-parity", "distillation_level" => "L1",
+          "evidence_level" => "hypothesis", "title" => "Check dashboard parity before editing shared scopes",
+          "mechanism" => "A shared date scope may feed both the dashboard and the export."
+        }
       )
     end
 
@@ -152,7 +155,7 @@ module OperationsNetworkScenario
   end
 
   def lesson_ref(lesson)
-    { "kind" => "lesson", "id" => lesson.id, "version" => lesson.version, "digest" => AeosContractFixtures::SAMPLE_LOCK_DIGEST, "disclosure_level" => "insight" }
+    { "kind" => "lesson", "id" => lesson.id, "version" => lesson.version, "digest" => lesson.digest, "disclosure_level" => "insight" }
   end
 
   # Finishes the retrieving run with the lesson pinned in its execution

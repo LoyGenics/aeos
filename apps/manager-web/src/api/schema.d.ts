@@ -1639,6 +1639,268 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/ai_connections": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List AI connections attributed to visible companies (ADR-0022; credential references only, never secrets) */
+        get: {
+            parameters: {
+                query?: {
+                    status?: "active" | "retired";
+                };
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description AI connections ordered by provider and key (at most 500) */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            data: components["schemas"]["AiConnection"][];
+                        };
+                    };
+                };
+                401: components["responses"]["Unauthorized"];
+                403: components["responses"]["Forbidden"];
+            };
+        };
+        put?: never;
+        /** Create an AI connection (people who manage the cost company, or enterprise admins) */
+        post: {
+            parameters: {
+                query?: never;
+                header?: {
+                    /** @description Required for cookie-authenticated, state-changing requests. */
+                    "X-CSRF-Token"?: components["parameters"]["CsrfHeader"];
+                };
+                path?: never;
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["AiConnectionCreateRequest"];
+                };
+            };
+            responses: {
+                /** @description Created AI connection */
+                201: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            data: components["schemas"]["AiConnection"];
+                        };
+                    };
+                };
+                401: components["responses"]["Unauthorized"];
+                403: components["responses"]["Forbidden"];
+                422: components["responses"]["UnprocessableContent"];
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/ai_connections/{key}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Show one AI connection (404 when not visible) */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    key: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description AI connection */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            data: components["schemas"]["AiConnection"];
+                        };
+                    };
+                };
+                401: components["responses"]["Unauthorized"];
+                404: components["responses"]["NotFound"];
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /** Change an active connection's settings (people only; key, provider and auth method are fixed — create a new connection instead) */
+        patch: {
+            parameters: {
+                query?: never;
+                header?: {
+                    /** @description Required for cookie-authenticated, state-changing requests. */
+                    "X-CSRF-Token"?: components["parameters"]["CsrfHeader"];
+                };
+                path: {
+                    key: string;
+                };
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["AiConnectionUpdateRequest"];
+                };
+            };
+            responses: {
+                /** @description Updated AI connection */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            data: components["schemas"]["AiConnection"];
+                        };
+                    };
+                };
+                401: components["responses"]["Unauthorized"];
+                403: components["responses"]["Forbidden"];
+                404: components["responses"]["NotFound"];
+                422: components["responses"]["UnprocessableContent"];
+            };
+        };
+        trace?: never;
+    };
+    "/api/v1/ai_connections/{key}/health": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Report a connection's health and quota (people or the workflow worker's probes; status changes are audited) */
+        post: {
+            parameters: {
+                query?: never;
+                header?: {
+                    /** @description Required for cookie-authenticated, state-changing requests. */
+                    "X-CSRF-Token"?: components["parameters"]["CsrfHeader"];
+                };
+                path: {
+                    key: string;
+                };
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": {
+                        health_status: components["schemas"]["AiConnectionHealth"];
+                        detail?: string | null;
+                        quota_status?: components["schemas"]["AiConnectionQuota"];
+                        quota_detail?: string | null;
+                        /** Format: date-time */
+                        quota_resets_at?: string | null;
+                    };
+                };
+            };
+            responses: {
+                /** @description AI connection with the reported health */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            data: components["schemas"]["AiConnection"];
+                        };
+                    };
+                };
+                401: components["responses"]["Unauthorized"];
+                403: components["responses"]["Forbidden"];
+                404: components["responses"]["NotFound"];
+                422: components["responses"]["UnprocessableContent"];
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/ai_connections/{key}/retire": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Retire a connection (people only; the record and its history are kept) */
+        post: {
+            parameters: {
+                query?: never;
+                header?: {
+                    /** @description Required for cookie-authenticated, state-changing requests. */
+                    "X-CSRF-Token"?: components["parameters"]["CsrfHeader"];
+                };
+                path: {
+                    key: string;
+                };
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": {
+                        reason: string;
+                    };
+                };
+            };
+            responses: {
+                /** @description Retired AI connection */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            data: components["schemas"]["AiConnection"];
+                        };
+                    };
+                };
+                401: components["responses"]["Unauthorized"];
+                403: components["responses"]["Forbidden"];
+                404: components["responses"]["NotFound"];
+                422: components["responses"]["UnprocessableContent"];
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/agent_runs": {
         parameters: {
             query?: never;
@@ -2058,12 +2320,12 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** List distilled experience lessons */
+        /** List distilled experience lessons (each with its current version and digest) */
         get: {
             parameters: {
                 query?: {
                     status?: components["schemas"]["LessonStatus"];
-                    distillation_level?: "L1" | "L2" | "L3";
+                    distillation_level?: components["schemas"]["DistillationLevel"];
                 };
                 header?: never;
                 path?: never;
@@ -2087,7 +2349,10 @@ export interface paths {
             };
         };
         put?: never;
-        /** Create a candidate experience lesson */
+        /**
+         * Create a candidate lesson (L0 or L1) distilled from recorded episodes
+         * @description The lesson starts as `candidate` at version 1. Source episodes must be recorded episodes of the same enterprise (and the lesson's company), all production or all research. Submitted evaluation evidence is rejected: evaluation is recorded only by a held-out evaluation of recorded episodes (ADR-0020).
+         */
         post: {
             parameters: {
                 query?: never;
@@ -2126,6 +2391,48 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/experience/lessons/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** A lesson with its full append-only history (versions, evaluations, events, contradictions, outcomes) */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    id: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Lesson detail */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            data: components["schemas"]["ExperienceLessonDetail"];
+                        };
+                    };
+                };
+                401: components["responses"]["Unauthorized"];
+                404: components["responses"]["NotFound"];
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/experience/lessons/{id}/transition": {
         parameters: {
             query?: never;
@@ -2135,7 +2442,10 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Transition a lesson through the evidence-gated promotion pipeline */
+        /**
+         * Move a lesson through the evidence-gated lifecycle
+         * @description `evaluated` records an independent held-out evaluation of recorded episodes from other Work Orders (`held_out_episode_ids`); integrity problems are rejected, real negative results are kept as a failed evaluation. `verified` needs a passed evaluation of the current version, a structured recommendation, no open contradiction and an independent person. `promoted` (L2/L3) needs `registry_ref` resolving to a released Standards registry version with the same digest; it appends a version. `monitored`, `deprecated`, `retired` and `rejected` follow the transition table. Claimed metadata (`evaluation_evidence`) and a bare `promoted_registry_item_key` are refused. Rejections list problem codes in `errors.problems` (ADR-0020).
+         */
         post: {
             parameters: {
                 query?: never;
@@ -2152,9 +2462,16 @@ export interface paths {
                 content: {
                     "application/json": {
                         to_status: components["schemas"]["LessonStatus"];
+                        held_out_episode_ids?: string[];
+                        registry_ref?: components["schemas"]["LessonRegistryRefRequest"];
+                        /** @enum {string} */
+                        target_level?: "L2" | "L3";
+                        reason?: string | null;
+                        /** @deprecated */
                         evaluation_evidence?: {
                             [key: string]: unknown;
                         } | null;
+                        /** @deprecated */
                         promoted_registry_item_key?: string | null;
                     };
                 };
@@ -2168,6 +2485,236 @@ export interface paths {
                     content: {
                         "application/json": {
                             data: components["schemas"]["ExperienceLesson"];
+                        };
+                    };
+                };
+                401: components["responses"]["Unauthorized"];
+                403: components["responses"]["Forbidden"];
+                404: components["responses"]["NotFound"];
+                422: components["responses"]["UnprocessableContent"];
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/experience/lessons/{id}/revise": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Append an L0/L1 content version (back to candidate)
+         * @description Merges the given fields over the current content, appends a version with a new digest and returns the lesson to `candidate` (an evaluation of earlier content never verifies new content). L2/L3 lessons change only by promotion or rollback.
+         */
+        post: {
+            parameters: {
+                query?: never;
+                header?: {
+                    /** @description Required for cookie-authenticated, state-changing requests. */
+                    "X-CSRF-Token"?: components["parameters"]["CsrfHeader"];
+                };
+                path: {
+                    id: string;
+                };
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["LessonReviseRequest"];
+                };
+            };
+            responses: {
+                /** @description Revised lesson */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            data: components["schemas"]["ExperienceLesson"];
+                        };
+                    };
+                };
+                401: components["responses"]["Unauthorized"];
+                403: components["responses"]["Forbidden"];
+                404: components["responses"]["NotFound"];
+                422: components["responses"]["UnprocessableContent"];
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/experience/lessons/{id}/rollback": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Restore an earlier verified or promoted version as a new version (people only) */
+        post: {
+            parameters: {
+                query?: never;
+                header?: {
+                    /** @description Required for cookie-authenticated, state-changing requests. */
+                    "X-CSRF-Token"?: components["parameters"]["CsrfHeader"];
+                };
+                path: {
+                    id: string;
+                };
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": {
+                        to_version: number;
+                        reason: string;
+                    };
+                };
+            };
+            responses: {
+                /** @description Rolled-back lesson */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            data: components["schemas"]["ExperienceLesson"];
+                        };
+                    };
+                };
+                401: components["responses"]["Unauthorized"];
+                403: components["responses"]["Forbidden"];
+                404: components["responses"]["NotFound"];
+                422: components["responses"]["UnprocessableContent"];
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/experience/lessons/{id}/outcomes": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Record the outcome of a completed run that pinned this lesson
+         * @description The run's finalized execution metadata must pin this lesson (id, version, digest) and the episode must include the run. Whether the outcome regressed is read from the recorded episode. Two consecutive regressions, or more than 1 in 4 over at least 3 outcomes, deprecate a verified, promoted or monitored lesson.
+         */
+        post: {
+            parameters: {
+                query?: never;
+                header?: {
+                    /** @description Required for cookie-authenticated, state-changing requests. */
+                    "X-CSRF-Token"?: components["parameters"]["CsrfHeader"];
+                };
+                path: {
+                    id: string;
+                };
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": {
+                        agent_run_id: string;
+                        episode_id: string;
+                    };
+                };
+            };
+            responses: {
+                /** @description Recorded outcome and the monitoring decision */
+                201: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            data: {
+                                outcome: components["schemas"]["LessonOutcome"];
+                                decision: {
+                                    flagged: boolean;
+                                    /** @enum {string|null} */
+                                    reason: "consecutive_regressions" | "regression_rate" | null;
+                                    total: number;
+                                    regressions: number;
+                                    consecutive: number;
+                                };
+                                lesson: components["schemas"]["ExperienceLesson"];
+                            };
+                        };
+                    };
+                };
+                401: components["responses"]["Unauthorized"];
+                403: components["responses"]["Forbidden"];
+                404: components["responses"]["NotFound"];
+                422: components["responses"]["UnprocessableContent"];
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/experience/lessons/{id}/contradictions/{contradiction_id}/resolve": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** A person records that two flagged lessons do not conflict (note required) */
+        post: {
+            parameters: {
+                query?: never;
+                header?: {
+                    /** @description Required for cookie-authenticated, state-changing requests. */
+                    "X-CSRF-Token"?: components["parameters"]["CsrfHeader"];
+                };
+                path: {
+                    id: string;
+                    contradiction_id: string;
+                };
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": {
+                        note: string;
+                    };
+                };
+            };
+            responses: {
+                /** @description Resolved contradiction */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            data: components["schemas"]["LessonContradiction"];
                         };
                     };
                 };
@@ -3493,7 +4040,12 @@ export interface components {
         /** @enum {string} */
         AgentRunStatus: "queued" | "running" | "completed" | "failed" | "cancelled" | "timed_out" | "blocked";
         /** @enum {string} */
-        LessonStatus: "candidate" | "evaluated" | "verified" | "promoted" | "monitored" | "deprecated" | "retired";
+        LessonStatus: "candidate" | "evaluated" | "verified" | "promoted" | "monitored" | "deprecated" | "retired" | "rejected";
+        /**
+         * @description L0 raw episode pointer, L1 verified insight, L2 procedure, L3 executable capability (L2/L3 carried by a released registry version).
+         * @enum {string}
+         */
+        DistillationLevel: "L0" | "L1" | "L2" | "L3";
         CapabilityMatchResult: {
             requested: string[];
             unmatched: string[];
@@ -3717,6 +4269,106 @@ export interface components {
             /** Format: date-time */
             updated_at: string;
         };
+        /** @enum {string} */
+        AiConnectionAuthMethod: "api_key_env" | "official_cli_login" | "oauth_via_official_tool" | "byor" | "local_model";
+        /** @enum {string} */
+        AiConnectionCapability: "coding_agent_session" | "structured_text" | "vision" | "image_generation" | "speech_synthesis" | "video_generation" | "embedding" | "research";
+        /** @enum {string} */
+        AiConnectionHealth: "unknown" | "healthy" | "degraded" | "unhealthy";
+        /** @enum {string} */
+        AiConnectionQuota: "unknown" | "available" | "limited" | "exhausted";
+        /**
+         * @description Where the credential lives, never the credential: `env:VARIABLE_NAME` (an environment
+         *     variable on the runner), `keychain:label`, or `cli:binary` (the official CLI holding the login).
+         *     `api_key_env` requires `env:`; `official_cli_login` requires `cli:`; `local_model` takes none.
+         */
+        AiConnectionCredentialRef: string | null;
+        AiConnectionPricing: {
+            /** @description USD per million input tokens (decimal string) */
+            input_per_mtok_usd?: string | null;
+            /** @description USD per million output tokens (decimal string) */
+            output_per_mtok_usd?: string | null;
+        };
+        AiConnectionSettings: {
+            display_name?: string;
+            credential_ref?: components["schemas"]["AiConnectionCredentialRef"];
+            execution_backend_key?: string | null;
+            capabilities?: components["schemas"]["AiConnectionCapability"][];
+            /** @description Default model per capability. */
+            model_defaults?: {
+                [key: string]: string;
+            };
+            /** @description Where the provider processes data, e.g. us, eu, local */
+            data_residency?: string | null;
+            /** @enum {string} */
+            max_data_classification?: "internal" | "confidential" | "restricted";
+            /** @enum {string} */
+            max_risk?: "low" | "medium" | "high";
+            /** @enum {string} */
+            billing_mode?: "metered_api" | "subscription" | "local_compute" | "free_tier" | "unknown";
+            pricing?: components["schemas"]["AiConnectionPricing"];
+            /** @description Company the connection's cost is attributed to */
+            cost_company_key?: string;
+        };
+        AiConnectionCreateRequest: components["schemas"]["AiConnectionSettings"] & {
+            key: string;
+            provider: string;
+            auth_method: components["schemas"]["AiConnectionAuthMethod"];
+        };
+        AiConnectionUpdateRequest: components["schemas"]["AiConnectionSettings"];
+        AiConnection: {
+            /** Format: uuid */
+            id: string;
+            key: string;
+            display_name: string;
+            provider: string;
+            auth_method: components["schemas"]["AiConnectionAuthMethod"];
+            credential_ref: components["schemas"]["AiConnectionCredentialRef"];
+            execution_backend_key: string | null;
+            capabilities: components["schemas"]["AiConnectionCapability"][];
+            model_defaults: {
+                [key: string]: string;
+            };
+            data_residency: string | null;
+            /** @enum {string} */
+            max_data_classification: "internal" | "confidential" | "restricted";
+            /** @enum {string} */
+            max_risk: "low" | "medium" | "high";
+            /** @enum {string} */
+            billing_mode: "metered_api" | "subscription" | "local_compute" | "free_tier" | "unknown";
+            pricing: {
+                input_per_mtok_usd: string | null;
+                output_per_mtok_usd: string | null;
+            };
+            cost_company: components["schemas"]["CompanyRef"];
+            health_status: components["schemas"]["AiConnectionHealth"];
+            health_detail: string | null;
+            /** Format: date-time */
+            health_checked_at: string | null;
+            quota_status: components["schemas"]["AiConnectionQuota"];
+            quota_detail: string | null;
+            /** Format: date-time */
+            quota_resets_at: string | null;
+            /** @enum {string} */
+            status: "active" | "retired";
+            /** Format: date-time */
+            retired_at: string | null;
+            /** Format: uuid */
+            retired_by_principal_id: string | null;
+            retirement_reason: string | null;
+            /** Format: uuid */
+            created_by_principal_id: string;
+            /** @description Recorded agent runs on the connection's execution backend in the window (completed vs failed or timed out); null without a backend. */
+            backend_performance: {
+                window_days: number;
+                completed: number;
+                unsuccessful: number;
+            } | null;
+            /** Format: date-time */
+            created_at: string;
+            /** Format: date-time */
+            updated_at: string;
+        };
         AgentRunCreateRequest: {
             /** Format: uuid */
             id?: string;
@@ -3873,21 +4525,101 @@ export interface components {
             company_key?: string | null;
             /** Format: uuid */
             source_episode_id?: string | null;
+            source_episode_ids?: string[];
             key: string;
+            /** @description Always 1; later versions are appended by revise, promotion or rollback. */
             version?: number;
-            /** @enum {string} */
-            distillation_level: "L1" | "L2" | "L3";
+            /**
+             * @description L2/L3 are reached only by promotion through a released registry version.
+             * @enum {string}
+             */
+            distillation_level: "L0" | "L1";
             /** @enum {string} */
             evidence_level: "hypothesis" | "supported";
+            /**
+             * @description Must match the source episodes.
+             * @enum {string}
+             */
+            data_origin?: "production" | "research";
             title: string;
             mechanism: string;
+            /** @description aeos.experience-lesson-version/v1 applicability (technologies, conditions, not_applicable_when, retrieval axes). */
             applicability?: {
                 [key: string]: unknown;
             };
             limitations?: string[];
+            recommendation?: components["schemas"]["LessonRecommendation"];
+            /**
+             * @deprecated
+             * @description Rejected when non-empty: claimed metadata is not evidence.
+             */
             evaluation_evidence?: {
                 [key: string]: unknown;
             };
+        };
+        LessonReviseRequest: {
+            title?: string;
+            mechanism?: string;
+            /** @enum {string} */
+            evidence_level?: "hypothesis" | "supported";
+            /** @enum {string} */
+            distillation_level?: "L0" | "L1";
+            applicability?: {
+                [key: string]: unknown;
+            };
+            limitations?: string[];
+            recommendation?: components["schemas"]["LessonRecommendation"];
+            reason?: string | null;
+        };
+        /** @description What the lesson recommends, as data (never an instruction). Required before verification; used for contradiction detection. */
+        LessonRecommendation: {
+            /** @enum {string} */
+            action: "prefer" | "require" | "avoid" | "forbid";
+            subject: string;
+        } | null;
+        LessonRegistryRefRequest: {
+            /** @enum {string} */
+            item_type?: "standard" | "skill" | "golden_path";
+            key?: string;
+            version?: string;
+            digest?: string;
+        } | null;
+        LessonRegistryRef: {
+            /** Format: uuid */
+            registry_item_version_id: string;
+            /** @enum {string} */
+            item_type: "standard" | "skill" | "golden_path";
+            key: string;
+            version: string;
+            digest: string;
+        };
+        UsageTotal: {
+            kind: string;
+            unit: string;
+            /** @enum {string} */
+            measurement: "actual" | "estimated" | "allocated_subscription" | "unknown";
+            /** @description Normalized decimal; null when unknown (never a fake zero). */
+            amount: string | null;
+            entries: number;
+        };
+        LessonEvaluationSummary: {
+            /** Format: uuid */
+            id: string;
+            lesson_version: number;
+            lesson_digest: string;
+            /** Format: uuid */
+            evaluator_principal_id: string;
+            passed: boolean;
+            case_count: number;
+            passed_case_count: number;
+            regression_count: number;
+            /** @description Held-out cases whose runs pinned this lesson version. */
+            applied_case_count: number;
+            outcome_problems: string[];
+            learning_cost: components["schemas"]["UsageTotal"][];
+            digest: string;
+            /** Format: date-time */
+            evaluated_at: string;
         };
         ExperienceLesson: {
             /** Format: uuid */
@@ -3897,26 +4629,133 @@ export interface components {
             /** Format: uuid */
             source_episode_id: string | null;
             key: string;
+            /** @description Current immutable content version; pin it with `digest`. */
             version: number;
-            /** @enum {string} */
-            distillation_level: "L1" | "L2" | "L3";
+            /** @description sha256 of the canonical aeos.experience-lesson-version/v1 document of `version`. */
+            digest: string;
+            distillation_level: components["schemas"]["DistillationLevel"];
             status: components["schemas"]["LessonStatus"];
             /** @enum {string} */
             evidence_level: "hypothesis" | "supported";
+            /** @enum {string} */
+            data_origin: "production" | "research";
             title: string;
             mechanism: string;
             applicability: {
                 [key: string]: unknown;
             };
             limitations: string[];
+            recommendation: components["schemas"]["LessonRecommendation"];
+            /** @deprecated */
             evaluation_evidence: {
                 [key: string]: unknown;
             };
+            evaluation: null | components["schemas"]["LessonEvaluationSummary"];
             promoted_registry_item_key: string | null;
+            registry_ref: null | components["schemas"]["LessonRegistryRef"];
+            /** Format: uuid */
+            author_principal_id: string | null;
+            /** Format: uuid */
+            verified_by_principal_id: string | null;
+            /** Format: date-time */
+            verified_at: string | null;
+            open_contradiction_count: number;
             /** Format: date-time */
             created_at: string;
             /** Format: date-time */
             updated_at: string;
+        };
+        ExperienceLessonDetail: components["schemas"]["ExperienceLesson"] & {
+            source_episode_ids: string[];
+            versions: {
+                version: number;
+                distillation_level: components["schemas"]["DistillationLevel"];
+                /** @enum {string} */
+                change_kind: "created" | "revised" | "promoted" | "rolled_back";
+                rolled_back_to_version: number | null;
+                /** Format: uuid */
+                registry_item_version_id: string | null;
+                /** Format: uuid */
+                created_by_principal_id: string | null;
+                digest: string;
+                /** @description aeos.experience-lesson-version/v1, stored verbatim. */
+                document: {
+                    [key: string]: unknown;
+                };
+                /** Format: date-time */
+                created_at: string;
+            }[];
+            evaluations: (components["schemas"]["LessonEvaluationSummary"] & {
+                cases: {
+                    /** Format: uuid */
+                    episode_id: string;
+                    /** Format: uuid */
+                    work_order_id: string;
+                    /** @enum {string} */
+                    result: "pass" | "fail";
+                    failure_codes: string[];
+                    regression_count: number;
+                    lesson_applied: boolean;
+                }[];
+            })[];
+            events: {
+                /** Format: uuid */
+                id: string;
+                /** @enum {string} */
+                event_type: "created" | "transitioned" | "evaluated" | "revised" | "promoted" | "rolled_back" | "contradiction_flagged" | "contradiction_resolved" | "outcome_recorded";
+                from_status: null | components["schemas"]["LessonStatus"];
+                to_status: null | components["schemas"]["LessonStatus"];
+                lesson_version: number;
+                /** @enum {string} */
+                actor_type: "human" | "ai" | "service" | "system";
+                /** Format: uuid */
+                actor_principal_id: string | null;
+                reason: string | null;
+                data: {
+                    [key: string]: unknown;
+                };
+                /** Format: date-time */
+                occurred_at: string;
+            }[];
+            contradictions: components["schemas"]["LessonContradiction"][];
+            outcomes: components["schemas"]["LessonOutcome"][];
+        };
+        LessonContradiction: {
+            /** Format: uuid */
+            id: string;
+            /** Format: uuid */
+            lesson_id: string;
+            /** Format: uuid */
+            conflicting_lesson_id: string;
+            lesson_version: number;
+            /** @enum {string} */
+            status: "open" | "resolved";
+            /** @enum {string|null} */
+            resolution: "not_conflicting" | "superseded_by_revision" | "counterpart_inactive" | null;
+            note: string | null;
+            /** Format: uuid */
+            resolved_by_principal_id: string | null;
+            /** Format: date-time */
+            detected_at: string;
+            /** Format: date-time */
+            resolved_at: string | null;
+        };
+        LessonOutcome: {
+            /** Format: uuid */
+            id: string;
+            pinned_version: number;
+            /** Format: uuid */
+            agent_run_id: string;
+            /** Format: uuid */
+            episode_id: string;
+            regressed: boolean;
+            regression_count: number;
+            /** @enum {string} */
+            action: "none" | "deprecated";
+            /** Format: uuid */
+            recorded_by_principal_id: string | null;
+            /** Format: date-time */
+            observed_at: string;
         };
         OrganizationChangeProposalRecord: {
             /** Format: uuid */

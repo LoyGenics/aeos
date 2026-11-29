@@ -70,15 +70,20 @@ module OperationsNetwork
         )
       end
 
+      sources = lesson_sources(lessons)
       lessons.each do |lesson|
-        next unless lesson.source_episode_id && node?(Graph.episode_node_id(lesson.source_episode_id)) && node?(Graph.lesson_node_id(lesson.id))
+        next unless node?(Graph.lesson_node_id(lesson.id))
 
-        edges.add(
-          type: "distilled_into", source: Graph.episode_node_id(lesson.source_episode_id), target: Graph.lesson_node_id(lesson.id),
-          label: "Lesson #{lesson.key} v#{lesson.version} names this episode as its source",
-          evidence: [ Graph.evidence("experience_lesson", lesson.id, occurred_at: lesson.created_at) ],
-          occurred_at: lesson.created_at, evidence_level: lesson.evidence_level
-        )
+        sources.fetch(lesson.id, []).each do |episode_id|
+          next unless node?(Graph.episode_node_id(episode_id))
+
+          edges.add(
+            type: "distilled_into", source: Graph.episode_node_id(episode_id), target: Graph.lesson_node_id(lesson.id),
+            label: "Lesson #{lesson.key} v#{lesson.version} names this episode as a source",
+            evidence: [ Graph.evidence("experience_lesson", lesson.id, occurred_at: lesson.created_at) ],
+            occurred_at: lesson.created_at, evidence_level: lesson.evidence_level
+          )
+        end
       end
 
       add_predictions(edges, work_orders.keys, episodes)
@@ -115,8 +120,20 @@ module OperationsNetwork
       records.first(@limit)
     end
 
+    # Source episodes per lesson: the append-only lesson sources (ADR-0020)
+    # plus the lesson's own source_episode_id.
+    def lesson_sources(lessons)
+      sources = lessons.to_h { [ _1.id, [ _1.source_episode_id ].compact ] }
+      Experience::LessonSource.where(lesson_id: lessons.map(&:id)).pluck(:lesson_id, :episode_id).each do |lesson_id, episode_id|
+        sources[lesson_id] |= [ episode_id ]
+      end
+      sources
+    end
+
     def load_lessons(episodes)
-      linked = @lesson_scope.where(source_episode_id: episodes.map(&:id))
+      episode_ids = episodes.map(&:id)
+      linked = @lesson_scope.where(source_episode_id: episode_ids)
+                            .or(@lesson_scope.where(id: Experience::LessonSource.where(episode_id: episode_ids).select(:lesson_id)))
       scope = @focus ? linked : linked.or(@lesson_scope.where(source_episode_id: nil))
       records = scope.order(updated_at: :desc, id: :desc).limit(@limit + 1).to_a
       @truncated ||= records.size > @limit
