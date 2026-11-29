@@ -10,9 +10,44 @@
 #
 # It's strongly recommended that you check this file into your version control system.
 
-ActiveRecord::Schema[8.1].define(version: 2026_11_29_120201) do
+ActiveRecord::Schema[8.1].define(version: 2026_11_29_151101) do
   # These are extensions that must be enabled in order to support this database
   enable_extension "pg_catalog.plpgsql"
+
+  create_table "academy_briefs", id: :uuid, default: -> { "uuidv7()" }, force: :cascade do |t|
+    t.uuid "enterprise_id", null: false
+    t.uuid "company_id", null: false
+    t.string "topic_key", null: false
+    t.string "kind", null: false
+    t.integer "version", null: false
+    t.string "title", null: false
+    t.text "summary", null: false
+    t.jsonb "document", null: false
+    t.string "digest", null: false
+    t.string "inputs_digest", null: false
+    t.text "body_markdown", null: false
+    t.integer "priority", default: 0, null: false
+    t.string "priority_basis", null: false
+    t.jsonb "target_role_keys", default: [], null: false
+    t.jsonb "target_capability_keys", default: [], null: false
+    t.datetime "evidence_observed_at"
+    t.datetime "generated_at", null: false
+    t.uuid "generated_by_principal_id", null: false
+    t.datetime "retired_at"
+    t.string "retired_reason"
+    t.uuid "superseded_by_brief_id"
+    t.datetime "created_at", null: false
+    t.datetime "updated_at", null: false
+    t.index ["enterprise_id", "company_id", "topic_key", "version"], name: "index_academy_briefs_topic_versions", unique: true
+    t.index ["enterprise_id", "company_id", "topic_key"], name: "index_academy_briefs_one_current_per_topic", unique: true, where: "(retired_at IS NULL)"
+    t.index ["id", "enterprise_id"], name: "index_academy_briefs_on_id_and_enterprise_id", unique: true
+    t.check_constraint "(document ->> 'authority'::text) = 'data_only'::text", name: "academy_briefs_data_only"
+    t.check_constraint "(retired_at IS NULL) = (retired_reason IS NULL)", name: "academy_briefs_retirement_complete"
+    t.check_constraint "digest::text ~ '^[a-f0-9]{64}$'::text AND inputs_digest::text ~ '^[a-f0-9]{64}$'::text", name: "academy_briefs_digests"
+    t.check_constraint "kind::text = ANY (ARRAY['security_advisory'::character varying, 'major_upgrade'::character varying, 'deprecation'::character varying, 'unmaintained'::character varying, 'verified_lesson'::character varying]::text[])", name: "academy_briefs_kind_check"
+    t.check_constraint "priority >= 0 AND priority <= 100", name: "academy_briefs_priority_range"
+    t.check_constraint "retired_reason IS NULL OR (retired_reason::text = ANY (ARRAY['superseded'::character varying, 'source_retired'::character varying, 'stale'::character varying]::text[]))", name: "academy_briefs_retired_reason_check"
+  end
 
   create_table "access_grants", id: :uuid, default: -> { "uuidv7()" }, force: :cascade do |t|
     t.uuid "enterprise_id", null: false
@@ -727,6 +762,56 @@ ActiveRecord::Schema[8.1].define(version: 2026_11_29_120201) do
     t.check_constraint "status::text = ANY (ARRAY['active'::character varying, 'disabled'::character varying]::text[])", name: "principals_status_check"
   end
 
+  create_table "radar_advisories", id: :uuid, default: -> { "uuidv7()" }, force: :cascade do |t|
+    t.uuid "enterprise_id", null: false
+    t.uuid "company_id", null: false
+    t.uuid "radar_scan_id", null: false
+    t.uuid "radar_source_id", null: false
+    t.uuid "radar_entry_id"
+    t.string "repository_key", null: false
+    t.string "ecosystem", null: false
+    t.string "package_name", null: false
+    t.string "version", null: false
+    t.string "advisory_id", null: false
+    t.jsonb "aliases", default: [], null: false
+    t.text "summary"
+    t.string "severity", null: false
+    t.string "severity_basis", null: false
+    t.decimal "cvss_score", precision: 3, scale: 1
+    t.string "cvss_vector"
+    t.string "database_severity"
+    t.jsonb "affected_ranges", default: [], null: false
+    t.jsonb "fixed_versions", default: [], null: false
+    t.string "range_check", null: false
+    t.boolean "affects_version", null: false
+    t.datetime "published_at"
+    t.datetime "modified_at"
+    t.datetime "withdrawn_at"
+    t.jsonb "references", default: [], null: false
+    t.string "advisory_url", null: false
+    t.string "source_url", null: false
+    t.string "request_sha256", null: false
+    t.datetime "retrieved_at", null: false
+    t.string "content_sha256", null: false
+    t.datetime "retired_at"
+    t.string "retired_reason"
+    t.uuid "superseded_by_advisory_id"
+    t.datetime "created_at", null: false
+    t.datetime "updated_at", null: false
+    t.index ["enterprise_id", "company_id", "repository_key", "ecosystem", "package_name", "version", "advisory_id"], name: "index_radar_advisories_one_current_per_version", unique: true, where: "(retired_at IS NULL)"
+    t.index ["id", "enterprise_id"], name: "index_radar_advisories_on_id_and_enterprise_id", unique: true
+    t.index ["radar_entry_id"], name: "index_radar_advisories_on_radar_entry_id"
+    t.index ["radar_scan_id"], name: "index_radar_advisories_on_radar_scan_id"
+    t.check_constraint "(retired_at IS NULL) = (retired_reason IS NULL)", name: "radar_advisories_retirement_complete"
+    t.check_constraint "content_sha256::text ~ '^[a-f0-9]{64}$'::text AND request_sha256::text ~ '^[a-f0-9]{64}$'::text", name: "radar_advisories_digests"
+    t.check_constraint "ecosystem::text = ANY (ARRAY['npm'::character varying, 'rubygems'::character varying]::text[])", name: "radar_advisories_ecosystem_check"
+    t.check_constraint "range_check::text = ANY (ARRAY['in_range'::character varying, 'listed'::character varying, 'not_confirmed'::character varying, 'withdrawn'::character varying]::text[])", name: "radar_advisories_range_check"
+    t.check_constraint "retired_reason IS NULL OR (retired_reason::text = ANY (ARRAY['superseded'::character varying, 'resolved'::character varying, 'dependency_removed'::character varying, 'stale'::character varying]::text[]))", name: "radar_advisories_retired_reason_check"
+    t.check_constraint "severity::text = ANY (ARRAY['critical'::character varying, 'high'::character varying, 'moderate'::character varying, 'low'::character varying, 'unknown'::character varying]::text[])", name: "radar_advisories_severity_check"
+    t.check_constraint "severity_basis::text = ANY (ARRAY['database'::character varying, 'cvss_v3'::character varying, 'none'::character varying]::text[])", name: "radar_advisories_severity_basis_check"
+    t.check_constraint "source_url::text ~ '^https://'::text AND advisory_url::text ~ '^https://'::text", name: "radar_advisories_https_evidence"
+  end
+
   create_table "radar_entries", id: :uuid, default: -> { "uuidv7()" }, force: :cascade do |t|
     t.uuid "enterprise_id", null: false
     t.uuid "company_id", null: false
@@ -753,16 +838,25 @@ ActiveRecord::Schema[8.1].define(version: 2026_11_29_120201) do
     t.uuid "superseded_by_entry_id"
     t.datetime "created_at", null: false
     t.datetime "updated_at", null: false
+    t.jsonb "locked_versions", default: [], null: false
+    t.jsonb "advisory_check"
+    t.jsonb "assessment"
+    t.integer "relevance_score"
+    t.integer "expected_value_score"
+    t.string "upgrade_effort"
     t.index ["enterprise_id", "company_id", "repository_key", "ecosystem", "package_name"], name: "index_radar_entries_one_current_per_dependency", unique: true, where: "(retired_at IS NULL)"
     t.index ["id", "enterprise_id"], name: "index_radar_entries_on_id_and_enterprise_id", unique: true
     t.index ["radar_scan_id"], name: "index_radar_entries_on_radar_scan_id"
     t.check_constraint "(retired_at IS NULL) = (retired_reason IS NULL)", name: "radar_entries_retirement_complete"
     t.check_constraint "content_sha256::text ~ '^[a-f0-9]{64}$'::text", name: "radar_entries_content_digest"
-    t.check_constraint "ecosystem::text = ANY (ARRAY['npm'::character varying, 'rubygems'::character varying, 'github'::character varying]::text[])", name: "radar_entries_ecosystem_check"
-    t.check_constraint "retired_reason IS NULL OR (retired_reason::text = ANY (ARRAY['superseded'::character varying, 'dependency_removed'::character varying, 'stale'::character varying]::text[]))", name: "radar_entries_retired_reason_check"
-    t.check_constraint "ring::text = ANY (ARRAY['adopt'::character varying, 'trial'::character varying, 'assess'::character varying, 'hold'::character varying]::text[])", name: "radar_entries_ring_check"
+    t.check_constraint "ecosystem::text = ANY (ARRAY['npm'::character varying::text, 'rubygems'::character varying::text, 'github'::character varying::text])", name: "radar_entries_ecosystem_check"
+    t.check_constraint "expected_value_score IS NULL OR expected_value_score >= 0 AND expected_value_score <= 100", name: "radar_entries_expected_value_range"
+    t.check_constraint "relevance_score IS NULL OR relevance_score >= 0 AND relevance_score <= 100", name: "radar_entries_relevance_range"
+    t.check_constraint "retired_reason IS NULL OR (retired_reason::text = ANY (ARRAY['superseded'::character varying::text, 'dependency_removed'::character varying::text, 'stale'::character varying::text]))", name: "radar_entries_retired_reason_check"
+    t.check_constraint "ring::text = ANY (ARRAY['adopt'::character varying::text, 'trial'::character varying::text, 'assess'::character varying::text, 'hold'::character varying::text])", name: "radar_entries_ring_check"
     t.check_constraint "source_url::text ~ '^https://'::text", name: "radar_entries_https_evidence"
-    t.check_constraint "version_gap::text = ANY (ARRAY['none'::character varying, 'patch'::character varying, 'minor'::character varying, 'major'::character varying, 'ahead'::character varying, 'unknown'::character varying]::text[])", name: "radar_entries_gap_check"
+    t.check_constraint "upgrade_effort IS NULL OR (upgrade_effort::text = ANY (ARRAY['none'::character varying, 'low'::character varying, 'medium'::character varying, 'high'::character varying, 'unknown'::character varying]::text[]))", name: "radar_entries_upgrade_effort_check"
+    t.check_constraint "version_gap::text = ANY (ARRAY['none'::character varying::text, 'patch'::character varying::text, 'minor'::character varying::text, 'major'::character varying::text, 'ahead'::character varying::text, 'unknown'::character varying::text])", name: "radar_entries_gap_check"
   end
 
   create_table "radar_scans", id: :uuid, default: -> { "uuidv7()" }, force: :cascade do |t|
@@ -783,11 +877,12 @@ ActiveRecord::Schema[8.1].define(version: 2026_11_29_120201) do
     t.string "document_sha256", null: false
     t.datetime "created_at", null: false
     t.datetime "updated_at", null: false
+    t.integer "advisories_recorded", default: 0, null: false
     t.index ["enterprise_id", "company_id", "created_at"], name: "idx_on_enterprise_id_company_id_created_at_f2357ac374"
     t.index ["id", "enterprise_id"], name: "index_radar_scans_on_id_and_enterprise_id", unique: true
     t.index ["schedule_occurrence_id"], name: "index_radar_scans_on_schedule_occurrence_id", unique: true, where: "(schedule_occurrence_id IS NOT NULL)"
     t.check_constraint "repository_key::text ~ '^[a-z0-9][a-z0-9._-]{0,62}$'::text", name: "radar_scans_repository_key_format"
-    t.check_constraint "status::text = ANY (ARRAY['completed'::character varying, 'partial'::character varying, 'failed'::character varying]::text[])", name: "radar_scans_status_check"
+    t.check_constraint "status::text = ANY (ARRAY['completed'::character varying::text, 'partial'::character varying::text, 'failed'::character varying::text])", name: "radar_scans_status_check"
   end
 
   create_table "radar_sources", id: :uuid, default: -> { "uuidv7()" }, force: :cascade do |t|
@@ -809,8 +904,8 @@ ActiveRecord::Schema[8.1].define(version: 2026_11_29_120201) do
     t.index ["id", "enterprise_id"], name: "index_radar_sources_on_id_and_enterprise_id", unique: true
     t.check_constraint "(status::text = 'retired'::text) = (retired_at IS NOT NULL)", name: "radar_sources_retirement_complete"
     t.check_constraint "base_url::text ~ '^https://'::text", name: "radar_sources_https_only"
-    t.check_constraint "kind::text = ANY (ARRAY['npm_registry'::character varying, 'rubygems_api'::character varying, 'github_releases'::character varying]::text[])", name: "radar_sources_kind_check"
-    t.check_constraint "status::text = ANY (ARRAY['active'::character varying, 'retired'::character varying]::text[])", name: "radar_sources_status_check"
+    t.check_constraint "kind::text = ANY (ARRAY['npm_registry'::character varying, 'rubygems_api'::character varying, 'github_releases'::character varying, 'osv_advisories'::character varying]::text[])", name: "radar_sources_kind_check"
+    t.check_constraint "status::text = ANY (ARRAY['active'::character varying::text, 'retired'::character varying::text])", name: "radar_sources_status_check"
   end
 
   create_table "registry_imports", id: :uuid, default: -> { "uuidv7()" }, force: :cascade do |t|
@@ -1097,6 +1192,10 @@ ActiveRecord::Schema[8.1].define(version: 2026_11_29_120201) do
     t.check_constraint "state::text = ANY (ARRAY['draft'::character varying, 'clarifying'::character varying, 'ready'::character varying, 'approved'::character varying, 'queued'::character varying, 'running'::character varying, 'review'::character varying, 'rework_required'::character varying, 'accepted'::character varying, 'delivered'::character varying, 'blocked'::character varying, 'failed'::character varying, 'rejected'::character varying, 'cancelled'::character varying]::text[])", name: "work_orders_state_check"
   end
 
+  add_foreign_key "academy_briefs", "academy_briefs", column: ["superseded_by_brief_id", "enterprise_id"], primary_key: ["id", "enterprise_id"]
+  add_foreign_key "academy_briefs", "companies", column: ["company_id", "enterprise_id"], primary_key: ["id", "enterprise_id"]
+  add_foreign_key "academy_briefs", "enterprises"
+  add_foreign_key "academy_briefs", "principals", column: ["generated_by_principal_id", "enterprise_id"], primary_key: ["id", "enterprise_id"]
   add_foreign_key "access_grants", "companies", column: ["company_id", "enterprise_id"], primary_key: ["id", "enterprise_id"]
   add_foreign_key "access_grants", "principals", column: ["principal_id", "enterprise_id"], primary_key: ["id", "enterprise_id"]
   add_foreign_key "agent_interactions", "agents", column: ["source_agent_id", "enterprise_id"], primary_key: ["id", "enterprise_id"]
@@ -1201,6 +1300,12 @@ ActiveRecord::Schema[8.1].define(version: 2026_11_29_120201) do
   add_foreign_key "positions", "roles", column: ["role_id", "enterprise_id"], primary_key: ["id", "enterprise_id"]
   add_foreign_key "principals", "agents", column: ["agent_id", "enterprise_id"], primary_key: ["id", "enterprise_id"]
   add_foreign_key "principals", "enterprises"
+  add_foreign_key "radar_advisories", "companies", column: ["company_id", "enterprise_id"], primary_key: ["id", "enterprise_id"]
+  add_foreign_key "radar_advisories", "enterprises"
+  add_foreign_key "radar_advisories", "radar_advisories", column: ["superseded_by_advisory_id", "enterprise_id"], primary_key: ["id", "enterprise_id"]
+  add_foreign_key "radar_advisories", "radar_entries", column: ["radar_entry_id", "enterprise_id"], primary_key: ["id", "enterprise_id"]
+  add_foreign_key "radar_advisories", "radar_scans", column: ["radar_scan_id", "enterprise_id"], primary_key: ["id", "enterprise_id"]
+  add_foreign_key "radar_advisories", "radar_sources", column: ["radar_source_id", "enterprise_id"], primary_key: ["id", "enterprise_id"]
   add_foreign_key "radar_entries", "companies", column: ["company_id", "enterprise_id"], primary_key: ["id", "enterprise_id"]
   add_foreign_key "radar_entries", "enterprises"
   add_foreign_key "radar_entries", "radar_entries", column: ["superseded_by_entry_id", "enterprise_id"], primary_key: ["id", "enterprise_id"]

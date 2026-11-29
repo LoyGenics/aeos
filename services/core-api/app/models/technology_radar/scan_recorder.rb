@@ -6,6 +6,13 @@ module TechnologyRadar
   # entries of removed or long-unrefreshed dependencies and stores the report.
   # A scan naming a schedule occurrence completes it in the same transaction and
   # is recorded at most once per occurrence.
+  #
+  # ADR-0028: advisory checks from an authorized advisory source are verified
+  # the same way (declared dependency, version in use, URL under the source,
+  # inside the scan window), recorded as advisories with the severity and range
+  # check AdvisoryPolicy derives, and feed the ring; each entry gets an
+  # Assessment (relevance, urgency, expected value, upgrade effort). After a
+  # recorded scan the company's Academy briefs are rebuilt.
   module ScanRecorder
     class Error < StandardError; end
 
@@ -28,10 +35,11 @@ module TechnologyRadar
         return Result.new(existing, false)
       end
 
-      Scan.transaction do
+      result = Scan.transaction do
         occurrence = occurrence_id && leased_occurrence!(occurrence_id, company:, principal:, doc:)
         dependencies = index_dependencies!(doc)
         observations = verified_observations!(doc, company:, dependencies:, started_at:, finished_at:)
+        checks = verified_advisory_checks!(doc, company:, dependencies:, started_at:, finished_at:)
         status = scan_status(dependencies, observations, doc["errors"])
 
         scan = Scan.create!(
@@ -40,10 +48,17 @@ module TechnologyRadar
           dependencies_found: dependencies.size, errors_count: doc["errors"].size, document_sha256: Aeos::CanonicalJson.digest(doc)
         )
         # A scan that observed nothing changes nothing: it is kept as history only.
-        entries, retired = scan.status_failed? ? [ [], Hash.new(0) ] : apply_entries!(scan, company:, dependencies:, observations:, now:)
+        entries, retired, advisories, advisories_retired =
+          if scan.status_failed?
+            [ [], Hash.new(0), [], Hash.new(0) ]
+          else
+            apply_entries!(scan, company:, dependencies:, observations:, checks:, now:)
+          end
         ring_counts = Entry::RINGS.index_with { |ring| entries.count { _1.ring == ring } }
         report = build_report(scan, doc, entries, ring_counts, retired, observations, occurrence)
-        scan.update!(entries_recorded: entries.size, ring_counts:, report:, report_markdown: markdown(scan, report, entries))
+        report.merge!(advisory_report(doc, checks, advisories, advisories_retired), "assessment" => assessment_report(entries))
+        scan.update!(entries_recorded: entries.size, advisories_recorded: advisories.size, ring_counts:, report:,
+                     report_markdown: markdown(scan, report, entries))
 
         Governance::AuditEvent.record!(enterprise: company.enterprise, action: "technology_radar.scan_recorded", actor:, subject: scan,
                                        subject_key: "#{company.key}/#{scan.repository_key}",
@@ -57,6 +72,18 @@ module TechnologyRadar
         complete_occurrence!(occurrence, scan, actor:, now:) if occurrence
         Result.new(scan, true)
       end
+      rebuild_academy(company, principal:, actor:, now:) unless result.scan.status_failed?
+      result
+    end
+
+    # Academy briefs follow radar changes (ADR-0028). Runs after the scan has
+    # committed: a builder problem never loses a recorded scan, it is logged and
+    # the next build (scan or manual) catches up.
+    def rebuild_academy(company, principal:, actor:, now:)
+      Academy::BriefBuilder.build!(company:, principal:, actor:, now:)
+    rescue StandardError => error
+      Rails.logger.error({ event: "academy.build_failed", company_key: company.key, error_class: error.class.name, message: error.message.first(300) }.to_json)
+      nil
     end
 
     def leased_occurrence!(occurrence_id, company:, principal:, doc:)
@@ -105,6 +132,60 @@ module TechnologyRadar
         end
         { dependency:, observation:, source:, retrieved_at: }
       end
+    end
+
+    # Every advisory check must be about a declared dependency at a version it
+    # uses (current or locked), come from an active authorized advisory source
+    # serving that ecosystem, name a URL under the source and fall inside the scan.
+    def verified_advisory_checks!(doc, company:, dependencies:, started_at:, finished_at:)
+      sources = Source.where(enterprise_id: company.enterprise_id, company_id: company.id, status: "active").index_by(&:key)
+      seen = Set.new
+      Array(doc["advisory_checks"]).map do |check|
+        key = [ check["ecosystem"], check["name"] ]
+        label = "#{key.join(':')}@#{check['version']}"
+        dependency = dependencies[key] or raise Error, "advisory check #{label} has no declared dependency"
+        raise Error, "duplicate advisory check for #{label}" unless seen.add?([ *key, check["version"] ])
+
+        versions = [ dependency["current_version"], *Array(dependency["locked_versions"]) ]
+        raise Error, "advisory check #{label}: #{check['version']} is not a version the repository uses (#{versions.join(', ')})" unless versions.include?(check["version"])
+
+        source = sources[check["source_key"]]
+        raise Error, "advisory check #{label}: #{check['source_key']} is not an active authorized source of #{company.key}" unless source
+        raise Error, "advisory check #{label}: source #{source.key} does not serve #{check['ecosystem']} advisories" unless source.serves_advisories_for?(check["ecosystem"])
+        raise Error, "advisory check #{label}: #{check['source_url']} is not under #{source.base_url}" unless source.covers?(check["source_url"])
+
+        retrieved_at = Time.iso8601(check["retrieved_at"])
+        unless retrieved_at.between?(started_at - CLOCK_SKEW, finished_at + CLOCK_SKEW)
+          raise Error, "advisory check #{label}: retrieved_at #{check['retrieved_at']} is outside the scan window"
+        end
+        ids = check["advisories"].map { _1["id"] }
+        raise Error, "advisory check #{label}: duplicate advisory ids" unless ids.uniq.size == ids.size
+
+        evaluated = check["advisories"].map do |advisory|
+          derived = AdvisoryPolicy.evaluate(advisory, ecosystem: check["ecosystem"], version: check["version"])
+          { advisory_id: advisory["id"], severity: derived.severity, version: check["version"], range_check: derived.range_check,
+            affects_version: derived.affects_version, fixed_versions: advisory["fixed_versions"], derived:, raw: advisory }
+        end
+        { key:, check:, source:, retrieved_at:, evaluated: }
+      end
+    end
+
+    def governance_index(company)
+      Standards::RegistryItem.active.item_type_standard.where(enterprise_id: company.enterprise_id).includes(:current_version)
+                             .each_with_object(Hash.new { |h, k| h[k] = [] }) do |item, index|
+        content = item.current_version&.content || {}
+        next if content["deprecated"] == true
+
+        Array(content.dig("applies_when", "technologies")).each do |technology|
+          index[technology["name"].to_s.downcase] << { "standard_id" => item.key, "version" => item.current_version.version,
+                                                       "range" => technology["range"], "owner" => content["owner"] }
+        end
+      end
+    end
+
+    # A GitHub-tracked toolchain is named owner/repo; standards name the repo ("ruby/ruby" -> "ruby").
+    def technology_name(ecosystem, name)
+      (ecosystem == "github" ? name.split("/").last : name).to_s.downcase
     end
 
     def scan_status(dependencies, observations, errors)

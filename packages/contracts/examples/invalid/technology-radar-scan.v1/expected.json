@@ -2,5 +2,8 @@
   "failed-fetch-as-observation.json": "/observations/0/http_status",
   "observation-without-evidence-digest.json": "/observations/1",
   "scanner-assigned-ring.json": "/observations/0",
-  "plain-http-source.json": "/observations/0/source_url"
+  "plain-http-source.json": "/observations/0/source_url",
+  "failed-advisory-query-as-check.json": "/advisory_checks/0/http_status",
+  "advisory-check-without-request-digest.json": "/advisory_checks/0",
+  "scanner-assigned-severity.json": "/advisory_checks/0/advisories/0"
 }
