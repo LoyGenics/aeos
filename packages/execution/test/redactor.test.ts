@@ -91,6 +91,38 @@ describe('redactSecrets', () => {
     expect(scanSecrets(redactSecrets('https://x.test/a?token=#weird'), 'url')).toEqual([]);
   });
 
+  it('redacts keys of every provider the AI gateway reaches (ADR-0022), including header and JSON-field forms', () => {
+    const hex = (n: number) => '0123456789abcdef'.repeat(8).slice(0, n);
+    const secrets = {
+      deepseek: `sk-${hex(32)}`,
+      kimi: `sk-${'Ab3'.repeat(16)}`,
+      openaiAdmin: `sk-admin-${'Zx9'.repeat(10)}`,
+      elevenlabs: `sk_${hex(48)}`,
+      googleOauth: `ya29.a0AfB_${'Qw8'.repeat(12)}`,
+      googleRefresh: `1//0g${'Er5'.repeat(14)}`,
+      legacyElevenlabs: hex(32),
+      opaque: `opaque-${'Ty7'.repeat(6)}`,
+    };
+    const samples = [
+      `deepseek failed with ${secrets.deepseek}`,
+      `moonshot key ${secrets.kimi}`,
+      `openai admin ${secrets.openaiAdmin}`,
+      `tts error for ${secrets.elevenlabs}`,
+      `gemini login token ${secrets.googleOauth} refresh ${secrets.googleRefresh}`,
+      `curl -H 'xi-api-key: ${secrets.legacyElevenlabs}' https://api.elevenlabs.io/v1/voices`,
+      `X-Goog-Api-Key: ${secrets.opaque}`,
+      JSON.stringify({ apiKey: secrets.legacyElevenlabs, client_secret: secrets.opaque, page: 2 }),
+    ];
+    const redacted = samples.map((sample) => redactSecrets(sample));
+    for (const value of Object.values(secrets)) {
+      expect(redacted.filter((out) => out.includes(value)), value).toEqual([]);
+    }
+    // Names and non-secret fields stay readable.
+    expect(redacted[5]).toContain("xi-api-key: [REDACTED]' https://api.elevenlabs.io/v1/voices");
+    expect(JSON.parse(redacted[7] as string)).toEqual({ apiKey: '[REDACTED]', client_secret: '[REDACTED]', page: 2 });
+    expect(redactSecrets(redacted)).toEqual(redacted);
+  });
+
   it('is idempotent on already redacted documents', () => {
     const first = redactSecrets(samplesByPattern);
     const second = redactSecrets(first);
