@@ -4,7 +4,8 @@ module Api
     module SchedulingSerializer
       module_function
 
-      def schedule(schedule, now: Time.current)
+      # committed_usd and occurrence_counts are computed by the controller (no queries here).
+      def schedule(schedule, committed_usd:)
         {
           id: schedule.id,
           company: OrganizationSerializer.company_ref(schedule.company),
@@ -24,7 +25,7 @@ module Api
           retry_backoff_seconds: schedule.retry_backoff_seconds,
           budget_limit_usd: money(schedule.budget_limit_usd),
           budget_period: schedule.budget_period,
-          budget_committed_usd: money(schedule.budget_committed_usd(now)),
+          budget_committed_usd: money(committed_usd),
           notify_on: Array(schedule.notify_on),
           next_run_at: time(schedule.next_run_at),
           last_occurrence_at: time(schedule.last_occurrence_at),
@@ -38,11 +39,10 @@ module Api
         }
       end
 
-      def schedule_detail(schedule, now: Time.current)
-        counts = schedule.occurrences.group(:status).count
-        schedule(schedule, now:).merge(
+      def schedule_detail(schedule, committed_usd:, occurrence_counts:, now: Time.current)
+        schedule(schedule, committed_usd:).merge(
           upcoming_runs: schedule.upcoming_runs(5, from: now).map { time(_1) },
-          occurrence_counts: Scheduling::Occurrence::STATUSES.index_with { counts.fetch(_1, 0) }
+          occurrence_counts: Scheduling::Occurrence::STATUSES.index_with { occurrence_counts.fetch(_1, 0) }
         )
       end
 

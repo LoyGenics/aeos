@@ -102,6 +102,19 @@ module Scheduling
       occurrences.where(status: %w[claimed succeeded]).where(claimed_at: budget_period_start(now)..).sum(:committed_cost_usd)
     end
 
+    # Committed amounts of many schedules in their current budget periods, in one query.
+    def self.budget_committed_by_id(schedules, now = Time.current)
+      starts = schedules.to_h { [ _1.id, _1.budget_period_start(now) ] }
+      totals = Hash.new { BigDecimal("0") }
+      return totals if starts.empty?
+
+      Occurrence.where(schedule_id: starts.keys, status: %w[claimed succeeded]).where(claimed_at: starts.values.min..)
+                .pluck(:schedule_id, :claimed_at, :committed_cost_usd).each do |id, claimed_at, cost|
+        totals[id] += cost if claimed_at >= starts[id]
+      end
+      totals
+    end
+
     private
 
     def validate_trigger

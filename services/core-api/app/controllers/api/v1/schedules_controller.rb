@@ -18,14 +18,15 @@ module Api
         if params[:company].present?
           scope = scope.where(company_id: Organizations::Company.where(enterprise: current_principal.enterprise, key: params[:company]).select(:id))
         end
-        now = Time.current
-        render json: { data: scope.limit(200).map { SchedulingSerializer.schedule(_1, now:) } }
+        schedules = scope.limit(200).to_a
+        committed = Scheduling::Schedule.budget_committed_by_id(schedules)
+        render json: { data: schedules.map { SchedulingSerializer.schedule(_1, committed_usd: committed[_1.id]) } }
       end
 
       def show
         schedule = find_schedule
         authorize schedule
-        render json: { data: SchedulingSerializer.schedule_detail(schedule) }
+        render json: { data: detail(schedule) }
       end
 
       def create
@@ -43,7 +44,7 @@ module Api
         end
 
         schedule = Scheduling::Schedules.create!(company:, principal: current_principal, attributes: create_attributes(body), actor: current_actor)
-        render json: { data: SchedulingSerializer.schedule_detail(schedule) }, status: :created
+        render json: { data: detail(schedule) }, status: :created
       end
 
       def pause
@@ -84,10 +85,15 @@ module Api
         policy_scope(Scheduling::Schedule).includes(INCLUDES).find(params[:id])
       end
 
+      def detail(schedule, now: Time.current)
+        SchedulingSerializer.schedule_detail(schedule, now:, committed_usd: schedule.budget_committed_usd(now),
+                                                       occurrence_counts: schedule.occurrences.group(:status).count)
+      end
+
       def lifecycle
         schedule = find_schedule
         authorize schedule, :manage?
-        render json: { data: SchedulingSerializer.schedule_detail(yield(schedule)) }
+        render json: { data: detail(yield(schedule)) }
       end
 
       def create_attributes(body)
