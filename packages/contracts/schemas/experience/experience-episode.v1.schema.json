@@ -1058,8 +1058,108 @@
             "items": {
               "type": "string"
             }
+          },
+          "context": {
+            "type": "string",
+            "minLength": 1,
+            "description": "Situation the lesson was observed in (problem, repository, technologies), stated from recorded facts."
+          },
+          "consequence": {
+            "type": "string",
+            "minLength": 1,
+            "description": "What was observed to happen (outcome, regression, verdict), limited to what the evidence shows."
+          },
+          "uncertainty": {
+            "type": "string",
+            "minLength": 1,
+            "description": "What is not established: causal isolation, generality beyond this episode, untested conditions."
+          },
+          "evidence_refs": {
+            "type": "array",
+            "items": {
+              "$ref": "#/$defs/evidenceId"
+            },
+            "description": "Evidence items of this episode that the lesson rests on (checkEpisode resolves them)."
           }
         }
+      }
+    },
+    "applied_experience": {
+      "description": "Optional. Experience supplied to the model input of each execution of this episode, pinned by version and digest, next to the context packet it came from and the digest of the context text actually supplied. Together with `outcome` it is the usefulness record of the applied lessons (ADR-0012 \u00a79, ADR-0019). Must match the experience refs in the execution metadata (checkEpisode `experience.applied_mismatch`).",
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "execution_id",
+          "context_packet",
+          "supplied_digest",
+          "memory_mode",
+          "skip_experience",
+          "refs"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "execution_id": {
+            "$ref": "#/$defs/uuid"
+          },
+          "context_packet": {
+            "type": "object",
+            "required": [
+              "id",
+              "digest"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "id": {
+                "$ref": "#/$defs/uuid"
+              },
+              "digest": {
+                "$ref": "#/$defs/digest"
+              }
+            }
+          },
+          "supplied_digest": {
+            "$ref": "#/$defs/digest",
+            "description": "sha256 of the rendered context text placed in the model input."
+          },
+          "memory_mode": {
+            "enum": [
+              "none",
+              "episodic",
+              "experience_graph",
+              "consequence_aware",
+              "other"
+            ]
+          },
+          "skip_experience": {
+            "type": "boolean"
+          },
+          "refs": {
+            "type": "array",
+            "items": {
+              "$ref": "#/$defs/experienceRef"
+            }
+          }
+        },
+        "allOf": [
+          {
+            "if": {
+              "properties": {
+                "skip_experience": {
+                  "const": true
+                }
+              }
+            },
+            "then": {
+              "properties": {
+                "refs": {
+                  "type": "array",
+                  "maxItems": 0
+                }
+              }
+            }
+          }
+        ]
       }
     },
     "known_limitations": {
@@ -1794,6 +1894,44 @@
           }
         }
       ]
+    },
+    "experienceRef": {
+      "type": "object",
+      "required": [
+        "kind",
+        "id",
+        "version",
+        "digest",
+        "disclosure_level"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "kind": {
+          "enum": [
+            "episode",
+            "lesson"
+          ]
+        },
+        "id": {
+          "$ref": "#/$defs/uuid"
+        },
+        "version": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 9007199254740991
+        },
+        "digest": {
+          "$ref": "#/$defs/digest"
+        },
+        "disclosure_level": {
+          "enum": [
+            "insight",
+            "relations",
+            "evidence",
+            "trace"
+          ]
+        }
+      }
     }
   }
 }

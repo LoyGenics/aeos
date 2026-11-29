@@ -37,6 +37,11 @@
         "retired"
       ]
     },
-    "change_event_count": { "type": "integer", "minimum": 0, "maximum": 9007199254740991 }
+    "change_event_count": { "type": "integer", "minimum": 0, "maximum": 9007199254740991 },
+    "application_id": {
+      "type": "string",
+      "format": "uuid",
+      "description": "Set when the proposal's interventions were applied to the organization (ADR-0024); absent for state-only lifecycle changes."
+    }
   }
 }

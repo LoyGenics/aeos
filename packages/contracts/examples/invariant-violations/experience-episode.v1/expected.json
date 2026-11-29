@@ -57,6 +57,12 @@
   "lesson-overstated.json": [
     "lesson.overstated"
   ],
+  "lesson-cites-unknown-evidence.json": [
+    "reference.unknown_evidence"
+  ],
+  "applied-experience-mismatch.json": [
+    "experience.applied_mismatch"
+  ],
   "regression-without-assessment.json": [
     "assessment.regression_unaccounted"
   ],

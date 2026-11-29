@@ -42,6 +42,14 @@ namespace :aeos do
     end
   end
 
+  namespace :evolution do
+    desc "End temporary teams, positions and assignments whose expiry has passed (ADR-0024); safe to run repeatedly"
+    task expire_temporary: :environment do
+      result = Evolution::ExpirySweeper.call(enterprise: aeos_enterprise, actor: aeos_actor("temporary-structure-expiry"))
+      puts "Expired temporary structure: #{result.to_h}"
+    end
+  end
+
   namespace :principals do
     desc "Create a human enterprise admin: EMAIL=… NAME=… (password read from AEOS_ADMIN_PASSWORD or prompted)"
     task create_admin: :environment do

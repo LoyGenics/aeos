@@ -431,6 +431,59 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/agents/{handle}/performance": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Verified contributions of one AI employee
+         * @description Derived only from persisted records in the companies the caller can see:
+         *     human-accepted Work Orders, independent QA outcomes in production
+         *     experience episodes, sealed impact predictions and their assessments,
+         *     rework transitions and FinOps usage events. No task counts, token volume
+         *     or self-reported competence; no combined score.
+         */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    handle: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Agent performance */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            data: components["schemas"]["AgentPerformance"] & {
+                                agent: components["schemas"]["AgentRef"];
+                                /** @enum {string} */
+                                data_origin: "production";
+                            };
+                        };
+                    };
+                };
+                401: components["responses"]["Unauthorized"];
+                404: components["responses"]["NotFound"];
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/roles": {
         parameters: {
             query?: never;
@@ -3093,6 +3146,235 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/evolution/proposals/{id}/apply": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Apply an authorized proposal's interventions to the organization
+         * @description Carries out every intervention in one transaction (ADR-0024). Requires the
+         *     proposal in pilot or active, its approval approved by someone other than
+         *     the proposer, and independent approving reviews (two distinct functions
+         *     for high-impact changes). High-impact changes need a human approver and a
+         *     human applier; AI principals never apply organizational change.
+         */
+        post: {
+            parameters: {
+                query?: never;
+                header?: {
+                    /** @description Required for cookie-authenticated, state-changing requests. */
+                    "X-CSRF-Token"?: components["parameters"]["CsrfHeader"];
+                };
+                path: {
+                    id: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: {
+                content: {
+                    "application/json": Record<string, never>;
+                };
+            };
+            responses: {
+                /** @description Proposal with its application record */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            data: components["schemas"]["OrganizationChangeProposalRecord"];
+                        };
+                    };
+                };
+                401: components["responses"]["Unauthorized"];
+                403: components["responses"]["Forbidden"];
+                404: components["responses"]["NotFound"];
+                422: components["responses"]["UnprocessableContent"];
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/evolution/proposals/{id}/revert": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Revert an applied proposal, restoring the prior structure
+         * @description Undoes the recorded effects in reverse order with lifecycle changes and
+         *     new rows; history is never deleted. Refused when the affected structure
+         *     changed since it was applied. High-impact changes need a human.
+         */
+        post: {
+            parameters: {
+                query?: never;
+                header?: {
+                    /** @description Required for cookie-authenticated, state-changing requests. */
+                    "X-CSRF-Token"?: components["parameters"]["CsrfHeader"];
+                };
+                path: {
+                    id: string;
+                };
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": {
+                        /** @description Why the change is reverted (at least 5 characters). */
+                        reason: string;
+                    };
+                };
+            };
+            responses: {
+                /** @description Proposal with its application and reversal records */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            data: components["schemas"]["OrganizationChangeProposalRecord"];
+                        };
+                    };
+                };
+                401: components["responses"]["Unauthorized"];
+                403: components["responses"]["Forbidden"];
+                404: components["responses"]["NotFound"];
+                422: components["responses"]["UnprocessableContent"];
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/evolution/capability_gaps": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Capability gaps detected from actual work, with escalation-ladder candidates
+         * @description Computed on demand from Work Orders, agent runs, production experience
+         *     episodes and staffing in the visible companies. Nothing is created:
+         *     steps 1–5 are operational actions; steps 6–8 carry a partial proposal
+         *     draft a person completes and submits; steps 9–10 are never inferred.
+         */
+        get: {
+            parameters: {
+                query?: {
+                    /** @description Company key */
+                    company?: string;
+                };
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Capability gaps */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            data: components["schemas"]["CapabilityGap"][];
+                            meta: {
+                                /** Format: date-time */
+                                generated_at: string;
+                                work_orders_scanned: number;
+                                agent_runs_scanned: number;
+                                episodes_scanned: number;
+                                thresholds: {
+                                    [key: string]: number;
+                                };
+                            };
+                        };
+                    };
+                };
+                401: components["responses"]["Unauthorized"];
+                403: components["responses"]["Forbidden"];
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/evolution/performance": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Verified contributions of agents with recorded runs (never ranked) */
+        get: {
+            parameters: {
+                query?: {
+                    /** @description Company key */
+                    company?: string;
+                };
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Agents with their verified contributions, ordered by handle */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            data: {
+                                agent: components["schemas"]["AgentSummary"];
+                                performance: components["schemas"]["AgentPerformance"];
+                            }[];
+                            meta: {
+                                agent_count: number;
+                                /** @enum {string} */
+                                data_origin: "production";
+                                /** @enum {string} */
+                                ranking: "none";
+                            };
+                        };
+                    };
+                };
+                401: components["responses"]["Unauthorized"];
+                403: components["responses"]["Forbidden"];
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/research/experiments": {
         parameters: {
             query?: never;
@@ -4436,10 +4718,204 @@ export interface components {
             payload: {
                 [key: string]: unknown;
             };
+            application: components["schemas"]["ProposalApplication"];
             /** Format: date-time */
             created_at: string;
             /** Format: date-time */
             updated_at: string;
+        };
+        /** @description Whether the proposal's interventions changed the organization (ADR-0024). */
+        ProposalApplication: {
+            /** @enum {string} */
+            status: "not_applied" | "applied" | "reverted";
+            intervention_count: number;
+            /** @enum {string|null} */
+            impact: "low" | "high" | null;
+            /** Format: date-time */
+            applied_at: string | null;
+            applied_by: string | null;
+            /** Format: uuid */
+            application_id: string | null;
+            change_event_count: number | null;
+            /** Format: date-time */
+            reverted_at: string | null;
+            reverted_by: string | null;
+            revert_reason: string | null;
+            effects: {
+                /** @enum {string} */
+                op: "create" | "update" | "end";
+                subject_type: string;
+                subject_key: string;
+                intervention_id: string | null;
+            }[];
+        };
+        CapabilityGapCandidate: {
+            agent: {
+                /** Format: uuid */
+                id: string;
+                handle: string;
+                display_name: string;
+            };
+            org_unit: {
+                key: string;
+                name: string;
+            };
+            company: {
+                key: string;
+                name: string;
+            };
+            active_runs: number;
+        };
+        CapabilityGap: {
+            id: string;
+            capability: {
+                key: string;
+                name: string | null;
+                registered: boolean;
+            };
+            company: {
+                /** Format: uuid */
+                id: string;
+                key: string;
+                name: string;
+            };
+            kinds: ("unmatched" | "repeated_failure")[];
+            signals: {
+                open_work_orders: number;
+                work_orders: number;
+                failed_runs: number;
+                qa_rejections: number;
+                rework_requests: number;
+                staffed_agents_in_company: number;
+                span_days: number;
+            };
+            owning_units: {
+                key: string;
+                name: string;
+                company_key: string;
+            }[];
+            evidence: {
+                /** @enum {string} */
+                kind: "work_order" | "agent_run" | "experience_episode" | "work_order_transition";
+                /** Format: uuid */
+                id: string;
+                work_order_key: string | null;
+                summary: string;
+            }[];
+            ladder: {
+                step: number;
+                /** @enum {string} */
+                option: "existing_agent" | "existing_skill" | "train_existing_employee" | "other_department" | "other_subsidiary" | "temporary_specialist" | "temporary_project_team" | "permanent_role" | "new_department" | "new_subsidiary";
+                feasible: boolean;
+                reason: string;
+                candidates: components["schemas"]["CapabilityGapCandidate"][];
+                skills: string[];
+            }[];
+            recommendation: {
+                step: number;
+                option: string;
+                requires_proposal: boolean;
+                /** @enum {string|null} */
+                proposal_type: "temporary_specialist" | "temporary_team" | "permanent_role" | null;
+                requires_human_authorization: boolean;
+                action: string;
+                /** @description Evidence-derived parts of an organization-change-proposal.v1; costs, risks, pilot and evaluation criteria are left to a person. */
+                proposal_draft: null | {
+                    proposal_type: string;
+                    title: string;
+                    problem: string;
+                    capability_gap: string;
+                    human_authorization_required: boolean;
+                    evidence_refs: {
+                        [key: string]: unknown;
+                    }[];
+                    alternatives_evaluated: {
+                        [key: string]: unknown;
+                    }[];
+                    duplication_assessment: {
+                        [key: string]: unknown;
+                    };
+                    interventions: {
+                        [key: string]: unknown;
+                    }[];
+                    open_questions: string[];
+                };
+            };
+        };
+        EvidenceRef: {
+            /** @enum {string} */
+            kind: "work_order" | "experience_episode";
+            /** Format: uuid */
+            id: string;
+            key: string | null;
+        };
+        /**
+         * @description Verified contributions only (Constitution §4.3, ADR-0024). Production
+         *     episodes; costs separate actual and estimated spend. Never a combined score.
+         */
+        AgentPerformance: {
+            accepted_work_orders: {
+                count: number;
+                work_orders: {
+                    key: string;
+                    title: string;
+                    state: components["schemas"]["WorkOrderState"];
+                }[];
+            };
+            qa_verified_runs: {
+                accepted: number;
+                rejected: number;
+            };
+            regressions_introduced: {
+                total: number;
+                open: number;
+            };
+            rework_cycles: number;
+            prediction_accuracy: {
+                assessed_effects: number;
+                materialized: number;
+                partially_materialized: number;
+                not_materialized: number;
+                unpredicted_regressions: number;
+                awaiting_assessment: number;
+                precision: number | null;
+                recall: number | null;
+            };
+            cost_per_accepted_outcome: {
+                /** @enum {string} */
+                measurement: "actual" | "estimated" | "allocated_subscription" | "unknown";
+                currency: string | null;
+                event_count: number;
+                total: string | null;
+                per_accepted_outcome: string | null;
+            }[];
+            independent_reviews: number;
+            workload: {
+                active_assignments: number;
+                active_runs: number;
+                open_work_orders: number;
+            };
+            has_verified_contributions: boolean;
+            achievements: {
+                /** @enum {string} */
+                key: "first_accepted_outcome" | "five_accepted_outcomes" | "clean_delivery" | "first_time_right" | "calibrated_forecaster" | "independent_verifier";
+                title: string;
+                description: string;
+                /** Format: date-time */
+                earned_at: string | null;
+                evidence: components["schemas"]["EvidenceRef"][];
+            }[];
+            evidence: {
+                /** Format: uuid */
+                episode_id: string;
+                work_order_key: string | null;
+                /** @enum {string} */
+                outcome: "accepted" | "rejected" | "abandoned" | "partially_resolved";
+                /** @enum {string} */
+                participation: "author" | "repairer" | "reviewer" | "advisor";
+                /** Format: date-time */
+                recorded_at: string;
+            }[];
         };
         ResearchExperimentRecord: {
             /** Format: uuid */

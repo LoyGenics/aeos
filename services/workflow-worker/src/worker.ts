@@ -78,13 +78,14 @@ export async function runWorker(): Promise<void> {
         coreApi,
         claude: config.claude,
         registryRoot: config.registryRoot,
+        isolation: config.isolation,
         ...(config.worktreeParentDir ? { worktreeParentDir: config.worktreeParentDir } : {}),
       }),
       // One agent session at a time per worker keeps subscription quota and the host predictable.
       maxConcurrentActivityTaskExecutions: 2,
     });
     console.log(
-      `[workflow-worker] polling ${config.taskQueue} on ${config.temporalAddress}/${config.temporalNamespace}; core-api ${config.coreApiUrl}; claude auth ${config.claude.bare ? 'ANTHROPIC_API_KEY (--bare)' : 'local CLI login'}; repositories ${Object.keys(loadRepositoryRegistry(config.repositoriesFile)).join(', ') || 'none registered'}; scheduler ${config.schedulerIntervalMs > 0 ? `every ${config.schedulerIntervalMs} ms` : 'disabled'}`,
+      `[workflow-worker] polling ${config.taskQueue} on ${config.temporalAddress}/${config.temporalNamespace}; core-api ${config.coreApiUrl}; claude auth ${config.claude.bare ? 'ANTHROPIC_API_KEY (--bare)' : 'local CLI login'}; commands in containers via ${config.isolation.dockerBinary}${config.isolation.allowSupervisedHost ? ' (supervised host fallback allowed)' : ''}; claude bash sandbox ${config.claude.bashSandbox ?? 'native'}; repositories ${Object.keys(loadRepositoryRegistry(config.repositoriesFile)).join(', ') || 'none registered'}; scheduler ${config.schedulerIntervalMs > 0 ? `every ${config.schedulerIntervalMs} ms` : 'disabled'}`,
     );
     await worker.run();
   } finally {

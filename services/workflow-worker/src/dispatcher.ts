@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto';
 import { existsSync, readFileSync } from 'node:fs';
 import { isAbsolute } from 'node:path';
 import { CoreApiError, type CoreApiClient, type ExecutionRequestRecord } from './coreApi.ts';
-import type { SoftwareWorkOrderInput } from './types.ts';
+import type { RepositorySandboxPolicy, SoftwareWorkOrderInput } from './types.ts';
 
 /**
  * Turns execution requests made in the manager UI into workflows (ADR-0017).
@@ -15,26 +15,63 @@ export interface RegisteredRepository {
   path: string;
   repositoryRef: string;
   verificationCommands: string[][];
+  /** Container policy for this repository's commands (ADR-0021). */
+  sandbox?: RepositorySandboxPolicy;
 }
 
 export type RepositoryRegistry = Record<string, RegisteredRepository>;
 
+/** Validates the optional `sandbox` block; returns null when it is malformed. */
+function parseSandboxPolicy(raw: unknown): RepositorySandboxPolicy | null | undefined {
+  if (raw === undefined) return undefined;
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
+  const entry = raw as Record<string, unknown>;
+  const known = new Set(['image', 'allowNetworkEgress', 'memory', 'cpus', 'pidsLimit', 'commandTimeoutMinutes']);
+  if (Object.keys(entry).some((k) => !known.has(k))) return null;
+  const policy: RepositorySandboxPolicy = {};
+  if (entry['image'] !== undefined) {
+    if (typeof entry['image'] !== 'string' || !/^[a-z0-9][a-z0-9._/:@-]{0,254}$/i.test(entry['image'])) return null;
+    policy.image = entry['image'];
+  }
+  if (entry['allowNetworkEgress'] !== undefined) {
+    if (typeof entry['allowNetworkEgress'] !== 'boolean') return null;
+    policy.allowNetworkEgress = entry['allowNetworkEgress'];
+  }
+  if (entry['memory'] !== undefined) {
+    if (typeof entry['memory'] !== 'string' || !/^[1-9][0-9]*[bkmg]$/i.test(entry['memory'])) return null;
+    policy.memory = entry['memory'];
+  }
+  if (entry['cpus'] !== undefined) {
+    if (typeof entry['cpus'] !== 'string' || !/^(0|[1-9][0-9]*)(\.[0-9]*[1-9])?$/.test(entry['cpus'])) return null;
+    policy.cpus = entry['cpus'];
+  }
+  for (const key of ['pidsLimit', 'commandTimeoutMinutes'] as const) {
+    if (entry[key] === undefined) continue;
+    const value = entry[key];
+    if (typeof value !== 'number' || !Number.isInteger(value) || value <= 0) return null;
+    policy[key] = value;
+  }
+  return policy;
+}
+
 export function loadRepositoryRegistry(file: string): RepositoryRegistry {
   if (!existsSync(file)) return {};
-  const raw = JSON.parse(readFileSync(file, 'utf8')) as Record<string, Partial<RegisteredRepository>>;
+  const raw = JSON.parse(readFileSync(file, 'utf8')) as Record<string, Partial<RegisteredRepository> & { sandbox?: unknown }>;
   const registry: RepositoryRegistry = {};
   for (const [key, entry] of Object.entries(raw)) {
     const commands = entry.verificationCommands;
+    const sandbox = parseSandboxPolicy(entry.sandbox);
     if (
       !/^[a-z0-9][a-z0-9._-]{0,62}$/.test(key) ||
       typeof entry.path !== 'string' || !isAbsolute(entry.path) ||
       typeof entry.repositoryRef !== 'string' ||
       !Array.isArray(commands) || commands.length === 0 ||
-      !commands.every((c) => Array.isArray(c) && c.length > 0 && c.every((a) => typeof a === 'string' && a.length > 0))
+      !commands.every((c) => Array.isArray(c) && c.length > 0 && c.every((a) => typeof a === 'string' && a.length > 0)) ||
+      sandbox === null
     ) {
       throw new Error(`Invalid repository registry entry "${key}" in ${file}`);
     }
-    registry[key] = { path: entry.path, repositoryRef: entry.repositoryRef, verificationCommands: commands };
+    registry[key] = { path: entry.path, repositoryRef: entry.repositoryRef, verificationCommands: commands, ...(sandbox ? { sandbox } : {}) };
   }
   return registry;
 }
@@ -62,6 +99,7 @@ export function inputForRequest(request: ExecutionRequestRecord, repo: Registere
     // A person asked for this run from the manager UI and follows it there.
     supervised: true,
     claude: { model: request.model, maxTurns: null },
+    ...(repo.sandbox ? { sandbox: repo.sandbox } : {}),
     businessAnalystRunId: derivedUuid(`${request.id}:business_analyst`),
     architectRunId: derivedUuid(`${request.id}:architect`),
     engineerRunId: derivedUuid(`${request.id}:engineer`),
