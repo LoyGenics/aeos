@@ -2,7 +2,20 @@ export {
   assembleContextPacket,
   compactContextPacket,
   computeCacheHint,
+  standardContextDigest,
+  workOrderContextDigest,
 } from './assemble.ts';
+export { buildContextSupply, renderContextSupply, verifyContextSupply } from './supply.ts';
+export type {
+  BuildContextSupplyInput,
+  ContextSupply,
+  RenderedContext,
+  SuppliedExperience,
+  SuppliedItem,
+  SuppliedStandard,
+  SuppliedWorkOrder,
+  SupplyExpectations,
+} from './supply.ts';
 export type {
   AssembleContextInput,
   CompactContextOptions,

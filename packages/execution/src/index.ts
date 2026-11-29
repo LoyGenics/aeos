@@ -104,7 +104,11 @@ export {
   runClaudeStructured,
   toModelSchema,
 } from './claudeAgents.ts';
-export type { ClaudeStructuredCallOptions, ClaudeStructuredResult, StructuredCallMetadataInput, WorkOrderBrief } from './claudeAgents.ts';
+export type { ClaudeStructuredCallOptions, ClaudeStructuredResult, PlanningAgentOptions, StructuredCallMetadataInput, WorkOrderBrief } from './claudeAgents.ts';
+export { assertModelContextForRequest, assertModelContextIntegrity, harnessContextFields, ModelContextError } from './modelContext.ts';
+export type { SuppliedModelContext } from './modelContext.ts';
+export { distillCandidateLessons } from './distill.ts';
+export type { CandidateLesson, DistillationInput, DistillComparison } from './distill.ts';
 export type {
   AgentSessionAdapter,
   AgentSessionContext,
