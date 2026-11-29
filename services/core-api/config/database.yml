@@ -12,7 +12,8 @@ development:
 
 test:
   <<: *default
-  database: aeos_core_test
+  # AEOS_TEST_DATABASE lets parallel worktrees run the suite without sharing one database.
+  database: <%= ENV.fetch("AEOS_TEST_DATABASE", "aeos_core_test") %>
 
 production:
   <<: *default
