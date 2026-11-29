@@ -6,6 +6,7 @@
 import type {
   ActivitySnapshot,
   AgentDetail,
+  AgentPerformance,
   AgentRef,
   AgentSummary,
   AuditEvent,
@@ -478,6 +479,68 @@ export const businessAnalystDetail: AgentDetail = {
     { position_key: 'holding.group-ceo', title: 'Group CEO', occupant: agents.groupCeo },
   ],
   capabilities: [{ key: 'software.requirements-engineering', name: 'Requirements engineering' }],
+};
+
+/** An agent with no verified contributions: every metric empty, nothing invented. */
+export function emptyPerformance(): AgentPerformance {
+  return {
+    accepted_work_orders: { count: 0, work_orders: [] },
+    qa_verified_runs: { accepted: 0, rejected: 0 },
+    regressions_introduced: { total: 0, open: 0 },
+    rework_cycles: 0,
+    prediction_accuracy: {
+      assessed_effects: 0,
+      materialized: 0,
+      partially_materialized: 0,
+      not_materialized: 0,
+      unpredicted_regressions: 0,
+      awaiting_assessment: 0,
+      precision: null,
+      recall: null,
+    },
+    cost_per_accepted_outcome: [],
+    independent_reviews: 0,
+    workload: { active_assignments: 1, active_runs: 0, open_work_orders: 0 },
+    has_verified_contributions: false,
+    achievements: [],
+    evidence: [],
+  };
+}
+
+export const verifiedPerformance: AgentPerformance = {
+  ...emptyPerformance(),
+  accepted_work_orders: { count: 2, work_orders: [
+    { key: 'WO-0001', title: 'Round invoice discounts to the nearest cent', state: 'accepted' },
+    { key: 'WO-0002', title: 'Guard discount range', state: 'delivered' },
+  ] },
+  qa_verified_runs: { accepted: 2, rejected: 1 },
+  regressions_introduced: { total: 1, open: 0 },
+  rework_cycles: 1,
+  prediction_accuracy: {
+    assessed_effects: 3,
+    materialized: 2,
+    partially_materialized: 0,
+    not_materialized: 1,
+    unpredicted_regressions: 1,
+    awaiting_assessment: 0,
+    precision: 0.666667,
+    recall: 0.666667,
+  },
+  cost_per_accepted_outcome: [
+    { measurement: 'actual', currency: 'USD', event_count: 4, total: '1.68', per_accepted_outcome: '0.84' },
+    { measurement: 'estimated', currency: 'USD', event_count: 4, total: '0.6', per_accepted_outcome: '0.3' },
+  ],
+  has_verified_contributions: true,
+  achievements: [
+    {
+      key: 'first_accepted_outcome',
+      title: 'First accepted outcome',
+      description: 'A Work Order this agent authored was accepted by an independent person.',
+      earned_at: '2026-11-28T12:00:00Z',
+      evidence: [{ kind: 'work_order', id: uuid(), key: 'WO-0001' }],
+    },
+  ],
+  evidence: [],
 };
 
 // ---------------------------------------------------------------------------
