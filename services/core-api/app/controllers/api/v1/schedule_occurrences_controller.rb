@@ -33,6 +33,15 @@ module Api
         render json: { data: SchedulingSerializer.occurrence(fired.reload) }
       end
 
+      # Deterministic core-api operations (the expiry sweep, ADR-0024): the
+      # worker only triggers them through an occurrence it leased.
+      def run_operation
+        occurrence = find_occurrence
+        authorize occurrence, :run_operation?
+        done = Scheduling::Dispatcher.run_operation!(occurrence:, principal: current_principal, attempt: attempt_param, actor: current_actor)
+        render json: { data: SchedulingSerializer.occurrence(done.reload) }
+      end
+
       def report_failure
         occurrence = find_occurrence
         authorize occurrence, :process?

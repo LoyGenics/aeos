@@ -10,7 +10,7 @@
 #
 # It's strongly recommended that you check this file into your version control system.
 
-ActiveRecord::Schema[8.1].define(version: 2026_11_29_120201) do
+ActiveRecord::Schema[8.1].define(version: 2026_11_29_151201) do
   # These are extensions that must be enabled in order to support this database
   enable_extension "pg_catalog.plpgsql"
 
@@ -992,7 +992,7 @@ ActiveRecord::Schema[8.1].define(version: 2026_11_29_120201) do
     t.check_constraint "overlap_policy::text = ANY (ARRAY['skip'::character varying, 'queue'::character varying, 'allow'::character varying]::text[])", name: "schedules_overlap_policy_check"
     t.check_constraint "retry_backoff_seconds >= 10 AND retry_backoff_seconds <= 3600", name: "schedules_backoff_bounded"
     t.check_constraint "status::text = ANY (ARRAY['active'::character varying, 'paused'::character varying, 'cancelled'::character varying, 'completed'::character varying]::text[])", name: "schedules_status_check"
-    t.check_constraint "target_kind::text = ANY (ARRAY['work_order_template'::character varying, 'technology_radar_scan'::character varying]::text[])", name: "schedules_target_kind_check"
+    t.check_constraint "target_kind::text = ANY (ARRAY['work_order_template'::character varying, 'technology_radar_scan'::character varying, 'evolution_expire_temporary'::character varying]::text[])", name: "schedules_target_kind_check"
     t.check_constraint "trigger_kind::text = 'once'::text AND run_at IS NOT NULL OR trigger_kind::text = 'cron'::text AND cron_expression IS NOT NULL OR trigger_kind::text = 'event'::text AND event_type IS NOT NULL", name: "schedules_trigger_complete"
     t.check_constraint "trigger_kind::text = ANY (ARRAY['once'::character varying, 'cron'::character varying, 'event'::character varying]::text[])", name: "schedules_trigger_kind_check"
   end

@@ -16,6 +16,12 @@ module Execution
       same_enterprise? && can_manage_company?(record.company_id)
     end
 
+    # Only the executing workflow worker (a service principal) reports liveness;
+    # a person's browser never keeps a run looking alive.
+    def heartbeat?
+      principal.service? && mutate?
+    end
+
     class Scope < ApplicationPolicy::Scope
       def resolve
         scope.where(enterprise_id: principal.enterprise_id, company_id: visibility.company_ids)

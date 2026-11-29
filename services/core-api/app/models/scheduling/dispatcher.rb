@@ -59,6 +59,28 @@ module Scheduling
       end
     end
 
+    # Runs the deterministic core-api operation of a leased occurrence (today the
+    # enterprise-wide expiry sweep, ADR-0024) in the transaction that completes
+    # it, on behalf of the schedule's owner. Idempotent: the lease holder
+    # repeating the same attempt gets the recorded occurrence back, and the sweep
+    # itself never retires anything twice.
+    def run_operation!(occurrence:, principal:, attempt:, actor:, now: Time.current)
+      Occurrence.transaction do
+        occurrence.lock!
+        return occurrence if recorded_operation?(occurrence, principal:, attempt:)
+
+        verify_lease!(occurrence, principal:, attempt:)
+        schedule = occurrence.schedule
+        raise Error, "occurrence target is #{schedule.target_kind}, not a core-api operation" unless schedule.core_operation?
+
+        result = execute_operation!(schedule, occurrence, actor:, now:)
+        occurrence.update!(result:)
+        audit!(occurrence, "schedule.operation_executed", actor, result.merge(requested_for_principal_id: schedule.created_by_principal_id))
+        finish!(occurrence, status: "succeeded", actor:, now:)
+        occurrence
+      end
+    end
+
     # A failed attempt reported by the leasing worker.
     def fail!(occurrence:, principal:, attempt:, error:, actor:, now: Time.current)
       Occurrence.transaction do
@@ -313,8 +335,25 @@ module Scheduling
       owner = schedule.created_by
       return "Schedule owner #{owner.display_name} is no longer active." unless owner.status_active?
       return nil if SchedulePolicy.new(owner, schedule).manage?
+      return "Schedule owner #{owner.display_name} is no longer an enterprise admin." if schedule.core_operation?
 
       "Schedule owner #{owner.display_name} can no longer manage #{schedule.company.name}."
+    end
+
+    def recorded_operation?(occurrence, principal:, attempt:)
+      occurrence.status_succeeded? && occurrence.claimed_by_principal_id == principal.id &&
+        occurrence.attempts == attempt.to_i && occurrence.result["operation"].present?
+    end
+
+    def execute_operation!(schedule, occurrence, actor:, now:)
+      case schedule.target_kind
+      when "evolution_expire_temporary"
+        swept = Evolution::ExpirySweeper.call(enterprise: occurrence.enterprise, actor:, now:,
+                                              context: { "schedule_id" => schedule.id, "occurrence_id" => occurrence.id })
+        { "operation" => schedule.target_kind }.merge(swept.to_h.stringify_keys)
+      else
+        raise Error, "no core-api operation for target #{schedule.target_kind}"
+      end
     end
 
     def create_work_order!(schedule, occurrence, actor:)
@@ -353,7 +392,14 @@ module Scheduling
       base = "\"#{schedule.name}\" occurrence #{occurrence.occurrence_key}"
       case status
       when "succeeded"
-        detail = occurrence.work_order ? "created #{occurrence.work_order.key}" : (occurrence.radar_scan_id ? "recorded radar scan #{occurrence.radar_scan_id}" : "succeeded")
+        detail =
+          if occurrence.work_order then "created #{occurrence.work_order.key}"
+          elsif occurrence.radar_scan_id then "recorded radar scan #{occurrence.radar_scan_id}"
+          elsif occurrence.result["operation"] == "evolution_expire_temporary"
+            counts = occurrence.result.slice("units_retired", "positions_retired", "assignments_ended", "agents_retired")
+            "expired temporary structure (#{counts.map { |key, value| "#{key.tr('_', ' ')}: #{value}" }.join(', ')})"
+          else "succeeded"
+          end
         "#{base} #{detail}."
       when "failed" then "#{base} failed: #{reason}"
       when "skipped" then "#{base} was skipped: #{reason}"
@@ -363,6 +409,7 @@ module Scheduling
 
     private_class_method :manageable_company_ids, :materialize!, :materialize_run_time!, :materialize_events!, :filter_matches?,
                          :caused_by_schedule?, :create_occurrence!, :expire_leases!, :claim_pending!,
-                         :waits_for_overlap?, :owner_refusal, :create_work_order!, :complete_one_time_schedule!, :notification_message
+                         :waits_for_overlap?, :owner_refusal, :create_work_order!, :complete_one_time_schedule!, :notification_message,
+                         :recorded_operation?, :execute_operation!
   end
 end

@@ -61,6 +61,7 @@ Rails.application.routes.draw do
           post :impact_predictions
           post :complete
           post :cancel
+          post :heartbeat
         end
       end
 
@@ -78,6 +79,7 @@ Rails.application.routes.draw do
         post :claim, on: :collection
         member do
           post :work_order
+          post :operation, action: :run_operation
           post :fail, action: :report_failure
         end
       end

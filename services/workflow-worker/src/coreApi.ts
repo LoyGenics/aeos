@@ -125,7 +125,7 @@ export interface CompanyRefRecord {
   color?: string | null;
 }
 
-export type ScheduleTargetKind = 'work_order_template' | 'technology_radar_scan';
+export type ScheduleTargetKind = 'work_order_template' | 'technology_radar_scan' | 'evolution_expire_temporary';
 
 /** `ScheduleOccurrence` (ADR-0023): one firing of a schedule, leased to a worker by `claim`. */
 export interface ScheduleOccurrenceRecord {
@@ -340,6 +340,11 @@ export class CoreApiClient {
     return this.request('POST', `/api/v1/agent_runs/${encodeURIComponent(id)}/cancel`, { reason });
   }
 
+  /** Liveness of an active run this worker executes; core-api refuses terminal runs with 422. */
+  heartbeatAgentRun(id: string): Promise<AgentRunSummary & { heartbeat_at: string | null }> {
+    return this.request('POST', `/api/v1/agent_runs/${encodeURIComponent(id)}/heartbeat`, {});
+  }
+
   transitionWorkOrder(key: string, event: string, reason: string): Promise<{ work_order: { key: string; state: string } }> {
     return this.request('POST', `/api/v1/work_orders/${encodeURIComponent(key)}/transitions`, { event, reason });
   }
@@ -368,6 +373,11 @@ export class CoreApiClient {
   /** Creates the Work Order of a leased work_order_template occurrence (exactly once) and completes it. */
   fireScheduledWorkOrder(id: string, attempt: number): Promise<ScheduleOccurrenceRecord> {
     return this.request('POST', `/api/v1/schedule_occurrences/${encodeURIComponent(id)}/work_order`, { attempt });
+  }
+
+  /** Runs the deterministic core-api operation of a leased occurrence (e.g. the expiry sweep) and completes it. */
+  runScheduledOperation(id: string, attempt: number): Promise<ScheduleOccurrenceRecord> {
+    return this.request('POST', `/api/v1/schedule_occurrences/${encodeURIComponent(id)}/operation`, { attempt });
   }
 
   /** Reports a failed attempt; core-api retries with backoff or fails the occurrence. */
