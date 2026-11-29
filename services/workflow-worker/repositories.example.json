@@ -2,6 +2,7 @@
   "invoice-utils": {
     "path": "/absolute/path/to/invoice-utils",
     "repositoryRef": "localhost/aeos-sandbox/invoice-utils",
-    "verificationCommands": [["node", "--test", "test/"]]
+    "verificationCommands": [["node", "--test", "test/"]],
+    "sandbox": { "image": "node:22-bookworm-slim", "allowNetworkEgress": false }
   }
 }

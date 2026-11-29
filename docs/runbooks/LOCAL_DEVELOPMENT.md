@@ -86,6 +86,24 @@ Order, ADR-0017), register the repositories the UI may target in
 The running worker picks up requests every 10 s; unknown repository keys are
 rejected with a reason.
 
+**Isolation (ADR-0021).** Docker must be running: every verification, regression
+and QA command runs in a throw-away container (no network, read-only root, the
+worktree mounted read-only for QA). The image is picked per stack
+(`node:22-bookworm-slim` for `package.json`, `ruby:3.3-slim` for `Gemfile`) or set
+per repository with `"sandbox": { "image": "…" }` in the registry (also
+`allowNetworkEgress`, `memory`, `cpus`, `pidsLimit`, `commandTimeoutMinutes`);
+`cli start-run --sandbox-image IMAGE` does the same for CLI runs. Dependencies the
+tests need must be in the worktree or the image. Without Docker a run fails before it
+starts; for a supervised run you may start the worker with
+`AEOS_ALLOW_SUPERVISED_HOST_EXECUTION=1` to run commands on the host (recorded as
+`isolation: host`). Worker knobs: `AEOS_DOCKER_BINARY`, `AEOS_SANDBOX_MEMORY`
+(2g), `AEOS_SANDBOX_CPUS` (2), `AEOS_SANDBOX_PIDS_LIMIT` (512),
+`AEOS_SANDBOX_COMMAND_TIMEOUT_MINUTES` (10), `AEOS_SANDBOX_NODE_IMAGE`,
+`AEOS_SANDBOX_RUBY_IMAGE`. The engineer's Bash runs in Claude Code's native sandbox;
+on a host without it set `AEOS_CLAUDE_BASH_SANDBOX=remove`. After upgrading Claude
+Code, re-run `AEOS_CLAUDE_SANDBOX_E2E=1 pnpm --filter @aeos/execution test` (one
+small supervised session); `AEOS_DOCKER_E2E=1` runs the container negative tests.
+
 Claude Code uses your local CLI login, or `ANTHROPIC_API_KEY` from the worker's
 environment (then `--bare`). After a completed supervised run, record the evidence:
 `cli probe-backends --verified-run <engineer run id> --out …` and register it again.
