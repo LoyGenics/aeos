@@ -1223,6 +1223,11 @@ export interface paths {
                         repository_key: string;
                         agents: components["schemas"]["ExecutionRequestAgents"];
                         model?: string | null;
+                        /**
+                         * @description Run without prior experience (memory "none"); lessons are not even read (ADR-0019).
+                         * @default false
+                         */
+                        skip_experience?: boolean;
                     };
                 };
             };
@@ -5667,6 +5672,8 @@ export interface components {
             repository_key: string;
             agents: components["schemas"]["ExecutionRequestAgents"];
             model: string | null;
+            /** @description The requester asked for a run without prior experience (memory "none"). */
+            skip_experience: boolean;
             /** Format: uuid */
             requested_by_principal_id: string;
             /** Format: uuid */
