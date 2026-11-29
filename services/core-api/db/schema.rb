@@ -97,6 +97,53 @@ ActiveRecord::Schema[8.1].define(version: 2026_11_29_120201) do
     t.check_constraint "status::text = ANY (ARRAY['active'::character varying, 'suspended'::character varying, 'retired'::character varying]::text[])", name: "agents_status_check"
   end
 
+  create_table "ai_connections", id: :uuid, default: -> { "uuidv7()" }, force: :cascade do |t|
+    t.uuid "enterprise_id", null: false
+    t.string "key", null: false
+    t.string "display_name", null: false
+    t.string "provider", null: false
+    t.string "auth_method", null: false
+    t.string "credential_ref"
+    t.uuid "execution_backend_id"
+    t.jsonb "capabilities", default: [], null: false
+    t.jsonb "model_defaults", default: {}, null: false
+    t.string "data_residency"
+    t.string "max_data_classification", default: "internal", null: false
+    t.string "max_risk", default: "high", null: false
+    t.string "billing_mode", default: "unknown", null: false
+    t.jsonb "pricing", default: {}, null: false
+    t.uuid "cost_company_id", null: false
+    t.string "health_status", default: "unknown", null: false
+    t.text "health_detail"
+    t.datetime "health_checked_at"
+    t.string "quota_status", default: "unknown", null: false
+    t.text "quota_detail"
+    t.datetime "quota_resets_at"
+    t.string "status", default: "active", null: false
+    t.datetime "retired_at"
+    t.uuid "retired_by_principal_id"
+    t.text "retirement_reason"
+    t.uuid "created_by_principal_id", null: false
+    t.datetime "created_at", null: false
+    t.datetime "updated_at", null: false
+    t.index ["enterprise_id", "key"], name: "index_ai_connections_on_enterprise_id_and_key", unique: true
+    t.index ["enterprise_id", "provider"], name: "index_ai_connections_on_enterprise_id_and_provider"
+    t.index ["id", "enterprise_id"], name: "index_ai_connections_on_id_and_enterprise_id", unique: true
+    t.check_constraint "(status::text = 'retired'::text) = (retired_at IS NOT NULL AND retired_by_principal_id IS NOT NULL AND retirement_reason IS NOT NULL)", name: "ai_connections_retirement_complete"
+    t.check_constraint "auth_method::text <> 'api_key_env'::text OR credential_ref::text ~~ 'env:%'::text", name: "ai_connections_api_key_env_names_variable"
+    t.check_constraint "auth_method::text = ANY (ARRAY['api_key_env'::character varying, 'official_cli_login'::character varying, 'oauth_via_official_tool'::character varying, 'byor'::character varying, 'local_model'::character varying]::text[])", name: "ai_connections_auth_method_check"
+    t.check_constraint "billing_mode::text = ANY (ARRAY['metered_api'::character varying, 'subscription'::character varying, 'local_compute'::character varying, 'free_tier'::character varying, 'unknown'::character varying]::text[])", name: "ai_connections_billing_mode_check"
+    t.check_constraint "credential_ref IS NULL OR credential_ref::text ~ '^(env:[A-Z_][A-Z0-9_]{0,127}|keychain:[A-Za-z0-9][A-Za-z0-9 ._@/-]{0,127}|cli:[a-z0-9][a-z0-9._-]{0,63})$'::text", name: "ai_connections_credential_ref_is_reference"
+    t.check_constraint "health_status::text = ANY (ARRAY['unknown'::character varying, 'healthy'::character varying, 'degraded'::character varying, 'unhealthy'::character varying]::text[])", name: "ai_connections_health_status_check"
+    t.check_constraint "jsonb_typeof(capabilities) = 'array'::text", name: "ai_connections_capabilities_array"
+    t.check_constraint "jsonb_typeof(model_defaults) = 'object'::text", name: "ai_connections_model_defaults_object"
+    t.check_constraint "jsonb_typeof(pricing) = 'object'::text", name: "ai_connections_pricing_object"
+    t.check_constraint "max_data_classification::text = ANY (ARRAY['internal'::character varying, 'confidential'::character varying, 'restricted'::character varying]::text[])", name: "ai_connections_classification_check"
+    t.check_constraint "max_risk::text = ANY (ARRAY['low'::character varying, 'medium'::character varying, 'high'::character varying]::text[])", name: "ai_connections_max_risk_check"
+    t.check_constraint "quota_status::text = ANY (ARRAY['unknown'::character varying, 'available'::character varying, 'limited'::character varying, 'exhausted'::character varying]::text[])", name: "ai_connections_quota_status_check"
+    t.check_constraint "status::text = ANY (ARRAY['active'::character varying, 'retired'::character varying]::text[])", name: "ai_connections_status_check"
+  end
+
   create_table "api_tokens", id: :uuid, default: -> { "uuidv7()" }, force: :cascade do |t|
     t.uuid "enterprise_id", null: false
     t.uuid "principal_id", null: false
@@ -896,6 +943,11 @@ ActiveRecord::Schema[8.1].define(version: 2026_11_29_120201) do
   add_foreign_key "agent_runs", "execution_backends", column: ["execution_backend_id", "enterprise_id"], primary_key: ["id", "enterprise_id"]
   add_foreign_key "agent_runs", "work_orders", column: ["work_order_id", "enterprise_id"], primary_key: ["id", "enterprise_id"]
   add_foreign_key "agents", "enterprises"
+  add_foreign_key "ai_connections", "companies", column: ["cost_company_id", "enterprise_id"], primary_key: ["id", "enterprise_id"]
+  add_foreign_key "ai_connections", "enterprises"
+  add_foreign_key "ai_connections", "execution_backends", column: ["execution_backend_id", "enterprise_id"], primary_key: ["id", "enterprise_id"]
+  add_foreign_key "ai_connections", "principals", column: ["created_by_principal_id", "enterprise_id"], primary_key: ["id", "enterprise_id"]
+  add_foreign_key "ai_connections", "principals", column: ["retired_by_principal_id", "enterprise_id"], primary_key: ["id", "enterprise_id"]
   add_foreign_key "api_tokens", "principals", column: ["principal_id", "enterprise_id"], primary_key: ["id", "enterprise_id"]
   add_foreign_key "approvals", "companies", column: ["company_id", "enterprise_id"], primary_key: ["id", "enterprise_id"]
   add_foreign_key "approvals", "enterprises"

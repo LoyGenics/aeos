@@ -21,7 +21,7 @@ export interface ModelMessage {
   content: string;
 }
 
-export type ModelStopReason = 'end_turn' | 'max_tokens' | 'stop_sequence' | 'tool_use' | 'cancelled' | 'error';
+export type ModelStopReason = 'end_turn' | 'max_tokens' | 'stop_sequence' | 'tool_use' | 'refusal' | 'paused' | 'cancelled' | 'error';
 
 export interface ModelExecutionRequest {
   executionId: string;
@@ -388,16 +388,60 @@ export interface CliProbeCommandResult {
 
 export type CliVersionProbeFn = (command: string, args: ReadonlyArray<string>) => CliProbeCommandResult;
 
+/**
+ * Login state reported by a CLI's own official status command. Only the
+ * logged-in flag and the method are kept; account identifiers (email,
+ * organization) in the command output are never recorded.
+ */
+export interface CliAuthStatus {
+  status: 'authenticated' | 'not_authenticated' | 'unknown' | 'not_reported';
+  method: string | null;
+  /** Reproducible, redacted evidence line. */
+  evidence: string;
+}
+
+type ParsedAuth = Omit<CliAuthStatus, 'evidence'> & { detail: string };
+
 interface CliProbeSpec {
   key: string;
   displayName: string;
   provider: string;
   binary: string;
+  authMethods: ExecutionBackend['authentication']['methods'];
   executionModes: Array<'interactive' | 'headless' | 'streaming' | 'batch'>;
   eventsFormat: 'none' | 'json' | 'ndjson_stream' | 'sse' | 'provider_sdk';
   partialMessages: boolean;
   sessionContinuity: 'none' | 'resume_by_id' | 'provider_managed';
   tools: string[];
+  /** Official status command, or null when the CLI has none. */
+  authStatus: { args: string[]; parse: (result: CliProbeCommandResult) => ParsedAuth } | null;
+}
+
+/** `claude auth status --json`: keeps `loggedIn` and `authMethod` only. */
+export function parseClaudeAuthStatus(result: CliProbeCommandResult): ParsedAuth {
+  try {
+    const parsed = JSON.parse(result.stdout) as Record<string, unknown>;
+    if (typeof parsed['loggedIn'] !== 'boolean') return { status: 'unknown', method: null, detail: 'no loggedIn field' };
+    const method = typeof parsed['authMethod'] === 'string' ? redactSecrets(parsed['authMethod']).slice(0, 40) : null;
+    return {
+      status: parsed['loggedIn'] ? 'authenticated' : 'not_authenticated',
+      method,
+      detail: `loggedIn=${String(parsed['loggedIn'])}${method ? `, authMethod=${method}` : ''}`,
+    };
+  } catch {
+    return { status: 'unknown', method: null, detail: `exit ${String(result.status)}, output was not JSON` };
+  }
+}
+
+/** `codex login status`: exit code plus the login method; the masked key it may print is never kept. */
+export function parseCodexLoginStatus(result: CliProbeCommandResult): ParsedAuth {
+  const text = `${result.stdout}\n${result.stderr}`;
+  if (/not logged in/i.test(text)) return { status: 'not_authenticated', method: null, detail: `exit ${String(result.status)} (not logged in)` };
+  if (result.status === 0 && /logged in/i.test(text)) {
+    const method = /chatgpt/i.test(text) ? 'chatgpt_login' : /api key/i.test(text) ? 'api_key' : null;
+    return { status: 'authenticated', method, detail: `exit 0 (logged in${method ? `: ${method}` : ''})` };
+  }
+  return { status: 'unknown', method: null, detail: `exit ${String(result.status)}` };
 }
 
 const CLI_PROBE_SPECS: ReadonlyArray<CliProbeSpec> = [
@@ -406,32 +450,52 @@ const CLI_PROBE_SPECS: ReadonlyArray<CliProbeSpec> = [
     displayName: 'Claude Code CLI (Bring Your Own Runner)',
     provider: 'anthropic',
     binary: 'claude',
+    authMethods: ['subscription_login', 'api_key'],
     executionModes: ['interactive', 'headless', 'streaming'],
     eventsFormat: 'ndjson_stream',
     partialMessages: true,
     sessionContinuity: 'resume_by_id',
     tools: ['file_read', 'file_edit', 'shell', 'mcp'],
+    authStatus: { args: ['auth', 'status', '--json'], parse: parseClaudeAuthStatus },
   },
   {
     key: 'codex-cli',
     displayName: 'Codex CLI (Bring Your Own Runner)',
     provider: 'openai',
     binary: 'codex',
+    authMethods: ['subscription_login', 'api_key'],
     executionModes: ['interactive', 'headless'],
     eventsFormat: 'json',
     partialMessages: false,
     sessionContinuity: 'resume_by_id',
     tools: ['file_read', 'file_edit', 'shell'],
+    authStatus: { args: ['login', 'status'], parse: parseCodexLoginStatus },
+  },
+  {
+    key: 'gemini-cli',
+    displayName: 'Gemini CLI (Bring Your Own Runner)',
+    provider: 'google',
+    binary: 'gemini',
+    authMethods: ['oauth', 'api_key'],
+    executionModes: ['interactive', 'headless', 'streaming'],
+    eventsFormat: 'ndjson_stream',
+    partialMessages: true,
+    sessionContinuity: 'resume_by_id',
+    tools: ['file_read', 'file_edit', 'shell'],
+    authStatus: null,
   },
 ];
 
 function defaultCliProbe(command: string, args: ReadonlyArray<string>): CliProbeCommandResult {
+  // The same minimal environment the adapters give the CLI (no credentials), so the
+  // probe reports the login state a real run would see.
   const safeEnv: Record<string, string> = {
     PATH: process.env['PATH'] ?? '',
     LANG: 'C.UTF-8',
   };
-  if (process.env['HOME']) {
-    safeEnv['HOME'] = process.env['HOME'];
+  for (const key of ['HOME', 'TMPDIR', 'USER'] as const) {
+    const value = process.env[key];
+    if (value) safeEnv[key] = value;
   }
   const res = spawnSync(command, [...args], {
     shell: false,
@@ -447,20 +511,50 @@ function defaultCliProbe(command: string, args: ReadonlyArray<string>): CliProbe
   };
 }
 
+function probeAuth(spec: CliProbeSpec, probeFn: CliVersionProbeFn): CliAuthStatus {
+  if (!spec.authStatus) {
+    return {
+      status: 'not_reported',
+      method: null,
+      evidence: `${spec.binary}: no official auth status command; login state is only established by a supervised call`,
+    };
+  }
+  const command = `${spec.binary} ${spec.authStatus.args.join(' ')}`;
+  const result = probeFn(spec.binary, spec.authStatus.args);
+  if (result.error) {
+    const code = 'code' in result.error && typeof result.error.code === 'string' ? result.error.code : result.error.message;
+    return { status: 'unknown', method: null, evidence: `${command} -> error: ${redactSecrets(code)}` };
+  }
+  const { detail, ...status } = spec.authStatus.parse(result);
+  return { ...status, evidence: `${command} -> ${redactSecrets(detail)}` };
+}
+
+export interface CliBackendProbe {
+  descriptor: ExecutionBackend;
+  auth: CliAuthStatus;
+}
+
+/** Descriptor-only form of {@link probeCliBackends} (the input of `aeos:execution_backends:register`). */
+export function probeInstalledCliBackends(options: { probeFn?: CliVersionProbeFn; verifiedAt?: string } = {}): ExecutionBackend[] {
+  return probeCliBackends(options).map((probe) => probe.descriptor);
+}
+
 /**
- * Probes locally installed CLI binaries (`claude --version`, `codex --version`)
- * without shell execution and without accessing or copying any credentials.
+ * Probes locally installed CLI binaries (`claude`, `codex`, `gemini`) without
+ * shell execution and without reading or copying any credential.
  *
- * Honesty rules (ADR-0010):
+ * Honesty rules (ADR-0010, ADR-0022):
  * - A working `--version` reports `availability.status: "unverified"` (never `"available"`),
  *   because end-to-end headless dispatch and provider terms are not verified by `--version`.
  * - Missing or failing binaries report `availability.status: "unavailable"`.
+ * - Login state comes only from the CLI's official status command (`claude auth status`,
+ *   `codex login status`); a CLI without one reports `not_reported`. AEOS never logs in.
  * - Always marks `credential_boundary: "runner_local"` and `terms.unattended_use: "unverified"`.
  */
-export function probeInstalledCliBackends(options: {
+export function probeCliBackends(options: {
   probeFn?: CliVersionProbeFn;
   verifiedAt?: string;
-} = {}): ExecutionBackend[] {
+} = {}): CliBackendProbe[] {
   const probeFn = options.probeFn ?? defaultCliProbe;
   const verifiedAt = options.verifiedAt ?? toUtcDate();
 
@@ -478,6 +572,9 @@ export function probeInstalledCliBackends(options: {
       result.error && 'code' in result.error && typeof result.error.code === 'string'
         ? result.error.code
         : result.error?.message;
+    const auth: CliAuthStatus = binaryResponded
+      ? probeAuth(spec, probeFn)
+      : { status: 'unknown', method: null, evidence: `${spec.binary}: login state not probed (binary did not run)` };
 
     const descriptor: ExecutionBackend = {
       schema: 'aeos.execution-backend/v1',
@@ -495,7 +592,7 @@ export function probeInstalledCliBackends(options: {
             status: 'unverified',
             reason: `Observed local binary '${spec.binary} --version' exit 0; headless dispatch and provider unattended terms remain unverified.`,
             verified_at: verifiedAt,
-            evidence: [`${spec.binary} --version -> ${firstLine}`],
+            evidence: [`${spec.binary} --version -> ${firstLine}`, auth.evidence],
           }
         : {
             status: 'unavailable',
@@ -510,7 +607,7 @@ export function probeInstalledCliBackends(options: {
             ],
           },
       authentication: {
-        methods: ['subscription_login', 'api_key'],
+        methods: [...spec.authMethods],
         credential_boundary: 'runner_local',
       },
       execution_modes: [...spec.executionModes],
@@ -544,6 +641,10 @@ export function probeInstalledCliBackends(options: {
           description: 'Only local binary version check was probed; full headless dispatch and telemetry have not been verified.',
         },
         {
+          kind: 'authentication',
+          description: `Login state ${auth.status}${auth.method ? ` (${auth.method})` : ''}; credentials stay inside the official client and are never read by AEOS.`,
+        },
+        {
           kind: 'terms',
           description: 'Unattended dispatch is blocked until provider terms are verified and set to permitted.',
         },
@@ -565,6 +666,6 @@ export function probeInstalledCliBackends(options: {
     };
 
     assertExecutionBackend(descriptor);
-    return descriptor;
+    return { descriptor, auth };
   });
 }

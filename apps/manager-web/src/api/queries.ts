@@ -12,6 +12,8 @@ import { fetchSession, signIn, signOut, type SignInCredentials } from './session
 import { useWorldProjectionStream } from './worldStream';
 import type {
   AgentRunCreateRequest,
+  AiConnection,
+  AiConnectionCreateRequest,
   Approval,
   ExecutionRequest,
   ExecutionRequestAgents,
@@ -55,6 +57,7 @@ export const queryKeys = {
   executionRequests: (workOrderKey: string) => ['execution-requests', workOrderKey] as const,
   standingApprovalPolicies: ['standing-approval-policies'] as const,
   executionBackends: ['execution-backends'] as const,
+  aiConnections: (status: 'active' | 'retired') => ['ai-connections', status] as const,
   agentRuns: (params: AgentRunsParams) => ['agent-runs', 'list', params] as const,
   agentRun: (id: string) => ['agent-runs', 'detail', id] as const,
   finops: (params: FinopsParams) => ['finops', params] as const,
@@ -447,6 +450,36 @@ export function useRegisterExecutionBackend() {
       api.post('/api/v1/execution_backends', { body: { descriptor } }).then((r) => r.data),
     onSuccess: () => {
       void queryClient.invalidateQueries({ queryKey: queryKeys.executionBackends });
+    },
+  });
+}
+
+// AI connections (ADR-0022): credential references only, retired never deleted.
+export function useAiConnections(status: 'active' | 'retired') {
+  return useQuery({
+    queryKey: queryKeys.aiConnections(status),
+    queryFn: ({ signal }): Promise<AiConnection[]> =>
+      api.get('/api/v1/ai_connections', { query: { status }, signal }).then((r) => r.data),
+  });
+}
+
+export function useCreateAiConnection() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (body: AiConnectionCreateRequest) => api.post('/api/v1/ai_connections', { body }).then((r) => r.data),
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: ['ai-connections'] });
+    },
+  });
+}
+
+export function useRetireAiConnection() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: ({ key, reason }: { key: string; reason: string }) =>
+      api.post('/api/v1/ai_connections/{key}/retire', { path: { key }, body: { reason } }).then((r) => r.data),
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: ['ai-connections'] });
     },
   });
 }
