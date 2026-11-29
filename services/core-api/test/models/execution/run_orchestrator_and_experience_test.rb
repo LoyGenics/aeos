@@ -148,23 +148,33 @@ module Execution
       assert Governance::OutboxEvent.exists?(event_type: "experience.episode_recorded", aggregate_id: episode.id)
       assert_raises(ActiveRecord::ReadOnlyRecord) { episode.update!(outcome_status: "rejected") }
 
-      # Lesson pipeline requires held-out evaluation evidence before verified
+      # Lesson pipeline requires recorded held-out evidence before verified
+      # (ADR-0020); the full success path is in test/models/experience/lesson_manager_test.rb.
       lesson = Experience::LessonManager.create!(
-        enterprise: @enterprise, company: @software, actor: @actor,
+        enterprise: @enterprise, company: @software, principal: @admin,
         attributes: {
-          source_episode_id: episode.id, key: "scope-parity-check", distillation_level: "L2",
-          evidence_level: "supported", title: "Verify shared query scopes", mechanism: "Shared scopes require parity tests."
+          source_episode_id: episode.id, key: "scope-parity-check", distillation_level: "L1",
+          evidence_level: "supported", title: "Verify shared query scopes", mechanism: "Shared scopes require parity tests.",
+          recommendation: { action: "require", subject: "parity tests for shared query scopes" }
         }
       )
-      Experience::LessonManager.transition!(lesson:, to_status: "evaluated", actor: @actor)
+      assert_equal "production", lesson.data_origin
+      assert_match(/\Asha256:[0-9a-f]{64}\z/, lesson.digest)
       assert_raises(Experience::LessonManager::Error) do
-        Experience::LessonManager.transition!(lesson:, to_status: "verified", actor: @actor)
+        Experience::LessonManager.transition!(lesson:, to_status: "verified", principal: @admin)
       end
-      Experience::LessonManager.transition!(
-        lesson:, to_status: "verified", actor: @actor,
-        evaluation_evidence: { "held_out_cases" => 5, "passed" => true, "regressions" => 0, "report_digest" => SAMPLE_LOCK_DIGEST }
-      )
-      assert_equal "verified", lesson.reload.status
+      claims = { "held_out_cases" => 5, "passed" => true, "regressions" => 0, "report_digest" => SAMPLE_LOCK_DIGEST }
+      error = assert_raises(Experience::LessonManager::Error) do
+        Experience::LessonManager.transition!(lesson:, to_status: "verified", principal: @admin, evaluation_evidence: claims)
+      end
+      assert_match(/not evidence/, error.message)
+      error = assert_raises(Experience::LessonManager::Error) do
+        Experience::LessonManager.transition!(lesson:, to_status: "evaluated", principal: @admin, held_out_episode_ids: [ episode.id ])
+      end
+      assert_includes error.problems, "evaluation.source_episode_reused"
+      assert_includes error.problems, "evaluation.same_work_order"
+      assert_includes error.problems, "evaluator.is_author"
+      assert_equal "candidate", lesson.reload.status
     end
   end
 end

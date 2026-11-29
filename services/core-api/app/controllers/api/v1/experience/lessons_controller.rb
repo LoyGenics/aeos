@@ -1,18 +1,35 @@
 module Api
   module V1
     module Experience
+      # Evidence-gated lesson lifecycle (ADR-0020). Business rules live in
+      # ::Experience::LessonManager and Aeos::LessonGates; rejections return
+      # their stable problem codes in `errors.problems`.
       class LessonsController < BaseController
         rescue_from ::Experience::LessonManager::Error do |error|
-          render_problem(:unprocessable_content, "experience-lesson-error", "Experience lesson operation rejected", detail: error.message)
+          render_problem(:unprocessable_content, "experience-lesson-error", "Experience lesson operation rejected",
+                         detail: error.message, errors: error.problems.any? ? { "problems" => error.problems } : nil)
         end
 
         def index
           authorize ::Experience::Lesson
-          scope = policy_scope(::Experience::Lesson).newest_first
+          scope = policy_scope(::Experience::Lesson).newest_first.includes(registry_item_version: :registry_item)
           scope = scope.where(status: params[:status]) if params[:status].present?
           scope = scope.where(distillation_level: params[:distillation_level]) if params[:distillation_level].present?
 
-          render json: { data: scope.map { IntelligenceSerializer.lesson(_1) } }
+          lessons = scope.to_a
+          counts = ::Experience::Lesson.open_contradiction_counts(lessons)
+          evaluations = ::Experience::Lesson.latest_evaluations(lessons)
+          render json: {
+            data: lessons.map { IntelligenceSerializer.lesson(_1, open_contradiction_count: counts[_1.id], latest_evaluation: evaluations[_1.id]) }
+          }
+        end
+
+        def show
+          lesson = policy_scope(::Experience::Lesson)
+                   .includes({ registry_item_version: :registry_item }, :sources, :versions, :events, :outcomes, evaluations: :cases)
+                   .find(params[:id])
+          authorize lesson, :show?
+          render json: { data: IntelligenceSerializer.lesson_detail(lesson, open_contradiction_count: lesson.open_contradiction_count) }
         end
 
         def create
@@ -22,9 +39,7 @@ module Api
           company = nil
           if body["company_key"].present?
             company = Organizations::Company.find_by(enterprise: current_principal.enterprise, key: body["company_key"])
-            unless company
-              return render_problem(:unprocessable_content, "invalid-parameters", "Unknown company_key")
-            end
+            return render_problem(:unprocessable_content, "invalid-parameters", "Unknown company_key") unless company
           end
 
           authorize ::Experience::Lesson.new(enterprise: current_principal.enterprise, company:), :create?
@@ -32,42 +47,78 @@ module Api
           lesson = ::Experience::LessonManager.create!(
             enterprise: current_principal.enterprise,
             company:,
-            actor: current_actor,
-            attributes: {
-              "source_episode_id" => body["source_episode_id"],
-              "key" => body["key"],
-              "version" => body["version"] || 1,
-              "distillation_level" => body["distillation_level"],
-              "evidence_level" => body["evidence_level"],
-              "title" => body["title"],
-              "mechanism" => body["mechanism"],
-              "applicability" => body["applicability"] || {},
-              "limitations" => body["limitations"] || [],
-              "evaluation_evidence" => body["evaluation_evidence"] || {}
-            }
+            principal: current_principal,
+            attributes: body.slice(
+              "source_episode_id", "source_episode_ids", "key", "version", "distillation_level", "evidence_level", "data_origin",
+              "title", "mechanism", "applicability", "limitations", "recommendation", "evaluation_evidence"
+            )
           )
-
-          render json: { data: IntelligenceSerializer.lesson(lesson) }, status: :created
+          render json: { data: serialize(lesson) }, status: :created
         end
 
         def transition
-          lesson = policy_scope(::Experience::Lesson).find(params[:id])
-          authorize lesson, :transition?
-
+          lesson = find_lesson(:transition?)
           body = json_body
           to_status = body["to_status"].to_s.strip
-          if to_status.blank?
-            return render_problem(:unprocessable_content, "invalid-parameters", "to_status is required")
-          end
+          return render_problem(:unprocessable_content, "invalid-parameters", "to_status is required") if to_status.blank?
 
           updated = ::Experience::LessonManager.transition!(
             lesson:,
             to_status:,
-            actor: current_actor,
+            principal: current_principal,
+            held_out_episode_ids: body["held_out_episode_ids"],
+            registry_ref: body["registry_ref"],
+            target_level: body["target_level"],
+            reason: body["reason"],
             evaluation_evidence: body["evaluation_evidence"],
             promoted_registry_item_key: body["promoted_registry_item_key"]
           )
-          render json: { data: IntelligenceSerializer.lesson(updated) }
+          render json: { data: serialize(updated) }
+        end
+
+        def revise
+          lesson = find_lesson(:revise?)
+          body = json_body
+          updated = ::Experience::LessonManager.revise!(lesson:, attributes: body.except("reason"), principal: current_principal, reason: body["reason"])
+          render json: { data: serialize(updated) }
+        end
+
+        def rollback
+          lesson = find_lesson(:rollback?)
+          body = json_body
+          return render_problem(:unprocessable_content, "invalid-parameters", "to_version must be an integer") unless body["to_version"].is_a?(Integer)
+
+          updated = ::Experience::LessonManager.rollback!(lesson:, to_version: body["to_version"], principal: current_principal, reason: body["reason"])
+          render json: { data: serialize(updated) }
+        end
+
+        def record_outcome
+          lesson = find_lesson(:record_outcome?)
+          body = json_body
+          updated, outcome, decision = ::Experience::LessonManager.record_outcome!(
+            lesson:, agent_run_id: body["agent_run_id"], episode_id: body["episode_id"], principal: current_principal
+          )
+          render json: { data: { outcome: IntelligenceSerializer.lesson_outcome(outcome), decision:, lesson: serialize(updated) } }, status: :created
+        end
+
+        def resolve_contradiction
+          lesson = find_lesson(:resolve_contradiction?)
+          contradiction = lesson.contradictions.find(params[:contradiction_id])
+          resolved = ::Experience::LessonManager.resolve_contradiction!(contradiction:, principal: current_principal, note: json_body["note"])
+          render json: { data: IntelligenceSerializer.lesson_contradiction(resolved) }
+        end
+
+        private
+
+        def find_lesson(permission)
+          lesson = policy_scope(::Experience::Lesson).find(params[:id])
+          authorize lesson, permission
+          lesson
+        end
+
+        def serialize(lesson)
+          lesson.reload
+          IntelligenceSerializer.lesson(lesson, open_contradiction_count: lesson.open_contradiction_count, latest_evaluation: lesson.latest_evaluation)
         end
       end
     end

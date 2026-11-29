@@ -1,15 +1,18 @@
 module Experience
-  # Distilled organizational lesson tracked through the evidence-gated
-  # promotion pipeline: candidate -> evaluated -> verified -> promoted ->
-  # monitored -> deprecated | retired.
+  # A distilled lesson (ADR-0012 §8, ADR-0020). The row carries the lesson's
+  # current version, digest and lifecycle status; every content version is an
+  # immutable Experience::LessonVersion document, and every change is an
+  # append-only Experience::LessonEvent. Lessons are retired, never deleted.
   class Lesson < ApplicationRecord
     self.table_name = "experience_lessons"
 
     include EnterpriseScoped
 
-    DISTILLATION_LEVELS = %w[L1 L2 L3].freeze
-    STATUSES = %w[candidate evaluated verified promoted monitored deprecated retired].freeze
+    DISTILLATION_LEVELS = Aeos::LessonGates::LEVELS
+    STATUSES = Aeos::LessonGates::STATUSES
     EVIDENCE_LEVELS = %w[hypothesis supported].freeze
+    DATA_ORIGINS = Aeos::LessonGates::DATA_ORIGINS
+    INACTIVE_STATUSES = %w[deprecated retired rejected].freeze
 
     enum :distillation_level, DISTILLATION_LEVELS.index_by(&:itself), prefix: :level, validate: true
     enum :status, STATUSES.index_by(&:itself), prefix: true, validate: true
@@ -17,12 +20,72 @@ module Experience
 
     belongs_to :company, class_name: "Organizations::Company", optional: true
     belongs_to :source_episode, class_name: "Experience::Episode", optional: true, inverse_of: :lessons
+    belongs_to :author_principal, class_name: "Identity::Principal", optional: true
+    belongs_to :verified_by_principal, class_name: "Identity::Principal", optional: true
+    belongs_to :registry_item_version, class_name: "Standards::RegistryItemVersion", optional: true
+
+    has_many :versions, -> { order(:version) }, class_name: "Experience::LessonVersion", inverse_of: :lesson
+    has_many :sources, class_name: "Experience::LessonSource", inverse_of: :lesson
+    has_many :source_episodes, through: :sources, source: :episode
+    has_many :evaluations, -> { order(:evaluated_at, :created_at) }, class_name: "Experience::LessonEvaluation", inverse_of: :lesson
+    has_many :events, -> { order(:occurred_at, :created_at) }, class_name: "Experience::LessonEvent", inverse_of: :lesson
+    has_many :outcomes, -> { order(:observed_at, :created_at) }, class_name: "Experience::LessonOutcome", inverse_of: :lesson
 
     validates :key, :title, :mechanism, presence: true
     validates :key, format: { with: EnterpriseScoped::KEY_FORMAT }
-    validates :version, numericality: { only_integer: true, greater_than_or_equal_to: 1 }, uniqueness: { scope: [ :enterprise_id, :key ] }
-    validate { validate_same_enterprise(:company, :source_episode) }
+    validates :key, uniqueness: { scope: :enterprise_id, conditions: -> { where.not(status: "retired") } }, unless: :status_retired?
+    validates :version, numericality: { only_integer: true, greater_than_or_equal_to: 1 }
+    validates :data_origin, inclusion: { in: DATA_ORIGINS }
+    validates :digest, presence: true, format: { with: Aeos::LessonGates::DIGEST_FORMAT }
+    validates :registry_item_version, presence: true, if: -> { %w[L2 L3].include?(distillation_level) && !status_retired? }
+    validate { validate_same_enterprise(:company, :source_episode, :author_principal, :verified_by_principal, :registry_item_version) }
 
     scope :newest_first, -> { order(updated_at: :desc, created_at: :desc) }
+
+    def retrievable? = Aeos::LessonGates::RETRIEVABLE_STATUSES.include?(status)
+    def inactive? = INACTIVE_STATUSES.include?(status)
+
+    # Contradictions this lesson takes part in, on either side.
+    def contradictions
+      LessonContradiction.where(enterprise_id:).where("lesson_id = :id OR conflicting_lesson_id = :id", id:)
+    end
+
+    # Open contradictions whose counterpart is still active block verification
+    # and promotion of both lessons.
+    def open_contradiction_count
+      contradictions.status_open.includes(:lesson, :conflicting_lesson).count do |contradiction|
+        counterpart = contradiction.lesson_id == id ? contradiction.conflicting_lesson : contradiction.lesson
+        !counterpart.inactive?
+      end
+    end
+
+    # Bulk form of #open_contradiction_count for list endpoints: { lesson_id => count }.
+    def self.open_contradiction_counts(lessons)
+      ids = lessons.map(&:id)
+      return {} if ids.empty?
+
+      rows = LessonContradiction.status_open.where(lesson_id: ids).or(LessonContradiction.status_open.where(conflicting_lesson_id: ids))
+                                .pluck(:lesson_id, :conflicting_lesson_id)
+      statuses = where(id: rows.flatten.uniq).pluck(:id, :status).to_h
+      counts = Hash.new(0)
+      rows.each do |lesson_id, conflicting_id|
+        counts[lesson_id] += 1 unless INACTIVE_STATUSES.include?(statuses[conflicting_id])
+        counts[conflicting_id] += 1 unless INACTIVE_STATUSES.include?(statuses[lesson_id])
+      end
+      ids.index_with { counts[_1] }
+    end
+
+    # Bulk latest evaluation per lesson: { lesson_id => LessonEvaluation }.
+    def self.latest_evaluations(lessons)
+      LessonEvaluation.where(lesson_id: lessons.map(&:id)).order(:evaluated_at, :created_at).group_by(&:lesson_id).transform_values(&:last)
+    end
+
+    def current_version_record
+      versions.find_by(version:)
+    end
+
+    def latest_evaluation
+      evaluations.reorder(evaluated_at: :desc, created_at: :desc).first
+    end
   end
 end

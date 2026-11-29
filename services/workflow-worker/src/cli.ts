@@ -1,12 +1,21 @@
 import { randomUUID } from 'node:crypto';
-import { writeFileSync } from 'node:fs';
-import { resolve } from 'node:path';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
 import { Client, Connection } from '@temporalio/client';
-import { CLAUDE_CODE_BACKEND_KEY, probeInstalledCliBackends, type ExecutionBackend } from '@aeos/execution';
+import {
+  CLAUDE_CODE_BACKEND_KEY,
+  CODEX_CLI_BACKEND_KEY,
+  GEMINI_CLI_BACKEND_KEY,
+  probeCliBackends,
+  redactSecrets,
+  type ExecutionBackend,
+} from '@aeos/execution';
 import { loadConfig } from './config.ts';
 import { CoreApiClient } from './coreApi.ts';
+import { structuredCallerFor } from './routing.ts';
 import type { SoftwareWorkOrderInput, SoftwareWorkOrderResult } from './types.ts';
 import { SOFTWARE_WORK_ORDER_WORKFLOW, workflowIdFor } from './names.ts';
 import { createRadarScanner, resolveRepositoryDir, runRadarScan, summarizeScan } from './radar/scan.ts';
@@ -14,17 +23,23 @@ import { createScheduler } from './scheduler.ts';
 
 const USAGE = `Usage:
   cli probe-backends [--out FILE] [--verified-run RUN_ID]
-      Honest local probe of the Claude Code / Codex CLIs (execution-backend.v1 JSON).
-      --verified-run marks claude-code-cli "available" only when core-api shows that run
-      completed on claude-code-cli; unattended-use terms always stay "unverified".
+      Honest local probe of the Claude Code / Codex / Gemini CLIs (execution-backend.v1 JSON);
+      login state only from official status commands (printed to stderr, never account ids).
+      --verified-run marks that run's CLI backend "available" only when core-api shows the run
+      completed on it; unattended-use terms always stay "unverified".
+  cli smoke-backend --backend codex-cli|gemini-cli|claude-code-cli --supervised [--model NAME]
+      One tiny read-only structured call through the AEOS adapter in an empty temporary
+      directory, as evidence that headless invocation and token telemetry work. Never logs in:
+      a CLI that is not already authenticated fails. Prints the evidence JSON.
   cli start-run --work-order KEY --repo DIR --repository-ref REF
                 --business-analyst HANDLE --architect HANDLE --engineer HANDLE --qa HANDLE
                 --verify "CMD ARGS" [--verify ...] [--supervised] [--model ALIAS] [--max-turns N]
-                [--problem TEXT] [--constraint TEXT ...] [--data-origin production|research]
+                [--backend KEY] [--problem TEXT] [--constraint TEXT ...] [--data-origin production|research]
                 [--skip-experience] [--experience-arm baseline|with_experience]
                 [--sandbox-image IMAGE] [--wait]
       Starts the softwareWorkOrderWorkflow. --verify values are split on whitespace (no shell)
       and run in a container (--sandbox-image, default per stack: node or ruby slim image).
+      --backend is a preference for the capability router; it never forces an unqualified backend.
       --skip-experience runs without prior experience (memory "none"); research runs need an
       explicit --experience-arm to receive experience (ADR-0019).
   cli scheduler [--once]
@@ -72,6 +87,7 @@ export function buildStartInput(
     problemStatement: (values['problem'] as string | undefined) ?? null,
     constraints: (values['constraint'] as string[] | undefined) ?? [],
     claude: { model: (values['model'] as string | undefined) ?? null, maxTurns },
+    preferredBackendKey: (values['backend'] as string | undefined) ?? null,
     skipExperience: values['skip-experience'] === true,
     experienceArm,
     ...(typeof values['sandbox-image'] === 'string' ? { sandbox: { image: values['sandbox-image'] } } : {}),
@@ -82,25 +98,36 @@ export function buildStartInput(
   };
 }
 
+/** Telemetry each CLI adapter actually records (cost only where the CLI computes an estimate). */
+const VERIFIED_TELEMETRY: Readonly<Record<string, ExecutionBackend['usage_telemetry']>> = {
+  [CLAUDE_CODE_BACKEND_KEY]: { tokens: 'actual', cost: 'estimated', quota_visibility: 'none' },
+  [CODEX_CLI_BACKEND_KEY]: { tokens: 'actual', cost: 'none', quota_visibility: 'none' },
+  [GEMINI_CLI_BACKEND_KEY]: { tokens: 'actual', cost: 'none', quota_visibility: 'none' },
+};
+
 async function probeBackends(values: Record<string, string | boolean | string[] | undefined>): Promise<void> {
-  const descriptors: ExecutionBackend[] = probeInstalledCliBackends();
+  const probes = probeCliBackends();
+  for (const probe of probes) {
+    console.error(`${probe.descriptor.key}: ${probe.descriptor.availability.status}; login ${probe.auth.status}${probe.auth.method ? ` (${probe.auth.method})` : ''} — ${probe.auth.evidence}`);
+  }
+  const descriptors: ExecutionBackend[] = probes.map((p) => p.descriptor);
   const runId = values['verified-run'];
   if (typeof runId === 'string') {
     const config = loadConfig();
     const run = await new CoreApiClient({ baseUrl: config.coreApiUrl, token: config.apiToken }).findAgentRun(runId);
-    if (!run || run.backend_key !== CLAUDE_CODE_BACKEND_KEY || run.status !== 'completed') {
-      throw new Error(`Run ${runId} is not a completed ${CLAUDE_CODE_BACKEND_KEY} run in core-api; availability stays unverified.`);
+    const descriptor = run ? descriptors.find((d) => d.key === run.backend_key) : undefined;
+    if (!run || !descriptor || run.status !== 'completed') {
+      throw new Error(`Run ${runId} is not a completed run on a probed CLI backend in core-api; availability stays unverified.`);
     }
-    const claude = descriptors.find((d) => d.key === CLAUDE_CODE_BACKEND_KEY);
-    if (!claude || claude.availability.status === 'unavailable') throw new Error('claude binary is not runnable on this host');
-    claude.availability = {
+    if (descriptor.availability.status === 'unavailable') throw new Error(`${descriptor.integration.entrypoint ?? descriptor.key} is not runnable on this host`);
+    descriptor.availability = {
       status: 'available',
-      reason: `Headless dispatch verified end to end: agent run ${runId} completed through \`claude -p --output-format stream-json\` with provider token telemetry. Unattended-use terms are not verified.`,
+      reason: `Headless dispatch verified end to end: agent run ${runId} completed on ${descriptor.key} with provider token telemetry. Unattended-use terms are not verified.`,
       verified_at: new Date().toISOString().slice(0, 10),
-      evidence: [...claude.availability.evidence, `core-api agent_run ${runId} status completed (execution_metadata_digest recorded)`],
+      evidence: [...descriptor.availability.evidence, `core-api agent_run ${runId} status completed (execution_metadata_digest recorded)`],
     };
-    claude.usage_telemetry = { tokens: 'actual', cost: 'estimated', quota_visibility: 'none' };
-    claude.limits = claude.limits.filter((limit) => limit.kind !== 'verification');
+    descriptor.usage_telemetry = VERIFIED_TELEMETRY[descriptor.key] ?? descriptor.usage_telemetry;
+    descriptor.limits = descriptor.limits.filter((limit) => limit.kind !== 'verification');
   }
   const json = `${JSON.stringify(descriptors, null, 2)}\n`;
   if (typeof values['out'] === 'string') {
@@ -108,6 +135,54 @@ async function probeBackends(values: Record<string, string | boolean | string[] 
     console.log(`wrote ${descriptors.length} descriptors to ${values['out']}`);
   } else {
     process.stdout.write(json);
+  }
+}
+
+/**
+ * One tiny supervised structured call through the AEOS adapter (ADR-0022). Runs in
+ * an empty temporary directory with read-only tools; never logs in (Gemini gets
+ * NO_BROWSER, every CLI gets a minimal environment).
+ */
+export async function smokeBackend(
+  values: Record<string, string | boolean | string[] | undefined>,
+  env: NodeJS.ProcessEnv = process.env,
+  spawnFn?: Parameters<typeof structuredCallerFor>[1]['spawnFn'],
+): Promise<Record<string, unknown>> {
+  const backend = values['backend'];
+  if (typeof backend !== 'string' || ![CLAUDE_CODE_BACKEND_KEY, CODEX_CLI_BACKEND_KEY, GEMINI_CLI_BACKEND_KEY].includes(backend)) {
+    throw new Error(`--backend must be one of ${CLAUDE_CODE_BACKEND_KEY}, ${CODEX_CLI_BACKEND_KEY}, ${GEMINI_CLI_BACKEND_KEY}`);
+  }
+  if (values['supervised'] !== true) throw new Error('smoke-backend spends a little provider quota: pass --supervised to confirm a person started it');
+  // Only an API key the operator configured is passed on; a CLI login stays inside the CLI.
+  const keyEnv = (name: string): Record<string, string> => {
+    const value = env[name]?.trim();
+    return value ? { [name]: value } : {};
+  };
+  const claudeEnv = keyEnv('ANTHROPIC_API_KEY');
+  const deps = {
+    claude: { binary: env['AEOS_CLAUDE_BINARY'] ?? 'claude', env: claudeEnv, bare: Object.keys(claudeEnv).length > 0 },
+    codex: { binary: env['AEOS_CODEX_BINARY'] ?? 'codex', env: keyEnv('CODEX_API_KEY') },
+    gemini: { binary: env['AEOS_GEMINI_BINARY'] ?? 'gemini', env: keyEnv('GEMINI_API_KEY') },
+    ...(spawnFn ? { spawnFn } : {}),
+  };
+  const model = typeof values['model'] === 'string' ? values['model'] : undefined;
+  const caller = structuredCallerFor(backend, deps, { ...(model ? { model } : {}), maxTurns: 2, timeoutMs: 180_000 });
+  const dir = mkdtempSync(join(tmpdir(), 'aeos-smoke-'));
+  const startedAt = new Date().toISOString();
+  try {
+    const result = await caller<{ ok: boolean }>(
+      'This is a connectivity check. Do not read any files. Reply with the JSON object {"ok": true}.',
+      { type: 'object', additionalProperties: false, required: ['ok'], properties: { ok: { type: 'boolean' } } },
+      { cwd: dir },
+    );
+    return {
+      backend, started_at: startedAt, outcome: result.output.ok === true ? 'succeeded' : 'unexpected_output',
+      requested_model: result.requestedModel, resolved_model: result.resolvedModel, duration_ms: result.durationMs, usage: result.usage,
+    };
+  } catch (error) {
+    return { backend, started_at: startedAt, outcome: 'failed', error: redactSecrets(error instanceof Error ? error.message : String(error)).slice(0, 500) };
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
   }
 }
 
@@ -205,9 +280,16 @@ export async function main(argv: string[]): Promise<void> {
       'repository-key': { type: 'string' },
       company: { type: 'string' },
       record: { type: 'boolean' },
+      backend: { type: 'string' },
     },
   });
   if (command === 'probe-backends') return probeBackends(values);
+  if (command === 'smoke-backend') {
+    const evidence = await smokeBackend(values);
+    console.log(JSON.stringify(evidence, null, 2));
+    if (evidence['outcome'] !== 'succeeded') process.exitCode = 1;
+    return;
+  }
   if (command === 'start-run') return startRun(values);
   if (command === 'scheduler') return runScheduler(values);
   if (command === 'radar-scan') return radarScan(values);

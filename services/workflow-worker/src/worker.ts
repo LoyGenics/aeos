@@ -16,6 +16,8 @@ export async function runWorker(): Promise<void> {
   // keep credentials only in the config object, never in process.env.
   delete process.env['AEOS_API_TOKEN'];
   delete process.env['ANTHROPIC_API_KEY'];
+  delete process.env['CODEX_API_KEY'];
+  delete process.env['GEMINI_API_KEY'];
   const connection = await NativeConnection.connect({ address: config.temporalAddress });
   const clientConnection = await Connection.connect({ address: config.temporalAddress });
   const coreApi = new CoreApiClient({ baseUrl: config.coreApiUrl, token: config.apiToken });
@@ -77,6 +79,8 @@ export async function runWorker(): Promise<void> {
       activities: createActivities({
         coreApi,
         claude: config.claude,
+        ...(config.codex ? { codex: config.codex } : {}),
+        ...(config.gemini ? { gemini: config.gemini } : {}),
         registryRoot: config.registryRoot,
         isolation: config.isolation,
         ...(config.worktreeParentDir ? { worktreeParentDir: config.worktreeParentDir } : {}),

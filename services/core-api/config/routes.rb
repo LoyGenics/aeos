@@ -48,6 +48,14 @@ Rails.application.routes.draw do
 
       # Execution Backends & Agent Runs (Milestones 3–4)
       resources :execution_backends, only: %i[index create]
+      # AI connections (ADR-0022): references to credentials, never secrets; retired, never deleted.
+      resources :ai_connections, only: %i[index show create], param: :key, format: false, constraints: { key: %r{[^/]+} } do
+        member do
+          patch "", action: :update
+          post :health
+          post :retire
+        end
+      end
       resources :agent_runs, only: %i[index show create] do
         member do
           post :impact_predictions
@@ -87,8 +95,14 @@ Rails.application.routes.draw do
       # Experience & Continuous Improvement (Milestone 7)
       namespace :experience do
         resources :episodes, only: %i[index create]
-        resources :lessons, only: %i[index create] do
-          post :transition, on: :member
+        resources :lessons, only: %i[index show create] do
+          member do
+            post :transition
+            post :revise
+            post :rollback
+            post :outcomes, action: :record_outcome
+            post "contradictions/:contradiction_id/resolve", action: :resolve_contradiction, as: :resolve_contradiction
+          end
         end
       end
 

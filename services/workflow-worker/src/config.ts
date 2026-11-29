@@ -76,6 +76,13 @@ export function loadCommandIsolation(env: NodeJS.ProcessEnv = process.env): Comm
   };
 }
 
+/** An official CLI runner other than Claude Code (Codex, Gemini) — ADR-0022. */
+export interface CliRunnerConfig {
+  binary: string;
+  /** Only these variables reach the CLI besides PATH/HOME/LANG/TMPDIR/USER (an API key when configured). */
+  env: Record<string, string>;
+}
+
 export interface WorkerConfig {
   coreApiUrl: string;
   apiToken: string;
@@ -85,6 +92,8 @@ export interface WorkerConfig {
   registryRoot: string;
   worktreeParentDir: string | undefined;
   claude: ClaudeRunnerConfig;
+  codex?: CliRunnerConfig;
+  gemini?: CliRunnerConfig;
   /** Command isolation (ADR-0021). */
   isolation: CommandIsolationConfig;
   /** Operator-local registry of repositories the manager UI may target (ADR-0017). */
@@ -117,12 +126,16 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): WorkerConfig {
     );
   }
   const anthropicKey = env['ANTHROPIC_API_KEY']?.trim();
+  const codexKey = env['CODEX_API_KEY']?.trim();
+  const geminiKey = env['GEMINI_API_KEY']?.trim();
   const bashSandbox = env['AEOS_CLAUDE_BASH_SANDBOX'] ?? 'native';
   if (bashSandbox !== 'native' && bashSandbox !== 'remove') {
     throw new ConfigError('AEOS_CLAUDE_BASH_SANDBOX must be "native" or "remove"');
   }
   const repositoriesFile = env['AEOS_REPOSITORIES_FILE'] ?? resolve(AEOS_REPO_ROOT, 'services/workflow-worker/repositories.local.json');
   return {
+    codex: { binary: env['AEOS_CODEX_BINARY'] ?? 'codex', env: codexKey ? { CODEX_API_KEY: codexKey } : {} },
+    gemini: { binary: env['AEOS_GEMINI_BINARY'] ?? 'gemini', env: geminiKey ? { GEMINI_API_KEY: geminiKey } : {} },
     coreApiUrl: (env['AEOS_CORE_API_URL'] ?? 'http://127.0.0.1:3000').replace(/\/+$/, ''),
     apiToken,
     temporalAddress: env['TEMPORAL_ADDRESS'] ?? '127.0.0.1:7233',
