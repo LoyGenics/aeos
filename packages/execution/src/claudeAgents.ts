@@ -66,6 +66,16 @@ export interface ClaudeStructuredResult<T> {
   durationMs: number;
 }
 
+/** Result of one read-only structured call, on any backend. */
+export type StructuredCallResult<T> = ClaudeStructuredResult<T>;
+
+/**
+ * A read-only structured-output call on any backend (Claude Code, Codex CLI,
+ * Gemini CLI or a model API). Callers validate the output against the full
+ * contract schema before use.
+ */
+export type StructuredCaller = <T>(prompt: string, schema: unknown, options: { cwd: string; signal?: AbortSignal }) => Promise<StructuredCallResult<T>>;
+
 export class ClaudeStructuredCallError extends Error {
   constructor(message: string) {
     super(redactSecrets(message).slice(0, 800));
@@ -203,6 +213,8 @@ export interface StructuredCallMetadataInput {
   repository: { ref: string; revision: string };
   dataOrigin: Exclude<DataOrigin, 'synthetic_fixture'>;
   promptDigest?: string | null;
+  /** Harness that made the call (default: the Claude Code structured harness). */
+  harnessName?: string;
 }
 
 /**
@@ -248,7 +260,7 @@ export function buildStructuredCallMetadata(input: StructuredCallMetadataInput):
       pinned: /^claude-[a-z0-9-]+-\d{8}$/.test(call.requestedModel),
     },
     harness: {
-      name: '@aeos/execution-claude-structured',
+      name: input.harnessName ?? '@aeos/execution-claude-structured',
       version: '0.1.0',
       prompt_template_digest: input.promptDigest ?? null,
       tools: ['file_read'],
@@ -284,17 +296,33 @@ export interface WorkOrderBrief {
   acceptanceCriteria: ReadonlyArray<{ id: string; statement: string }>;
 }
 
-/** Business Analyst backed by a read-only Claude Code call producing requirements-analysis.v1. */
+function structuredCall<T>(
+  caller: StructuredCaller | undefined,
+  prompt: string,
+  schema: unknown,
+  options: ClaudeStructuredCallOptions,
+): Promise<StructuredCallResult<T>> {
+  if (!caller) return runClaudeStructured<T>(prompt, schema, options);
+  return caller<T>(prompt, schema, { cwd: options.cwd, ...(options.signal ? { signal: options.signal } : {}) });
+}
+
+/**
+ * Business Analyst backed by a read-only structured call producing
+ * requirements-analysis.v1: Claude Code by default, or any routed backend
+ * through `caller` (ADR-0022).
+ */
 export class ClaudeBusinessAnalyst implements BusinessAnalystAgent {
   readonly identity: AgentIdentity;
   readonly calls: Array<ClaudeStructuredResult<RequirementsAnalysis>> = [];
   private readonly workOrder: WorkOrderBrief;
   private readonly callOptions: ClaudeStructuredCallOptions;
+  private readonly caller: StructuredCaller | undefined;
 
-  constructor(identity: AgentIdentity, workOrder: WorkOrderBrief, callOptions: ClaudeStructuredCallOptions) {
+  constructor(identity: AgentIdentity, workOrder: WorkOrderBrief, callOptions: ClaudeStructuredCallOptions, caller?: StructuredCaller) {
     this.identity = identity;
     this.workOrder = workOrder;
     this.callOptions = callOptions;
+    this.caller = caller;
   }
 
   async analyze(input: BusinessAnalystInput): Promise<RequirementsAnalysis> {
@@ -317,7 +345,7 @@ export class ClaudeBusinessAnalyst implements BusinessAnalystAgent {
     ]
       .filter((line) => line.length > 0)
       .join('\n');
-    const result = await runClaudeStructured<RequirementsAnalysis>(prompt, loadContractSchema('requirementsAnalysis'), this.callOptions);
+    const result = await structuredCall<RequirementsAnalysis>(this.caller, prompt, loadContractSchema('requirementsAnalysis'), this.callOptions);
     this.calls.push(result);
     return result.output;
   }
@@ -409,18 +437,25 @@ export function planFromArchitectOutput(
   };
 }
 
-/** Solution Architect backed by a read-only Claude Code call. */
+/** Solution Architect backed by a read-only structured call (Claude Code by default, or `caller`). */
 export class ClaudeSolutionArchitect implements SolutionArchitectAgent {
   readonly identity: AgentIdentity;
   readonly calls: Array<ClaudeStructuredResult<ArchitectModelOutput>> = [];
   private readonly approvedCommands: ReadonlyArray<ReadonlyArray<string>>;
   private readonly callOptions: ClaudeStructuredCallOptions;
+  private readonly caller: StructuredCaller | undefined;
 
-  constructor(identity: AgentIdentity, approvedCommands: ReadonlyArray<ReadonlyArray<string>>, callOptions: ClaudeStructuredCallOptions) {
+  constructor(
+    identity: AgentIdentity,
+    approvedCommands: ReadonlyArray<ReadonlyArray<string>>,
+    callOptions: ClaudeStructuredCallOptions,
+    caller?: StructuredCaller,
+  ) {
     if (approvedCommands.length === 0) throw new Error('ClaudeSolutionArchitect requires at least one approved verification command');
     this.identity = identity;
     this.approvedCommands = approvedCommands;
     this.callOptions = callOptions;
+    this.caller = caller;
   }
 
   async design(input: SolutionArchitectInput): Promise<ArchitecturalPlan> {
@@ -434,7 +469,7 @@ export class ClaudeSolutionArchitect implements SolutionArchitectAgent {
       `Requirements analysis (digest ${input.requirementsDigest}):`,
       JSON.stringify(input.requirements),
     ].join('\n');
-    const result = await runClaudeStructured<ArchitectModelOutput>(prompt, ARCHITECT_SCHEMA, this.callOptions);
+    const result = await structuredCall<ArchitectModelOutput>(this.caller, prompt, ARCHITECT_SCHEMA, this.callOptions);
     this.calls.push(result);
     return planFromArchitectOutput(
       result.output,
