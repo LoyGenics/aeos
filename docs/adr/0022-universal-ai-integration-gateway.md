@@ -76,6 +76,14 @@ Verified on this host on 2026-11-29:
      sign-in flow; isolated `GEMINI_CLI_HOME` when an API key is used. Gemini CLI
      has no JSON-schema output option: the schema goes in the prompt and callers
      validate the result. Exit 41 is reported as `backend.not_authenticated`.
+   - [ADR-0021](0021-execution-isolation-and-enforced-budgets.md) parity for routed
+     sessions: both adapters fill the `enforcement` block and stop the session when
+     the event stream exceeds `max_tool_calls` (`budget.max_tool_calls_exceeded`).
+     Codex records its shell as `sandboxed` by its own OS sandbox, worded as
+     configured by AEOS and not verified on every runner. Gemini CLI has no shell
+     sandbox AEOS can verify, so — as ADR-0021 does for Claude without its sandbox —
+     `run_shell_command` is removed unless egress is unrestricted (then recorded
+     `unsandboxed`); verification commands still run in W3's container sandbox.
    - HTTP `model_execution` adapters over `fetch`: `AnthropicMessagesAdapter`,
      `OpenAiCompatibleChatAdapter` with OpenAI, DeepSeek and Kimi/Moonshot presets
      (max-token field, `json_schema` vs JSON mode, three cached-token field names),
