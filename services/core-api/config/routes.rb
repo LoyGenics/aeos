@@ -62,8 +62,14 @@ Rails.application.routes.draw do
       # Experience & Continuous Improvement (Milestone 7)
       namespace :experience do
         resources :episodes, only: %i[index create]
-        resources :lessons, only: %i[index create] do
-          post :transition, on: :member
+        resources :lessons, only: %i[index show create] do
+          member do
+            post :transition
+            post :revise
+            post :rollback
+            post :outcomes, action: :record_outcome
+            post "contradictions/:contradiction_id/resolve", action: :resolve_contradiction, as: :resolve_contradiction
+          end
         end
       end
 

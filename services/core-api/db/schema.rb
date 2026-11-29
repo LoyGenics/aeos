@@ -10,7 +10,7 @@
 #
 # It's strongly recommended that you check this file into your version control system.
 
-ActiveRecord::Schema[8.1].define(version: 2026_11_29_070001) do
+ActiveRecord::Schema[8.1].define(version: 2026_11_29_120201) do
   # These are extensions that must be enabled in order to support this database
   enable_extension "pg_catalog.plpgsql"
 
@@ -307,6 +307,132 @@ ActiveRecord::Schema[8.1].define(version: 2026_11_29_070001) do
     t.check_constraint "outcome_status::text = ANY (ARRAY['accepted'::character varying, 'rejected'::character varying, 'abandoned'::character varying, 'partially_resolved'::character varying]::text[])", name: "experience_episodes_outcome_status_check"
   end
 
+  create_table "experience_lesson_contradictions", id: :uuid, default: -> { "uuidv7()" }, force: :cascade do |t|
+    t.uuid "enterprise_id", null: false
+    t.uuid "lesson_id", null: false
+    t.uuid "conflicting_lesson_id", null: false
+    t.integer "lesson_version", null: false
+    t.string "status", default: "open", null: false
+    t.string "resolution"
+    t.text "note"
+    t.uuid "resolved_by_principal_id"
+    t.datetime "detected_at", null: false
+    t.datetime "resolved_at"
+    t.datetime "created_at", null: false
+    t.datetime "updated_at", null: false
+    t.index ["conflicting_lesson_id"], name: "idx_on_conflicting_lesson_id_e309462dbc"
+    t.index ["lesson_id", "conflicting_lesson_id", "lesson_version"], name: "index_experience_lesson_contradictions_unique_pair", unique: true
+    t.check_constraint "(status::text = 'open'::text) = (resolution IS NULL AND resolved_at IS NULL)", name: "experience_lesson_contradictions_resolution_state"
+    t.check_constraint "lesson_id <> conflicting_lesson_id", name: "experience_lesson_contradictions_not_self"
+    t.check_constraint "resolution IS NULL OR (resolution::text = ANY (ARRAY['not_conflicting'::character varying, 'superseded_by_revision'::character varying, 'counterpart_inactive'::character varying]::text[]))", name: "experience_lesson_contradictions_resolution_check"
+    t.check_constraint "status::text = ANY (ARRAY['open'::character varying, 'resolved'::character varying]::text[])", name: "experience_lesson_contradictions_status_check"
+  end
+
+  create_table "experience_lesson_evaluation_cases", id: :uuid, default: -> { "uuidv7()" }, force: :cascade do |t|
+    t.uuid "enterprise_id", null: false
+    t.uuid "evaluation_id", null: false
+    t.uuid "episode_id", null: false
+    t.uuid "work_order_id", null: false
+    t.string "result", null: false
+    t.jsonb "failure_codes", default: [], null: false
+    t.integer "regression_count", null: false
+    t.boolean "lesson_applied", null: false
+    t.datetime "created_at", null: false
+    t.index ["episode_id"], name: "index_experience_lesson_evaluation_cases_on_episode_id"
+    t.index ["evaluation_id", "episode_id"], name: "idx_on_evaluation_id_episode_id_c0ba29dfb0", unique: true
+    t.check_constraint "regression_count >= 0", name: "experience_lesson_evaluation_cases_regressions"
+    t.check_constraint "result::text = ANY (ARRAY['pass'::character varying, 'fail'::character varying]::text[])", name: "experience_lesson_evaluation_cases_result_check"
+  end
+
+  create_table "experience_lesson_evaluations", id: :uuid, default: -> { "uuidv7()" }, force: :cascade do |t|
+    t.uuid "enterprise_id", null: false
+    t.uuid "lesson_id", null: false
+    t.integer "lesson_version", null: false
+    t.string "lesson_digest", null: false
+    t.uuid "evaluator_principal_id", null: false
+    t.string "data_origin", null: false
+    t.boolean "passed", null: false
+    t.integer "case_count", null: false
+    t.integer "passed_case_count", null: false
+    t.integer "regression_count", null: false
+    t.integer "applied_case_count", null: false
+    t.jsonb "outcome_problems", default: [], null: false
+    t.jsonb "learning_cost", default: [], null: false
+    t.string "digest", null: false
+    t.datetime "evaluated_at", null: false
+    t.datetime "created_at", null: false
+    t.index ["id", "enterprise_id"], name: "index_experience_lesson_evaluations_on_id_and_enterprise_id", unique: true
+    t.index ["lesson_id", "evaluated_at"], name: "idx_on_lesson_id_evaluated_at_4609fbd9bc"
+    t.check_constraint "case_count >= 1 AND passed_case_count >= 0 AND passed_case_count <= case_count AND regression_count >= 0 AND applied_case_count >= 0 AND applied_case_count <= case_count", name: "experience_lesson_evaluations_counts"
+    t.check_constraint "data_origin::text = ANY (ARRAY['production'::character varying, 'research'::character varying]::text[])", name: "experience_lesson_evaluations_data_origin_check"
+    t.check_constraint "digest::text ~ '^sha256:[0-9a-f]{64}$'::text AND lesson_digest::text ~ '^sha256:[0-9a-f]{64}$'::text", name: "experience_lesson_evaluations_digest_format"
+  end
+
+  create_table "experience_lesson_events", id: :uuid, default: -> { "uuidv7()" }, force: :cascade do |t|
+    t.uuid "enterprise_id", null: false
+    t.uuid "lesson_id", null: false
+    t.string "event_type", null: false
+    t.string "from_status"
+    t.string "to_status"
+    t.integer "lesson_version", null: false
+    t.string "actor_type", null: false
+    t.uuid "actor_principal_id"
+    t.text "reason"
+    t.jsonb "data", default: {}, null: false
+    t.datetime "occurred_at", null: false
+    t.datetime "created_at", null: false
+    t.index ["lesson_id", "occurred_at"], name: "index_experience_lesson_events_on_lesson_id_and_occurred_at"
+    t.check_constraint "actor_type::text = ANY (ARRAY['human'::character varying, 'ai'::character varying, 'service'::character varying, 'system'::character varying]::text[])", name: "experience_lesson_events_actor_type_check"
+    t.check_constraint "event_type::text = ANY (ARRAY['created'::character varying, 'transitioned'::character varying, 'evaluated'::character varying, 'revised'::character varying, 'promoted'::character varying, 'rolled_back'::character varying, 'contradiction_flagged'::character varying, 'contradiction_resolved'::character varying, 'outcome_recorded'::character varying]::text[])", name: "experience_lesson_events_type_check"
+  end
+
+  create_table "experience_lesson_outcomes", id: :uuid, default: -> { "uuidv7()" }, force: :cascade do |t|
+    t.uuid "enterprise_id", null: false
+    t.uuid "lesson_id", null: false
+    t.integer "pinned_version", null: false
+    t.uuid "agent_run_id", null: false
+    t.uuid "episode_id", null: false
+    t.boolean "regressed", null: false
+    t.integer "regression_count", null: false
+    t.string "action", null: false
+    t.uuid "recorded_by_principal_id"
+    t.datetime "observed_at", null: false
+    t.datetime "created_at", null: false
+    t.index ["lesson_id", "agent_run_id"], name: "index_experience_lesson_outcomes_on_lesson_id_and_agent_run_id", unique: true
+    t.index ["lesson_id", "observed_at"], name: "index_experience_lesson_outcomes_on_lesson_id_and_observed_at"
+    t.check_constraint "action::text = ANY (ARRAY['none'::character varying, 'deprecated'::character varying]::text[])", name: "experience_lesson_outcomes_action_check"
+    t.check_constraint "regressed = (regression_count > 0)", name: "experience_lesson_outcomes_regressed_matches_count"
+  end
+
+  create_table "experience_lesson_sources", id: :uuid, default: -> { "uuidv7()" }, force: :cascade do |t|
+    t.uuid "enterprise_id", null: false
+    t.uuid "lesson_id", null: false
+    t.uuid "episode_id", null: false
+    t.datetime "created_at", null: false
+    t.index ["episode_id"], name: "index_experience_lesson_sources_on_episode_id"
+    t.index ["lesson_id", "episode_id"], name: "index_experience_lesson_sources_on_lesson_id_and_episode_id", unique: true
+  end
+
+  create_table "experience_lesson_versions", id: :uuid, default: -> { "uuidv7()" }, force: :cascade do |t|
+    t.uuid "enterprise_id", null: false
+    t.uuid "lesson_id", null: false
+    t.integer "version", null: false
+    t.string "distillation_level", null: false
+    t.string "change_kind", null: false
+    t.integer "rolled_back_to_version"
+    t.uuid "registry_item_version_id"
+    t.uuid "created_by_principal_id"
+    t.string "digest", null: false
+    t.jsonb "document", null: false
+    t.datetime "created_at", null: false
+    t.index ["id", "enterprise_id"], name: "index_experience_lesson_versions_on_id_and_enterprise_id", unique: true
+    t.index ["lesson_id", "version"], name: "index_experience_lesson_versions_on_lesson_id_and_version", unique: true
+    t.check_constraint "change_kind::text = ANY (ARRAY['created'::character varying, 'revised'::character varying, 'promoted'::character varying, 'rolled_back'::character varying]::text[])", name: "experience_lesson_versions_change_kind_check"
+    t.check_constraint "digest::text ~ '^sha256:[0-9a-f]{64}$'::text", name: "experience_lesson_versions_digest_format"
+    t.check_constraint "distillation_level::text = ANY (ARRAY['L0'::character varying, 'L1'::character varying, 'L2'::character varying, 'L3'::character varying]::text[])", name: "experience_lesson_versions_level_check"
+    t.check_constraint "version >= 1", name: "experience_lesson_versions_version_positive"
+  end
+
   create_table "experience_lessons", id: :uuid, default: -> { "uuidv7()" }, force: :cascade do |t|
     t.uuid "enterprise_id", null: false
     t.uuid "company_id"
@@ -324,11 +450,23 @@ ActiveRecord::Schema[8.1].define(version: 2026_11_29_070001) do
     t.string "promoted_registry_item_key"
     t.datetime "created_at", null: false
     t.datetime "updated_at", null: false
+    t.string "digest", null: false
+    t.string "data_origin", default: "production", null: false
+    t.uuid "author_principal_id"
+    t.jsonb "recommendation"
+    t.uuid "registry_item_version_id"
+    t.uuid "verified_by_principal_id"
+    t.datetime "verified_at"
     t.index ["enterprise_id", "key", "version"], name: "index_experience_lessons_on_enterprise_id_and_key_and_version", unique: true
+    t.index ["enterprise_id", "key"], name: "index_experience_lessons_one_live_row_per_key", unique: true, where: "((status)::text <> 'retired'::text)"
     t.index ["enterprise_id", "status"], name: "index_experience_lessons_on_enterprise_id_and_status"
-    t.check_constraint "distillation_level::text = ANY (ARRAY['L1'::character varying, 'L2'::character varying, 'L3'::character varying]::text[])", name: "experience_lessons_distillation_level_check"
+    t.index ["id", "enterprise_id"], name: "index_experience_lessons_on_id_and_enterprise_id", unique: true
+    t.check_constraint "(distillation_level::text <> ALL (ARRAY['L2'::character varying, 'L3'::character varying]::text[])) OR registry_item_version_id IS NOT NULL OR status::text = 'retired'::text", name: "experience_lessons_registry_backed_levels"
+    t.check_constraint "data_origin::text = ANY (ARRAY['production'::character varying, 'research'::character varying]::text[])", name: "experience_lessons_data_origin_check"
+    t.check_constraint "digest::text ~ '^sha256:[0-9a-f]{64}$'::text", name: "experience_lessons_digest_format"
+    t.check_constraint "distillation_level::text = ANY (ARRAY['L0'::character varying, 'L1'::character varying, 'L2'::character varying, 'L3'::character varying]::text[])", name: "experience_lessons_distillation_level_check"
     t.check_constraint "evidence_level::text = ANY (ARRAY['hypothesis'::character varying, 'supported'::character varying]::text[])", name: "experience_lessons_evidence_level_check"
-    t.check_constraint "status::text = ANY (ARRAY['candidate'::character varying, 'evaluated'::character varying, 'verified'::character varying, 'promoted'::character varying, 'monitored'::character varying, 'deprecated'::character varying, 'retired'::character varying]::text[])", name: "experience_lessons_status_check"
+    t.check_constraint "status::text = ANY (ARRAY['candidate'::character varying, 'evaluated'::character varying, 'verified'::character varying, 'promoted'::character varying, 'monitored'::character varying, 'deprecated'::character varying, 'retired'::character varying, 'rejected'::character varying]::text[])", name: "experience_lessons_status_check"
   end
 
   create_table "identity_sessions", id: :uuid, default: -> { "uuidv7()" }, force: :cascade do |t|
@@ -783,9 +921,38 @@ ActiveRecord::Schema[8.1].define(version: 2026_11_29_070001) do
   add_foreign_key "experience_episodes", "companies", column: ["company_id", "enterprise_id"], primary_key: ["id", "enterprise_id"]
   add_foreign_key "experience_episodes", "enterprises"
   add_foreign_key "experience_episodes", "work_orders", column: ["work_order_id", "enterprise_id"], primary_key: ["id", "enterprise_id"]
+  add_foreign_key "experience_lesson_contradictions", "enterprises"
+  add_foreign_key "experience_lesson_contradictions", "experience_lessons", column: ["conflicting_lesson_id", "enterprise_id"], primary_key: ["id", "enterprise_id"]
+  add_foreign_key "experience_lesson_contradictions", "experience_lessons", column: ["lesson_id", "enterprise_id"], primary_key: ["id", "enterprise_id"]
+  add_foreign_key "experience_lesson_contradictions", "principals", column: ["resolved_by_principal_id", "enterprise_id"], primary_key: ["id", "enterprise_id"]
+  add_foreign_key "experience_lesson_evaluation_cases", "enterprises"
+  add_foreign_key "experience_lesson_evaluation_cases", "experience_episodes", column: ["episode_id", "enterprise_id"], primary_key: ["id", "enterprise_id"]
+  add_foreign_key "experience_lesson_evaluation_cases", "experience_lesson_evaluations", column: ["evaluation_id", "enterprise_id"], primary_key: ["id", "enterprise_id"]
+  add_foreign_key "experience_lesson_evaluation_cases", "work_orders", column: ["work_order_id", "enterprise_id"], primary_key: ["id", "enterprise_id"]
+  add_foreign_key "experience_lesson_evaluations", "enterprises"
+  add_foreign_key "experience_lesson_evaluations", "experience_lessons", column: ["lesson_id", "enterprise_id"], primary_key: ["id", "enterprise_id"]
+  add_foreign_key "experience_lesson_evaluations", "principals", column: ["evaluator_principal_id", "enterprise_id"], primary_key: ["id", "enterprise_id"]
+  add_foreign_key "experience_lesson_events", "enterprises"
+  add_foreign_key "experience_lesson_events", "experience_lessons", column: ["lesson_id", "enterprise_id"], primary_key: ["id", "enterprise_id"]
+  add_foreign_key "experience_lesson_events", "principals", column: ["actor_principal_id", "enterprise_id"], primary_key: ["id", "enterprise_id"]
+  add_foreign_key "experience_lesson_outcomes", "agent_runs", column: ["agent_run_id", "enterprise_id"], primary_key: ["id", "enterprise_id"]
+  add_foreign_key "experience_lesson_outcomes", "enterprises"
+  add_foreign_key "experience_lesson_outcomes", "experience_episodes", column: ["episode_id", "enterprise_id"], primary_key: ["id", "enterprise_id"]
+  add_foreign_key "experience_lesson_outcomes", "experience_lessons", column: ["lesson_id", "enterprise_id"], primary_key: ["id", "enterprise_id"]
+  add_foreign_key "experience_lesson_outcomes", "principals", column: ["recorded_by_principal_id", "enterprise_id"], primary_key: ["id", "enterprise_id"]
+  add_foreign_key "experience_lesson_sources", "enterprises"
+  add_foreign_key "experience_lesson_sources", "experience_episodes", column: ["episode_id", "enterprise_id"], primary_key: ["id", "enterprise_id"]
+  add_foreign_key "experience_lesson_sources", "experience_lessons", column: ["lesson_id", "enterprise_id"], primary_key: ["id", "enterprise_id"]
+  add_foreign_key "experience_lesson_versions", "enterprises"
+  add_foreign_key "experience_lesson_versions", "experience_lessons", column: ["lesson_id", "enterprise_id"], primary_key: ["id", "enterprise_id"]
+  add_foreign_key "experience_lesson_versions", "principals", column: ["created_by_principal_id", "enterprise_id"], primary_key: ["id", "enterprise_id"]
+  add_foreign_key "experience_lesson_versions", "registry_item_versions", column: ["registry_item_version_id", "enterprise_id"], primary_key: ["id", "enterprise_id"]
   add_foreign_key "experience_lessons", "companies", column: ["company_id", "enterprise_id"], primary_key: ["id", "enterprise_id"]
   add_foreign_key "experience_lessons", "enterprises"
   add_foreign_key "experience_lessons", "experience_episodes", column: ["source_episode_id", "enterprise_id"], primary_key: ["id", "enterprise_id"]
+  add_foreign_key "experience_lessons", "principals", column: ["author_principal_id", "enterprise_id"], primary_key: ["id", "enterprise_id"]
+  add_foreign_key "experience_lessons", "principals", column: ["verified_by_principal_id", "enterprise_id"], primary_key: ["id", "enterprise_id"]
+  add_foreign_key "experience_lessons", "registry_item_versions", column: ["registry_item_version_id", "enterprise_id"], primary_key: ["id", "enterprise_id"]
   add_foreign_key "identity_sessions", "principals", column: ["principal_id", "enterprise_id"], primary_key: ["id", "enterprise_id"]
   add_foreign_key "impact_predictions", "agent_runs", column: ["agent_run_id", "enterprise_id"], primary_key: ["id", "enterprise_id"]
   add_foreign_key "impact_predictions", "companies", column: ["company_id", "enterprise_id"], primary_key: ["id", "enterprise_id"]

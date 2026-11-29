@@ -1,0 +1,163 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:aeos:schema:experience:experience-lesson-version:v1",
+  "title": "AEOS experience lesson version (aeos.experience-lesson-version/v1)",
+  "description": "One immutable content version of a distilled lesson (ADR-0012 §8, ADR-0020). core-api stores the document verbatim; its digest is sha256 of the canonical JSON of this document. Executions pin a lesson by id, version and this digest in execution-metadata harness.experience_refs. Status is not part of the document: lifecycle changes are recorded as lesson events and never change a version. Content changes (revision, promotion to L2/L3 through a released registry version, rollback) append a new version.",
+  "type": "object",
+  "required": [
+    "schema",
+    "lesson_id",
+    "enterprise_id",
+    "company_id",
+    "key",
+    "version",
+    "distillation_level",
+    "evidence_level",
+    "data_origin",
+    "title",
+    "mechanism",
+    "applicability",
+    "limitations",
+    "recommendation",
+    "source_episodes",
+    "registry_ref",
+    "change"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "schema": { "const": "aeos.experience-lesson-version/v1" },
+    "lesson_id": { "$ref": "#/$defs/uuid" },
+    "enterprise_id": { "$ref": "#/$defs/uuid" },
+    "company_id": { "anyOf": [{ "type": "null" }, { "$ref": "#/$defs/uuid" }] },
+    "key": { "type": "string", "pattern": "^[a-z0-9]+(?:[.\\-][a-z0-9]+)*$", "maxLength": 120 },
+    "version": { "type": "integer", "minimum": 1, "maximum": 9007199254740991 },
+    "distillation_level": {
+      "description": "L0 raw episode pointer, L1 verified insight, L2 procedure, L3 executable capability. L2/L3 require registry_ref.",
+      "enum": ["L0", "L1", "L2", "L3"]
+    },
+    "evidence_level": { "enum": ["hypothesis", "supported"] },
+    "data_origin": {
+      "description": "Taken from the source episodes. synthetic_fixture is never distilled.",
+      "enum": ["production", "research"]
+    },
+    "title": { "type": "string", "minLength": 1, "maxLength": 200 },
+    "mechanism": { "type": "string", "minLength": 1, "maxLength": 4000 },
+    "applicability": {
+      "type": "object",
+      "required": ["technologies", "conditions", "not_applicable_when"],
+      "additionalProperties": false,
+      "properties": {
+        "technologies": {
+          "description": "Empty means the lesson claims to apply to any technology (it then overlaps every lesson when checking contradictions).",
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["name", "range"],
+            "additionalProperties": false,
+            "properties": {
+              "name": { "type": "string", "minLength": 1, "maxLength": 100 },
+              "range": { "type": ["string", "null"], "maxLength": 100 }
+            }
+          }
+        },
+        "conditions": { "type": "array", "items": { "type": "string", "minLength": 1, "maxLength": 500 } },
+        "not_applicable_when": { "type": "array", "items": { "type": "string", "minLength": 1, "maxLength": 500 } },
+        "repository_refs": { "description": "Retrieval axis (ADR-0019).", "type": "array", "items": { "type": "string", "minLength": 1 } },
+        "capabilities": { "description": "Retrieval axis (ADR-0019).", "type": "array", "items": { "type": "string", "minLength": 1 } },
+        "risk_levels": { "type": "array", "items": { "enum": ["low", "medium", "high", "critical"] } },
+        "files": { "type": "array", "items": { "type": "string", "minLength": 1 } },
+        "tags": { "type": "array", "items": { "type": "string", "minLength": 1 } },
+        "context": { "type": "string", "minLength": 1 },
+        "consequence": { "type": "string", "minLength": 1 },
+        "uncertainty": { "type": "string", "minLength": 1 },
+        "evidence_refs": { "type": "array", "items": { "type": "string", "minLength": 1 } },
+        "source": {
+          "description": "Where a recorded candidate came from, as stated by its recorder (informational; source_episodes is what core-api checked).",
+          "type": "object",
+          "additionalProperties": { "anyOf": [{ "type": "string" }, { "type": "integer" }, { "type": "null" }] }
+        }
+      }
+    },
+    "limitations": { "type": "array", "items": { "type": "string", "minLength": 1, "maxLength": 500 } },
+    "recommendation": {
+      "description": "What the lesson recommends, as data (never an instruction). Required before verification; two active lessons with overlapping applicability, the same subject and conflicting actions (prefer/require vs avoid/forbid) contradict each other.",
+      "anyOf": [
+        { "type": "null" },
+        {
+          "type": "object",
+          "required": ["action", "subject"],
+          "additionalProperties": false,
+          "properties": {
+            "action": { "enum": ["prefer", "require", "avoid", "forbid"] },
+            "subject": { "type": "string", "minLength": 1, "maxLength": 200 }
+          }
+        }
+      ]
+    },
+    "source_episodes": {
+      "description": "Recorded episodes the lesson was distilled from, pinned by digest.",
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["id", "digest"],
+        "additionalProperties": false,
+        "properties": {
+          "id": { "$ref": "#/$defs/uuid" },
+          "digest": { "$ref": "#/$defs/digest" }
+        }
+      }
+    },
+    "registry_ref": {
+      "description": "Released Standards registry version carrying an L2/L3 lesson (resolved by core-api, digest-checked).",
+      "anyOf": [
+        { "type": "null" },
+        {
+          "type": "object",
+          "required": ["registry_item_version_id", "item_type", "key", "version", "digest"],
+          "additionalProperties": false,
+          "properties": {
+            "registry_item_version_id": { "$ref": "#/$defs/uuid" },
+            "item_type": { "enum": ["standard", "skill", "golden_path"] },
+            "key": { "type": "string", "minLength": 1 },
+            "version": { "type": "string", "minLength": 1 },
+            "digest": { "$ref": "#/$defs/digest" }
+          }
+        }
+      ]
+    },
+    "change": {
+      "type": "object",
+      "required": ["kind", "supersedes_version", "rolled_back_to_version"],
+      "additionalProperties": false,
+      "properties": {
+        "kind": { "enum": ["created", "revised", "promoted", "rolled_back"] },
+        "supersedes_version": { "type": ["integer", "null"], "minimum": 1 },
+        "rolled_back_to_version": { "type": ["integer", "null"], "minimum": 1 }
+      }
+    }
+  },
+  "allOf": [
+    {
+      "if": { "properties": { "distillation_level": { "enum": ["L2", "L3"] } } },
+      "then": { "properties": { "registry_ref": { "type": "object" } } },
+      "else": { "properties": { "registry_ref": { "type": "null" } } }
+    },
+    {
+      "if": { "properties": { "change": { "type": "object", "properties": { "kind": { "const": "created" } } } } },
+      "then": { "properties": { "version": { "const": 1 }, "change": { "type": "object", "properties": { "supersedes_version": { "type": "null" } } } } },
+      "else": { "properties": { "change": { "type": "object", "properties": { "supersedes_version": { "type": "integer" } } } } }
+    },
+    {
+      "if": { "properties": { "change": { "type": "object", "properties": { "kind": { "const": "rolled_back" } } } } },
+      "then": { "properties": { "change": { "type": "object", "properties": { "rolled_back_to_version": { "type": "integer" } } } } },
+      "else": { "properties": { "change": { "type": "object", "properties": { "rolled_back_to_version": { "type": "null" } } } } }
+    }
+  ],
+  "$defs": {
+    "uuid": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+    },
+    "digest": { "type": "string", "pattern": "^sha256:[0-9a-f]{64}$" }
+  }
+}
