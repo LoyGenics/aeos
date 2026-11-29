@@ -216,6 +216,9 @@ export function checkHeldOutEvaluation(facts: HeldOutEvaluationFacts): HeldOutEv
   if (cases.length === 0) {
     problems.push(problem('evaluation.no_cases', 'a held-out evaluation must reference at least one recorded episode'));
   }
+  if ((lesson.source_episode_ids ?? []).length === 0) {
+    problems.push(problem('evaluation.no_source_episodes', 'a lesson not distilled from recorded episodes cannot show task separation'));
+  }
   const counts = new Map<string, number>();
   for (const kase of cases) counts.set(kase.ref, (counts.get(kase.ref) ?? 0) + 1);
   for (const [ref, count] of counts) {

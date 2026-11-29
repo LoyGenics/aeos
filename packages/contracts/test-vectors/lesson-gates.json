@@ -226,6 +226,119 @@
       }
     },
     {
+      "name": "lesson not distilled from any recorded episode",
+      "facts": {
+        "lesson": {
+          "enterprise_id": "E-1",
+          "company_id": "C-1",
+          "data_origin": "production",
+          "author_principal_id": "P-author",
+          "source_episode_ids": [],
+          "source_work_order_ids": [],
+          "source_agent_handles": [],
+          "source_recorder_principal_ids": []
+        },
+        "evaluator": {
+          "principal_id": "P-eval",
+          "kind": "human",
+          "agent_handle": null
+        },
+        "cases": [
+          {
+            "ref": "EP-h1",
+            "found": true,
+            "enterprise_id": "E-1",
+            "company_id": "C-1",
+            "data_origin": "production",
+            "work_order_id": "WO-h1",
+            "outcome_status": "accepted",
+            "verified_by": "software.qa.qa-lead",
+            "verification_results": [
+              "pass"
+            ],
+            "reviewer_handles": [
+              "software.qa.qa-lead"
+            ],
+            "actor_handles": [
+              "software.eng.engineer-2"
+            ],
+            "participant_handles": [
+              "software.eng.engineer-2",
+              "software.qa.qa-lead"
+            ],
+            "runs": [
+              {
+                "id": "R-h1-eng",
+                "found": true,
+                "status": "completed",
+                "agent_handle": "software.eng.engineer-2",
+                "work_order_id": "WO-h1"
+              },
+              {
+                "id": "R-h1-qa",
+                "found": true,
+                "status": "completed",
+                "agent_handle": "software.qa.qa-lead",
+                "work_order_id": "WO-h1"
+              }
+            ],
+            "recorder_principal_id": "P-worker",
+            "regression_count": 0,
+            "lesson_applied": true
+          },
+          {
+            "ref": "EP-h2",
+            "found": true,
+            "enterprise_id": "E-1",
+            "company_id": "C-1",
+            "data_origin": "production",
+            "work_order_id": "WO-h2",
+            "outcome_status": "accepted",
+            "verified_by": "software.qa.qa-lead",
+            "verification_results": [
+              "pass"
+            ],
+            "reviewer_handles": [
+              "software.qa.qa-lead"
+            ],
+            "actor_handles": [
+              "software.eng.engineer-2"
+            ],
+            "participant_handles": [
+              "software.eng.engineer-2",
+              "software.qa.qa-lead"
+            ],
+            "runs": [
+              {
+                "id": "R-h2-eng",
+                "found": true,
+                "status": "completed",
+                "agent_handle": "software.eng.engineer-2",
+                "work_order_id": "WO-h2"
+              },
+              {
+                "id": "R-h2-qa",
+                "found": true,
+                "status": "completed",
+                "agent_handle": "software.qa.qa-lead",
+                "work_order_id": "WO-h2"
+              }
+            ],
+            "recorder_principal_id": "P-worker",
+            "regression_count": 0,
+            "lesson_applied": true
+          }
+        ]
+      },
+      "expected": {
+        "problems": [
+          "evaluation.no_source_episodes"
+        ],
+        "outcome_problems": [],
+        "passed": false
+      }
+    },
+    {
       "name": "fabricated episode id",
       "facts": {
         "lesson": {

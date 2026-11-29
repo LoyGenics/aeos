@@ -67,6 +67,9 @@ module Aeos
       problems = []
 
       problems << problem("evaluation.no_cases", "a held-out evaluation must reference at least one recorded episode") if cases.empty?
+      if Array(lesson["source_episode_ids"]).empty?
+        problems << problem("evaluation.no_source_episodes", "a lesson not distilled from recorded episodes cannot show task separation")
+      end
 
       refs = cases.map { _1["ref"] }
       refs.tally.select { |_ref, count| count > 1 }.each_key do |ref|

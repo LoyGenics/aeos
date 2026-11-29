@@ -1,0 +1,52 @@
+{
+  "schema": "aeos.experience-lesson-version/v1",
+  "lesson_id": "0193f3a0-0000-7000-8000-0000000000d1",
+  "enterprise_id": "0193f3a0-0000-7000-8000-0000000000aa",
+  "company_id": "0193f3a0-0000-7000-8000-000000000101",
+  "key": "shared-scope-parity",
+  "version": 2,
+  "distillation_level": "L2",
+  "evidence_level": "supported",
+  "data_origin": "production",
+  "title": "Add consumer-parity tests before editing shared query scopes",
+  "mechanism": "Paired runs isolated the regression to a date scope shared by the dashboard and the CSV export.",
+  "applicability": {
+    "technologies": [
+      {
+        "name": "rails",
+        "range": ">=7.0"
+      }
+    ],
+    "conditions": [
+      "Two or more consumers share a query scope with time boundaries"
+    ],
+    "not_applicable_when": [
+      "A single consumer owns the query privately"
+    ]
+  },
+  "limitations": [
+    "Observed in one reporting repository."
+  ],
+  "recommendation": {
+    "action": "require",
+    "subject": "consumer-parity tests before editing shared query scopes"
+  },
+  "source_episodes": [
+    {
+      "id": "0193f3a0-0000-7000-8000-0000000000c1",
+      "digest": "sha256:6851cee02dec25b83b4c22e07f05a144d4abd0ba4ac78593cc694e1d0d838dae"
+    }
+  ],
+  "registry_ref": {
+    "registry_item_version_id": "0193f3a0-0000-7000-8000-0000000000e1",
+    "item_type": "skill",
+    "key": "impact-analysis",
+    "version": "0.2.0",
+    "digest": "sha256:abababababababababababababababababababababababababababababababab"
+  },
+  "change": {
+    "kind": "promoted",
+    "supersedes_version": 1,
+    "rolled_back_to_version": null
+  }
+}
