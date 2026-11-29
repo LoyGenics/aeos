@@ -27,12 +27,16 @@ module Api
           return render_problem(:unprocessable_content, "invalid-parameters", "status is required")
         end
 
-        resolved = Governance::ApprovalResolver.resolve!(
-          approval:,
-          status:,
-          principal: current_principal,
-          resolution_note: body["resolution_note"]
-        )
+        resolved = Governance::Approval.transaction do
+          Governance::ApprovalResolver.resolve!(
+            approval:,
+            status:,
+            principal: current_principal,
+            resolution_note: body["resolution_note"]
+          ).tap do |result|
+            WorkManagement::Lifecycle.advance_after_approval!(approval: result, actor: Governance::Actor.for_principal(current_principal))
+          end
+        end
         render json: { data: OperationsSerializer.approval(resolved) }
       end
     end

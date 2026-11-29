@@ -58,3 +58,17 @@ A **standing approval policy** is a person's bounded, revocable pre-authorizatio
 - Policies need finer conditions (repository, capability, budget ceiling).
 - Approvals other than `before_execution` (e.g. acceptance) are considered for
   pre-authorization — that would need a new ADR.
+
+## Amendment (2026-11-29): a person's approval advances the Work Order
+
+Observed with WO-0002: after the reviewer approved its `before_execution` approval,
+the Work Order stayed in `ready` until someone also clicked Approve on the Work
+Order. That second click recorded no new decision. It needs the same right as
+resolving (manage rights on the company), and the lifecycle gate only checks that an
+approved approval exists.
+
+So `POST /api/v1/approvals/{id}/resolve` with `approved` now also moves a Work Order
+in `ready` to `approved` in the same transaction (`Lifecycle.advance_after_approval!`),
+recorded with the approving person as actor and the approval id in the reason.
+Rejections, other approval kinds and Work Orders in other states are left alone. The
+explicit `approve` transition remains for approvals resolved before this change.

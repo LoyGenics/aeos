@@ -131,5 +131,30 @@ module WorkManagement
         Lifecycle.transition!(work_order: child, event: "enqueue", actor: @author_actor)
       end
     end
+
+    test "advance_after_approval! moves a ready Work Order to approved as the approving person, and only then" do
+      ready = lambda do |title|
+        wo, = Lifecycle.create!(enterprise: @enterprise, company: @software, requester_principal: @author,
+                                attributes: { title: }, actor: @author_actor)
+        Lifecycle.transition!(work_order: wo, event: "mark_ready", actor: @author_actor)
+        wo.reload
+      end
+
+      wo = ready.call("Approved by a person")
+      approval = wo.approvals.sole
+      assert_nil Lifecycle.advance_after_approval!(approval:, actor: @reviewer_actor), "a pending approval never advances"
+
+      Governance::ApprovalResolver.resolve!(approval:, status: "approved", principal: @reviewer)
+      _, transition = Lifecycle.advance_after_approval!(approval: approval.reload, actor: @reviewer_actor)
+      assert_equal "approved", wo.reload.state
+      assert_equal [ "ready", "approve", @reviewer.id ], [ transition.from_state, transition.event, transition.actor_principal_id ]
+      assert_nil Lifecycle.advance_after_approval!(approval:, actor: @reviewer_actor), "an approved Work Order is left alone"
+
+      rejected = ready.call("Rejected by a person")
+      rejected_approval = rejected.approvals.sole
+      Governance::ApprovalResolver.resolve!(approval: rejected_approval, status: "rejected", principal: @reviewer)
+      assert_nil Lifecycle.advance_after_approval!(approval: rejected_approval.reload, actor: @reviewer_actor)
+      assert_equal "ready", rejected.reload.state
+    end
   end
 end

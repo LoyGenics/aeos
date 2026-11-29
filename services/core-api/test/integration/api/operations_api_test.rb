@@ -137,9 +137,14 @@ module Api
       assert_response :ok
       assert_equal "approved", json.dig("data", "status")
 
-      post "/api/v1/work_orders/#{wo_key}/transitions", params: { event: "approve", approval_id: }, headers: @admin_headers, as: :json
+      # The approving person's decision moves the Work Order to approved in the same step.
+      get "/api/v1/work_orders/#{wo_key}", headers: @viewer_headers
       assert_response :ok
-      assert_equal "approved", json.dig("data", "work_order", "state")
+      assert_equal "approved", json.dig("data", "state")
+      approve = WorkManagement::WorkOrder.find_by!(key: wo_key).transitions.find_by!(event: "approve")
+      assert_equal @admin.id, approve.actor_principal_id
+      post "/api/v1/work_orders/#{wo_key}/transitions", params: { event: "approve", approval_id: }, headers: @admin_headers, as: :json
+      assert_response :unprocessable_content
 
       # 4. Agent runs: list, create, detail, impact predictions, live agent activity, complete, cancel
       get "/api/v1/agent_runs"

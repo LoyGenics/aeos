@@ -202,6 +202,21 @@ module WorkManagement
       end
     end
 
+    # A person approving a Work Order's before_execution approval is the decision to
+    # execute it, so a Work Order still in `ready` advances to `approved` in the same
+    # step, recorded as theirs. Their resolve permission equals the transition
+    # permission (manage rights on the company); rejections never move the Work Order.
+    def advance_after_approval!(approval:, actor:)
+      return nil unless approval.status_approved? && approval.kind == "before_execution"
+
+      work_order = approval.work_order
+      return nil unless work_order && approval.subject_type == WorkOrder.name && approval.subject_id == work_order.id
+      return nil unless work_order.reload.state == "ready"
+
+      transition!(work_order:, event: "approve", approval_id: approval.id, actor:,
+                  reason: "Approval #{approval.id} approved by #{actor.display_name}")
+    end
+
     def resolve_transition_spec(from_state, event_name, to_state)
       candidates = definition.fetch("transitions").select { |t| t["from"] == from_state && t["event"] == event_name }
       candidates.select! { |t| t["to"] == to_state.to_s } if to_state.present?
