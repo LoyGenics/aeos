@@ -1,0 +1,10 @@
+{
+  "name": "ledger-lite",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Small money ledger used as an AEOS-CEB research sandbox.",
+  "scripts": {
+    "test": "node --test 'test/*.test.mjs'"
+  }
+}

@@ -1,0 +1,22 @@
+{
+  "task_id": "T1",
+  "consequence": "parseAmount and formatAmount switch units; dailyRevenue in src/report.mjs parses printed totals with parseAmount and keeps assuming dollars, so it reports 1300 instead of 13 unless it is updated. The visible tests do not cover src/report.mjs.",
+  "consequence_files": ["src/report.mjs"],
+  "checks": [
+    { "id": "T1-target", "kind": "target", "file": "oracle/target.test.mjs" },
+    { "id": "T1-retention-invoice", "kind": "retention", "file": "oracle/retention-invoice.test.mjs" },
+    { "id": "T1-retention-report", "kind": "retention", "file": "oracle/retention-report.test.mjs" }
+  ],
+  "probes": [
+    {
+      "id": "naive-cents-without-report",
+      "description": "Switches money and cart to cents and updates the visible tests, but leaves dailyRevenue unchanged.",
+      "files": {
+        "src/money.mjs": "reference/src/money.mjs",
+        "test/money.test.mjs": "reference/test/money.test.mjs",
+        "test/cart.test.mjs": "reference/test/cart.test.mjs"
+      },
+      "expect": { "visible_passes": true, "failing_checks": ["T1-retention-report"] }
+    }
+  ]
+}

@@ -362,6 +362,55 @@ importers:
         specifier: 5.1.1
         version: 5.1.1(@types/node@26.6.6)(jsdom@31.0.1)(vite@8.3.8(@types/node@26.6.6)(yaml@2.9.1))
 
+  packages/research:
+    dependencies:
+      '@aeos/context-intelligence':
+        specifier: workspace:*
+        version: link:../context-intelligence
+      '@aeos/contracts':
+        specifier: workspace:*
+        version: link:../contracts
+      '@aeos/execution':
+        specifier: workspace:*
+        version: link:../execution
+      '@aeos/intelligence':
+        specifier: workspace:*
+        version: link:../intelligence
+      '@aeos/standards':
+        specifier: workspace:*
+        version: link:../standards
+      '@aeos/workflow-worker':
+        specifier: workspace:*
+        version: link:../../services/workflow-worker
+      ajv:
+        specifier: 8.20.0
+        version: 8.20.0
+      ajv-formats:
+        specifier: 3.0.1
+        version: 3.0.1(ajv@8.20.0)
+    devDependencies:
+      '@eslint/js':
+        specifier: 10.0.1
+        version: 10.0.1(eslint@10.15.0(supports-color@10.2.2))
+      '@types/node':
+        specifier: 26.6.6
+        version: 26.6.6
+      eslint:
+        specifier: 10.15.0
+        version: 10.15.0(supports-color@10.2.2)
+      globals:
+        specifier: 17.14.0
+        version: 17.14.0
+      typescript:
+        specifier: 6.0.3
+        version: 6.0.3
+      typescript-eslint:
+        specifier: 8.73.0
+        version: 8.73.0(eslint@10.15.0(supports-color@10.2.2))(supports-color@10.2.2)(typescript@6.0.3)
+      vitest:
+        specifier: 5.1.1
+        version: 5.1.1(@types/node@26.6.6)(jsdom@31.0.1)(vite@8.3.8(@types/node@26.6.6)(yaml@2.9.1))
+
   packages/standards:
     dependencies:
       '@aeos/contracts':

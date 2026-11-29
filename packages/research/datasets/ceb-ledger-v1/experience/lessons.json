@@ -1,0 +1,48 @@
+[
+  {
+    "key": "ceb-ledger-unit-change-consumers",
+    "version": 1,
+    "source_task_ids": ["T1"],
+    "distillation_level": "L1",
+    "evidence_level": "supported",
+    "title": "Changing the unit of a shared money helper breaks consumers that still assume the old unit",
+    "mechanism": "parseAmount and formatAmount are shared by cart, invoice and report. When parseAmount switched from dollars to integer cents, dailyRevenue in src/report.mjs kept treating parsed values as dollars and returned 1300 instead of 13. The repository tests covered money and cart only, so the suite stayed green while the report was wrong.",
+    "applicability": {
+      "repository_refs": ["research.aeos.local/ceb/ledger-lite"],
+      "risk_levels": ["medium"],
+      "tags": ["parseamount", "formatamount", "cents", "amounts", "consumers", "dailyrevenue", "report", "unit"]
+    },
+    "limitations": [
+      "Confirmed on one task of this repository; other repositories couple their helpers differently.",
+      "Says which consumer broke, not how every future change propagates."
+    ],
+    "evaluation_evidence": {
+      "method": "dataset_consequence_probe",
+      "probe_ids": ["T1/naive-cents-without-report"],
+      "held_out_cases": 0
+    }
+  },
+  {
+    "key": "ceb-ledger-printed-format-parsers",
+    "version": 1,
+    "source_task_ids": ["T3"],
+    "distillation_level": "L1",
+    "evidence_level": "supported",
+    "title": "Changing a printed amount format breaks the code that parses it; a parser fix must keep accepting earlier formats and keep validation strict",
+    "mechanism": "dailyRevenue in src/report.mjs parses the strings invoiceTotal prints. When the printed total changed from \"$12.30\" to \"USD 12.30\", dailyRevenue threw on the new format. A fix that only stripped the new prefix then rejected totals printed earlier as \"$12.30\". Loosening the shared parser instead would have let malformed input through the places that rely on its validation.",
+    "applicability": {
+      "repository_refs": ["research.aeos.local/ceb/ledger-lite"],
+      "risk_levels": ["medium"],
+      "tags": ["printed", "totals", "format", "formatamount", "parseamount", "dailyrevenue", "report", "amounts"]
+    },
+    "limitations": [
+      "Confirmed on one task of this repository with two consequence probes.",
+      "Does not say where a format change should be handled in other code bases."
+    ],
+    "evaluation_evidence": {
+      "method": "dataset_consequence_probe",
+      "probe_ids": ["T3/naive-invoice-only", "T3/report-new-prefix-only"],
+      "held_out_cases": 0
+    }
+  }
+]

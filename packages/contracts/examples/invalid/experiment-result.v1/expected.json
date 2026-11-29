@@ -1,0 +1,7 @@
+{
+  "production-data-origin.json": "/data_origin",
+  "unknown-evidence-class.json": "/evidence_class",
+  "float-rate.json": "/analysis/arms/0/accepted_rate",
+  "unknown-run-status.json": "/runs/0/status",
+  "unknown-finding-status.json": "/analysis/comparisons/0/status"
+}
