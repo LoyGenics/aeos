@@ -61,8 +61,15 @@ module TechnologyRadar
       held = RingPolicy.evaluate(**base, advisories: [ confirmed, critical ])
       assert_equal "hold", held.ring
       assert_equal "2 security advisories affect 4.17.20 in use (most severe: critical): GHSA-b (critical), GHSA-a (moderate). " \
-                   "Do not expand use. Fixed in 4.17.21 (latest 4.17.21); upgrade to a fixed version.", held.rationale
-      assert_match(/No fixed version is recorded/, RingPolicy.evaluate(**base, advisories: [ confirmed.merge(fixed_versions: []) ]).rationale)
+                   "Do not expand use. The highest of the advisories' smallest fixed versions above 4.17.20 is 4.17.21 (latest 4.17.21); " \
+                   "upgrade to a fixed version.", held.rationale
+      assert_match(/No fixed version above 4.17.20 is recorded/, RingPolicy.evaluate(**base, advisories: [ confirmed.merge(fixed_versions: []) ]).rationale)
+      branches = [ confirmed.merge(ecosystem: "rubygems", version: "2.2.3", fixed_versions: %w[2.0.9.1 2.2.3.1 3.0.0]),
+                   confirmed.merge(advisory_id: "GHSA-c", ecosystem: "rubygems", version: "2.2.3", fixed_versions: %w[2.2.8.1 3.0.9.1]),
+                   confirmed.merge(advisory_id: "GHSA-d", ecosystem: "rubygems", version: "2.2.3", fixed_versions: %w[2.1.0]) ]
+      rationale = RingPolicy.evaluate(**base, current_version: "2.2.3", latest_version: "3.2.9", advisories: branches).rationale
+      assert_match(/smallest fixed versions above 2.2.3 is 2.2.8.1 \(latest 3.2.9\); upgrade to a fixed version. 1 have no fixed version above 2.2.3 recorded/, rationale,
+                   "fixes below the version in use do not count; the remedy is the highest per-advisory minimum")
 
       unconfirmed = confirmed.merge(range_check: "not_confirmed", affects_version: false)
       assessed = RingPolicy.evaluate(**base, advisories: [ unconfirmed ])

@@ -102,14 +102,27 @@ module TechnologyRadar
       ordered = confirmed.sort_by { [ AdvisoryEvaluation::SEVERITY_RANK.fetch(_1[:severity], 9), _1[:advisory_id] ] }.uniq { _1[:advisory_id] }
       listed = ordered.first(3).map { "#{_1[:advisory_id]} (#{_1[:severity]})" }.join(", ")
       more = ordered.size > 3 ? " and #{ordered.size - 3} more" : ""
-      fixed = confirmed.flat_map { _1[:fixed_versions] }.uniq
-      remedy = if fixed.any?
-        "Fixed in #{fixed.first(5).join(', ')} (latest #{latest_version}); upgrade to a fixed version."
-      else
-        "No fixed version is recorded; assess mitigation or replacement."
+      versions = confirmed.map { _1[:version] }.uniq.join(", ")
+      "#{ordered.size} security #{ordered.size == 1 ? 'advisory affects' : 'advisories affect'} #{versions} " \
+        "in use (most severe: #{ordered.first[:severity]}): #{listed}#{more}. Do not expand use. #{advisory_remedy(ordered, versions, latest_version)}"
+    end
+
+    # Per advisory, the smallest recorded fixed version above the version in use;
+    # the highest of those is the lowest version the records say fixes them all.
+    def advisory_remedy(advisories, versions, latest_version)
+      order = ->(ecosystem) { ->(a, b) { VersionOrder.compare(ecosystem, a, b) || 0 } }
+      smallest = advisories.map do |advisory|
+        ecosystem = advisory[:ecosystem] || "npm"
+        above = Array(advisory[:fixed_versions]).select { (VersionOrder.compare(ecosystem, _1, advisory[:version]) || 0).positive? }
+        [ ecosystem, above.min(&order.(ecosystem)) ]
       end
-      "#{ordered.size} security #{ordered.size == 1 ? 'advisory affects' : 'advisories affect'} #{confirmed.map { _1[:version] }.uniq.join(', ')} " \
-        "in use (most severe: #{ordered.first[:severity]}): #{listed}#{more}. Do not expand use. #{remedy}"
+      fixes = smallest.filter_map(&:last)
+      return "No fixed version above #{versions} is recorded; assess mitigation or replacement." if fixes.empty?
+
+      target = fixes.max(&order.(smallest.first.first))
+      unfixed = smallest.count { _1.last.nil? }
+      text = "The highest of the advisories' smallest fixed versions above #{versions} is #{target} (latest #{latest_version}); upgrade to a fixed version."
+      unfixed.positive? ? "#{text} #{unfixed} have no fixed version above #{versions} recorded; assess mitigation for those." : text
     end
 
     def parse(version)
@@ -125,6 +138,6 @@ module TechnologyRadar
 
     def day(time) = time.utc.to_date.iso8601
 
-    private_class_method :advisory_hold_rationale, :parse, :prerelease?, :major, :day
+    private_class_method :advisory_hold_rationale, :advisory_remedy, :parse, :prerelease?, :major, :day
   end
 end

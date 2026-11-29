@@ -159,17 +159,20 @@ module Academy
       questions = entries.first(2).map { "Which code paths in #{_1.repository_key} use #{_1.package_name}?" }
       questions << "What changed between #{first.package_name} #{first.version} and #{fixed.first}?" if fixed.any?
       questions << "Does the affected functionality of #{advisory_id} apply to how #{repositories.first} uses #{first.package_name}?"
+      dependencies = rows.map { [ _1.ecosystem, _1.package_name ] }.uniq
       document = base_document(
         topic_key: "advisory:#{advisory_id}", kind: "security_advisory", title:, summary:, facts:, questions:, sources:,
-        roles: technology_roles(context, rows.map { [ _1.ecosystem, _1.package_name ] }.uniq) + task_roles(context, "security_fix"),
+        roles: technology_roles(context, dependencies) + task_roles(context, "security_fix", dependencies),
         observed_at: (rows.map(&:retrieved_at) + entries.map(&:retrieved_at)).max
       )
-      if entries.any?
-        top = entries.max_by { _1.expected_value_score.to_i }
-        { document:, priority: top.expected_value_score.to_i, priority_basis: "highest expected value of an affected radar entry (#{top.package_name}: #{top.expected_value_score.to_i})" }
+      # This advisory's own expected value: the affected entry's relevance x the advisory's severity weight.
+      weight = TechnologyRadar::Assessment::URGENCY.fetch("advisory_#{severity}")
+      top = entries.select(&:relevance_score).max_by(&:relevance_score)
+      if top
+        { document:, priority: (top.relevance_score * weight / 100.0).round,
+          priority_basis: "relevance of #{top.package_name} (#{top.relevance_score}) x severity #{severity} (#{weight}) / 100" }
       else
-        weight = TechnologyRadar::Assessment::URGENCY.fetch("advisory_#{severity}")
-        { document:, priority: weight, priority_basis: "advisory severity #{severity} (no radar entry for the dependency in this scan)" }
+        { document:, priority: weight, priority_basis: "severity #{severity} (#{weight}); no assessed radar entry for the dependency" }
       end
     end
 
@@ -219,7 +222,7 @@ module Academy
       top = rows.max_by { _1.expected_value_score.to_i }
       document = base_document(
         topic_key:, kind:, title:, summary:, facts:, questions:, sources:,
-        roles: technology_roles(context, [ [ first.ecosystem, first.package_name ] ]) + task_roles(context, task),
+        roles: technology_roles(context, [ [ first.ecosystem, first.package_name ] ]) + task_roles(context, task, [ [ first.ecosystem, first.package_name ] ]),
         observed_at: rows.map(&:retrieved_at).max
       )
       { document:, priority: top.expected_value_score.to_i,
@@ -316,8 +319,9 @@ module Academy
       end
     end
 
-    def task_roles(context, task_type)
-      context.governance.for_task_type(task_type).filter_map do |ref|
+    def task_roles(context, task_type, dependencies)
+      technologies = dependencies.map { TechnologyRadar::GovernanceRefs.technology_name(*_1) }
+      context.governance.for_task_type(task_type, technologies:).filter_map do |ref|
         { "key" => ref["owner"], "basis" => "owner of #{ref['standard_id']}, which applies to #{task_type} tasks" } if ref["owner"].present?
       end
     end

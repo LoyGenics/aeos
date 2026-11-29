@@ -146,7 +146,7 @@ module Api
       current = entries
       react = current["react"]
       assert_equal "hold", react["ring"]
-      assert_match(/\A1 security advisory affects 19.3.1 in use \(most severe: high\): GHSA-aaaa-bbbb-1111 \(high\). Do not expand use. Fixed in 19.3.2/, react["rationale"])
+      assert_match(/\A1 security advisory affects 19.3.1 in use \(most severe: high\): GHSA-aaaa-bbbb-1111 \(high\). Do not expand use. .* is 19.3.2/, react["rationale"])
       assert_equal [ "19.3.1" ], react["advisory_check"]["versions_checked"]
       assert_equal 1, react["advisory_check"]["advisories_found"]
       assert_equal [ { "advisory_id" => "GHSA-aaaa-bbbb-1111", "severity" => "high", "range_check" => "in_range", "affects_version" => true } ],
@@ -297,7 +297,10 @@ module Api
       roles = react["target_roles"].map { _1["key"] }
       assert_equal %w[technical-lead qa-engineer], roles, "owners of STD-REACT-001/002 (react) and of STD-GEN-007 (security_fix), deduplicated"
       assert_match(/owner of STD-REACT-001, which applies to react/, react["target_roles"].first["basis"])
-      assert_equal [ 51, "highest expected value of an affected radar entry (react: 51)" ], react.values_at("priority", "priority_basis")
+      assert_equal [ 51, "relevance of react (60) x severity high (85) / 100" ], react.values_at("priority", "priority_basis")
+      rack = briefs["advisory:GHSA-gggg-hhhh-4444"]
+      assert_equal %w[technical-lead], rack["target_roles"].map { _1["key"] },
+                   "STD-RAILS-004 covers security_fix only on rails, so its owner is not targeted for a rack advisory"
       assert_equal "fresh", react["freshness"]
 
       get "/api/v1/academy/briefs/#{react['id']}", headers: @headers[:viewer]

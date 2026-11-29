@@ -167,7 +167,7 @@ module TechnologyRadar
 
         evaluated = check["advisories"].map do |advisory|
           derived = AdvisoryEvaluation.evaluate(advisory, ecosystem: check["ecosystem"], version: check["version"])
-          { advisory_id: advisory["id"], severity: derived.severity, version: check["version"], range_check: derived.range_check,
+          { advisory_id: advisory["id"], severity: derived.severity, version: check["version"], ecosystem: check["ecosystem"], range_check: derived.range_check,
             affects_version: derived.affects_version, fixed_versions: advisory["fixed_versions"], derived:, raw: advisory }
         end
         { key:, check:, source:, retrieved_at:, evaluated: }

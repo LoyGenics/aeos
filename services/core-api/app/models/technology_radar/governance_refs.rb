@@ -28,10 +28,16 @@ module TechnologyRadar
       end
     end
 
-    # Standards that apply to a task type (e.g. security_fix, dependency_update).
-    def for_task_type(task_type)
-      @standards.select { Array(_1[:applies_when]["task_types"]).include?(task_type) }
-                .map { { "standard_id" => _1[:key], "version" => _1[:version], "owner" => _1[:owner] } }
+    # Standards that apply to a task type (e.g. security_fix, dependency_update)
+    # on the given technologies: a standard restricted to other technologies does
+    # not apply. Risk levels and project types are not matched (not known here).
+    def for_task_type(task_type, technologies: [])
+      names = technologies.map(&:downcase)
+      @standards.select do |standard|
+        applies = standard[:applies_when]
+        restricted = Array(applies["technologies"]).map { _1["name"].to_s.downcase }
+        Array(applies["task_types"]).include?(task_type) && (restricted.empty? || restricted.intersect?(names))
+      end.map { { "standard_id" => _1[:key], "version" => _1[:version], "owner" => _1[:owner] } }
     end
   end
 end
