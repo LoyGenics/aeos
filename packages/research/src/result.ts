@@ -57,6 +57,12 @@ function automaticLimitations(execution: ExperimentExecution, dataset: Dataset):
   const executed = execution.summary.runs_executed;
   notes.push(`${executed} of ${execution.summary.runs_planned} planned runs executed; results describe these runs only.`);
   if (execution.summary.stop_reason !== 'completed') notes.push(`The experiment stopped early: ${execution.summary.stop_reason} (${execution.summary.stop_detail ?? 'no detail'}).`);
+  const blocked = execution.records.filter((r) => r.pipeline.engineer_status === 'blocked');
+  if (blocked.length > 0) {
+    notes.push(
+      `${blocked.length} executed run(s) were blocked before any change (${blocked.map((r) => `#${r.sequence} ${r.task_id}/${r.condition}`).join(', ')}): they count as not accepted, but their oracle failure reflects the pipeline gate (e.g. no sealed impact prediction), not an engineering outcome.`,
+    );
+  }
   notes.push(`One small dataset (${dataset.name}@${dataset.version}, ${dataset.tasks.length} tasks on one JavaScript repository); nothing here generalizes beyond it.`);
   if (manifest.evaluation_mode === 'end_to_end_evolution') {
     notes.push('End-to-End Evolution: each condition continues from its own repository state, so later outcomes mix learning with earlier patch damage; Experience Gain here is not a controlled estimate.');

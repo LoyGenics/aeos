@@ -159,6 +159,25 @@ describe('AEOS-CEB runner over the software Work Order pipeline (fixture enginee
     expect(result.analysis.arms.reduce((s, a) => s + a.runs_executed, 0)).toBe(2);
   });
 
+  it('records a run blocked at the prediction gate as executed but unaccepted, with the predictor error and no resolved model', { timeout: 120_000 }, async () => {
+    const dataset = fixtureDataset();
+    const manifest = lockFixture(fixtureDraft({ arms: ['no_memory', 'consequence_aware'] }), dataset);
+    const execution = await runExperiment({
+      ...baseOptions(),
+      manifest,
+      dataset,
+      engineerFactory: fixtureEngineerFactory({ predictionFails: (input) => (input.task.id === 'T2' && input.arm === 'no_memory' ? 'structured output was not valid JSON' : null) }),
+    });
+    const blocked = execution.records.find((r) => r.task_id === 'T2' && r.arm === 'no_memory') as RunRecord;
+    expect(blocked).toMatchObject({ status: 'engineer_unsuccessful', engineer_model_resolved: null, head_revision: blocked.start_revision });
+    expect(blocked.pipeline).toMatchObject({ engineer_status: 'blocked', qa_verdict: null, changed_files: [] });
+    expect(blocked.failure).toContain('Impact prediction error: structured output was not valid JSON');
+    expect(blocked.oracle).toMatchObject({ evaluated: true, passed: false, regressions: 0 });
+    const result = buildExperimentResult(execution, { dataset, codeRevision: FIXTURE_CODE_REVISION });
+    expect(result.limitations.some((l) => l.includes('blocked before any change') && l.includes('T2/no-memory'))).toBe(true);
+    expect(result.runner.models_resolved).toEqual(['deterministic-local@0.1.0']);
+  });
+
   it('aborts before any model input when the context would carry hidden oracle text', { timeout: 120_000 }, async () => {
     const dir = copyDataset();
     temps.push(dir);

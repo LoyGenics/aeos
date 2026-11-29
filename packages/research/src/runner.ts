@@ -408,7 +408,14 @@ export async function runExperiment(options: RunExperimentOptions): Promise<Expe
         record.wall_clock_seconds = dec(execSeconds, 3);
         record.evaluation_seconds = dec((oracleStart.durationMs + oracleHead.durationMs) / 1000, 3);
         record.episode_digest = execution.slice?.episode.seal.digest ?? null;
-        record.engineer_model_resolved = execution.engineerRun.metadata.model.resolved;
+        // A run blocked before mutation never started a session: no model was resolved, and the
+        // predictor's own error (when the adapter exposes one) says why the gate closed.
+        const blocked = execution.engineerRun.result.status === 'blocked';
+        const predictionError = (adapter as { lastPredictionError?: unknown }).lastPredictionError;
+        if (blocked && typeof predictionError === 'string' && predictionError.length > 0) {
+          record.failure = `${execution.failure ?? 'Engineer run blocked.'} Impact prediction error: ${predictionError}`.slice(0, 1000);
+        }
+        record.engineer_model_resolved = blocked ? null : execution.engineerRun.metadata.model.resolved;
         if (record.engineer_model_resolved) modelsResolved.add(record.engineer_model_resolved);
         for (const model of execution.planningModels) modelsResolved.add(model);
 

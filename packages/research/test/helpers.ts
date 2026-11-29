@@ -115,6 +115,8 @@ export interface FixtureEngineerOptions {
   /** Extra files written into the worktree (adversarial tests). */
   extraFiles?: (input: EngineerFactoryInput) => Record<string, string>;
   calls?: EngineerFactoryInput[];
+  /** The prediction step fails with this message (the runner then blocks the run before any change). */
+  predictionFails?: (input: EngineerFactoryInput) => string | null;
 }
 
 export function defaultChoice(input: EngineerFactoryInput): 'reference' | 'probe' {
@@ -129,10 +131,16 @@ export function fixtureEngineerFactory(options: FixtureEngineerOptions = {}): En
     const choice = (options.choose ?? defaultChoice)(input);
     const probe = input.task.hidden.probes[0];
     const files = choice === 'reference' || !probe ? input.task.hidden.reference : probe.files;
-    const adapter: AgentSessionAdapter = {
+    const adapter: AgentSessionAdapter & { lastPredictionError: string | null } = {
       contract: 'agent_session',
       descriptor: DETERMINISTIC_LOCAL_RUNNER_DESCRIPTOR,
+      lastPredictionError: null,
       preparePrediction({ request, baseRevision }) {
+        const failure = options.predictionFails?.(input) ?? null;
+        if (failure) {
+          adapter.lastPredictionError = failure;
+          return null;
+        }
         const targets = [...new Set([...Object.keys(files), ...(input.suppliedContext.experience_refs.length > 0 ? input.task.hidden.consequenceFiles : [])])];
         return sealImpactPrediction({
           schema: 'aeos.impact-prediction/v1',
