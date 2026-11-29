@@ -4,10 +4,18 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import type { FetchFn } from '../src/coreApi.ts';
-import { discoverDependencies, parseGemfileLock, parsePnpmWorkspacePackages, versionFromNpmSpec } from '../src/radar/manifests.ts';
+import {
+  discoverDependencies,
+  packageOfSpecifier,
+  parseGemfileGroups,
+  parseGemfileLock,
+  parsePnpmLockImporters,
+  parsePnpmWorkspacePackages,
+  versionFromNpmSpec,
+} from '../src/radar/manifests.ts';
 import { resolveRepositoryDir, runRadarScan, summarizeScan, type TechnologyRadarScan } from '../src/radar/scan.ts';
 import { compareVersions, isStable, matchesVersion, maxVersion, parseVersion } from '../src/radar/semver.ts';
-import { githubFacts, releaseVersion, selectSources, USER_AGENT } from '../src/radar/sources.ts';
+import { advisoryFacts, flattenRanges, githubFacts, npmFacts, releaseVersion, rubygemsFacts, selectSources, USER_AGENT } from '../src/radar/sources.ts';
 
 // Ajv is a dependency of @aeos/execution; resolve it from there (no new dependency for the worker).
 const requireFromExecution = createRequire(new URL('../../../packages/execution/package.json', import.meta.url));
@@ -151,6 +159,7 @@ describe('dependency discovery', () => {
         { manifest: 'apps/web/package.json', declared: '19.3.1', scope: 'dependencies' },
         { manifest: 'services/worker/package.json', declared: '19.2.0', scope: 'devDependencies' },
       ],
+      usage: { importing_files: 0, importing_files_sample: [], groups: [] },
     });
     expect(byKey['npm:pnpm']).toMatchObject({ current_version: '12.4.1', used_in: [{ manifest: 'package.json', scope: 'packageManager' }] });
     expect(byKey['npm:lodash']?.current_version).toBe('4.17.20');
@@ -308,7 +317,11 @@ describe('radar scan', () => {
         npm: { dependencies: 6, observations: 2, errors: 4 },
         rubygems: { dependencies: 2, observations: 2, errors: 0 },
       },
+      advisory_checks: 0,
+      advisories_returned: 0,
+      advisory_errors: 0,
     });
+    expect(scan.advisory_checks).toEqual([]);
   });
 
   it('never contacts a source that is not authorized or not on the canonical HTTPS host', async () => {
@@ -353,5 +366,269 @@ describe('repository resolution', () => {
     expect(() => resolveRepositoryDir('unknown-repo', options)).toThrow('Repository "unknown-repo" is not registered on this workflow worker.');
     expect(() => resolveRepositoryDir('../etc', options)).toThrow(/Invalid repository_key/);
     expect(() => resolveRepositoryDir(undefined, options)).toThrow(/Invalid repository_key/);
+  });
+});
+
+// --- ADR-0028: usage facts, upgrade markers and security advisories ---
+
+const PNPM_LOCK = `---
+lockfileVersion: '9.0'
+
+importers:
+
+  .:
+    packageManagerDependencies:
+      pnpm:
+        specifier: 12.4.1
+        version: 12.4.1
+
+---
+lockfileVersion: '9.0'
+
+importers:
+
+  .:
+    devDependencies:
+      typescript:
+        specifier: 6.0.3
+        version: 6.0.3
+
+  apps/web:
+    dependencies:
+      '@tanstack/react-query':
+        specifier: ^5.100.0
+        version: 5.108.2(@types/react@19.3.0)(react@19.3.1)
+      lodash:
+        specifier: ^4.17.20
+        version: 4.17.21
+      local:
+        specifier: file:../local
+        version: link:../local
+      react:
+        specifier: 19.3.1
+        version: 19.3.1
+
+  services/worker:
+    devDependencies:
+      react:
+        specifier: 19.2.0
+        version: 19.2.0
+
+packages:
+
+  lodash@4.17.21:
+    resolution: {integrity: sha512-x}
+`;
+
+const GEMFILE = `source "https://rubygems.org"
+
+gem "rails", "~> 8.1.4"
+gem "pundit", "~> 2.5" # authorization
+
+group :development, :test do
+  gem "debug", platforms: %i[ mri windows ]
+  gem "nokogiri"
+end
+
+gem "openapi_first", "~> 4.4", group: :test
+gem "brakeman", groups: [:development, :ci]
+`;
+
+describe('usage facts', () => {
+  it('reads resolved versions per importer from every document of pnpm-lock.yaml', () => {
+    const importers = parsePnpmLockImporters(PNPM_LOCK);
+    expect(importers.get('.')).toEqual(new Map([['pnpm', '12.4.1'], ['typescript', '6.0.3']]));
+    expect(importers.get('apps/web')).toEqual(new Map([['@tanstack/react-query', '5.108.2'], ['lodash', '4.17.21'], ['react', '19.3.1']]));
+    expect(importers.get('services/worker')?.get('react')).toBe('19.2.0');
+  });
+
+  it('reads Gemfile groups from blocks and options', () => {
+    const groups = parseGemfileGroups(GEMFILE);
+    expect(Object.fromEntries(groups)).toEqual({
+      rails: ['default'],
+      pundit: ['default'],
+      debug: ['development', 'test'],
+      nokogiri: ['development', 'test'],
+      openapi_first: ['test'],
+      brakeman: ['ci', 'development'],
+    });
+  });
+
+  it('maps module specifiers to packages', () => {
+    expect(packageOfSpecifier('react')).toBe('react');
+    expect(packageOfSpecifier('react-dom/client')).toBe('react-dom');
+    expect(packageOfSpecifier('@tanstack/react-query/devtools')).toBe('@tanstack/react-query');
+    for (const local of ['./x', '../y', '/abs', 'node:fs', '@scope']) expect(packageOfSpecifier(local), local).toBeNull();
+  });
+
+  it('records locked versions, importing files and Gemfile groups on the dependencies', () => {
+    const deps = discoverDependencies(
+      repoWith({
+        ...REPO_FILES,
+        'pnpm-lock.yaml': PNPM_LOCK,
+        'services/api/Gemfile': GEMFILE,
+        'apps/web/src/main.tsx': "import { createRoot } from 'react-dom/client';\nimport React from 'react';\nimport _ from \"lodash\";\n",
+        'apps/web/src/lazy.ts': "const page = await import('react');\nconst legacy = require('lodash/fp');\n",
+        'apps/web/src/types.d.ts': "import type { FC } from 'react';\n",
+        'apps/web/dist/bundle.js': "import 'react';\n",
+        'apps/web/node_modules/x/index.js': "import 'react';\n",
+        'services/api/app/thing.rb': 'require "pundit"\n',
+      }),
+    );
+    const byKey = Object.fromEntries(deps.map((d) => [`${d.ecosystem}:${d.name}`, d]));
+    expect(byKey['npm:react']).toMatchObject({
+      locked_versions: ['19.2.0', '19.3.1'],
+      usage: { importing_files: 2, importing_files_sample: ['apps/web/src/lazy.ts', 'apps/web/src/main.tsx'], groups: [] },
+    });
+    expect(byKey['npm:lodash']).toMatchObject({ current_version: '4.17.20', locked_versions: ['4.17.21'], usage: { importing_files: 2 } });
+    expect(byKey['npm:pnpm']?.locked_versions).toEqual(['12.4.1']);
+    expect(byKey['npm:vitest']?.locked_versions).toBeUndefined();
+    expect(byKey['rubygems:pundit']?.usage).toEqual({ importing_files: null, importing_files_sample: [], groups: ['default'] });
+    expect(byKey['rubygems:nokogiri']?.usage.groups).toEqual(['development', 'test']);
+    expect(byKey['github:ruby/ruby']?.usage).toEqual({ importing_files: null, importing_files_sample: [], groups: [] });
+  });
+});
+
+describe('upgrade markers', () => {
+  it('reads runtime requirement, module type and breaking release notes from the fetched metadata', () => {
+    const npm = npmFacts(
+      {
+        'dist-tags': { latest: '8.0.0' },
+        time: { '7.1.0': '2025-01-01T00:00:00Z', '8.0.0': '2026-10-01T00:00:00Z' },
+        versions: { '7.1.0': { engines: { node: '>=18' } }, '8.0.0': { engines: { node: '>=20.19' }, type: 'module' } },
+      },
+      '7.1.0',
+    );
+    expect(npm.upgrade_markers).toEqual([
+      { kind: 'runtime_requirement_changed', version: '8.0.0', detail: 'engines.node >=18 -> >=20.19', url: null },
+      { kind: 'module_type_changed', version: '8.0.0', detail: 'package type commonjs -> module', url: null },
+    ]);
+    expect(npmFacts({ 'dist-tags': { latest: '1.0.0' }, time: {}, versions: { '1.0.0': { engines: { node: '>=20' } } } }, '1.0.0').upgrade_markers).toEqual([]);
+
+    const gems = rubygemsFacts(
+      [
+        { number: '3.0.0', created_at: '2026-10-01T00:00:00Z', prerelease: false, platform: 'ruby', ruby_version: '>= 3.2' },
+        { number: '2.5.2', created_at: '2025-09-24T00:00:00Z', prerelease: false, platform: 'ruby', ruby_version: '>= 2.7' },
+      ],
+      '2.5.2',
+    );
+    expect(gems.upgrade_markers).toEqual([{ kind: 'runtime_requirement_changed', version: '3.0.0', detail: 'required ruby >= 2.7 -> >= 3.2', url: null }]);
+
+    const github = githubFacts(
+      [
+        { tag_name: 'v5.0.0', name: '5.0.0', draft: false, prerelease: false, published_at: '2026-10-01T00:00:00Z', body: '## Breaking changes\n- removed X', html_url: 'https://github.com/o/r/releases/tag/v5.0.0' },
+        { tag_name: 'v4.2.0', name: '4.2.0', draft: false, prerelease: false, published_at: '2026-06-01T00:00:00Z', body: 'Fixes only', html_url: 'https://github.com/o/r/releases/tag/v4.2.0' },
+        { tag_name: 'v4.1.0', name: '4.1.0', draft: false, prerelease: false, published_at: '2026-01-01T00:00:00Z', body: 'BREAKING: old', html_url: 'https://github.com/o/r/releases/tag/v4.1.0' },
+      ],
+      '4.1.0',
+    );
+    expect(github.upgrade_markers).toEqual([
+      { kind: 'release_notes_breaking', version: '5.0.0', detail: 'release notes mention "breaking"', url: 'https://github.com/o/r/releases/tag/v5.0.0' },
+    ]);
+  });
+});
+
+const OSV_VULN = {
+  id: 'GHSA-35jh-r3h4-6jhm',
+  summary: 'Command Injection in lodash',
+  aliases: ['CVE-2021-23337'],
+  modified: '2025-09-29T21:12:31.102523Z',
+  published: '2021-05-06T16:05:51Z',
+  database_specific: { severity: 'HIGH', github_reviewed: true },
+  severity: [{ type: 'CVSS_V3', score: 'CVSS:3.1/AV:N/AC:L/PR:H/UI:N/S:U/C:H/I:H/A:H' }],
+  references: [{ type: 'ADVISORY', url: 'https://nvd.nist.gov/vuln/detail/CVE-2021-23337' }, { type: 'WEB', url: 'ftp://not-http' }],
+  affected: [
+    { package: { name: 'lodash', ecosystem: 'npm' }, ranges: [{ type: 'SEMVER', events: [{ introduced: '0' }, { fixed: '4.17.21' }] }] },
+    { package: { name: 'lodash-es', ecosystem: 'npm' }, ranges: [{ type: 'SEMVER', events: [{ introduced: '0' }, { fixed: '4.17.21' }] }] },
+  ],
+};
+
+describe('security advisories', () => {
+  it('flattens range events and reads only the queried package', () => {
+    expect(
+      flattenRanges([
+        { type: 'ECOSYSTEM', events: [{ introduced: '1.0' }, { fixed: '1.2' }, { introduced: '2.0' }, { last_affected: '2.3' }, { introduced: '3.0' }] },
+        { type: 'GIT', events: [{ introduced: 'abc' }, { fixed: 'def' }] },
+      ]),
+    ).toEqual([
+      { type: 'ECOSYSTEM', introduced: '1.0', fixed: '1.2', last_affected: null },
+      { type: 'ECOSYSTEM', introduced: '2.0', fixed: null, last_affected: '2.3' },
+      { type: 'ECOSYSTEM', introduced: '3.0', fixed: null, last_affected: null },
+    ]);
+    expect(advisoryFacts(OSV_VULN, 'npm', 'lodash', '4.17.20')).toEqual({
+      id: 'GHSA-35jh-r3h4-6jhm',
+      aliases: ['CVE-2021-23337'],
+      summary: 'Command Injection in lodash',
+      published_at: '2021-05-06T16:05:51.000Z',
+      modified_at: '2025-09-29T21:12:31.102Z',
+      withdrawn_at: null,
+      database_severity: 'HIGH',
+      cvss: [{ type: 'CVSS_V3', vector: 'CVSS:3.1/AV:N/AC:L/PR:H/UI:N/S:U/C:H/I:H/A:H' }],
+      ranges: [{ type: 'SEMVER', introduced: '0', fixed: '4.17.21', last_affected: null }],
+      fixed_versions: ['4.17.21'],
+      version_listed: null,
+      references: ['https://nvd.nist.gov/vuln/detail/CVE-2021-23337'],
+      url: 'https://osv.dev/vulnerability/GHSA-35jh-r3h4-6jhm',
+    });
+    const listed = { id: 'GHSA-xxxx-yyyy-zzzz', affected: [{ package: { name: 'rack', ecosystem: 'RubyGems' }, versions: ['3.1.7', '3.1.8'] }] };
+    expect(advisoryFacts(listed, 'RubyGems', 'rack', '3.1.8')?.version_listed).toBe(true);
+    expect(advisoryFacts(listed, 'RubyGems', 'rack', '3.1.9')?.version_listed).toBe(false);
+    expect(advisoryFacts({ id: 'bad id' }, 'npm', 'x', '1.0.0')).toBeNull();
+  });
+
+  it('queries the authorized advisory source per version in use and records answers and failures as evidence', async () => {
+    const calls: Array<{ url: string; method: string; body: string }> = [];
+    const fetchFn: FetchFn = async (url, init) => {
+      const body = typeof init.body === 'string' ? init.body : '';
+      calls.push({ url, method: init.method ?? 'GET', body });
+      if (url === 'https://api.osv.dev/v1/query') {
+        const query = JSON.parse(body) as { package: { name: string; ecosystem: string }; version: string };
+        if (query.package.name === 'lodash') return ok({ vulns: [OSV_VULN] })();
+        if (query.package.name === 'pundit') return new Response('{"code":13}', { status: 500 });
+        if (query.package.name === 'nokogiri') return ok({ vulns: [], next_page_token: 'abc' })();
+        return ok({})();
+      }
+      if (url === 'https://registry.npmjs.org/react') return ok(NPM_REACT)();
+      return new Response('{"error":"Not found"}', { status: 404 });
+    };
+    const sources = [
+      { key: 'npm-registry', kind: 'npm_registry', base_url: 'https://registry.npmjs.org', status: 'active' },
+      { key: 'osv', kind: 'osv_advisories', base_url: 'https://api.osv.dev/', status: 'active' },
+      { key: 'osv-evil', kind: 'osv_advisories', base_url: 'https://osv.dev', status: 'active' },
+    ];
+    expect(selectSources(sources).refused.map((r) => r.key)).toEqual(['osv-evil']);
+    const scan = await runRadarScan({
+      repoDir: repoWith({ ...REPO_FILES, 'pnpm-lock.yaml': PNPM_LOCK }),
+      repositoryKey: 'aeos',
+      sources,
+      fetchFn,
+      now: clock(),
+    });
+
+    expect(validateScan(scan)).toEqual([]);
+    const osvCalls = calls.filter((c) => c.url === 'https://api.osv.dev/v1/query');
+    expect(osvCalls.every((c) => c.method === 'POST')).toBe(true);
+    expect(calls.every((c) => /^https:\/\/(registry\.npmjs\.org|api\.osv\.dev)\//.test(c.url))).toBe(true);
+    // npm and RubyGems only (GitHub toolchains are not covered by OSV); react is checked at both locked versions.
+    const queried = osvCalls.map((c) => JSON.parse(c.body) as { package: { name: string; ecosystem: string }; version: string });
+    expect(queried.filter((q) => q.package.name === 'react').map((q) => q.version).sort()).toEqual(['19.2.0', '19.3.1']);
+    expect(queried.find((q) => q.package.name === 'pundit')).toEqual({ package: { name: 'pundit', ecosystem: 'RubyGems' }, version: '2.4.0' });
+    expect(queried.some((q) => ['nodejs/node', 'ruby/ruby', 'temporalio/cli'].includes(q.package.name))).toBe(false);
+    expect(queried.find((q) => q.package.name === '@types/node')?.package.ecosystem).toBe('npm');
+
+    const lodash = scan.advisory_checks.find((c) => c.name === 'lodash');
+    expect(lodash).toMatchObject({ ecosystem: 'npm', version: '4.17.21', source_key: 'osv', source_url: 'https://api.osv.dev/v1/query', http_status: 200 });
+    expect(lodash?.request_sha256).toMatch(/^[a-f0-9]{64}$/);
+    expect(lodash?.advisories.map((a) => a.id)).toEqual(['GHSA-35jh-r3h4-6jhm']);
+    const react = scan.advisory_checks.filter((c) => c.name === 'react');
+    expect(react.map((c) => c.advisories.length)).toEqual([0, 0]);
+
+    const advisoryErrors = scan.errors.filter((e) => e.check === 'advisory');
+    expect(Object.fromEntries(advisoryErrors.map((e) => [e.name, e.message]))).toEqual({
+      pundit: 'advisory check 2.4.0: HTTP 500',
+      nokogiri: 'advisory check 1.18.10: paginated advisory response (next_page_token) is not supported; nothing recorded',
+    });
+    expect(advisoryErrors.find((e) => e.name === 'pundit')).toMatchObject({ http_status: 500, source_key: 'osv', source_url: 'https://api.osv.dev/v1/query' });
+    expect(summarizeScan(scan)).toMatchObject({ advisory_checks: scan.advisory_checks.length, advisories_returned: 1, advisory_errors: 2 });
   });
 });

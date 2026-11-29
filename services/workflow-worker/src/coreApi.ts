@@ -190,7 +190,7 @@ export interface ScheduleOccurrenceRecord {
   updated_at: string;
 }
 
-export type RadarSourceKind = 'npm_registry' | 'rubygems_api' | 'github_releases';
+export type RadarSourceKind = 'npm_registry' | 'rubygems_api' | 'github_releases' | 'osv_advisories';
 
 /** `RadarSource`: a public endpoint a person authorized for a company's radar scans. */
 export interface RadarSourceRecord {
