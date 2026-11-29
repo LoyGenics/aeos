@@ -534,18 +534,22 @@ export function useTransitionLesson() {
     mutationFn: ({
       id,
       to_status,
-      evaluation_evidence,
-      promoted_registry_item_key,
+      held_out_episode_ids,
+      registry_ref,
+      reason,
     }: {
       id: string;
       to_status: LessonStatus;
-      evaluation_evidence?: Record<string, unknown>;
-      promoted_registry_item_key?: string;
+      /** Recorded episodes from other Work Orders (held-out evaluation, ADR-0020). */
+      held_out_episode_ids?: string[];
+      /** Released Standards registry version carrying an L2/L3 promotion. */
+      registry_ref?: { item_type: 'standard' | 'skill' | 'golden_path'; key: string; version: string; digest: string };
+      reason?: string;
     }) =>
       api
         .post('/api/v1/experience/lessons/{id}/transition', {
           path: { id },
-          body: { to_status, evaluation_evidence, promoted_registry_item_key },
+          body: { to_status, held_out_episode_ids, registry_ref, reason },
         })
         .then((r) => r.data),
     onSuccess: () => {
