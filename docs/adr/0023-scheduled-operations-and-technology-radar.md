@@ -1,6 +1,6 @@
 # ADR-0023: Scheduled operations and the Technology Radar
 
-- Status: Proposed
+- Status: Accepted (implemented, merged to main and covered by bin/check on 2026-11-29; independent review QA1)
 - Date: 2026-11-29
 - Deciders: Principal Architect (workstream W5; integration lead to accept)
 - Implements: Constitution v3.0 §7.6 (scheduled operations), §13.2 (Technology Radar), §18.4 (Technology Radar page) · Keeps: [ADR-0009](0009-durable-workflows-temporal.md) (core-api owns business state), [ADR-0016](0016-workflow-worker-bridge-and-claude-code-runner.md) (worker talks to core-api over HTTP with a service principal), [ADR-0017](0017-execution-requests-from-the-manager-ui.md) (no paths or commands from the web), [ADR-0018](0018-standing-approval-policies.md) (who may approve)

@@ -1,6 +1,6 @@
 # ADR-0024: Organizational evolution — applied changes, gaps from work, verified performance
 
-- Status: Proposed
+- Status: Accepted (implemented, merged to main and covered by bin/check on 2026-11-29; independent review QA1)
 - Date: 2026-11-29
 - Deciders: Principal Architect (workstream W7; integration lead to accept)
 - Refines: Constitution v3.0 §4.3, §14.1–14.6 · Keeps: [ADR-0012](0012-continual-experiential-intelligence.md) (agents never authorize their own changes; synthetic data excluded), [ADR-0004](0004-authentication-and-authorization.md)

@@ -84,6 +84,8 @@ jobs:
         run: pnpm --filter @aeos/execution lint && pnpm --filter @aeos/execution typecheck && pnpm --filter @aeos/execution test
       - name: intelligence lint, typecheck, tests
         run: pnpm --filter @aeos/intelligence lint && pnpm --filter @aeos/intelligence typecheck && pnpm --filter @aeos/intelligence test
+      - name: research lint, typecheck, tests (AEOS-CEB harness, dataset consequences, fixture runner)
+        run: pnpm --filter @aeos/research lint && pnpm --filter @aeos/research typecheck && pnpm --filter @aeos/research test
       - name: workflow-worker lint, typecheck, tests
         run: pnpm --filter @aeos/workflow-worker lint && pnpm --filter @aeos/workflow-worker typecheck && pnpm --filter @aeos/workflow-worker test
       - name: manager-web lint

@@ -24,11 +24,11 @@
 | [0020](adr/0020-evidence-gated-lesson-lifecycle.md) | Evidence-gated lesson lifecycle (held-out evaluation, independent person, versions, contradictions) | Accepted (amended: QA1 independence, W12 lesson UI) |
 | [0021](adr/0021-execution-isolation-and-enforced-budgets.md) | Execution isolation (Docker commands, Claude native sandbox) and enforced budgets | Accepted (amendment 1: host git, worktree pointer, quoted requester text, redaction, Codex reads) |
 | [0022](adr/0022-universal-ai-integration-gateway.md) | Universal AI integration gateway: capability router, provider adapters, AI connections | Accepted |
-| [0023](adr/0023-scheduled-operations-and-technology-radar.md) | Scheduled operations and the Technology Radar | Proposed (built and tested; amended: QA1, W12 core-api operations) |
-| [0024](adr/0024-organizational-evolution-applied-changes.md) | Organizational evolution: applied changes, gaps from work, verified performance | Proposed (built and tested; amended: QA1 reviews, W12 scheduled expiry) |
+| [0023](adr/0023-scheduled-operations-and-technology-radar.md) | Scheduled operations and the Technology Radar | Accepted (built and tested; amended: QA1, W12 core-api operations) |
+| [0024](adr/0024-organizational-evolution-applied-changes.md) | Organizational evolution: applied changes, gaps from work, verified performance | Accepted (built and tested; amended: QA1 reviews, W12 scheduled expiry) |
 | [0025](adr/0025-enterprise-operations-lifecycle.md) | Enterprise operations lifecycle: customer requests, plans, dependencies, delivery | Accepted (amended: QA1 replays and references) |
 | [0026](adr/0026-operations-network-graphs-trace-and-investigation.md) | Operations Network graphs, Work Order trace, replay and investigation | Accepted (amended: QA1 dependency edges) |
 | [0027](adr/0027-executable-aeos-ceb-research-platform.md) | Executable AEOS-CEB research platform | Accepted |
-| [0028](adr/0028-security-advisories-relevance-and-ai-academy.md) | Security advisories, relevance assessment and the AI Academy | Proposed (built and tested) |
+| [0028](adr/0028-security-advisories-relevance-and-ai-academy.md) | Security advisories, relevance assessment and the AI Academy | Accepted (built and tested; not yet independently reviewed) |
 
 New decisions: copy [adr/0000-template.md](adr/0000-template.md).

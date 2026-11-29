@@ -1,6 +1,6 @@
 # ADR-0028: Security advisories, relevance assessment and the AI Academy
 
-- Status: Proposed
+- Status: Accepted (implemented, merged to main and covered by bin/check on 2026-11-29; merged after QA1, not yet independently reviewed)
 - Date: 2026-11-29
 - Deciders: Principal Architect (workstream W11; integration lead to accept)
 - Implements: Constitution v3.0 §13.1 (AI Academy), §13.2 (security vulnerabilities; relevance, risk, expected value, adoption and maintenance cost), §18.4 (Technology Radar page) · Extends: [ADR-0023](0023-scheduled-operations-and-technology-radar.md) (radar) · Keeps: [ADR-0012](0012-continual-experiential-intelligence.md) (experience is evidence, not instructions), [ADR-0019](0019-operational-learning-loop.md) (only verified lessons reach agents), [ADR-0020](0020-evidence-gated-lesson-lifecycle.md) (lesson gates)

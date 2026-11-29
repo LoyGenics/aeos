@@ -86,7 +86,7 @@ export async function runWorker(): Promise<void> {
         ...(config.worktreeParentDir ? { worktreeParentDir: config.worktreeParentDir } : {}),
         runHeartbeatMs: config.runHeartbeatMs,
       }),
-      // One agent session at a time per worker keeps subscription quota and the host predictable.
+      // At most two activities at once (two agent sessions can overlap); this bounds subscription quota and host load.
       maxConcurrentActivityTaskExecutions: 2,
     });
     console.log(
