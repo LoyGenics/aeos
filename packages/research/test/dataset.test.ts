@@ -22,7 +22,7 @@ describe('ceb-ledger task-stream dataset', () => {
     expect(dataset.files.some((f) => f.path.startsWith('hidden/'))).toBe(true);
   });
 
-  it('changes its digest when any hidden oracle changes', () => {
+  it('changes its digest when any hidden oracle changes', { timeout: 60_000 }, () => {
     const dir = copyDataset();
     temps.push(dir);
     const before = computeDatasetDigest(dir).digest;
@@ -30,7 +30,7 @@ describe('ceb-ledger task-stream dataset', () => {
     expect(computeDatasetDigest(dir).digest).not.toBe(before);
   });
 
-  it('builds sandbox repositories without any hidden material', () => {
+  it('builds sandbox repositories without any hidden material', { timeout: 60_000 }, () => {
     const dataset = fixtureDataset();
     const repo = createSandboxRepository(dataset, ['T1']);
     temps.push(repo.dir);

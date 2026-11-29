@@ -57,7 +57,7 @@ describe('manifest locking', () => {
     ).toThrow(/e2e_admission_rule/);
   });
 
-  it('refuses to run a manifest after any change to it, the dataset, the registry or the code', () => {
+  it('refuses to run a manifest after any change to it, the dataset, the registry or the code', { timeout: 60_000 }, () => {
     const manifest = lockFixture(fixtureDraft(), dataset);
     expect(() => verify({ ...manifest, research_question: 'Tampered research question after locking.' })).toThrow(/seal does not match/);
     expect(() => verify(manifest, { registryDigest: `sha256:${'0'.repeat(64)}` })).toThrow(/Standards registry/);

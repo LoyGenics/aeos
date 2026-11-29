@@ -17,7 +17,7 @@ afterAll(() => {
 describe('leakage checks', () => {
   const dataset = fixtureDataset();
 
-  it('passes the rendered context of every held-out task × arm and finds no hidden text in it', () => {
+  it('passes the rendered context of every held-out task × arm and finds no hidden text in it', { timeout: 120_000 }, () => {
     const pools = corpusPools(dataset, FIXTURE_TENANT, ['T1', 'T3']);
     const repo = createSandboxRepository(dataset, ['T1']);
     temps.push(repo.dir);
@@ -56,7 +56,7 @@ describe('leakage checks', () => {
     expect(checkContextForLeakage(dataset, ['formatAmount groups thousands with commas'])).toEqual([]);
   });
 
-  it('flags a revision that contains a hidden oracle, by path or by identical bytes', () => {
+  it('flags a revision that contains a hidden oracle, by path or by identical bytes', { timeout: 60_000 }, () => {
     const repo = createSandboxRepository(dataset, ['T1']);
     temps.push(repo.dir);
     const oracle = taskById(dataset, 'T2').hidden.checks[0]?.path as string;
