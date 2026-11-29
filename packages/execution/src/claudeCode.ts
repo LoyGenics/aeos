@@ -9,7 +9,7 @@ import type {
   AgentSessionEvent,
   AgentSessionOutcome,
 } from './adapters.ts';
-import { assertModelContextForRequest, type SuppliedModelContext } from './modelContext.ts';
+import { assertModelContextForRequest, quoteRequestText, type SuppliedModelContext } from './modelContext.ts';
 import { redactSecrets } from './redactor.ts';
 import { advisoryLimit, buildClaudeSandboxSettings, runtimeLimit } from './sandbox.ts';
 import { assertExecutionBackend } from './schemas.ts';
@@ -322,14 +322,14 @@ export function buildClaudeCodePrompt(
   if (modelContext) assertModelContextForRequest(modelContext, request);
   const lines = [
     `You are the AEOS agent ${request.scope.agent_handle} working on work order ${request.scope.work_order_id}.`,
-    `Objective: ${request.objective}`,
+    `Objective: ${quoteRequestText(request.objective)}`,
   ];
   if (request.requirements_refs.length > 0) lines.push(`Requirements: ${request.requirements_refs.join(', ')}`);
   if (request.acceptance_criteria_refs.length > 0) {
     lines.push(`Acceptance criteria: ${request.acceptance_criteria_refs.join(', ')}`);
   }
   if (request.constraints.length > 0) {
-    lines.push('Constraints:', ...request.constraints.map((constraint) => `- ${constraint}`));
+    lines.push('Constraints:', ...request.constraints.map((constraint) => `- ${quoteRequestText(constraint)}`));
   }
   if (modelContext) {
     lines.push(
