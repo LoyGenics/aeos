@@ -11,6 +11,7 @@ import type {
   CapabilityMatchResult,
   ExecutionBackend,
   ExecutionRequest,
+  ExperienceEpisodeRecord,
   StandingApprovalPolicy,
   WorkOrderDetail,
   WorkOrderSummary,
@@ -451,6 +452,7 @@ describe('operations UI (Work Orders, Approvals, AI Connections & Runners)', () 
 
     api
       .on('get', '/api/v1/csrf', { csrf_token: 'csrf-approvals' })
+      .on('get', '/api/v1/work_orders', { data: [], meta: { page: 1, per_page: 50, total: 0 } })
       .on('get', '/api/v1/approvals', ({ query }) => {
         const status = query.get('status');
         return { data: status ? approvalList.filter((item) => item.status === status) : approvalList };
@@ -724,6 +726,7 @@ describe('Standing approval policies on the Approvals page', () => {
     } as Approval;
     api
       .on('get', '/api/v1/csrf', { csrf_token: 'csrf-policy' })
+      .on('get', '/api/v1/work_orders', { data: [], meta: { page: 1, per_page: 50, total: 0 } })
       .on('get', '/api/v1/companies', { data: fx.companies })
       .on('get', '/api/v1/approvals', () => ({ data: [policyApproval] }))
       .on('get', '/api/v1/standing_approval_policies', () => ({ data: policies }))
@@ -759,5 +762,70 @@ describe('Standing approval policies on the Approvals page', () => {
     await user.click(within(list).getByRole('button', { name: 'Revoke' }));
     expect(await within(list).findByText('Revoked')).toBeInTheDocument();
     expect(within(list).queryByRole('button', { name: 'Revoke' })).not.toBeInTheDocument();
+  });
+});
+
+describe('Work Orders awaiting review on the Approvals page', () => {
+  it('lists Work Orders in review with their QA verdict, accepts one and sends one back for rework', async () => {
+    const api = installMockApi();
+    const accepted = makeWorkOrderSummary({ id: '11111111-1111-4111-8111-111111111111', key: 'WO-0001', title: 'Round invoice discounts', state: 'review' });
+    const rejected = makeWorkOrderSummary({ id: '11111111-1111-4111-8111-111111111112', key: 'WO-0002', title: 'Reject out-of-range discounts', state: 'review', risk_classification: 'medium' });
+    let inReview: WorkOrderSummary[] = [accepted, rejected];
+    const episode = (workOrderId: string, outcome: ExperienceEpisodeRecord['outcome_status']): ExperienceEpisodeRecord => ({
+      id: `${workOrderId.slice(0, -1)}9`, episode_id: workOrderId, version: 1, company_id: null, work_order_id: workOrderId,
+      data_origin: 'production', governing_risk: 'low', outcome_status: outcome, visibility: 'company', classification: 'internal',
+      digest: `sha256:${'a'.repeat(64)}`, recorded_at: T1, payload: {},
+    });
+    api
+      .on('get', '/api/v1/csrf', { csrf_token: 'csrf-review' })
+      .on('get', '/api/v1/approvals', { data: [] })
+      .on('get', '/api/v1/standing_approval_policies', { data: [] })
+      .on('get', '/api/v1/companies', { data: fx.companies })
+      .on('get', '/api/v1/work_orders', ({ query }) => {
+        const filtered = inReview.filter((wo) => !query.get('state') || wo.state === query.get('state'));
+        return { data: filtered, meta: { page: 1, per_page: 50, total: filtered.length } };
+      })
+      .on('get', '/api/v1/experience/episodes', ({ query }) => ({
+        data: [episode(query.get('work_order_id') ?? '', query.get('work_order_id') === accepted.id ? 'accepted' : 'rejected')],
+      }))
+      .on('post', '/api/v1/work_orders/{key}/transitions', ({ params, body }) => {
+        const { event } = body as { event: string };
+        if (params.key === 'WO-0002' && event === 'accept') {
+          return problem(422, 'Transition not allowed', { detail: 'independent review required: author cannot accept their own work' });
+        }
+        const current = inReview.find((wo) => wo.key === params.key)!;
+        const toState: WorkOrderSummary['state'] = event === 'accept' ? 'accepted' : 'rework_required';
+        inReview = inReview.filter((wo) => wo.key !== params.key);
+        const transition: WorkOrderTransition = {
+          id: '55555555-5555-4555-8555-555555555509', from_state: 'review', to_state: toState, event, reason: null,
+          actor_principal_id: null, actor_display: 'Independent Reviewer', correlation_id: null, occurred_at: T2,
+        };
+        return { data: { work_order: { ...current, state: toState }, transition } };
+      });
+
+    const { user } = renderOperations('/approvals');
+    const queue = await screen.findByRole('list', { name: 'Work Orders awaiting review' });
+    const wo1 = within(queue).getByRole('link', { name: 'WO-0001' }).closest('li')!;
+    const wo2 = within(queue).getByRole('link', { name: 'WO-0002' }).closest('li')!;
+    expect(await within(wo1).findByText('QA accepted')).toBeInTheDocument();
+    expect(await within(wo2).findByText('QA rejected')).toBeInTheDocument();
+    expect(within(wo2).getByText(/Independent QA rejected this revision/)).toBeInTheDocument();
+
+    // The server's independent-review refusal is shown on the card.
+    await user.click(within(wo2).getByRole('button', { name: 'Accept' }));
+    expect(await within(wo2).findByRole('alert')).toHaveTextContent('author cannot accept their own work');
+
+    await user.click(within(wo1).getByRole('button', { name: 'Accept' }));
+    await waitFor(() => expect(within(queue).queryByRole('link', { name: 'WO-0001' })).not.toBeInTheDocument());
+
+    await user.click(within(wo2).getByRole('button', { name: 'Request rework' }));
+    await waitFor(() => expect(screen.queryByRole('list', { name: 'Work Orders awaiting review' })).not.toBeInTheDocument());
+
+    const calls = api.calls('/api/v1/work_orders/{key}/transitions', 'POST').map((c) => [c.params.key, (c.body as { event: string; reason: string | null }).event, (c.body as { reason: string | null }).reason]);
+    expect(calls).toEqual([
+      ['WO-0002', 'accept', null],
+      ['WO-0001', 'accept', null],
+      ['WO-0002', 'request_rework', 'Independent QA rejected the revision.'],
+    ]);
   });
 });

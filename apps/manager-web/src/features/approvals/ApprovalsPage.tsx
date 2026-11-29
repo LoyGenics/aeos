@@ -16,6 +16,7 @@ import { paths } from '../../lib/routes';
 import { useDocumentTitle } from '../../lib/useDocumentTitle';
 import { useSearchParamSetter } from '../../lib/useSearchParamState';
 import styles from './ApprovalsPage.module.css';
+import { ReviewQueuePanel } from './ReviewQueuePanel';
 import { StandingPoliciesPanel } from './StandingPoliciesPanel';
 
 type ApprovalFilter = 'pending' | 'approved' | 'rejected' | 'all';
@@ -87,6 +88,8 @@ export function ApprovalsPage() {
         title="Approvals"
         description="Authorization gates for Work Orders and organizational change proposals. Approvals marked for independent review enforce the non-self-approval rule."
       />
+
+      <ReviewQueuePanel />
 
       <StandingPoliciesPanel />
 
