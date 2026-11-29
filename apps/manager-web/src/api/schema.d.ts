@@ -2599,6 +2599,7 @@ export interface paths {
                         manifest: {
                             [key: string]: unknown;
                         };
+                        /** @description Optional experiment-result.v1 document; validated against the manifest like the results endpoint. */
                         results?: {
                             [key: string]: unknown;
                         };
@@ -2619,6 +2620,64 @@ export interface paths {
                 };
                 401: components["responses"]["Unauthorized"];
                 403: components["responses"]["Forbidden"];
+                422: components["responses"]["UnprocessableContent"];
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/research/experiments/{id}/results": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Record the results of an executed experiment (once; immutable afterwards)
+         * @description Accepts an experiment-result.v1 document (packages/contracts/schemas/research/experiment-result.v1.schema.json) bound to this experiment's manifest digest, conditions, tasks and executor, with a valid canonical seal. Counts and oracle outcomes must come from executed runs only. The experiment becomes completed.
+         */
+        post: {
+            parameters: {
+                query?: never;
+                header?: {
+                    /** @description Required for cookie-authenticated, state-changing requests. */
+                    "X-CSRF-Token"?: components["parameters"]["CsrfHeader"];
+                };
+                path: {
+                    id: string;
+                };
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": {
+                        results: {
+                            [key: string]: unknown;
+                        };
+                    };
+                };
+            };
+            responses: {
+                /** @description Experiment with recorded results */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            data: components["schemas"]["ResearchExperimentRecord"];
+                        };
+                    };
+                };
+                401: components["responses"]["Unauthorized"];
+                403: components["responses"]["Forbidden"];
+                404: components["responses"]["NotFound"];
                 422: components["responses"]["UnprocessableContent"];
             };
         };
@@ -3854,13 +3913,228 @@ export interface components {
             manifest: {
                 [key: string]: unknown;
             };
-            results: {
-                [key: string]: unknown;
-            };
+            /** @description Empty until results are recorded; then an experiment-result.v1 document. */
+            results: Record<string, never> | components["schemas"]["ResearchExperimentResult"];
             /** Format: date-time */
             created_at: string;
             /** Format: date-time */
             updated_at: string;
+        };
+        /** @description Normalized decimal string (canonical JSON has no floats). */
+        ResearchDecimal: string;
+        ResearchInterval: {
+            lower: components["schemas"]["ResearchDecimal"];
+            upper: components["schemas"]["ResearchDecimal"];
+        } | null;
+        /** @description experiment-result.v1 (packages/contracts/schemas/research/experiment-result.v1.schema.json); core-api validates the full schema on write. */
+        ResearchExperimentResult: {
+            /** @enum {string} */
+            schema: "aeos.experiment-result/v1";
+            experiment_id: string;
+            manifest_version: number;
+            manifest_digest: string;
+            /** @enum {string} */
+            track: "model_capability" | "adaptive_agent" | "organizational";
+            /** @enum {string} */
+            evaluation_mode: "end_to_end_evolution" | "controlled_experience";
+            /** @enum {string} */
+            evidence_class: "executed_live" | "test_fixture";
+            /** @enum {string} */
+            data_origin: "research";
+            /** Format: date-time */
+            recorded_at: string;
+            runner: {
+                harness: string;
+                harness_version: string;
+                code_revision: string;
+                /** @enum {string} */
+                executor: "claude_code_cli" | "deterministic_fixture";
+                /** @enum {string} */
+                planning: "dataset_fixed" | "claude";
+                /** @enum {string} */
+                command_isolation: "container" | "host";
+                model_requested: string;
+                models_resolved: string[];
+            };
+            dataset: {
+                name: string;
+                version: string;
+                digest: string;
+            };
+            summary: {
+                runs_planned: number;
+                runs_executed: number;
+                runs_not_run: number;
+                runs_harness_error: number;
+                /** @enum {string} */
+                stop_reason: "completed" | "budget_exhausted" | "token_budget_exhausted" | "wall_clock_exhausted" | "leakage_detected" | "harness_error";
+                stop_detail: string | null;
+            };
+            runs: components["schemas"]["ResearchRunRecord"][];
+            analysis: {
+                /** @enum {string} */
+                status: "positive" | "negative" | "inconclusive" | "not_evaluable";
+                status_rationale: string;
+                primary_metric: string;
+                statistics: {
+                    /** @enum {string} */
+                    independent_unit: "task" | "stream";
+                    proportion_ci: string;
+                    paired_ci: string;
+                    exact_test: string;
+                    bootstrap_resamples: number;
+                    bootstrap_seed: number;
+                };
+                arms: components["schemas"]["ResearchArmMetrics"][];
+                comparisons: components["schemas"]["ResearchComparison"][];
+            };
+            limitations: string[];
+            seal: {
+                algorithm: string;
+                digest: string;
+            };
+        };
+        ResearchRunRecord: {
+            /** Format: uuid */
+            run_id: string;
+            sequence: number;
+            task_id: string;
+            condition: string;
+            /** @enum {string} */
+            arm: "no_memory" | "static_instructions" | "episodic" | "consequence_aware";
+            seed: number;
+            repetition: number;
+            unit_id: string;
+            held_out: boolean;
+            transfer: boolean;
+            /** @enum {string} */
+            status: "completed" | "engineer_unsuccessful" | "harness_error" | "not_run";
+            failure: string | null;
+            start_revision: string | null;
+            head_revision: string | null;
+            oracle: {
+                evaluated: boolean;
+                passed: boolean | null;
+                regressions: number | null;
+                checks: {
+                    id: string;
+                    /** @enum {string} */
+                    kind: "target" | "consequence" | "retention";
+                    passed_at_start: boolean | null;
+                    passed: boolean;
+                    exit_code: number;
+                    output_digest: string;
+                }[];
+            };
+            pipeline: {
+                engineer_status: string | null;
+                /** @enum {string|null} */
+                qa_verdict: "accepted" | "rework_required" | "rejected" | null;
+                regressions_detected: number | null;
+                changed_files: string[];
+                tool_calls: number | null;
+            };
+            prediction: {
+                made: boolean;
+                file_targets: number;
+                file_precision: string | null;
+                file_recall: string | null;
+                consequence_recall: string | null;
+            };
+            experience: {
+                /** @enum {string} */
+                memory_mode: "none" | "episodic" | "experience_graph" | "consequence_aware" | "other";
+                skip_reason: string | null;
+                refs: {
+                    /** @enum {string} */
+                    kind: "episode" | "lesson";
+                    id: string;
+                    version: number;
+                    digest: string;
+                }[];
+                source_task_ids: string[];
+                supplied_context_digest: string | null;
+                experience_tokens_estimated: number | null;
+            };
+            usage: {
+                kind: string;
+                amount: string | null;
+                unit: string;
+                /** @enum {string} */
+                measurement: "actual" | "estimated" | "allocated_subscription" | "unknown";
+                phase: string;
+            }[];
+            wall_clock_seconds: string | null;
+            evaluation_seconds: string | null;
+            episode_digest: string | null;
+            engineer_model_resolved: string | null;
+            /** Format: date-time */
+            started_at: string | null;
+            /** Format: date-time */
+            ended_at: string | null;
+        };
+        ResearchArmMetrics: {
+            condition: string;
+            /** @enum {string} */
+            arm: "no_memory" | "static_instructions" | "episodic" | "consequence_aware";
+            runs_executed: number;
+            accepted: number;
+            accepted_rate: string | null;
+            accepted_rate_ci95: components["schemas"]["ResearchInterval"];
+            regression_runs: number;
+            regression_rate: string | null;
+            retention_checks: number;
+            retention_checks_kept: number;
+            consequence_checks: number;
+            consequence_checks_passed: number;
+            prediction_runs: number;
+            prediction_file_precision: string | null;
+            prediction_file_recall: string | null;
+            consequence_recall: string | null;
+            tokens: {
+                input: number;
+                cached_input: number;
+                output: number;
+                unknown_items: number;
+            };
+            cost_usd: {
+                actual: string;
+                estimated: string;
+                unknown_items: number;
+            };
+            wall_clock_seconds: string;
+            evaluation_seconds: string;
+            learning_overhead: {
+                experience_tokens_estimated: number;
+                corpus_cost_usd: string | null;
+                distillation_cost_usd: string | null;
+            };
+            lifecycle_cost_usd_lower_bound: string;
+            cost_per_accepted_task: string | null;
+        };
+        ResearchComparison: {
+            treatment: string;
+            baseline: string;
+            paired_units: number;
+            experience_gain: string | null;
+            ci95: components["schemas"]["ResearchInterval"];
+            exact_test: {
+                method: string;
+                treatment_only: number;
+                baseline_only: number;
+                p_value: string | null;
+            };
+            transfer_units: number;
+            transfer_gain: string | null;
+            transfer_ci95: components["schemas"]["ResearchInterval"];
+            negative_transfer_units: number;
+            negative_transfer_rate: string | null;
+            regression_rate_delta: string | null;
+            incremental_cost_usd: string | null;
+            cost_per_additional_accepted_task: string | null;
+            /** @enum {string} */
+            status: "positive" | "negative" | "inconclusive";
+            rationale: string;
         };
         WorldScene: {
             /** @enum {string} */
