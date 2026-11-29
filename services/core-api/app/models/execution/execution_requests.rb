@@ -8,7 +8,9 @@ module Execution
 
     module_function
 
-    def request!(work_order:, principal:, repository_key:, agents:, model:, actor:)
+    # skip_experience: run without prior experience (memory "none", ADR-0019); the
+    # worker passes it to the workflow. Experiment arms stay a research decision.
+    def request!(work_order:, principal:, repository_key:, agents:, model:, actor:, skip_experience: false)
       raise Error, "work order #{work_order.key} is #{work_order.state}; it must be approved before execution" unless EXECUTABLE_STATES.include?(work_order.state)
 
       handles = (agents.respond_to?(:to_h) ? agents.to_h : {}).stringify_keys.slice(*ExecutionRequest::AGENT_ROLES)
@@ -19,9 +21,10 @@ module Execution
       ExecutionRequest.transaction do
         request = ExecutionRequest.create!(
           enterprise: work_order.enterprise, company: work_order.company, work_order:, requested_by: principal,
-          repository_key: repository_key.to_s.strip, agents: handles, model: model.presence
+          repository_key: repository_key.to_s.strip, agents: handles, model: model.presence, skip_experience: skip_experience == true
         )
-        audit!(request, "execution_request.created", actor, { repository_key: request.repository_key, agents: handles, model: request.model })
+        audit!(request, "execution_request.created", actor,
+               { repository_key: request.repository_key, agents: handles, model: request.model, skip_experience: request.skip_experience })
         request
       end
     rescue ActiveRecord::RecordNotUnique

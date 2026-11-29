@@ -25,9 +25,14 @@ module Api
 
         body = json_body
         agents = body["agents"].is_a?(Hash) ? body["agents"] : {}
+        skip_experience = body.fetch("skip_experience", false)
+        unless [ true, false ].include?(skip_experience)
+          return render_problem(:unprocessable_content, "invalid-parameters", "Invalid execution request", detail: "skip_experience must be a boolean")
+        end
+
         request = Execution::ExecutionRequests.request!(
           work_order:, principal: current_principal, repository_key: body["repository_key"].to_s,
-          agents:, model: body["model"], actor: current_actor
+          agents:, model: body["model"], skip_experience:, actor: current_actor
         )
         render json: { data: OperationsSerializer.execution_request(request) }, status: :created
       rescue ActiveRecord::RecordInvalid => error

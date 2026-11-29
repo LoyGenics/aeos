@@ -1,0 +1,38 @@
+{
+  "name": "@aeos/research",
+  "version": "0.1.0",
+  "private": true,
+  "description": "AEOS-CEB experimental system: versioned task streams with hidden oracles, locked manifests, an experiment runner over the software Work Order pipeline, small-n analysis and raw result export.",
+  "type": "module",
+  "engines": {
+    "node": ">=24.11"
+  },
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "scripts": {
+    "lint": "eslint . --max-warnings=0",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run",
+    "cli": "node src/cli.ts"
+  },
+  "dependencies": {
+    "@aeos/context-intelligence": "workspace:*",
+    "@aeos/contracts": "workspace:*",
+    "@aeos/execution": "workspace:*",
+    "@aeos/intelligence": "workspace:*",
+    "@aeos/standards": "workspace:*",
+    "@aeos/workflow-worker": "workspace:*",
+    "ajv": "8.20.0",
+    "ajv-formats": "3.0.1"
+  },
+  "devDependencies": {
+    "@eslint/js": "10.0.1",
+    "@types/node": "26.6.6",
+    "eslint": "10.15.0",
+    "globals": "17.14.0",
+    "typescript": "6.0.3",
+    "typescript-eslint": "8.73.0",
+    "vitest": "5.1.1"
+  }
+}

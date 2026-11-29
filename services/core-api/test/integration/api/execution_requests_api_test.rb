@@ -62,15 +62,35 @@ module Api
       create_request(body: { repository_key: "invoice-utils", agents: @agents.merge("qa" => @agents["engineer"]) })
       assert_response :unprocessable_content
 
+      create_request(body: { repository_key: "invoice-utils", agents: @agents, skip_experience: "yes" })
+      assert_response :unprocessable_content
+      assert_match(/skip_experience must be a boolean/, json["detail"])
+
       create_request
       assert_response :created
       assert_equal "queued", json.dig("data", "status")
       assert_equal @agents, json.dig("data", "agents")
+      assert_equal false, json.dig("data", "skip_experience"), "experience is used unless the requester opts out"
       assert Governance::AuditEvent.exists?(enterprise: @enterprise, action: "execution_request.created")
 
       create_request
       assert_response :unprocessable_content
       assert_match(/already has an active execution request/, json["detail"])
+    end
+
+    test "a requester can ask for a run without prior experience" do
+      create_request(body: { repository_key: "invoice-utils", agents: @agents, model: "sonnet", skip_experience: true })
+      assert_response :created
+      assert_equal true, json.dig("data", "skip_experience")
+      request = Execution::ExecutionRequest.find(json.dig("data", "id"))
+      assert request.skip_experience
+      audit = Governance::AuditEvent.find_by!(enterprise: @enterprise, action: "execution_request.created", subject_id: request.id)
+      assert_equal true, audit.data["skip_experience"]
+
+      # The workflow worker reads it from the queue and passes it to the workflow input.
+      get "/api/v1/execution_requests", params: { status: "queued" }, headers: @worker_headers
+      assert_response :ok
+      assert_equal [ true ], json["data"].select { _1["id"] == request.id }.map { _1["skip_experience"] }
     end
 
     test "workers claim, start and reject; people only read" do

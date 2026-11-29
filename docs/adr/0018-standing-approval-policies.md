@@ -72,3 +72,30 @@ in `ready` to `approved` in the same transaction (`Lifecycle.advance_after_appro
 recorded with the approving person as actor and the approval id in the reason.
 Rejections, other approval kinds and Work Orders in other states are left alone. The
 explicit `approve` transition remains for approvals resolved before this change.
+
+## Amendment (2026-11-29, QA1 review): only people approve and accept
+
+QA1 showed with failing tests that the workflow worker's service principal and an AI
+principal with `company_manager` rights could resolve a `before_execution` or an
+organization-change approval and accept work in review: the resolve policy and the
+lifecycle checked manage rights and authorship, never the principal kind. That
+contradicts this ADR's own rejected alternative ("let the worker or an agent approve:
+violates ADR-0012").
+
+- `Governance::ApprovalPolicy#resolve?` requires a human principal (403), and
+  `ApprovalResolver.resolve!` refuses non-human principals (422) as a second line.
+  Standing approval policies keep resolving through `resolve_by_policy!` (system actor,
+  the authorizing person recorded as resolver) — unchanged.
+- Every lifecycle transition flagged `requires_independent_reviewer` (today `accept`)
+  needs a human actor, whatever the Work Order's approval policy says. The worker keeps
+  `enqueue`, `start`, `submit_for_review` and `fail`.
+- Independence can be waived only for low-risk work: `WorkOrder#independent_review_required?`
+  is always true from medium risk up (also for rows stored before this rule); creating a
+  medium+ Work Order with `approval_policy.independent_review_required: false` is refused;
+  `resolve!` applies the author check whenever the Work Order requires independence, even
+  if its approval row was requested under a waived policy.
+
+Tests: `qa1_human_only_governance_test.rb`, `governance_hardening_api_test.rb`.
+Alternatives considered: refusing only in the controller (code calling the resolver
+directly would still approve); an "acceptance" approval kind (needs its own ADR, see
+"Revisit when").

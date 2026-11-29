@@ -1,0 +1,410 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:aeos:schema:research:experiment-result:v1",
+  "title": "AEOS Research Experiment Result (aeos.experiment-result/v1)",
+  "description": "Raw per-run results and the analysis of one executed AEOS-CEB experiment, bound to its locked manifest by digest (Project Constitution v3.0 §22-24). Every run row comes from an executed run or is explicitly not_run; metrics are computed only from executed runs. Fractional values are normalized decimal strings so the document has a canonical JSON seal. evidence_class test_fixture marks results produced by a deterministic test double: they prove the harness and are never findings.",
+  "type": "object",
+  "required": [
+    "schema",
+    "experiment_id",
+    "manifest_version",
+    "manifest_digest",
+    "track",
+    "evaluation_mode",
+    "evidence_class",
+    "data_origin",
+    "recorded_at",
+    "runner",
+    "dataset",
+    "summary",
+    "runs",
+    "analysis",
+    "limitations",
+    "seal"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "schema": { "const": "aeos.experiment-result/v1" },
+    "experiment_id": { "type": "string", "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{1,99}$" },
+    "manifest_version": { "type": "integer", "minimum": 1, "maximum": 9007199254740991 },
+    "manifest_digest": { "$ref": "#/$defs/digest" },
+    "track": { "enum": ["model_capability", "adaptive_agent", "organizational"] },
+    "evaluation_mode": { "enum": ["end_to_end_evolution", "controlled_experience"] },
+    "evidence_class": { "enum": ["executed_live", "test_fixture"] },
+    "data_origin": { "const": "research" },
+    "recorded_at": { "$ref": "#/$defs/timestamp" },
+    "runner": {
+      "type": "object",
+      "required": ["harness", "harness_version", "code_revision", "executor", "planning", "command_isolation", "model_requested", "models_resolved"],
+      "additionalProperties": false,
+      "properties": {
+        "harness": { "const": "@aeos/research" },
+        "harness_version": { "type": "string", "minLength": 1, "maxLength": 64 },
+        "code_revision": { "type": "string", "pattern": "^[0-9a-f]{7,64}$" },
+        "executor": { "enum": ["claude_code_cli", "deterministic_fixture"] },
+        "planning": { "enum": ["dataset_fixed", "claude"] },
+        "command_isolation": { "enum": ["container", "host"] },
+        "model_requested": { "type": "string", "minLength": 1, "maxLength": 200 },
+        "models_resolved": { "type": "array", "uniqueItems": true, "items": { "type": "string", "minLength": 1, "maxLength": 200 } }
+      }
+    },
+    "dataset": {
+      "type": "object",
+      "required": ["name", "version", "digest"],
+      "additionalProperties": false,
+      "properties": {
+        "name": { "type": "string", "minLength": 1, "maxLength": 200 },
+        "version": { "type": "string", "minLength": 1, "maxLength": 64 },
+        "digest": { "$ref": "#/$defs/digest" }
+      }
+    },
+    "summary": {
+      "type": "object",
+      "required": ["runs_planned", "runs_executed", "runs_not_run", "runs_harness_error", "stop_reason", "stop_detail"],
+      "additionalProperties": false,
+      "properties": {
+        "runs_planned": { "$ref": "#/$defs/count" },
+        "runs_executed": { "$ref": "#/$defs/count" },
+        "runs_not_run": { "$ref": "#/$defs/count" },
+        "runs_harness_error": { "$ref": "#/$defs/count" },
+        "stop_reason": { "enum": ["completed", "budget_exhausted", "token_budget_exhausted", "wall_clock_exhausted", "leakage_detected", "harness_error"] },
+        "stop_detail": { "type": ["string", "null"], "maxLength": 1000 }
+      }
+    },
+    "runs": { "type": "array", "items": { "$ref": "#/$defs/run" } },
+    "analysis": { "$ref": "#/$defs/analysis" },
+    "limitations": { "type": "array", "minItems": 1, "items": { "type": "string", "minLength": 5, "maxLength": 2000 } },
+    "seal": {
+      "type": "object",
+      "required": ["algorithm", "digest"],
+      "additionalProperties": false,
+      "properties": {
+        "algorithm": { "const": "sha256-canonical-json" },
+        "digest": { "$ref": "#/$defs/digest" }
+      }
+    }
+  },
+  "$defs": {
+    "digest": { "type": "string", "pattern": "^sha256:[0-9a-f]{64}$" },
+    "timestamp": { "type": "string", "format": "date-time", "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$" },
+    "count": { "type": "integer", "minimum": 0, "maximum": 9007199254740991 },
+    "decimal": {
+      "description": "Normalized decimal string, optionally negative (no trailing zeros, no -0).",
+      "type": "string",
+      "pattern": "^(0|-?[1-9][0-9]*|-?(0|[1-9][0-9]*)\\.[0-9]*[1-9])$"
+    },
+    "nullableDecimal": { "anyOf": [{ "$ref": "#/$defs/decimal" }, { "type": "null" }] },
+    "conditionKey": { "type": "string", "pattern": "^[a-z0-9][a-z0-9_-]{1,63}$" },
+    "arm": { "enum": ["no_memory", "static_instructions", "episodic", "consequence_aware"] },
+    "interval": {
+      "type": ["object", "null"],
+      "required": ["lower", "upper"],
+      "additionalProperties": false,
+      "properties": {
+        "lower": { "$ref": "#/$defs/decimal" },
+        "upper": { "$ref": "#/$defs/decimal" }
+      }
+    },
+    "run": {
+      "type": "object",
+      "required": [
+        "run_id",
+        "sequence",
+        "task_id",
+        "condition",
+        "arm",
+        "seed",
+        "repetition",
+        "unit_id",
+        "held_out",
+        "transfer",
+        "status",
+        "failure",
+        "start_revision",
+        "head_revision",
+        "oracle",
+        "pipeline",
+        "prediction",
+        "experience",
+        "usage",
+        "wall_clock_seconds",
+        "evaluation_seconds",
+        "episode_digest",
+        "engineer_model_resolved",
+        "started_at",
+        "ended_at"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "run_id": { "type": "string", "format": "uuid" },
+        "sequence": { "$ref": "#/$defs/count" },
+        "task_id": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "condition": { "$ref": "#/$defs/conditionKey" },
+        "arm": { "$ref": "#/$defs/arm" },
+        "seed": { "$ref": "#/$defs/count" },
+        "repetition": { "$ref": "#/$defs/count" },
+        "unit_id": { "type": "string", "minLength": 1, "maxLength": 200 },
+        "held_out": { "type": "boolean" },
+        "transfer": { "type": "boolean" },
+        "status": { "enum": ["completed", "engineer_unsuccessful", "harness_error", "not_run"] },
+        "failure": { "type": ["string", "null"], "maxLength": 1000 },
+        "start_revision": { "type": ["string", "null"], "pattern": "^[0-9a-f]{40}$" },
+        "head_revision": { "type": ["string", "null"], "pattern": "^[0-9a-f]{40}$" },
+        "oracle": {
+          "type": "object",
+          "required": ["evaluated", "passed", "regressions", "checks"],
+          "additionalProperties": false,
+          "properties": {
+            "evaluated": { "type": "boolean" },
+            "passed": { "type": ["boolean", "null"] },
+            "regressions": { "anyOf": [{ "$ref": "#/$defs/count" }, { "type": "null" }] },
+            "checks": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "required": ["id", "kind", "passed_at_start", "passed", "exit_code", "output_digest"],
+                "additionalProperties": false,
+                "properties": {
+                  "id": { "type": "string", "minLength": 1, "maxLength": 100 },
+                  "kind": { "enum": ["target", "consequence", "retention"] },
+                  "passed_at_start": { "type": ["boolean", "null"] },
+                  "passed": { "type": "boolean" },
+                  "exit_code": { "type": "integer", "minimum": -1, "maximum": 255 },
+                  "output_digest": { "$ref": "#/$defs/digest" }
+                }
+              }
+            }
+          }
+        },
+        "pipeline": {
+          "type": "object",
+          "required": ["engineer_status", "qa_verdict", "regressions_detected", "changed_files", "tool_calls"],
+          "additionalProperties": false,
+          "properties": {
+            "engineer_status": { "type": ["string", "null"], "maxLength": 50 },
+            "qa_verdict": { "enum": ["accepted", "rework_required", "rejected", null] },
+            "regressions_detected": { "anyOf": [{ "$ref": "#/$defs/count" }, { "type": "null" }] },
+            "changed_files": { "type": "array", "items": { "type": "string", "minLength": 1, "maxLength": 500 } },
+            "tool_calls": { "anyOf": [{ "$ref": "#/$defs/count" }, { "type": "null" }] }
+          }
+        },
+        "prediction": {
+          "type": "object",
+          "required": ["made", "file_targets", "file_precision", "file_recall", "consequence_recall"],
+          "additionalProperties": false,
+          "properties": {
+            "made": { "type": "boolean" },
+            "file_targets": { "$ref": "#/$defs/count" },
+            "file_precision": { "$ref": "#/$defs/nullableDecimal" },
+            "file_recall": { "$ref": "#/$defs/nullableDecimal" },
+            "consequence_recall": { "$ref": "#/$defs/nullableDecimal" }
+          }
+        },
+        "experience": {
+          "type": "object",
+          "required": ["memory_mode", "skip_reason", "refs", "source_task_ids", "supplied_context_digest", "experience_tokens_estimated"],
+          "additionalProperties": false,
+          "properties": {
+            "memory_mode": { "enum": ["none", "episodic", "experience_graph", "consequence_aware", "other"] },
+            "skip_reason": { "type": ["string", "null"], "maxLength": 1000 },
+            "refs": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "required": ["kind", "id", "version", "digest"],
+                "additionalProperties": false,
+                "properties": {
+                  "kind": { "enum": ["episode", "lesson"] },
+                  "id": { "type": "string", "minLength": 1, "maxLength": 200 },
+                  "version": { "type": "integer", "minimum": 1 },
+                  "digest": { "$ref": "#/$defs/digest" }
+                }
+              }
+            },
+            "source_task_ids": { "type": "array", "uniqueItems": true, "items": { "type": "string", "minLength": 1, "maxLength": 100 } },
+            "supplied_context_digest": { "anyOf": [{ "$ref": "#/$defs/digest" }, { "type": "null" }] },
+            "experience_tokens_estimated": { "anyOf": [{ "$ref": "#/$defs/count" }, { "type": "null" }] }
+          }
+        },
+        "usage": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["kind", "amount", "unit", "measurement", "phase"],
+            "additionalProperties": false,
+            "properties": {
+              "kind": { "type": "string", "minLength": 1, "maxLength": 50 },
+              "amount": { "$ref": "#/$defs/nullableDecimal" },
+              "unit": { "type": "string", "minLength": 1, "maxLength": 20 },
+              "measurement": { "enum": ["actual", "estimated", "allocated_subscription", "unknown"] },
+              "phase": { "type": "string", "minLength": 1, "maxLength": 50 }
+            }
+          }
+        },
+        "wall_clock_seconds": { "$ref": "#/$defs/nullableDecimal" },
+        "evaluation_seconds": { "$ref": "#/$defs/nullableDecimal" },
+        "episode_digest": { "anyOf": [{ "$ref": "#/$defs/digest" }, { "type": "null" }] },
+        "engineer_model_resolved": { "type": ["string", "null"], "maxLength": 200 },
+        "started_at": { "anyOf": [{ "$ref": "#/$defs/timestamp" }, { "type": "null" }] },
+        "ended_at": { "anyOf": [{ "$ref": "#/$defs/timestamp" }, { "type": "null" }] }
+      }
+    },
+    "armMetrics": {
+      "type": "object",
+      "required": [
+        "condition",
+        "arm",
+        "runs_executed",
+        "accepted",
+        "accepted_rate",
+        "accepted_rate_ci95",
+        "regression_runs",
+        "regression_rate",
+        "retention_checks",
+        "retention_checks_kept",
+        "consequence_checks",
+        "consequence_checks_passed",
+        "prediction_runs",
+        "prediction_file_precision",
+        "prediction_file_recall",
+        "consequence_recall",
+        "tokens",
+        "cost_usd",
+        "wall_clock_seconds",
+        "evaluation_seconds",
+        "learning_overhead",
+        "lifecycle_cost_usd_lower_bound",
+        "cost_per_accepted_task"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "condition": { "$ref": "#/$defs/conditionKey" },
+        "arm": { "$ref": "#/$defs/arm" },
+        "runs_executed": { "$ref": "#/$defs/count" },
+        "accepted": { "$ref": "#/$defs/count" },
+        "accepted_rate": { "$ref": "#/$defs/nullableDecimal" },
+        "accepted_rate_ci95": { "$ref": "#/$defs/interval" },
+        "regression_runs": { "$ref": "#/$defs/count" },
+        "regression_rate": { "$ref": "#/$defs/nullableDecimal" },
+        "retention_checks": { "$ref": "#/$defs/count" },
+        "retention_checks_kept": { "$ref": "#/$defs/count" },
+        "consequence_checks": { "$ref": "#/$defs/count" },
+        "consequence_checks_passed": { "$ref": "#/$defs/count" },
+        "prediction_runs": { "$ref": "#/$defs/count" },
+        "prediction_file_precision": { "$ref": "#/$defs/nullableDecimal" },
+        "prediction_file_recall": { "$ref": "#/$defs/nullableDecimal" },
+        "consequence_recall": { "$ref": "#/$defs/nullableDecimal" },
+        "tokens": {
+          "type": "object",
+          "required": ["input", "cached_input", "output", "unknown_items"],
+          "additionalProperties": false,
+          "properties": {
+            "input": { "$ref": "#/$defs/count" },
+            "cached_input": { "$ref": "#/$defs/count" },
+            "output": { "$ref": "#/$defs/count" },
+            "unknown_items": { "$ref": "#/$defs/count" }
+          }
+        },
+        "cost_usd": {
+          "type": "object",
+          "required": ["actual", "estimated", "unknown_items"],
+          "additionalProperties": false,
+          "properties": {
+            "actual": { "$ref": "#/$defs/decimal" },
+            "estimated": { "$ref": "#/$defs/decimal" },
+            "unknown_items": { "$ref": "#/$defs/count" }
+          }
+        },
+        "wall_clock_seconds": { "$ref": "#/$defs/decimal" },
+        "evaluation_seconds": { "$ref": "#/$defs/decimal" },
+        "learning_overhead": {
+          "type": "object",
+          "required": ["experience_tokens_estimated", "corpus_cost_usd", "distillation_cost_usd"],
+          "additionalProperties": false,
+          "properties": {
+            "experience_tokens_estimated": { "$ref": "#/$defs/count" },
+            "corpus_cost_usd": { "$ref": "#/$defs/nullableDecimal" },
+            "distillation_cost_usd": { "$ref": "#/$defs/nullableDecimal" }
+          }
+        },
+        "lifecycle_cost_usd_lower_bound": { "$ref": "#/$defs/decimal" },
+        "cost_per_accepted_task": { "$ref": "#/$defs/nullableDecimal" }
+      }
+    },
+    "comparison": {
+      "type": "object",
+      "required": [
+        "treatment",
+        "baseline",
+        "paired_units",
+        "experience_gain",
+        "ci95",
+        "exact_test",
+        "transfer_units",
+        "transfer_gain",
+        "transfer_ci95",
+        "negative_transfer_units",
+        "negative_transfer_rate",
+        "regression_rate_delta",
+        "incremental_cost_usd",
+        "cost_per_additional_accepted_task",
+        "status",
+        "rationale"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "treatment": { "$ref": "#/$defs/conditionKey" },
+        "baseline": { "$ref": "#/$defs/conditionKey" },
+        "paired_units": { "$ref": "#/$defs/count" },
+        "experience_gain": { "$ref": "#/$defs/nullableDecimal" },
+        "ci95": { "$ref": "#/$defs/interval" },
+        "exact_test": {
+          "type": "object",
+          "required": ["method", "treatment_only", "baseline_only", "p_value"],
+          "additionalProperties": false,
+          "properties": {
+            "method": { "const": "mcnemar_exact_binomial" },
+            "treatment_only": { "$ref": "#/$defs/count" },
+            "baseline_only": { "$ref": "#/$defs/count" },
+            "p_value": { "$ref": "#/$defs/nullableDecimal" }
+          }
+        },
+        "transfer_units": { "$ref": "#/$defs/count" },
+        "transfer_gain": { "$ref": "#/$defs/nullableDecimal" },
+        "transfer_ci95": { "$ref": "#/$defs/interval" },
+        "negative_transfer_units": { "$ref": "#/$defs/count" },
+        "negative_transfer_rate": { "$ref": "#/$defs/nullableDecimal" },
+        "regression_rate_delta": { "$ref": "#/$defs/nullableDecimal" },
+        "incremental_cost_usd": { "$ref": "#/$defs/nullableDecimal" },
+        "cost_per_additional_accepted_task": { "$ref": "#/$defs/nullableDecimal" },
+        "status": { "enum": ["positive", "negative", "inconclusive"] },
+        "rationale": { "type": "string", "minLength": 5, "maxLength": 2000 }
+      }
+    },
+    "analysis": {
+      "type": "object",
+      "required": ["status", "status_rationale", "primary_metric", "statistics", "arms", "comparisons"],
+      "additionalProperties": false,
+      "properties": {
+        "status": { "enum": ["positive", "negative", "inconclusive", "not_evaluable"] },
+        "status_rationale": { "type": "string", "minLength": 5, "maxLength": 2000 },
+        "primary_metric": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "statistics": {
+          "type": "object",
+          "required": ["independent_unit", "proportion_ci", "paired_ci", "exact_test", "bootstrap_resamples", "bootstrap_seed"],
+          "additionalProperties": false,
+          "properties": {
+            "independent_unit": { "enum": ["task", "stream"] },
+            "proportion_ci": { "const": "clopper_pearson_95" },
+            "paired_ci": { "const": "paired_bootstrap_95" },
+            "exact_test": { "const": "mcnemar_exact_binomial" },
+            "bootstrap_resamples": { "type": "integer", "minimum": 100, "maximum": 1000000 },
+            "bootstrap_seed": { "$ref": "#/$defs/count" }
+          }
+        },
+        "arms": { "type": "array", "items": { "$ref": "#/$defs/armMetrics" } },
+        "comparisons": { "type": "array", "items": { "$ref": "#/$defs/comparison" } }
+      }
+    }
+  }
+}

@@ -26,6 +26,14 @@ import { toUtcSecondTimestamp, type ExecutionBackend, type ImpactPrediction, typ
  * - network stays off in the sandbox unless egress is `unrestricted`;
  * - never `danger-full-access` and never `--dangerously-bypass-approvals-and-sandbox`.
  *
+ * Reads are not confined (ADR-0021 amendment 1): Codex's OS sandbox limits writes and
+ * network, but its shell can read any file the runner can — the worker's `.env.local`,
+ * `~/.ssh`, CLI logins — and Codex has no per-path read deny list AEOS could set. Claude
+ * Code's sandbox denies those paths and Gemini's file tools are confined to the workspace
+ * (its shell is removed), so Codex runs only when the operator explicitly accepts
+ * unconfined reads (`allowUnconfinedReads`); otherwise sessions are blocked and
+ * structured calls refused before the CLI starts.
+ *
  * Credentials: a ChatGPT login stays inside Codex (`~/.codex`, read by the CLI
  * itself); an API key is passed only as `CODEX_API_KEY` when configured, with an
  * optional isolated `CODEX_HOME`. Token counts come from `turn.completed` usage
@@ -35,6 +43,10 @@ import { toUtcSecondTimestamp, type ExecutionBackend, type ImpactPrediction, typ
 export const CODEX_CLI_BACKEND_KEY = 'codex-cli';
 const MAX_SUMMARY_CHARS = 600;
 
+/** Why Codex is refused without the operator's acceptance of unconfined reads (ADR-0021 amendment 1). */
+export const CODEX_UNCONFINED_READS_REASON =
+  "Codex CLI's OS sandbox confines writes and network but does not confine reads: its shell could read credentials outside the worktree (the worker's .env.local, ~/.ssh, CLI logins). AEOS runs Codex only when the operator accepts unconfined reads (AEOS_CODEX_ALLOW_UNCONFINED_READS=1).";
+
 export interface CodexCliOptions {
   descriptor: ExecutionBackend;
   binary?: string;
@@ -43,6 +55,11 @@ export interface CodexCliOptions {
   env?: Readonly<Record<string, string>>;
   /** Isolated configuration directory (`CODEX_HOME`); use with an API key, since a login lives in the default home. */
   codexHome?: string;
+  /**
+   * The operator accepts that Codex's shell can read files outside the worktree
+   * (ADR-0021 amendment 1). Without it the session is blocked before the CLI starts.
+   */
+  allowUnconfinedReads?: boolean;
   timeoutMs?: number;
   verificationCommands?: ReadonlyArray<ReadonlyArray<string>>;
   operatorInstructions?: string;
@@ -73,19 +90,26 @@ const CODEX_TOOL_CALL_MECHANISM = 'aeos codex adapter stops the session when the
 /**
  * Session boundary for the execution-metadata `enforcement` block (ADR-0021). The
  * shell runs inside Codex's own OS sandbox with approvals off; it is configured
- * by AEOS but not verified on every runner, and the record says so.
+ * by AEOS but not verified on every runner, and the record says so. Reads are not
+ * confined: without the operator's acceptance the shell is recorded `removed`
+ * (the session never starts).
  */
 export function codexSessionEnforcement(
   sandbox: CodexSandbox | null,
   context: Pick<AgentSessionContext, 'request' | 'networkEgress'>,
+  unconfinedReadsAccepted = false,
 ): AgentSessionEnforcementReport {
   const { budgets } = context.request;
   const network = sandbox === 'workspace-write' && context.networkEgress === 'unrestricted' ? 'network on' : 'network off';
+  const shell = !sandbox ? 'not_allowed' : unconfinedReadsAccepted ? 'sandboxed' : 'removed';
   return {
     agentSession: {
       workspace: 'git_worktree',
-      shell: sandbox ? 'sandboxed' : 'not_allowed',
-      shell_sandbox: sandbox ? `codex-cli --sandbox ${sandbox} (Codex OS sandbox, approval_policy never, ${network}; configured by AEOS, not verified on every runner)` : null,
+      shell,
+      shell_sandbox:
+        shell === 'sandboxed'
+          ? `codex-cli --sandbox ${sandbox} (Codex OS sandbox, approval_policy never, ${network}; reads not confined, accepted by the operator; configured by AEOS, not verified on every runner)`
+          : null,
       network_egress: context.networkEgress,
       network_enforced: context.networkEgress !== 'unrestricted',
       file_tools_confined: true,
@@ -249,12 +273,16 @@ export class CodexCliSessionAdapter implements AgentSessionAdapter {
   }
 
   describeEnforcement(context: AgentSessionContext): AgentSessionEnforcementReport {
-    return codexSessionEnforcement(codexSandboxFor(context.allowedTools, context.approvalRequiredTools), context);
+    return codexSessionEnforcement(codexSandboxFor(context.allowedTools, context.approvalRequiredTools), context, this.options.allowUnconfinedReads === true);
   }
 
   async preparePrediction(input: PredictionInput): Promise<ImpactPrediction | null> {
     this.predictionUsage = [];
     this.lastPredictionError = null;
+    if (this.options.allowUnconfinedReads !== true) {
+      this.lastPredictionError = CODEX_UNCONFINED_READS_REASON;
+      return null;
+    }
     if (!this.options.predictor) return null;
     try {
       const { prediction, usage } = await this.options.predictor(
@@ -286,6 +314,19 @@ export class CodexCliSessionAdapter implements AgentSessionAdapter {
         toolCalls: 0,
         usage: predictionUsage,
         enforcement: codexSessionEnforcement(null, context),
+      };
+    }
+    if (this.options.allowUnconfinedReads !== true) {
+      return {
+        status: 'blocked',
+        verifiedSummary: 'Codex CLI not started: its sandbox does not confine reads and the operator has not accepted unconfined reads.',
+        decisions: [],
+        unresolvedQuestions: [],
+        failure: { code: 'isolation.read_confinement_unavailable', message: CODEX_UNCONFINED_READS_REASON, retryable: false },
+        model,
+        toolCalls: 0,
+        usage: predictionUsage,
+        enforcement: codexSessionEnforcement(sandbox, context, false),
       };
     }
 
@@ -337,7 +378,7 @@ export class CodexCliSessionAdapter implements AgentSessionAdapter {
       usage: [...usageFromCodexTurns(state.usage), ...predictionUsage],
       ...(this.options.verificationCommands ? { verificationCommands: this.options.verificationCommands } : {}),
       commitMessage: `AEOS ${context.request.scope.agent_handle}: ${context.request.objective}`.slice(0, 200),
-      enforcement: codexSessionEnforcement(sandbox, context),
+      enforcement: codexSessionEnforcement(sandbox, context, true),
     };
   }
 }
@@ -355,6 +396,8 @@ export interface CodexStructuredOptions {
   model?: string;
   env?: Readonly<Record<string, string>>;
   codexHome?: string;
+  /** See `CodexCliOptions.allowUnconfinedReads`: without it the call is refused before the CLI starts. */
+  allowUnconfinedReads?: boolean;
   timeoutMs?: number;
   signal?: AbortSignal;
   spawnFn?: SpawnFn;
@@ -366,6 +409,7 @@ export interface CodexStructuredOptions {
  * contract schema before use.
  */
 export async function runCodexStructured<T>(prompt: string, schema: unknown, options: CodexStructuredOptions): Promise<ClaudeStructuredResult<T>> {
+  if (options.allowUnconfinedReads !== true) throw new CodexStructuredCallError(CODEX_UNCONFINED_READS_REASON);
   const dir = mkdtempSync(join(tmpdir(), 'aeos-codex-'));
   try {
     const schemaFile = join(dir, 'schema.json');

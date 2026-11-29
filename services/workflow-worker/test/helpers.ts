@@ -3,7 +3,7 @@ import { randomUUID } from 'node:crypto';
 import { mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
-import { checkPrediction, digestOf } from '@aeos/contracts';
+import { checkEpisode, checkPrediction, digestOf } from '@aeos/contracts';
 import {
   DETERMINISTIC_LOCAL_RUNNER_DESCRIPTOR,
   probeInstalledCliBackends,
@@ -11,11 +11,14 @@ import {
   validateExecutionMetadata,
   validateExperienceEpisode,
   validateImpactPrediction,
+  validateSchema,
   type ConnectionRecord,
   type ExecutionBackend,
+  type ExecutionMetadata,
+  type ExperienceEpisode,
 } from '@aeos/execution';
 import { DEFAULT_COMMAND_ISOLATION, type CommandIsolationConfig } from '../src/config.ts';
-import type { FetchFn, LessonRecord } from '../src/coreApi.ts';
+import type { FetchFn, LessonDetailRecord, LessonOutcomeRecord, LessonOutcomeResponse, LessonRecord, LessonVersionDocument } from '../src/coreApi.ts';
 import type { SoftwareWorkOrderInput } from '../src/types.ts';
 
 /**
@@ -225,31 +228,118 @@ export function fakeCoreApi(
   }));
   const registryDigest = `sha256:${'a'.repeat(64)}`;
   const runs = new Map<string, StoredRun>();
-  const episodes: Array<{ id: string; episode_id: string; version: number; digest: string; payload: unknown }> = [];
+  /** Mirrors IntelligenceSerializer.episode (id is the core-api record id; episode_id the document id). */
+  type StoredEpisode = { id: string; episode_id: string; version: number; company_id: string | null; data_origin: string; digest: string; payload: ExperienceEpisode };
+  const episodes: StoredEpisode[] = [];
   const lessons: LessonRecord[] = [];
-  const requests: Array<{ method: string; path: string }> = [];
+  /** Per lesson: source episodes, immutable version documents and recorded outcomes. */
+  const lessonHistory = new Map<string, { sourceEpisodeIds: string[]; versions: LessonDetailRecord['versions']; outcomes: LessonOutcomeRecord[] }>();
+  const requests: Array<{ method: string; path: string; body?: unknown }> = [];
   const now = () => new Date().toISOString().replace(/\.\d+Z$/, 'Z');
-  /** Adds a lesson as another actor would have (tests only). */
-  const addLesson = (overrides: Partial<LessonRecord>): LessonRecord => {
+  const workerPrincipalId = randomUUID();
+
+  /** Experience::LessonManager.normalized_applicability. */
+  const normalizedApplicability = (value: unknown): Record<string, unknown> => {
+    const applicability = value && typeof value === 'object' && !Array.isArray(value) ? { ...(value as Record<string, unknown>) } : {};
+    const list = (v: unknown) => (Array.isArray(v) ? v : v === undefined || v === null ? [] : [v]);
+    const technologies = list(applicability['technologies']).flatMap((entry) => {
+      if (entry && typeof entry === 'object') {
+        const tech = entry as Record<string, unknown>;
+        return [{ name: tech['name'] ?? null, range: tech['range'] ?? null }];
+      }
+      return entry === '' || entry === null || entry === undefined ? [] : [{ name: String(entry), range: null }];
+    });
+    return { ...applicability, technologies, conditions: list(applicability['conditions']), not_applicable_when: list(applicability['not_applicable_when']) };
+  };
+  /** Experience::LessonManager.build_document — the verbatim aeos.experience-lesson-version/v1 document. */
+  const lessonDocument = (lesson: LessonRecord, sourceEpisodeIds: string[], change: Record<string, unknown>): LessonVersionDocument => ({
+    schema: 'aeos.experience-lesson-version/v1',
+    lesson_id: lesson.id,
+    enterprise_id: enterpriseId,
+    company_id: lesson.company_id,
+    key: lesson.key,
+    version: lesson.version,
+    distillation_level: lesson.distillation_level,
+    evidence_level: lesson.evidence_level,
+    data_origin: lesson.data_origin,
+    title: lesson.title,
+    mechanism: lesson.mechanism,
+    applicability: lesson.applicability,
+    limitations: lesson.limitations,
+    recommendation: lesson.recommendation,
+    source_episodes: episodes
+      .filter((e) => sourceEpisodeIds.includes(e.id))
+      .sort((a, b) => (a.id < b.id ? -1 : 1))
+      .map((e) => ({ id: e.id, digest: e.digest })),
+    registry_ref: null,
+    change,
+  });
+  const appendVersion = (lesson: LessonRecord, changeKind: string, change: Record<string, unknown>) => {
+    const history = lessonHistory.get(lesson.id);
+    if (!history) throw new Error(`no lesson ${lesson.id}`);
+    const document = lessonDocument(lesson, history.sourceEpisodeIds, change);
+    lesson.digest = digestOf(document);
+    history.versions.push({
+      version: lesson.version, distillation_level: lesson.distillation_level, change_kind: changeKind, rolled_back_to_version: null,
+      registry_item_version_id: null, created_by_principal_id: lesson.author_principal_id, digest: lesson.digest, document, created_at: now(),
+    });
+  };
+  /** Adds a lesson as another actor would have (tests only), with its version-1 document and served digest. */
+  const addLesson = (overrides: Partial<LessonRecord>, sourceEpisodeIds: string[] = []): LessonRecord => {
     const lesson: LessonRecord = {
-      id: randomUUID(), company_id: company.id, source_episode_id: null, key: `lesson-${lessons.length + 1}`, version: 1, distillation_level: 'L1',
-      status: 'candidate', evidence_level: 'hypothesis', title: 'Untitled lesson', mechanism: 'Unknown mechanism.', applicability: {}, limitations: [],
-      evaluation_evidence: {}, promoted_registry_item_key: null, created_at: now(), updated_at: now(), ...overrides,
+      id: randomUUID(), company_id: company.id, source_episode_id: sourceEpisodeIds[0] ?? null, key: `lesson-${lessons.length + 1}`, version: 1, digest: '',
+      distillation_level: 'L1', status: 'candidate', evidence_level: 'hypothesis', data_origin: 'production', title: 'Untitled lesson',
+      mechanism: 'Unknown mechanism.', applicability: normalizedApplicability({}), limitations: [], recommendation: null, evaluation_evidence: {}, evaluation: null,
+      promoted_registry_item_key: null, registry_ref: null, author_principal_id: randomUUID(), verified_by_principal_id: null, verified_at: null,
+      open_contradiction_count: 0, created_at: now(), updated_at: now(), ...overrides,
     };
     lessons.push(lesson);
+    lessonHistory.set(lesson.id, { sourceEpisodeIds, versions: [], outcomes: [] });
+    appendVersion(lesson, 'created', { kind: 'created', supersedes_version: null, rolled_back_to_version: null });
     return lesson;
   };
   /**
-   * TEST FIXTURE ONLY: stands in for the human lesson lifecycle (held-out evaluation and an
-   * independent reviewer) so a later run can retrieve the lesson. The worker never does this.
+   * TEST FIXTURE ONLY: stands in for the human lesson lifecycle (a held-out evaluation recorded by
+   * one person, verification by another) so a later run can retrieve the lesson. The worker never does this.
    */
   const fixtureVerifyLesson = (id: string): LessonRecord => {
     const lesson = lessons.find((l) => l.id === id);
     if (!lesson) throw new Error(`no lesson ${id}`);
     lesson.status = 'verified';
-    lesson.evaluation_evidence = { fixture: 'test-only stand-in for human held-out evaluation', held_out_cases: 1, passed: true, regressions: 0, report_digest: digestOf({ fixture: id }) };
+    lesson.verified_by_principal_id = randomUUID();
+    lesson.verified_at = now();
+    lesson.evaluation = {
+      id: randomUUID(), lesson_version: lesson.version, lesson_digest: lesson.digest, evaluator_principal_id: randomUUID(), passed: true,
+      case_count: 1, passed_case_count: 1, regression_count: 0, applied_case_count: 0, outcome_problems: [], learning_cost: [],
+      digest: digestOf({ fixture: 'test-only stand-in for a recorded held-out evaluation', id }), evaluated_at: now(),
+    };
     lesson.updated_at = now();
     return lesson;
+  };
+  /** TEST FIXTURE ONLY: a person's revision (LessonManager.revise!): appends a version and restarts at candidate. */
+  const fixtureReviseLesson = (id: string, content: Partial<Pick<LessonRecord, 'title' | 'mechanism' | 'limitations' | 'recommendation'>>): LessonRecord => {
+    const lesson = lessons.find((l) => l.id === id);
+    if (!lesson) throw new Error(`no lesson ${id}`);
+    const previous = lesson.version;
+    Object.assign(lesson, content, { version: previous + 1, status: 'candidate', verified_by_principal_id: null, verified_at: null, updated_at: now() });
+    appendVersion(lesson, 'revised', { kind: 'revised', supersedes_version: previous, rolled_back_to_version: null });
+    return lesson;
+  };
+  const serializeLessonDetail = (lesson: LessonRecord): LessonDetailRecord => {
+    const history = lessonHistory.get(lesson.id) as NonNullable<ReturnType<typeof lessonHistory.get>>;
+    return { ...lesson, source_episode_ids: history.sourceEpisodeIds, versions: history.versions, evaluations: [], events: [], contradictions: [], outcomes: history.outcomes };
+  };
+  /** Aeos::LessonGates.monitor_decision. */
+  const monitorDecision = (regressed: boolean[]) => {
+    const total = regressed.length;
+    const regressions = regressed.filter(Boolean).length;
+    let consecutive = 0;
+    for (const flag of [...regressed].reverse()) {
+      if (!flag) break;
+      consecutive += 1;
+    }
+    const reason = consecutive >= 2 ? 'consecutive_regressions' : total >= 3 && regressions * 4 > total ? 'regression_rate' : null;
+    return { flagged: reason !== null, reason, total, regressions, consecutive } as LessonOutcomeResponse['decision'];
   };
   const problems: string[] = [];
   const transitions: Array<{ event: string; from: string; to: string; reason: string }> = [];
@@ -268,7 +358,7 @@ export function fakeCoreApi(
     const method = init.method ?? 'GET';
     const body = init.body ? JSON.parse(String(init.body)) : null;
     if ((init.headers as Record<string, string>)['Authorization'] !== 'Bearer aeos_test') return problem(401, 'unauthenticated');
-    requests.push({ method, path: pathname });
+    requests.push({ method, path: pathname, ...(body === null ? {} : { body }) });
     if (method === 'GET' && pathname === '/api/v1/enterprise') return json(200, { data: { id: enterpriseId, key: 'aeos', name: 'AEOS' } });
     if (method === 'GET' && pathname === '/api/v1/registry') return json(200, { data: { digest: registryDigest, registry_version: '0.3.1' } });
     const woMatch = pathname.match(/^\/api\/v1\/work_orders\/([^/]+)(\/transitions)?$/);
@@ -334,40 +424,136 @@ export function fakeCoreApi(
     }
     if (pathname === '/api/v1/experience/episodes') {
       if (method === 'GET') return json(200, { data: episodes });
+      // Like Experience::EpisodeRecorder: schema, then the invariants against the stored metadata and receipted predictions.
       const errors = validateExperienceEpisode(body.episode);
       if (errors.length > 0) {
         problems.push(`episode: ${errors.join('; ')}`);
         return problem(422, 'invalid-episode');
       }
-      const recorded = { id: randomUUID(), episode_id: body.episode.id, version: body.episode.provenance?.version ?? 1, digest: body.episode.seal.digest, payload: body.episode };
+      const episode = body.episode as ExperienceEpisode;
+      const executionRuns = episode.executions.map((e) => runs.get(e.execution_id)).filter((r): r is StoredRun => r !== undefined);
+      const metadata = executionRuns.flatMap((r) => r.completions.map((c) => (c as { execution_metadata: Record<string, unknown> }).execution_metadata));
+      const predictions = executionRuns.flatMap((r) => r.impact_predictions.map((p) => p.payload as Record<string, unknown>));
+      const invariantProblems = checkEpisode(episode, { metadata, predictions });
+      if (invariantProblems.length > 0) {
+        problems.push(`episode invariants: ${invariantProblems.map((p) => p.code).join(', ')}`);
+        return problem(422, 'invalid-episode');
+      }
+      const recorded: StoredEpisode = {
+        id: randomUUID(), episode_id: episode.id, version: episode.provenance.version, company_id: episode.scope.company_id, data_origin: episode.data_origin,
+        digest: episode.seal.digest, payload: episode,
+      };
       episodes.push(recorded);
       return json(201, { data: recorded });
     }
+    const lessonError = (title: string, codes: string[] = []) => {
+      problems.push(`lesson: ${title}${codes.length > 0 ? ` (${codes.join(', ')})` : ''}`);
+      return json(422, {
+        type: 'https://aeos.dev/problems/experience-lesson-error', title: 'Experience lesson operation rejected', status: 422, detail: title,
+        ...(codes.length > 0 ? { errors: { problems: codes } } : {}),
+      });
+    };
     if (pathname === '/api/v1/experience/lessons') {
       if (method === 'GET') return json(200, { data: lessons });
-      // Mirrors Experience::LessonManager.create!: always a candidate; key format, company and source episode checked.
-      const errors: string[] = [];
-      if (!/^[a-z0-9]+(?:[.-][a-z0-9]+)*$/.test(String(body.key))) errors.push('key format');
-      if (body.company_key !== company.key) errors.push('unknown company_key');
-      if (body.source_episode_id && !episodes.some((e) => e.id === body.source_episode_id)) errors.push('source_episode_id not found');
-      if (!['L1', 'L2', 'L3'].includes(body.distillation_level) || !['hypothesis', 'supported'].includes(body.evidence_level)) errors.push('levels');
-      if (!body.title || !body.mechanism) errors.push('title/mechanism');
-      if (body.status !== undefined || body.evaluation_evidence !== undefined) errors.push('worker must not set status or evaluation evidence');
-      if (lessons.some((l) => l.key === body.key && l.version === (body.version ?? 1))) errors.push('duplicate key/version');
-      if (errors.length > 0) {
-        problems.push(`lesson: ${errors.join('; ')}`);
-        return problem(422, 'experience-lesson-error');
+      // Mirrors Experience::LessonManager.create!: always a candidate at version 1, built only from recorded episodes.
+      const allowed = ['company_key', 'source_episode_id', 'source_episode_ids', 'key', 'version', 'distillation_level', 'evidence_level', 'data_origin', 'title', 'mechanism', 'applicability', 'limitations', 'recommendation', 'evaluation_evidence'];
+      const unknown = Object.keys(body).filter((k) => !allowed.includes(k));
+      if (unknown.length > 0) return lessonError(`LessonCreateRequest has no ${unknown.join(', ')}`);
+      if (body.evaluation_evidence !== undefined && body.evaluation_evidence !== null && Object.keys(body.evaluation_evidence).length > 0) {
+        return lessonError('evaluation evidence is never submitted with a lesson');
       }
-      const lesson = addLesson({
-        key: body.key, version: body.version ?? 1, distillation_level: body.distillation_level, evidence_level: body.evidence_level, title: body.title,
-        mechanism: body.mechanism, applicability: body.applicability ?? {}, limitations: body.limitations ?? [], source_episode_id: body.source_episode_id ?? null,
-      });
+      if (body.version !== undefined && body.version !== 1) return lessonError('a new lesson starts at version 1');
+      if (!['L0', 'L1'].includes(body.distillation_level)) return lessonError('new lessons start at L0 or L1');
+      if (!['hypothesis', 'supported'].includes(body.evidence_level) || !body.title || !body.mechanism) return lessonError('evidence_level, title and mechanism are required');
+      if (!/^[a-z0-9]+(?:[.-][a-z0-9]+)*$/.test(String(body.key))) return lessonError('key format');
+      if (body.company_key !== company.key) return lessonError('Unknown company_key');
+      if (body.recommendation !== undefined && body.recommendation !== null) {
+        const rec = body.recommendation as Record<string, unknown>;
+        if (!['prefer', 'require', 'avoid', 'forbid'].includes(String(rec['action'])) || typeof rec['subject'] !== 'string' || rec['subject'].length === 0) {
+          return lessonError('recommendation needs a known action and a subject');
+        }
+      }
+      const sourceIds = [...new Set([...(Array.isArray(body.source_episode_ids) ? body.source_episode_ids : []), body.source_episode_id].filter((id): id is string => typeof id === 'string' && id.length > 0))];
+      const sources = episodes.filter((e) => sourceIds.includes(e.id));
+      const missing = sourceIds.filter((id) => !sources.some((e) => e.id === id));
+      if (missing.length > 0) return lessonError(`source episode(s) ${missing.join(', ')} are not recorded episodes of this enterprise`);
+      if (sources.some((e) => e.company_id !== company.id)) return lessonError("every source episode must belong to the lesson's company");
+      const origins = [...new Set(sources.map((e) => e.data_origin))];
+      if (origins.length > 1) return lessonError('source episodes mix production and research data');
+      const dataOrigin = origins[0] ?? body.data_origin ?? 'production';
+      if (body.data_origin !== undefined && body.data_origin !== dataOrigin) return lessonError(`data_origin must match the source episodes (${dataOrigin})`);
+      if (!['production', 'research'].includes(dataOrigin)) return lessonError('data_origin must be production or research');
+      if (lessons.some((l) => l.key === body.key && l.status !== 'retired')) return lessonError(`lesson ${body.key} already exists; new content is appended with revise`);
+      const content: Partial<LessonRecord> = {
+        key: body.key, distillation_level: body.distillation_level, evidence_level: body.evidence_level, data_origin: dataOrigin, title: body.title,
+        mechanism: body.mechanism, applicability: normalizedApplicability(body.applicability), limitations: Array.isArray(body.limitations) ? body.limitations : [],
+        recommendation: body.recommendation ? { action: body.recommendation.action, subject: body.recommendation.subject } : null,
+        author_principal_id: workerPrincipalId,
+      };
+      // Like LessonManager.build_document: the version document must satisfy experience-lesson-version.v1.
+      const draft = { id: randomUUID(), company_id: company.id, version: 1, ...content } as LessonRecord;
+      const contractErrors = validateSchema('experienceLessonVersion', lessonDocument(draft, sources.map((e) => e.id), { kind: 'created', supersedes_version: null, rolled_back_to_version: null }));
+      if (contractErrors.length > 0) {
+        problems.push(`lesson contract: ${contractErrors.join('; ')}`);
+        return json(422, { type: 'urn:aeos:problem:contract-validation-failed', title: 'Payload failed contract validation', status: 422, detail: contractErrors.join('; ') });
+      }
+      const lesson = addLesson({ ...content, id: draft.id }, sources.map((e) => e.id));
       return json(201, { data: lesson });
+    }
+    const lessonMatch = pathname.match(/^\/api\/v1\/experience\/lessons\/([^/]+)(?:\/(outcomes))?$/);
+    if (lessonMatch) {
+      const lesson = lessons.find((l) => l.id === lessonMatch[1]);
+      if (!lesson) return problem(404, 'not-found');
+      const history = lessonHistory.get(lesson.id) as NonNullable<ReturnType<typeof lessonHistory.get>>;
+      if (method === 'GET' && !lessonMatch[2]) return json(200, { data: serializeLessonDetail(lesson) });
+      if (method === 'POST' && lessonMatch[2] === 'outcomes') {
+        // Mirrors Aeos::LessonGates.check_outcome_observation over the stored run and episode.
+        if (typeof body.agent_run_id !== 'string' || typeof body.episode_id !== 'string') return lessonError('agent_run_id and episode_id are required');
+        const codes: string[] = [];
+        if (!['verified', 'promoted', 'monitored', 'deprecated'].includes(lesson.status)) codes.push('outcome.lesson_not_monitorable');
+        if (history.outcomes.some((o) => o.agent_run_id === body.agent_run_id)) codes.push('outcome.duplicate');
+        const run = runs.get(body.agent_run_id);
+        if (!run) codes.push('outcome.run_not_found');
+        else {
+          if (run.status !== 'completed') codes.push('outcome.run_not_completed');
+          const metadata = (run.completions.at(-1) as { execution_metadata?: ExecutionMetadata } | undefined)?.execution_metadata;
+          const pins = (metadata?.harness.experience_refs ?? []).filter((ref) => ref.kind === 'lesson' && ref.id === lesson.id);
+          if (pins.length === 0) codes.push('outcome.lesson_not_applied');
+          else if (!pins.some((pin) => history.versions.some((v) => v.version === pin.version && v.digest === pin.digest))) codes.push('outcome.pin_mismatch');
+        }
+        const episode = episodes.find((e) => e.id === body.episode_id);
+        if (!episode) codes.push('outcome.episode_not_found');
+        else {
+          if (run && !episode.payload.executions.some((e) => e.execution_id === run.id)) codes.push('outcome.episode_run_mismatch');
+          if (episode.data_origin !== lesson.data_origin) codes.push('outcome.data_origin_mixed');
+        }
+        if (codes.length > 0) return lessonError(`outcome rejected: ${codes.join(', ')}`, [...new Set(codes)]);
+        const runRecord = run as StoredRun;
+        const episodeRecord = episode as StoredEpisode;
+        if (lesson.status === 'verified' || lesson.status === 'promoted') lesson.status = 'monitored';
+        const pin = ((runRecord.completions.at(-1) as { execution_metadata: ExecutionMetadata }).execution_metadata.harness.experience_refs).find(
+          (ref) => ref.id === lesson.id && history.versions.some((v) => v.version === ref.version && v.digest === ref.digest),
+        );
+        const regressionCount = episodeRecord.payload.regressions.length;
+        const decision = monitorDecision([...history.outcomes.map((o) => o.regressed), regressionCount > 0]);
+        const deprecate = decision.flagged && ['verified', 'promoted', 'monitored'].includes(lesson.status);
+        const outcome: LessonOutcomeRecord = {
+          id: randomUUID(), pinned_version: pin?.version ?? lesson.version, agent_run_id: runRecord.id, episode_id: episodeRecord.id, regressed: regressionCount > 0,
+          regression_count: regressionCount, action: deprecate ? 'deprecated' : 'none', recorded_by_principal_id: workerPrincipalId, observed_at: now(),
+        };
+        history.outcomes.push(outcome);
+        if (deprecate) lesson.status = 'deprecated';
+        lesson.updated_at = now();
+        return json(201, { data: { outcome, decision, lesson } });
+      }
     }
     return problem(404, 'not-found');
   };
 
-  return { fetchFn, runs, episodes, problems, transitions, workOrder, workOrders, addWorkOrder, lessons, addLesson, fixtureVerifyLesson, requests, enterpriseId, company };
+  return {
+    fetchFn, runs, episodes, problems, transitions, workOrder, workOrders, addWorkOrder, lessons, lessonHistory, addLesson, fixtureVerifyLesson, fixtureReviseLesson,
+    requests, enterpriseId, company,
+  };
 }
 
 export function startInput(repoDir: string, overrides: Partial<SoftwareWorkOrderInput> = {}): SoftwareWorkOrderInput {

@@ -6,6 +6,9 @@ module Api
       rescue_from WorkManagement::Lifecycle::TransitionError do |error|
         render_problem(:unprocessable_content, "work-order-transition-invalid", "Work order transition rejected", detail: error.message)
       end
+      rescue_from WorkManagement::Lifecycle::IdempotencyConflict do |error|
+        render_problem(:unprocessable_content, "idempotency-key-conflict", "Idempotency key already used", detail: error.message)
+      end
 
       def index
         authorize WorkManagement::WorkOrder
@@ -66,19 +69,29 @@ module Api
           end
         end
 
+        # Referenced agents and parent Work Orders must be visible to the principal;
+        # an invisible one is reported exactly like a missing one (ADR-0004).
         responsible_agent = nil
         if body["responsible_agent_handle"].present?
-          responsible_agent = Workforce::Agent.find_by(enterprise: current_principal.enterprise, handle: body["responsible_agent_handle"])
+          responsible_agent = policy_scope(Workforce::Agent).find_by(handle: body["responsible_agent_handle"])
           unless responsible_agent
             return render_problem(:unprocessable_content, "invalid-parameters", "Unknown responsible_agent_handle")
           end
+          unless responsible_agent.current_company_ids.include?(company.id)
+            return render_problem(:unprocessable_content, "invalid-parameters", "responsible_agent_handle holds no position in #{company.key}")
+          end
+        end
+
+        parent_id = body["parent_work_order_id"].presence
+        if parent_id && !policy_scope(WorkManagement::WorkOrder).exists?(id: parent_id.to_s)
+          return render_problem(:unprocessable_content, "invalid-parameters", "Unknown parent_work_order_id")
         end
 
         attrs = {
           "key" => body["key"],
           "title" => body["title"],
           "description" => body["description"],
-          "parent_work_order_id" => body["parent_work_order_id"],
+          "parent_work_order_id" => parent_id,
           "requesting_company_id" => requesting_company&.id,
           "responsible_org_unit_id" => responsible_org_unit&.id,
           "responsible_agent_id" => responsible_agent&.id,

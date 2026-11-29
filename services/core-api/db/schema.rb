@@ -313,6 +313,99 @@ ActiveRecord::Schema[8.1].define(version: 2026_11_29_151101) do
     t.check_constraint "lifecycle_state::text = ANY (ARRAY['proposed'::character varying, 'review'::character varying, 'pilot'::character varying, 'active'::character varying, 'reassessment'::character varying, 'merged'::character varying, 'retired'::character varying]::text[])", name: "companies_lifecycle_state_check"
   end
 
+  create_table "customer_request_events", id: :uuid, default: -> { "uuidv7()" }, force: :cascade do |t|
+    t.uuid "enterprise_id", null: false
+    t.uuid "customer_request_id", null: false
+    t.string "event", null: false
+    t.string "from_state", null: false
+    t.string "to_state", null: false
+    t.text "reason"
+    t.jsonb "data", default: {}, null: false
+    t.uuid "actor_principal_id"
+    t.string "actor_display", null: false
+    t.string "correlation_id"
+    t.datetime "occurred_at", null: false
+    t.datetime "created_at", null: false
+    t.index ["customer_request_id", "occurred_at"], name: "idx_on_customer_request_id_occurred_at_ae7be32184"
+    t.check_constraint "from_state::text = ANY (ARRAY['received'::character varying, 'analyzing'::character varying, 'planned'::character varying, 'in_delivery'::character varying, 'delivered'::character varying, 'declined'::character varying]::text[])", name: "customer_request_events_from_state_check"
+    t.check_constraint "to_state::text = ANY (ARRAY['received'::character varying, 'analyzing'::character varying, 'planned'::character varying, 'in_delivery'::character varying, 'delivered'::character varying, 'declined'::character varying]::text[])", name: "customer_request_events_to_state_check"
+  end
+
+  create_table "customer_request_plans", id: :uuid, default: -> { "uuidv7()" }, force: :cascade do |t|
+    t.uuid "enterprise_id", null: false
+    t.uuid "customer_request_id", null: false
+    t.integer "version", null: false
+    t.string "status", default: "draft", null: false
+    t.text "summary", null: false
+    t.jsonb "items", default: [], null: false
+    t.string "digest", null: false
+    t.text "revision_reason"
+    t.uuid "supersedes_plan_id"
+    t.uuid "trigger_work_order_id"
+    t.uuid "authored_by_principal_id", null: false
+    t.string "author_kind", null: false
+    t.uuid "decided_by_principal_id"
+    t.datetime "decided_at"
+    t.text "decision_note"
+    t.jsonb "work_order_map", default: {}, null: false
+    t.datetime "created_at", null: false
+    t.datetime "updated_at", null: false
+    t.index ["customer_request_id", "version"], name: "idx_on_customer_request_id_version_95425f563d", unique: true
+    t.index ["customer_request_id"], name: "index_customer_request_plans_one_approved", unique: true, where: "((status)::text = 'approved'::text)"
+    t.index ["customer_request_id"], name: "index_customer_request_plans_one_draft", unique: true, where: "((status)::text = 'draft'::text)"
+    t.index ["id", "enterprise_id"], name: "index_customer_request_plans_on_id_and_enterprise_id", unique: true
+    t.check_constraint "(status::text <> ALL (ARRAY['approved'::character varying, 'superseded'::character varying]::text[])) OR decided_by_principal_id <> authored_by_principal_id", name: "customer_request_plans_no_self_approval"
+    t.check_constraint "(status::text = 'draft'::text) = (decided_at IS NULL) AND (decided_at IS NULL) = (decided_by_principal_id IS NULL)", name: "customer_request_plans_decision_complete"
+    t.check_constraint "author_kind::text = ANY (ARRAY['human'::character varying, 'ai'::character varying, 'service'::character varying]::text[])", name: "customer_request_plans_author_kind_check"
+    t.check_constraint "digest::text ~ '^sha256:[0-9a-f]{64}$'::text", name: "customer_request_plans_digest_format"
+    t.check_constraint "status::text = ANY (ARRAY['draft'::character varying, 'approved'::character varying, 'rejected'::character varying, 'superseded'::character varying]::text[])", name: "customer_request_plans_status_check"
+    t.check_constraint "version >= 1", name: "customer_request_plans_version_positive"
+  end
+
+  create_table "customer_requests", id: :uuid, default: -> { "uuidv7()" }, force: :cascade do |t|
+    t.uuid "enterprise_id", null: false
+    t.uuid "company_id", null: false
+    t.uuid "requesting_company_id"
+    t.string "key", null: false
+    t.string "title", null: false
+    t.string "requester_name", null: false
+    t.string "requester_contact"
+    t.string "requester_organization"
+    t.text "problem_statement", null: false
+    t.text "desired_outcome", null: false
+    t.jsonb "constraints", default: [], null: false
+    t.string "priority", default: "normal", null: false
+    t.jsonb "attachments", default: [], null: false
+    t.string "state", default: "received", null: false
+    t.uuid "submitted_by_principal_id", null: false
+    t.uuid "parent_work_order_id"
+    t.text "decline_reason"
+    t.datetime "delivered_at"
+    t.uuid "delivered_by_principal_id"
+    t.text "delivery_note"
+    t.string "customer_acceptance"
+    t.text "customer_acceptance_note"
+    t.datetime "customer_acceptance_recorded_at"
+    t.uuid "customer_acceptance_recorded_by_principal_id"
+    t.string "idempotency_key"
+    t.datetime "created_at", null: false
+    t.datetime "updated_at", null: false
+    t.index ["company_id", "state"], name: "index_customer_requests_on_company_id_and_state"
+    t.index ["enterprise_id", "idempotency_key"], name: "index_customer_requests_on_enterprise_idempotency_key", unique: true, where: "(idempotency_key IS NOT NULL)"
+    t.index ["enterprise_id", "key"], name: "index_customer_requests_on_enterprise_id_and_key", unique: true
+    t.index ["enterprise_id", "state"], name: "index_customer_requests_on_enterprise_id_and_state"
+    t.index ["id", "enterprise_id"], name: "index_customer_requests_on_id_and_enterprise_id", unique: true
+    t.index ["parent_work_order_id"], name: "index_customer_requests_on_parent_work_order_id", unique: true, where: "(parent_work_order_id IS NOT NULL)"
+    t.check_constraint "(customer_acceptance IS NULL) = (customer_acceptance_recorded_by_principal_id IS NULL)", name: "customer_requests_acceptance_recorded_by"
+    t.check_constraint "customer_acceptance IS NULL OR (customer_acceptance::text = ANY (ARRAY['accepted'::character varying, 'revision_requested'::character varying]::text[]))", name: "customer_requests_acceptance_check"
+    t.check_constraint "jsonb_typeof(constraints) = 'array'::text AND jsonb_typeof(attachments) = 'array'::text", name: "customer_requests_lists_are_arrays"
+    t.check_constraint "key::text ~ '^CR-[0-9]{4,}$'::text", name: "customer_requests_key_format"
+    t.check_constraint "priority::text = ANY (ARRAY['low'::character varying, 'normal'::character varying, 'high'::character varying, 'urgent'::character varying]::text[])", name: "customer_requests_priority_check"
+    t.check_constraint "state::text <> 'declined'::text OR decline_reason IS NOT NULL", name: "customer_requests_decline_has_reason"
+    t.check_constraint "state::text <> 'delivered'::text OR delivered_at IS NOT NULL AND delivered_by_principal_id IS NOT NULL", name: "customer_requests_delivery_recorded"
+    t.check_constraint "state::text = ANY (ARRAY['received'::character varying, 'analyzing'::character varying, 'planned'::character varying, 'in_delivery'::character varying, 'delivered'::character varying, 'declined'::character varying]::text[])", name: "customer_requests_state_check"
+  end
+
   create_table "enterprises", id: :uuid, default: -> { "uuidv7()" }, force: :cascade do |t|
     t.string "key", null: false
     t.string "name", null: false
@@ -357,6 +450,7 @@ ActiveRecord::Schema[8.1].define(version: 2026_11_29_151101) do
     t.text "status_reason"
     t.datetime "created_at", null: false
     t.datetime "updated_at", null: false
+    t.boolean "skip_experience", default: false, null: false
     t.index ["enterprise_id", "status"], name: "index_execution_requests_on_enterprise_id_and_status"
     t.index ["id", "enterprise_id"], name: "index_execution_requests_on_id_and_enterprise_id", unique: true
     t.index ["work_order_id"], name: "index_execution_requests_one_active_per_work_order", unique: true, where: "((status)::text = ANY ((ARRAY['queued'::character varying, 'claimed'::character varying])::text[]))"
@@ -1137,6 +1231,27 @@ ActiveRecord::Schema[8.1].define(version: 2026_11_29_151101) do
     t.check_constraint "measurement::text = ANY (ARRAY['actual'::character varying, 'estimated'::character varying, 'allocated_subscription'::character varying, 'unknown'::character varying]::text[])", name: "usage_events_measurement_check"
   end
 
+  create_table "work_order_dependencies", id: :uuid, default: -> { "uuidv7()" }, force: :cascade do |t|
+    t.uuid "enterprise_id", null: false
+    t.uuid "work_order_id", null: false
+    t.uuid "depends_on_work_order_id", null: false
+    t.string "kind", default: "blocks", null: false
+    t.string "origin", null: false
+    t.uuid "created_by_principal_id"
+    t.string "created_by_display", null: false
+    t.datetime "retired_at"
+    t.string "retired_by_display"
+    t.text "retired_reason"
+    t.datetime "created_at", null: false
+    t.datetime "updated_at", null: false
+    t.index ["depends_on_work_order_id"], name: "index_work_order_dependencies_on_depends_on_work_order_id"
+    t.index ["id", "enterprise_id"], name: "index_work_order_dependencies_on_id_and_enterprise_id", unique: true
+    t.index ["work_order_id", "depends_on_work_order_id"], name: "index_work_order_dependencies_one_active_edge", unique: true, where: "(retired_at IS NULL)"
+    t.check_constraint "(retired_at IS NULL) = (retired_reason IS NULL) AND (retired_at IS NULL) = (retired_by_display IS NULL)", name: "work_order_dependencies_retirement_complete"
+    t.check_constraint "kind::text = ANY (ARRAY['blocks'::character varying, 'informs'::character varying]::text[])", name: "work_order_dependencies_kind_check"
+    t.check_constraint "work_order_id <> depends_on_work_order_id", name: "work_order_dependencies_not_self"
+  end
+
   create_table "work_order_transitions", id: :uuid, default: -> { "uuidv7()" }, force: :cascade do |t|
     t.uuid "enterprise_id", null: false
     t.uuid "work_order_id", null: false
@@ -1229,6 +1344,22 @@ ActiveRecord::Schema[8.1].define(version: 2026_11_29_151101) do
   add_foreign_key "capability_ownerships", "org_units", column: ["org_unit_id", "enterprise_id"], primary_key: ["id", "enterprise_id"]
   add_foreign_key "companies", "companies", column: ["parent_company_id", "enterprise_id"], primary_key: ["id", "enterprise_id"]
   add_foreign_key "companies", "enterprises"
+  add_foreign_key "customer_request_events", "customer_requests", column: ["customer_request_id", "enterprise_id"], primary_key: ["id", "enterprise_id"]
+  add_foreign_key "customer_request_events", "enterprises"
+  add_foreign_key "customer_request_events", "principals", column: ["actor_principal_id", "enterprise_id"], primary_key: ["id", "enterprise_id"]
+  add_foreign_key "customer_request_plans", "customer_request_plans", column: ["supersedes_plan_id", "enterprise_id"], primary_key: ["id", "enterprise_id"]
+  add_foreign_key "customer_request_plans", "customer_requests", column: ["customer_request_id", "enterprise_id"], primary_key: ["id", "enterprise_id"]
+  add_foreign_key "customer_request_plans", "enterprises"
+  add_foreign_key "customer_request_plans", "principals", column: ["authored_by_principal_id", "enterprise_id"], primary_key: ["id", "enterprise_id"]
+  add_foreign_key "customer_request_plans", "principals", column: ["decided_by_principal_id", "enterprise_id"], primary_key: ["id", "enterprise_id"]
+  add_foreign_key "customer_request_plans", "work_orders", column: ["trigger_work_order_id", "enterprise_id"], primary_key: ["id", "enterprise_id"]
+  add_foreign_key "customer_requests", "companies", column: ["company_id", "enterprise_id"], primary_key: ["id", "enterprise_id"]
+  add_foreign_key "customer_requests", "companies", column: ["requesting_company_id", "enterprise_id"], primary_key: ["id", "enterprise_id"]
+  add_foreign_key "customer_requests", "enterprises"
+  add_foreign_key "customer_requests", "principals", column: ["customer_acceptance_recorded_by_principal_id", "enterprise_id"], primary_key: ["id", "enterprise_id"]
+  add_foreign_key "customer_requests", "principals", column: ["delivered_by_principal_id", "enterprise_id"], primary_key: ["id", "enterprise_id"]
+  add_foreign_key "customer_requests", "principals", column: ["submitted_by_principal_id", "enterprise_id"], primary_key: ["id", "enterprise_id"]
+  add_foreign_key "customer_requests", "work_orders", column: ["parent_work_order_id", "enterprise_id"], primary_key: ["id", "enterprise_id"]
   add_foreign_key "execution_backends", "enterprises"
   add_foreign_key "execution_requests", "companies", column: ["company_id", "enterprise_id"], primary_key: ["id", "enterprise_id"]
   add_foreign_key "execution_requests", "enterprises"
@@ -1350,6 +1481,10 @@ ActiveRecord::Schema[8.1].define(version: 2026_11_29_151101) do
   add_foreign_key "usage_events", "enterprises"
   add_foreign_key "usage_events", "org_units", column: ["org_unit_id", "enterprise_id"], primary_key: ["id", "enterprise_id"]
   add_foreign_key "usage_events", "work_orders", column: ["work_order_id", "enterprise_id"], primary_key: ["id", "enterprise_id"]
+  add_foreign_key "work_order_dependencies", "enterprises"
+  add_foreign_key "work_order_dependencies", "principals", column: ["created_by_principal_id", "enterprise_id"], primary_key: ["id", "enterprise_id"]
+  add_foreign_key "work_order_dependencies", "work_orders", column: ["depends_on_work_order_id", "enterprise_id"], primary_key: ["id", "enterprise_id"]
+  add_foreign_key "work_order_dependencies", "work_orders", column: ["work_order_id", "enterprise_id"], primary_key: ["id", "enterprise_id"]
   add_foreign_key "work_order_transitions", "enterprises"
   add_foreign_key "work_order_transitions", "principals", column: ["actor_principal_id", "enterprise_id"], primary_key: ["id", "enterprise_id"]
   add_foreign_key "work_order_transitions", "work_orders", column: ["work_order_id", "enterprise_id"], primary_key: ["id", "enterprise_id"]

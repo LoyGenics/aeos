@@ -121,4 +121,25 @@ namespace :aeos do
       end
     end
   end
+
+  namespace :research do
+    desc "Import an AEOS-CEB bundle (manifest.json + result.json written by `pnpm --filter @aeos/research cli run`)"
+    task :import, [ :bundle ] => :environment do |_, args|
+      bundle = args[:bundle] or abort "usage: bin/rails \"aeos:research:import[path/to/bundle]\""
+      manifest = JSON.parse(File.read(File.join(bundle, "manifest.json")))
+      results = JSON.parse(File.read(File.join(bundle, "result.json")))
+      actor = aeos_actor("research-import")
+      enterprise = aeos_enterprise
+      experiment = Research::Experiment.find_by(enterprise:, experiment_id: manifest["experiment_id"], version: manifest["version"])
+      if experiment.nil?
+        experiment = Research::Experiment.create!(enterprise:, manifest:)
+        Governance::AuditEvent.record!(enterprise:, action: "research.experiment_created", actor:, subject: experiment, subject_key: experiment.experiment_id,
+                                       data: { version: experiment.version, track: experiment.track, status: experiment.status, manifest_digest: experiment.manifest_digest })
+      elsif experiment.manifest_digest != manifest.dig("seal", "digest")
+        abort "#{experiment.experiment_id} v#{experiment.version} is registered with another manifest (#{experiment.manifest_digest})"
+      end
+      Research::ResultRecorder.call(experiment:, results:, actor:) unless experiment.results_recorded? && experiment.results.dig("seal", "digest") == results.dig("seal", "digest")
+      puts "#{experiment.experiment_id} v#{experiment.version}: #{experiment.status}, #{experiment.results['evidence_class']}, analysis #{experiment.results.dig('analysis', 'status')}"
+    end
+  end
 end

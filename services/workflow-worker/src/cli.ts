@@ -161,7 +161,11 @@ export async function smokeBackend(
   const claudeEnv = keyEnv('ANTHROPIC_API_KEY');
   const deps = {
     claude: { binary: env['AEOS_CLAUDE_BINARY'] ?? 'claude', env: claudeEnv, bare: Object.keys(claudeEnv).length > 0 },
-    codex: { binary: env['AEOS_CODEX_BINARY'] ?? 'codex', env: keyEnv('CODEX_API_KEY') },
+    codex: {
+      binary: env['AEOS_CODEX_BINARY'] ?? 'codex',
+      env: keyEnv('CODEX_API_KEY'),
+      ...(env['AEOS_CODEX_ALLOW_UNCONFINED_READS'] === '1' ? { allowUnconfinedReads: true } : {}),
+    },
     gemini: { binary: env['AEOS_GEMINI_BINARY'] ?? 'gemini', env: keyEnv('GEMINI_API_KEY') },
     ...(spawnFn ? { spawnFn } : {}),
   };

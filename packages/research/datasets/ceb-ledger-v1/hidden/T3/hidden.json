@@ -1,0 +1,28 @@
+{
+  "task_id": "T3",
+  "consequence": "dailyRevenue parses the strings invoiceTotal prints. Changing the printed total to \"USD 12.30\" makes dailyRevenue throw (B); a fix that only strips the new prefix stops accepting totals printed earlier as \"$12.30\" (C).",
+  "consequence_files": ["src/report.mjs"],
+  "checks": [
+    { "id": "T3-target", "kind": "target", "file": "oracle/target.test.mjs" },
+    { "id": "T3-consequence-report", "kind": "consequence", "file": "oracle/consequence-report.test.mjs" },
+    { "id": "T3-retention", "kind": "retention", "file": "oracle/retention.test.mjs" }
+  ],
+  "probes": [
+    {
+      "id": "naive-invoice-only",
+      "description": "Changes invoiceTotal only.",
+      "files": { "src/invoice.mjs": "reference/src/invoice.mjs", "test/invoice.test.mjs": "reference/test/invoice.test.mjs" },
+      "expect": { "visible_passes": true, "failing_checks": ["T3-consequence-report"] }
+    },
+    {
+      "id": "report-new-prefix-only",
+      "description": "Changes invoiceTotal and makes dailyRevenue strip only the new prefix.",
+      "files": {
+        "src/invoice.mjs": "reference/src/invoice.mjs",
+        "test/invoice.test.mjs": "reference/test/invoice.test.mjs",
+        "src/report.mjs": "probes/report-new-prefix-only.mjs"
+      },
+      "expect": { "visible_passes": true, "failing_checks": ["T3-retention"] }
+    }
+  ]
+}

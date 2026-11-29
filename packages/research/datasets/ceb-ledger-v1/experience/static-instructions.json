@@ -1,0 +1,10 @@
+{
+  "key": "ceb-generic-maintenance-instructions",
+  "version": 1,
+  "source_task_ids": [],
+  "constraints": [
+    "Before finishing, search the repository for every caller of each function you change and keep their observable behaviour.",
+    "Run the whole repository test suite before finishing, not only the tests named in the work order.",
+    "Keep input validation as strict as before unless the work order changes it."
+  ]
+}

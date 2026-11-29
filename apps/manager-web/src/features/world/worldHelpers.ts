@@ -9,7 +9,7 @@ import type {
 
 export type WorldViewMode = 'world' | 'network';
 export type WorldLevel = 'enterprise_world' | 'company_interior';
-export type NetworkGraphKind = 'organization' | 'work' | 'interaction';
+export type NetworkGraphKind = 'organization' | 'work' | 'interaction' | 'experience';
 
 export type WorldSceneCharacter = WorldScene['characters'][number];
 export type WorldSceneLocation = WorldScene['locations'][number];
@@ -153,7 +153,7 @@ export function parseWorldLevel(value: string | null): WorldLevel {
 }
 
 export function parseGraphKind(value: string | null): NetworkGraphKind {
-  if (value === 'work' || value === 'interaction') return value;
+  if (value === 'work' || value === 'interaction' || value === 'experience') return value;
   return 'organization';
 }
 

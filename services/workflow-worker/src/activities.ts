@@ -24,6 +24,7 @@ import {
   type ClaudeStructuredCallOptions,
   type CommandSandbox,
   type ExecutionBackend,
+  type ExperienceEpisode,
   type SuppliedModelContext,
 } from '@aeos/execution';
 import { DEFAULT_COMMAND_ISOLATION, type ClaudeRunnerConfig, type CliRunnerConfig, type CommandIsolationConfig } from './config.ts';
@@ -33,11 +34,19 @@ import {
   resolveCommandIsolation,
   runBudgetsFromWorkOrder,
 } from './executionPolicy.ts';
-import { engineerAdapterFor, harnessNameFor, routeWorkOrderBackends, structuredCallerFor } from './routing.ts';
+import { assertRoutedBackendIsolation, engineerAdapterFor, harnessNameFor, routeWorkOrderBackends, structuredCallerFor } from './routing.ts';
 import { CoreApiReceiptStore } from './receiptStore.ts';
-import { CoreApiError, type AgentDetail, type CoreApiClient, type LessonRecord, type WorkOrderDetail } from './coreApi.ts';
-import { candidateLessonBodies, recordCandidateLessons } from './lessonRecorder.ts';
-import { decideMemory, lessonContent } from './memoryPolicy.ts';
+import {
+  CoreApiError,
+  type AgentDetail,
+  type CoreApiClient,
+  type LessonDetailRecord,
+  type LessonRecord,
+  type LessonVersionDocument,
+  type WorkOrderDetail,
+} from './coreApi.ts';
+import { candidateLessonBodies, recordCandidateLessons, reportLessonOutcomes, type CandidateRecordResult } from './lessonRecorder.ts';
+import { decideMemory, screenLessons, type MemoryPolicyInput } from './memoryPolicy.ts';
 import type {
   AgentIdentityRef,
   PlanningCallRecord,
@@ -121,6 +130,15 @@ function validateInput(input: SoftwareWorkOrderInput): void {
 
 function headRevision(repoDir: string): string {
   return execFileSync('git', ['rev-parse', 'HEAD'], { cwd: repoDir, encoding: 'utf8' }).trim();
+}
+
+/** Structured warning through the activity logger (ids and problem codes only, never content). */
+function warn(message: string, attributes: Record<string, unknown>): void {
+  try {
+    Context.current().log.warn(message, attributes);
+  } catch {
+    // Outside an activity context (direct unit calls): nothing to log to.
+  }
 }
 
 export function createActivities(deps: ActivityDeps) {
@@ -224,6 +242,7 @@ export function createActivities(deps: ActivityDeps) {
       const routing = routeWorkOrderBackends({
         backends, connections, risk: governingRisk, supervised: input.supervised, preferredBackendKey: input.preferredBackendKey ?? null,
       });
+      assertRoutedBackendIsolation(routing, deps);
       // Before any run is registered or the Work Order moves.
       const commandIsolation = await commandIsolationFor(deps.isolation ?? DEFAULT_COMMAND_ISOLATION, input);
 
@@ -236,9 +255,13 @@ export function createActivities(deps: ActivityDeps) {
       const experienceArm = input.experienceArm ?? null;
       const mayUseMemory =
         input.skipExperience !== true && experienceArm !== 'baseline' && !(input.dataOrigin === 'research' && experienceArm !== 'with_experience');
-      let lessons: LessonRecord[] | null = null;
-      if (mayUseMemory) lessons = await coreApi.listLessons().catch(rethrowCoreApi);
-      const memory = decideMemory({
+      // Lesson details (every immutable version document), fetched once per lesson.
+      const details = new Map<string, LessonDetailRecord | null>();
+      const versionDocument = async (id: string, version: number): Promise<LessonVersionDocument | undefined> => {
+        if (!details.has(id)) details.set(id, await coreApi.findLesson(id).catch(rethrowCoreApi));
+        return details.get(id)?.versions.find((v) => v.version === version)?.document;
+      };
+      const policyInput: MemoryPolicyInput = {
         skipExperience: input.skipExperience === true,
         experienceArm,
         dataOrigin: input.dataOrigin,
@@ -254,8 +277,20 @@ export function createActivities(deps: ActivityDeps) {
           repositoryRef: input.repositoryRef,
           capabilities: requiredCapabilities,
         },
-        lessons,
-      });
+        lessons: null,
+      };
+      let lessons: LessonRecord[] | null = null;
+      let documents: Map<string, LessonVersionDocument> | null = null;
+      if (mayUseMemory) {
+        lessons = await coreApi.listLessons().catch(rethrowCoreApi);
+        // Pins use the served version and digest; the supplied content is that version's verbatim document.
+        documents = new Map();
+        for (const { lesson } of screenLessons({ ...policyInput, lessons }).eligible) {
+          const document = await versionDocument(lesson.id, lesson.version);
+          if (document) documents.set(lesson.id, document);
+        }
+      }
+      const memory = decideMemory({ ...policyInput, lessons, documents });
 
       const workOrderContext: WorkOrderContextInput = {
         id: workOrder.id,
@@ -331,22 +366,22 @@ export function createActivities(deps: ActivityDeps) {
       if (engineerRun.contextPacketDigest && engineerRun.contextPacketDigest !== storedDigest) {
         throw permanent(`Context packet of run ${input.engineerRunId} does not match the digest core-api recorded`, 'ContextSupplyInvalid');
       }
-      // Pair the registered packet with the exact content of its items (verified digest by digest).
+      // Pair the registered packet with the exact content of its items (verified digest by digest). Experience
+      // content is the served version document of each pinned lesson version (append-only, so a retry after a
+      // revision still finds the version the stored packet pinned).
+      const experience: Array<{ id: string; version: number; content: Record<string, unknown> }> = [];
+      for (const ref of storedPacket.experience_decision.selected_refs) {
+        if (ref.kind !== 'lesson') continue;
+        const document = await versionDocument(ref.id, ref.version);
+        if (document) experience.push({ id: ref.id, version: ref.version, content: document });
+      }
       let contextSupply;
       try {
         contextSupply = buildContextSupply({
           packet: storedPacket,
           registryRoot: deps.registryRoot,
           workOrder: workOrderContext,
-          experience: (lessons ?? []).flatMap((lesson) => {
-            try {
-              const content = lessonContent(lesson);
-              digestOf(content);
-              return [{ id: lesson.id, version: lesson.version, content }];
-            } catch {
-              return [];
-            }
-          }),
+          experience,
         });
       } catch (error) {
         if (error instanceof ContextAssemblyError) {
@@ -512,12 +547,15 @@ export function createActivities(deps: ActivityDeps) {
       } catch (error) {
         if (error instanceof PipelineStageError && error.engineerRun) {
           const run = error.engineerRun;
+          const recorded = error.unsuccessfulEpisode;
           return {
             kind: 'engineer_unsuccessful',
             suppliedContext,
             engineer: { status: run.result.status, metadata: run.metadata, result: run.result },
             message: error.message,
             planningCalls: planningCalls(),
+            episode: recorded?.episode ?? null,
+            episodeProblems: recorded ? recorded.problems : ['The pipeline sealed no episode for this run.'],
           };
         }
         if (context.cancellationSignal.aborted) throw error;
@@ -576,24 +614,21 @@ export function createActivities(deps: ActivityDeps) {
         const qaRun = await coreApi.findAgentRun(prepared.qaRunId);
         let qaStatus: 'completed' | 'cancelled' = 'cancelled';
         let episode: SoftwareWorkOrderResult['episode'] = null;
-        let candidateLessons: SoftwareWorkOrderResult['candidateLessons'] = [];
-        if (outcome.kind === 'completed') {
-          qaStatus = 'completed';
-          if (qaRun && !TERMINAL.has(qaRun.status)) {
-            await coreApi.completeAgentRun(prepared.qaRunId, { status: 'completed', execution_metadata: outcome.qaMetadata });
-          }
-          const existing = (await coreApi.listEpisodes()).find((e) => e.episode_id === outcome.episode.id);
-          const recorded = existing ?? (await coreApi.createEpisode(outcome.episode));
-          episode = {
-            episodeId: recorded.episode_id,
-            version: recorded.version,
-            digest: recorded.digest ?? digestOf(outcome.episode),
-          };
-          // Distilled candidates become candidate lessons linked to the episode; never verified or promoted here.
-          const lessons = await recordCandidateLessons(
+        let episodeRecordId: string | null = null;
+        let episodeNotRecordedReason: string | null = null;
+        let candidates: CandidateRecordResult = { recorded: [], refused: [] };
+
+        // Stores the episode (idempotent by episode id) and its distilled candidates as candidate lessons;
+        // never verified or promoted here.
+        const recordEpisodeAndCandidates = async (sealed: ExperienceEpisode) => {
+          const existing = (await coreApi.listEpisodes()).find((e) => e.episode_id === sealed.id);
+          const recorded = existing ?? (await coreApi.createEpisode(sealed));
+          episode = { episodeId: recorded.episode_id, version: recorded.version, digest: recorded.digest ?? digestOf(sealed) };
+          episodeRecordId = recorded.id;
+          candidates = await recordCandidateLessons(
             coreApi,
             candidateLessonBodies({
-              episode: outcome.episode,
+              episode: sealed,
               episodeRecordId: recorded.id,
               episodeDigest: episode.digest,
               companyKey: prepared.company.key,
@@ -603,24 +638,64 @@ export function createActivities(deps: ActivityDeps) {
               capabilities: prepared.workOrder.requiredCapabilities,
             }),
           );
-          candidateLessons = lessons.map((lesson) => ({ id: lesson.id, key: lesson.key, status: lesson.status }));
-        } else if (qaRun && !TERMINAL.has(qaRun.status)) {
-          await coreApi.cancelAgentRun(
-            prepared.qaRunId,
-            `Independent QA not executed: engineer run ended ${outcome.engineer.status}.`,
-          );
+        };
+
+        if (outcome.kind === 'completed') {
+          qaStatus = 'completed';
+          if (qaRun && !TERMINAL.has(qaRun.status)) {
+            await coreApi.completeAgentRun(prepared.qaRunId, { status: 'completed', execution_metadata: outcome.qaMetadata });
+          }
+          await recordEpisodeAndCandidates(outcome.episode);
+        } else {
+          if (qaRun && !TERMINAL.has(qaRun.status)) {
+            await coreApi.cancelAgentRun(
+              prepared.qaRunId,
+              `Independent QA not executed: engineer run ended ${outcome.engineer.status}.`,
+            );
+          }
+          // Unsuccessful runs are experience too: the abandoned episode (engineer run already completed above).
+          if (outcome.episode) {
+            try {
+              await recordEpisodeAndCandidates(outcome.episode);
+            } catch (error) {
+              // A refused episode must not mask the engineer's own failure; transient errors retry the activity.
+              if (!(error instanceof CoreApiError && error.permanent)) throw error;
+              episodeNotRecordedReason = `core-api refused the abandoned episode: ${error.message}`;
+            }
+          } else {
+            episodeNotRecordedReason = `No episode could be sealed under the experience-episode contract: ${outcome.episodeProblems.join('; ')}`;
+          }
+        }
+        if (episodeNotRecordedReason) warn('Experience episode not recorded', { engineerRunId: prepared.engineerRunId, reason: episodeNotRecordedReason });
+        for (const refusal of candidates.refused) {
+          warn('Candidate lesson refused by core-api', { key: refusal.key, status: refusal.status, problems: refusal.problems });
         }
 
+        // After the run's outcome and episode are recorded: one outcome per lesson the engineer run pinned
+        // (served version and digest). Refusals are evidence, never a workflow failure.
+        const pins = outcome.engineer.metadata.harness.experience_refs
+          .filter((ref) => ref.kind === 'lesson')
+          .map((ref) => ({ id: ref.id, version: ref.version, digest: ref.digest }));
+        const lessonOutcomes = await reportLessonOutcomes(coreApi, pins, prepared.engineerRunId, episodeRecordId);
+        for (const report of lessonOutcomes.filter((r) => r.status === 'refused' || r.status === 'error')) {
+          warn('Lesson outcome not recorded', { lessonId: report.lessonId, agentRunId: report.agentRunId, status: report.status, problems: report.problems });
+        }
+
+        const recordedEpisode = episode as SoftwareWorkOrderResult['episode'];
         const current = await coreApi.getWorkOrder(prepared.workOrder.key);
         if (current.state === 'running') {
           if (outcome.kind === 'completed') {
             await coreApi.transitionWorkOrder(
               prepared.workOrder.key,
               'submit_for_review',
-              `Independent QA verdict "${outcome.verdict}" (${outcome.regressionsDetected} regressions detected); experience episode ${episode?.episodeId ?? 'not recorded'}. Acceptance needs an independent reviewer.`,
+              `Independent QA verdict "${outcome.verdict}" (${outcome.regressionsDetected} regressions detected); experience episode ${recordedEpisode?.episodeId ?? 'not recorded'}. Acceptance needs an independent reviewer.`,
             );
           } else {
-            await coreApi.transitionWorkOrder(prepared.workOrder.key, 'fail', `Engineer run ${prepared.engineerRunId} ended ${outcome.engineer.status}.`);
+            await coreApi.transitionWorkOrder(
+              prepared.workOrder.key,
+              'fail',
+              `Engineer run ${prepared.engineerRunId} ended ${outcome.engineer.status}; experience episode ${recordedEpisode?.episodeId ?? 'not recorded'}.`,
+            );
           }
         }
 
@@ -632,12 +707,15 @@ export function createActivities(deps: ActivityDeps) {
           qaStatus,
           verdict: outcome.kind === 'completed' ? outcome.verdict : null,
           regressionsDetected: outcome.kind === 'completed' ? outcome.regressionsDetected : null,
-          episode,
+          episode: recordedEpisode,
           failure: outcome.engineer.result.failure,
           planningCalls: outcome.planningCalls,
           suppliedContextDigest: outcome.suppliedContext.digest,
           appliedExperience: outcome.suppliedContext.experience_refs,
-          candidateLessons,
+          candidateLessons: candidates.recorded.map((lesson) => ({ id: lesson.id, key: lesson.key, status: lesson.status })),
+          refusedCandidateLessons: candidates.refused,
+          lessonOutcomes,
+          episodeNotRecordedReason,
         };
       } catch (error) {
         rethrowCoreApi(error);

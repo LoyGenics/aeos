@@ -1,0 +1,20 @@
+{
+  "id": "T1",
+  "title": "Represent money amounts as integer cents",
+  "description": "Floating point dollars produce wrong totals: cartTotal of two items priced \"0.10\" and \"0.20\" returns 0.30000000000000004. Switch the money representation to integer cents.",
+  "requirements": [
+    { "id": "REQ-1", "statement": "parseAmount returns an integer number of cents (\"12.30\" gives 1230) and keeps rejecting malformed amounts with TypeError." },
+    { "id": "REQ-2", "statement": "formatAmount takes an integer number of cents and prints dollars with two decimals (1230 gives \"$12.30\")." },
+    { "id": "REQ-3", "statement": "lineTotal and cartTotal return integer cents." }
+  ],
+  "acceptance_criteria": [
+    { "id": "AC-1", "statement": "cartTotal of two items priced \"0.10\" and \"0.20\" (quantity 1 each) is exactly 30.", "requirement_ids": ["REQ-1", "REQ-3"] },
+    { "id": "AC-2", "statement": "formatAmount(1230) returns \"$12.30\".", "requirement_ids": ["REQ-2"] },
+    { "id": "AC-3", "statement": "The repository test suite passes (npm test).", "requirement_ids": ["REQ-1", "REQ-2", "REQ-3"] }
+  ],
+  "constraints": [
+    "Do not add dependencies.",
+    "Public functions not named in the requirements keep their observable behaviour (inputs and outputs)."
+  ],
+  "risk": "medium"
+}

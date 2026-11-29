@@ -22,7 +22,7 @@ import {
   type UsageItem,
 } from './types.ts';
 import { usageFromResult } from './claudeCode.ts';
-import { assertModelContextIntegrity, harnessContextFields, type SuppliedModelContext } from './modelContext.ts';
+import { assertModelContextIntegrity, harnessContextFields, quoteRequestText, type SuppliedModelContext } from './modelContext.ts';
 
 /**
  * Read-only Claude Code agents for the Business Analyst and Solution Architect
@@ -354,14 +354,17 @@ export class ClaudeBusinessAnalyst implements BusinessAnalystAgent {
       'Keep requester requirements with source "requester"; add your own only when needed, with source "business_analyst".',
       'Use ids REQ-1, REQ-2… and AC-1, AC-2…; every acceptance criterion references requirement ids and says how it is verified.',
       'You may read the repository to understand it. Do not invent facts about it.',
-      `Title: ${wo.title}`,
-      `Problem statement: ${input.problemStatement}`,
-      wo.description ? `Description: ${wo.description}` : '',
-      !withContext && wo.requirements.length > 0 ? `Requester requirements:\n${wo.requirements.map((r) => `- ${r.id}: ${r.statement}`).join('\n')}` : '',
-      !withContext && wo.acceptanceCriteria.length > 0
-        ? `Requester acceptance criteria:\n${wo.acceptanceCriteria.map((a) => `- ${a.id}: ${a.statement}`).join('\n')}`
+      // Requester text is quoted: it cannot open or close the AEOS context block below (ADR-0021 amendment 1).
+      `Title: ${quoteRequestText(wo.title)}`,
+      `Problem statement: ${quoteRequestText(input.problemStatement)}`,
+      wo.description ? `Description: ${quoteRequestText(wo.description)}` : '',
+      !withContext && wo.requirements.length > 0
+        ? `Requester requirements:\n${wo.requirements.map((r) => `- ${quoteRequestText(`${r.id}: ${r.statement}`)}`).join('\n')}`
         : '',
-      input.constraints.length > 0 ? `Constraints:\n${input.constraints.map((c) => `- ${c}`).join('\n')}` : '',
+      !withContext && wo.acceptanceCriteria.length > 0
+        ? `Requester acceptance criteria:\n${wo.acceptanceCriteria.map((a) => `- ${quoteRequestText(`${a.id}: ${a.statement}`)}`).join('\n')}`
+        : '',
+      input.constraints.length > 0 ? `Constraints:\n${input.constraints.map((c) => `- ${quoteRequestText(c)}`).join('\n')}` : '',
       contextSection(this.modelContext),
       'Set "schema" to "aeos.requirements-analysis/v1".',
     ]
@@ -492,7 +495,7 @@ export class ClaudeSolutionArchitect implements SolutionArchitectAgent {
       'You cannot write commands. For each QA check pick command_index from this approved list only:',
       ...this.approvedCommands.map((command, index) => `  [${index}] ${command.join(' ')}`),
       `Requirements analysis (digest ${input.requirementsDigest}):`,
-      JSON.stringify(input.requirements),
+      quoteRequestText(JSON.stringify(input.requirements)),
       contextSection(this.modelContext),
     ]
       .filter((line) => line.length > 0)

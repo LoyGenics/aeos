@@ -4,8 +4,8 @@ import { digestOf, sha256Hex } from '@aeos/contracts';
 import type { ContextPacket } from '@aeos/context-intelligence';
 import type { ExecutionMetadata, ExperienceEpisode } from '@aeos/execution';
 import { createActivities } from '../src/activities.ts';
-import { CoreApiClient, type LessonRecord } from '../src/coreApi.ts';
-import { decideMemory, lessonContent } from '../src/memoryPolicy.ts';
+import { CoreApiClient, type CreateLessonBody, type LessonRecord } from '../src/coreApi.ts';
+import { decideMemory } from '../src/memoryPolicy.ts';
 import { createRepo, fakeClaude, fakeCoreApi, startInput, SUPERVISED_HOST_ISOLATION, type CapturedInvocation } from './helpers.ts';
 
 /**
@@ -72,13 +72,27 @@ describe('learning loop through the workflow activities', () => {
     const firstEpisode = api.episodes[0]?.payload as ExperienceEpisode;
     expect(firstEpisode.candidate_lessons.length).toBeGreaterThan(0);
     expect(first.result.candidateLessons.length).toBe(firstEpisode.candidate_lessons.length);
-    // Recorded as candidates linked to the episode; the worker never verifies or promotes.
+    // Recorded as candidates linked to the episode; the worker never verifies, transitions or promotes.
     for (const created of first.result.candidateLessons) expect(created.status).toBe('candidate');
-    expect(api.requests.some((r) => r.path.startsWith('/api/v1/experience/lessons/'))).toBe(false);
+    expect(first.result.refusedCandidateLessons).toEqual([]);
+    expect(first.result.lessonOutcomes).toEqual([]); // nothing was pinned in run 1
+    expect(api.requests.some((r) => r.method === 'POST' && r.path.startsWith('/api/v1/experience/lessons/'))).toBe(false);
+    // Each body satisfies LessonCreateRequest: version 1, L1, the source episode's data origin, its record id, no evaluation evidence.
+    const createBodies = api.requests.filter((r) => r.method === 'POST' && r.path === '/api/v1/experience/lessons').map((r) => r.body as CreateLessonBody);
+    expect(createBodies).toHaveLength(firstEpisode.candidate_lessons.length);
+    for (const body of createBodies) {
+      expect(body).toMatchObject({ version: 1, distillation_level: 'L1', evidence_level: 'hypothesis', data_origin: 'production', source_episode_ids: [api.episodes[0]?.id] });
+      expect(Object.keys(body)).not.toContain('evaluation_evidence');
+      expect(Object.keys(body)).not.toContain('status');
+    }
     const recovered = api.lessons.find((l) => l.title.includes('pass (failing at'));
     expect(recovered).toBeDefined();
     const learned = recovered as LessonRecord;
-    expect(learned).toMatchObject({ status: 'candidate', evidence_level: 'hypothesis', distillation_level: 'L1', source_episode_id: api.episodes[0]?.id });
+    expect(learned).toMatchObject({ status: 'candidate', evidence_level: 'hypothesis', distillation_level: 'L1', data_origin: 'production', version: 1, source_episode_id: api.episodes[0]?.id });
+    expect(learned.digest).toMatch(/^sha256:[0-9a-f]{64}$/);
+    // Paired runs discriminate the check, so the candidate carries a hypothesis-level recommendation as data.
+    expect(learned.recommendation).toEqual({ action: 'prefer', subject: expect.stringContaining('as the check for changes to src/math.mjs') });
+    expect(learned.limitations).toContain('The recommendation is a hypothesis from this episode, recorded as data; a person decides in the lesson lifecycle whether it holds.');
     expect(learned.applicability).toMatchObject({ repository_refs: [REPOSITORY_REF], source: { episode_id: firstEpisode.id, work_order_key: 'WO-1', outcome: 'accepted' } });
     expect((learned.applicability['evidence_refs'] as string[]).length).toBeGreaterThan(0);
     expect(learned.applicability['uncertainty']).toEqual(expect.any(String));
@@ -118,8 +132,12 @@ describe('learning loop through the workflow activities', () => {
     expect(second.prepared.memory.mode).toBe('consequence_aware');
     const packet = api.runs.get(second.input.engineerRunId)?.context_packet as ContextPacket;
     expect(packet.experience_decision.outcome).toBe('retrieved');
-    const lessonDigest = digestOf(lessonContent(api.lessons.find((l) => l.id === learned.id) as LessonRecord));
+    // Pinned by the version and digest core-api serves (never a client-side digest).
+    const lessonDigest = learned.digest;
+    const servedDocument = api.lessonHistory.get(learned.id)?.versions[0]?.document;
+    expect(digestOf(servedDocument)).toBe(lessonDigest);
     expect(packet.experience_decision.selected_refs).toEqual([{ kind: 'lesson', id: learned.id, version: 1, digest: lessonDigest, disclosure_level: 'insight' }]);
+    expect(api.requests.filter((r) => r.method === 'GET' && r.path === `/api/v1/experience/lessons/${learned.id}`).length).toBeGreaterThan(0);
 
     // The real model inputs: BA, architect, impact predictor and engineer session each received the same block.
     expect(second.invocations.map((i) => i.kind).sort()).toEqual(['business_analyst', 'engineer_session', 'impact_prediction', 'solution_architect']);
@@ -141,6 +159,8 @@ describe('learning loop through the workflow activities', () => {
     const items = evidenceItems(block);
     expect(items).toHaveLength(1);
     expect(items[0]).toMatchObject({ ref: `lesson:${learned.id}@1`, digest: lessonDigest });
+    // The model saw exactly the sealed version document the pin names.
+    expect(items[0]?.content).toEqual(servedDocument);
     expect(items[0]?.content['title']).toBe(learned.title);
     expect(items[0]?.content['mechanism']).toBe(learned.mechanism);
 
@@ -171,6 +191,21 @@ describe('learning loop through the workflow activities', () => {
     expect(secondEpisode.outcome.status).toBe('accepted');
     expect(second.result).toMatchObject({ suppliedContextDigest: suppliedDigest, appliedExperience: [expect.objectContaining({ id: learned.id })] });
     for (const excluded of [retired, synthetic, foreign]) expect(engineerMetadata.harness.experience_refs.map((r) => r.id)).not.toContain(excluded.id);
+
+    // Monitor: after the run and its episode are recorded, the outcome of the applied lesson is reported (ADR-0020 §6).
+    const outcomeRequests = api.requests.filter((r) => r.method === 'POST' && r.path === `/api/v1/experience/lessons/${learned.id}/outcomes`);
+    expect(outcomeRequests.map((r) => r.body)).toEqual([{ agent_run_id: second.input.engineerRunId, episode_id: api.episodes[1]?.id }]);
+    expect(second.result.lessonOutcomes).toEqual([
+      expect.objectContaining({ lessonId: learned.id, pinnedVersion: 1, pinnedDigest: lessonDigest, status: 'recorded', problems: [], regressed: false, action: 'none' }),
+    ]);
+    // Entering monitoring is core-api's decision from recorded facts; the lesson keeps reaching agents as experience.
+    expect(api.lessons.find((l) => l.id === learned.id)?.status).toBe('monitored');
+    expect(api.lessonHistory.get(learned.id)?.outcomes).toHaveLength(1);
+    // Retried activity: the outcome is recognised as already recorded, nothing is duplicated, the workflow does not fail.
+    const retried = await env.run(activities.recordSliceOutcome, second.prepared, second.outcome);
+    expect(retried.lessonOutcomes).toEqual([expect.objectContaining({ lessonId: learned.id, status: 'already_recorded', problems: ['outcome.duplicate'] })]);
+    expect(api.lessonHistory.get(learned.id)?.outcomes).toHaveLength(1);
+    api.problems.length = 0; // the duplicate refusal above was expected
 
     // ---------------------------------------------------------------- Baseline: skip_experience receives none
     api.addWorkOrder({

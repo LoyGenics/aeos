@@ -62,6 +62,16 @@ module Api
           render json: { data: IntelligenceSerializer.proposal(updated) }
         end
 
+        # Records the authenticated principal's own independent review.
+        def reviews
+          proposal = policy_scope(::Evolution::OrganizationChangeProposal).includes(:approval).find(params[:id])
+          authorize proposal, :review?
+
+          updated = ::Evolution::ProposalManager.record_review!(proposal:, principal: current_principal, review: json_body,
+                                                                actor: current_actor)
+          render json: { data: IntelligenceSerializer.proposal(updated) }, status: :created
+        end
+
         # Carries out the authorized proposal's interventions on the organization.
         def apply
           proposal = policy_scope(::Evolution::OrganizationChangeProposal).includes(:approval).find(params[:id])

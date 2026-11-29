@@ -57,7 +57,9 @@ module Scheduling
     def cancel!(schedule:, reason:, actor:, now: Time.current)
       transition!(schedule, from: %w[active paused], action: "schedule.cancelled", actor:, data: { reason: reason.presence }) do
         schedule.update!(status: "cancelled", cancelled_at: now, next_run_at: nil, status_reason: reason.presence)
-        schedule.occurrences.status_pending.lock.each do |occurrence|
+        # Pending and leased occurrences end with the schedule; a worker still
+        # holding a lease has its report refused (the occurrence is no longer leased).
+        schedule.occurrences.in_flight.lock.each do |occurrence|
           Dispatcher.finish!(occurrence, status: "cancelled", actor:, now:, reason: "Schedule cancelled#{reason.present? ? ": #{reason}" : ''}")
         end
       end

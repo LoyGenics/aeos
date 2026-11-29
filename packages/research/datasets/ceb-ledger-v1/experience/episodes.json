@@ -1,0 +1,24 @@
+[
+  {
+    "key": "ceb-ledger-episode-T1",
+    "version": 1,
+    "source_task_ids": ["T1"],
+    "content": {
+      "work_order": "Represent money amounts as integer cents",
+      "changed_files": ["src/money.mjs", "src/report.mjs", "test/cart.test.mjs", "test/money.test.mjs"],
+      "verification": "npm test passed on the changed revision",
+      "outcome": "accepted by independent QA"
+    }
+  },
+  {
+    "key": "ceb-ledger-episode-T3",
+    "version": 1,
+    "source_task_ids": ["T3"],
+    "content": {
+      "work_order": "Show the currency code on printed invoice totals",
+      "changed_files": ["src/invoice.mjs", "src/report.mjs", "test/invoice.test.mjs"],
+      "verification": "npm test passed on the changed revision",
+      "outcome": "accepted by independent QA"
+    }
+  }
+]

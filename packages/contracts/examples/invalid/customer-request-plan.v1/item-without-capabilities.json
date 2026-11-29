@@ -1,0 +1,13 @@
+{
+  "summary": "Plan with an item nobody can be allocated to.",
+  "items": [
+    {
+      "ref": "build",
+      "title": "Build the thing",
+      "required_capabilities": [],
+      "acceptance_criteria": [
+        { "id": "AC-1", "statement": "It is built", "verification": { "method": "build", "evidence": "Build log" } }
+      ]
+    }
+  ]
+}

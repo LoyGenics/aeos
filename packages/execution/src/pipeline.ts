@@ -11,7 +11,7 @@ import {
   type AgentSessionAdapter,
   type AgentSessionEvent,
 } from './adapters.ts';
-import { distillCandidateLessons, type DistillComparison } from './distill.ts';
+import { distillCandidateLessons, distillUnsuccessfulRunLessons, type DistillComparison } from './distill.ts';
 import { harnessContextFields, type SuppliedModelContext } from './modelContext.ts';
 import { REDACTOR_VERSION, redactSecrets, redactSecretsWithReport } from './redactor.ts';
 import {
@@ -77,20 +77,36 @@ export class SyntheticFixtureCaptureError extends Error {
   }
 }
 
+/**
+ * The `abandoned` experience episode of an engineer run that ended without a
+ * verifiable change (ADR-0019 integration amendment), or why none could be
+ * sealed under the episode contract.
+ */
+export interface UnsuccessfulEngineerEpisode {
+  episode: ExperienceEpisode | null;
+  episodeContext: EpisodeContext | null;
+  /** Schema or invariant problems that prevented sealing an episode; empty when one was sealed. */
+  problems: string[];
+}
+
 export class PipelineStageError extends Error {
   readonly stage: 'business_analyst' | 'solution_architect' | 'engineer' | 'regression_detector' | 'qa' | 'episode_builder';
   /** The engineer run's real outcome when the engineer stage itself ended unsuccessfully. */
   readonly engineerRun: LocalRunOutput | null;
+  /** The episode recorded from that unsuccessful engineer run (engineer stage only). */
+  readonly unsuccessfulEpisode: UnsuccessfulEngineerEpisode | null;
 
   constructor(
     stage: 'business_analyst' | 'solution_architect' | 'engineer' | 'regression_detector' | 'qa' | 'episode_builder',
     message: string,
     engineerRun: LocalRunOutput | null = null,
+    unsuccessfulEpisode: UnsuccessfulEngineerEpisode | null = null,
   ) {
     super(`Pipeline failed at stage "${stage}": ${message}`);
     this.name = 'PipelineStageError';
     this.stage = stage;
     this.engineerRun = engineerRun;
+    this.unsuccessfulEpisode = unsuccessfulEpisode;
   }
 }
 
@@ -383,6 +399,242 @@ function addYearsUtcDate(isoTimestamp: string, years: number): string {
   return toUtcDate(date);
 }
 
+function environmentEntriesOf(technologies: ReadonlyArray<{ name: string; version: string | null }>): Array<{ name: string; version: string | null }> {
+  const entries = technologies.map((tech) => ({ name: tech.name, version: tech.version }));
+  if (!entries.some((entry) => entry.name === 'node')) entries.push({ name: 'node', version: process.versions.node });
+  return entries;
+}
+
+const clipText = (text: string, max: number) => (text.length <= max ? text : `${text.slice(0, max - 1)}…`);
+
+/**
+ * Seals the `abandoned` episode of an engineer run that ended without a
+ * verifiable change: the git diff when the engineer changed files, the
+ * engineer's own checks, the runner's recorded result, the sealed prediction
+ * when one was receipted, and one candidate lesson. No independent QA ran, so
+ * every criterion is `not_verified` and there is no verifier. Problems are
+ * returned instead of thrown so the engineer's own failure is never masked.
+ */
+function buildUnsuccessfulEngineerEpisode(params: {
+  input: VerticalSliceInput;
+  engineerRun: LocalRunOutput;
+  requirementsAnalysis: RequirementsAnalysis;
+  baseRevision: string;
+  technologies: ReadonlyArray<{ name: string; version: string | null }>;
+  engineerExecutionId: string;
+  clock: () => Date;
+  pipelineStartMs: number;
+}): UnsuccessfulEngineerEpisode {
+  const { input, engineerRun, requirementsAnalysis, baseRevision, engineerExecutionId } = params;
+  try {
+    const result = engineerRun.result;
+    const worktree = engineerRun.worktreeOutcome;
+    const changedFiles = worktree?.changedFiles ?? [];
+    const handle = input.engineer.identity.handle;
+    const evidence: EpisodeEvidenceItem[] = [];
+    const timeline: EpisodeTimelineStep[] = [];
+    let nextEvidence = 1;
+    let nextStep = 1;
+    const endedAt = maxTimestamp([engineerRun.metadata.ended_at ?? result.completed_at, result.completed_at]);
+
+    let diffEvidenceId: string | null = null;
+    if (engineerRun.actionStartedAt && worktree && changedFiles.length > 0) {
+      diffEvidenceId = `EV-${nextEvidence++}`;
+      const patchRef = `artifact://${input.scope.workOrderId}/${engineerExecutionId}.patch`;
+      evidence.push({
+        id: diffEvidenceId,
+        kind: 'diff',
+        ref: patchRef,
+        digest: worktree.patchDigest,
+        command: null,
+        exit_code: null,
+        summary: `Git diff for ${changedFiles.join(', ')} when the engineer run ended ${result.status}.`,
+        captured_at: endedAt,
+        produced_by: { type: 'tool', execution_id: engineerExecutionId, tool: 'git diff' },
+      });
+      timeline.push({
+        id: `S-${nextStep++}`,
+        kind: 'action',
+        at: engineerRun.actionStartedAt,
+        actor: handle,
+        execution_id: engineerExecutionId,
+        summary: clipText(`Engineer changed ${changedFiles.join(', ')} before the run ended ${result.status}.`, 2000),
+        targets: changedFiles,
+        patch_ref: worktree.patchDigest ? patchRef : null,
+        evidence_refs: [diffEvidenceId],
+      });
+    }
+
+    const commands = engineerRun.commandResults.map((cmd) => {
+      const id = `EV-${nextEvidence++}`;
+      evidence.push({
+        id,
+        kind: 'test_run',
+        ref: `artifact://${input.scope.workOrderId}/engineer-${id.toLowerCase()}.log`,
+        digest: cmd.outputDigest,
+        command: cmd.command,
+        exit_code: cmd.exitCode,
+        summary: `Engineer ran "${cmd.command}" (exit ${cmd.exitCode}).`,
+        captured_at: maxTimestamp([engineerRun.actionStartedAt ?? cmd.capturedAt, cmd.capturedAt]),
+        produced_by: { type: 'tool', execution_id: engineerExecutionId, tool: cmd.binary },
+      });
+      return { command: cmd.command, exitCode: cmd.exitCode, evidenceId: id };
+    });
+
+    const failure = result.failure ? { code: result.failure.code, message: result.failure.message } : null;
+    const runEvidenceId = `EV-${nextEvidence++}`;
+    const ended = failure ? `${result.status} (${failure.code}): ${clipText(failure.message, 300)}` : result.status;
+    evidence.push({
+      id: runEvidenceId,
+      kind: 'log_excerpt',
+      ref: `artifact://${input.scope.workOrderId}/${engineerExecutionId}-result.json`,
+      digest: digestOf(result),
+      command: null,
+      exit_code: null,
+      summary: `Runner recorded the engineer run as ${ended}.`,
+      captured_at: endedAt,
+      produced_by: { type: 'tool', execution_id: engineerExecutionId, tool: '@aeos/execution local-runner' },
+    });
+    timeline.push({
+      id: `S-${nextStep++}`,
+      kind: 'observation',
+      at: maxTimestamp([engineerRun.actionStartedAt ?? endedAt, endedAt]),
+      actor: handle,
+      execution_id: engineerExecutionId,
+      summary: clipText(`Engineer run ended ${ended}; no change reached independent QA.`, 2000),
+      targets: changedFiles,
+      patch_ref: null,
+      evidence_refs: [runEvidenceId, ...commands.map((c) => c.evidenceId)],
+    });
+
+    const agents: ExperienceEpisode['agents'] = [
+      { handle, agent_id: input.engineer.identity.agentId, role_key: input.engineer.identity.roleKey, participation: 'author' },
+    ];
+    for (const advisor of [input.businessAnalyst.identity, input.solutionArchitect.identity]) {
+      if (!agents.some((agent) => agent.handle === advisor.handle)) {
+        agents.push({ handle: advisor.handle, agent_id: advisor.agentId, role_key: advisor.roleKey, participation: 'advisor' });
+      }
+    }
+
+    const receipt = engineerRun.predictionReceipt;
+    const recordedAt = maxTimestamp([toUtcSecondTimestamp(params.clock()), ...timeline.map((s) => s.at), ...evidence.map((e) => e.captured_at)]);
+    const supplied = input.suppliedContext ? harnessContextFields(input.suppliedContext) : null;
+    const unsigned: Omit<ExperienceEpisode, 'seal'> = {
+      schema: 'aeos.experience-episode/v1',
+      id: randomUUID(),
+      recorded_at: recordedAt,
+      data_origin: input.dataOrigin,
+      governing_risk: input.governingRisk,
+      scope: {
+        enterprise_id: input.scope.enterpriseId,
+        company_id: input.scope.companyId,
+        company_key: input.scope.companyKey,
+        project_key: input.scope.projectKey,
+        work_order_id: isUuid(input.scope.workOrderId) ? input.scope.workOrderId : null,
+        repository: { ref: redactSecrets(input.scope.repositoryRef), base_revision: baseRevision, final_revision: null },
+      },
+      agents,
+      executions: [
+        {
+          execution_id: engineerExecutionId,
+          agent_handle: handle,
+          backend_key: engineerRun.metadata.backend.key,
+          model_resolved: engineerRun.metadata.model.resolved,
+          harness_version: engineerRun.metadata.harness.version,
+          metadata_digest: engineerRun.metadataDigest,
+        },
+      ],
+      problem: {
+        statement: requirementsAnalysis.request_summary,
+        requirement_refs: [...requirementsAnalysis.requirements.map((r) => r.id), ...requirementsAnalysis.acceptance_criteria.map((a) => a.id)],
+        constraints: [...requirementsAnalysis.constraints],
+        environment: [...params.technologies],
+      },
+      predictions: receipt
+        ? [{ prediction_id: receipt.predictionId, digest: receipt.digest, recorded_at: receipt.recordedAt, received_at: receipt.receivedAt }]
+        : [],
+      // Whether predicted effects materialized is unknown: the change was never verified.
+      prediction_assessments: [],
+      timeline,
+      evidence,
+      relations: [],
+      regressions: [],
+      outcome: {
+        status: 'abandoned',
+        verification: requirementsAnalysis.acceptance_criteria.map((ac) => ({ criterion_ref: ac.id, result: 'not_verified' as const, evidence_refs: [] })),
+        verified_by: null,
+      },
+      candidate_lessons: distillUnsuccessfulRunLessons({
+        repositoryRef: redactSecrets(input.scope.repositoryRef),
+        baseRevision,
+        problemStatement: requirementsAnalysis.request_summary,
+        technologies: params.technologies,
+        governingRisk: input.governingRisk,
+        status: result.status,
+        failure,
+        changedFiles,
+        commands,
+        runEvidenceId,
+        diffEvidenceId,
+      }),
+      ...(supplied && supplied.context_supply
+        ? {
+            applied_experience: [
+              {
+                execution_id: engineerExecutionId,
+                context_packet: supplied.context_supply.context_packet,
+                supplied_digest: supplied.context_supply.supplied_digest,
+                memory_mode: supplied.memory_mode,
+                skip_experience: supplied.skip_experience,
+                refs: supplied.experience_refs,
+              },
+            ],
+          }
+        : {}),
+      known_limitations: [
+        `No independent QA ran: the engineer run ended ${result.status} before a change could be verified, so every acceptance criterion is not_verified.`,
+        "The failure classification is the runner's record of how the session ended; it does not establish why.",
+      ],
+      usage: [
+        {
+          execution_id: null,
+          kind: 'wall_clock_seconds',
+          amount: formatNormalizedDecimal(Math.max(0, (Date.now() - params.pipelineStartMs) / 1000), 3),
+          unit: 's',
+          measurement: 'actual',
+          source: 'runner_measurement',
+          phase: 'storage',
+        },
+      ],
+      access: input.access ?? { classification: 'internal', visibility: 'company', shareable_across_companies: false },
+      retention: { policy: 'experience-default-3y', retain_until: addYearsUtcDate(recordedAt, 3), legal_hold: false },
+      redaction: { applied: true, redactor: REDACTOR_VERSION, redacted_kinds: [] },
+      provenance: {
+        version: 1,
+        recorded_by: { type: 'system', id: '@aeos/execution-vertical-slice' },
+        source: 'software-company-vertical-slice',
+        supersedes: null,
+      },
+    };
+
+    const report = redactSecretsWithReport(unsigned);
+    const redacted: Omit<ExperienceEpisode, 'seal'> = {
+      ...report.value,
+      redaction: { applied: true, redactor: REDACTOR_VERSION, redacted_kinds: report.redactedKinds },
+    };
+    const episode: ExperienceEpisode = { ...redacted, seal: { algorithm: 'sha256-canonical-json', digest: digestOf(redacted) } };
+    assertExperienceEpisode(episode);
+    const episodeContext: EpisodeContext = { predictions: receipt ? [receipt.prediction] : [], metadata: [engineerRun.metadata] };
+    const problems = checkEpisode(episode, episodeContext);
+    if (problems.length > 0) {
+      return { episode: null, episodeContext: null, problems: problems.map((p) => `${p.code}: ${p.message}`) };
+    }
+    return { episode, episodeContext, problems: [] };
+  } catch (error) {
+    return { episode: null, episodeContext: null, problems: [error instanceof Error ? error.message : String(error)] };
+  }
+}
+
 // ------------------------------------------------------------------ Software Company Vertical Slice Coordinator
 
 /**
@@ -541,6 +793,16 @@ export async function runSoftwareCompanyVerticalSlice(
       'engineer',
       `Engineer run finished with status "${engineerRun.result.status}": ${engineerRun.result.failure?.message ?? engineerRun.result.verified_summary}`,
       engineerRun,
+      buildUnsuccessfulEngineerEpisode({
+        input,
+        engineerRun,
+        requirementsAnalysis,
+        baseRevision,
+        technologies: environmentEntriesOf(detectedFacts.technologies),
+        engineerExecutionId,
+        clock,
+        pipelineStartMs,
+      }),
     );
   }
 
@@ -1148,12 +1410,7 @@ export async function runSoftwareCompanyVerticalSlice(
     }
   }
 
-  const environmentEntries: Array<{ name: string; version: string | null }> = detectedFacts.technologies.map(
-    (tech) => ({ name: tech.name, version: tech.version }),
-  );
-  if (!environmentEntries.some((entry) => entry.name === 'node')) {
-    environmentEntries.push({ name: 'node', version: process.versions.node });
-  }
+  const environmentEntries = environmentEntriesOf(detectedFacts.technologies);
 
   const recordedAt = maxTimestamp([
     toUtcSecondTimestamp(clock()),
