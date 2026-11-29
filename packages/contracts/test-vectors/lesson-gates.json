@@ -1,0 +1,6821 @@
+{
+  "description": "Lesson lifecycle gate vectors shared by core-api (Aeos::LessonGates, Ruby) and @aeos/intelligence (ved.ts, TypeScript). Facts are what each side builds from persisted records; both implementations must return exactly the expected problem codes (sorted, unique) and results. ADR-0020.",
+  "constants": {
+    "min_held_out_cases": 1,
+    "min_pass_rate": {
+      "numerator": 4,
+      "denominator": 5
+    },
+    "monitor_max_consecutive_regressions": 2,
+    "monitor_max_regression_rate": {
+      "numerator": 1,
+      "denominator": 4
+    },
+    "monitor_min_observations": 3,
+    "registry_types_by_level": {
+      "L2": [
+        "standard",
+        "skill"
+      ],
+      "L3": [
+        "skill",
+        "golden_path"
+      ]
+    },
+    "retrievable_statuses": [
+      "verified",
+      "promoted",
+      "monitored"
+    ]
+  },
+  "allowed_transitions": {
+    "candidate": [
+      "evaluated",
+      "rejected",
+      "deprecated",
+      "retired"
+    ],
+    "evaluated": [
+      "evaluated",
+      "verified",
+      "rejected",
+      "deprecated",
+      "retired"
+    ],
+    "verified": [
+      "promoted",
+      "monitored",
+      "deprecated",
+      "retired"
+    ],
+    "promoted": [
+      "promoted",
+      "monitored",
+      "deprecated",
+      "retired"
+    ],
+    "monitored": [
+      "promoted",
+      "deprecated",
+      "retired"
+    ],
+    "deprecated": [
+      "retired"
+    ],
+    "rejected": [
+      "retired"
+    ],
+    "retired": []
+  },
+  "held_out_evaluation": [
+    {
+      "name": "two independently verified held-out cases from other Work Orders pass",
+      "facts": {
+        "lesson": {
+          "enterprise_id": "E-1",
+          "company_id": "C-1",
+          "data_origin": "production",
+          "author_principal_id": "P-author",
+          "source_episode_ids": [
+            "EP-src"
+          ],
+          "source_work_order_ids": [
+            "WO-src"
+          ],
+          "source_agent_handles": [
+            "software.eng.engineer",
+            "software.qa.qa-engineer"
+          ],
+          "source_recorder_principal_ids": [
+            "P-worker"
+          ]
+        },
+        "evaluator": {
+          "principal_id": "P-eval",
+          "kind": "human",
+          "agent_handle": null
+        },
+        "cases": [
+          {
+            "ref": "EP-h1",
+            "found": true,
+            "enterprise_id": "E-1",
+            "company_id": "C-1",
+            "data_origin": "production",
+            "work_order_id": "WO-h1",
+            "outcome_status": "accepted",
+            "verified_by": "software.qa.qa-lead",
+            "verification_results": [
+              "pass"
+            ],
+            "reviewer_handles": [
+              "software.qa.qa-lead"
+            ],
+            "actor_handles": [
+              "software.eng.engineer-2"
+            ],
+            "participant_handles": [
+              "software.eng.engineer-2",
+              "software.qa.qa-lead"
+            ],
+            "runs": [
+              {
+                "id": "R-h1-eng",
+                "found": true,
+                "status": "completed",
+                "agent_handle": "software.eng.engineer-2",
+                "work_order_id": "WO-h1"
+              },
+              {
+                "id": "R-h1-qa",
+                "found": true,
+                "status": "completed",
+                "agent_handle": "software.qa.qa-lead",
+                "work_order_id": "WO-h1"
+              }
+            ],
+            "recorder_principal_id": "P-worker",
+            "regression_count": 0,
+            "lesson_applied": true
+          },
+          {
+            "ref": "EP-h2",
+            "found": true,
+            "enterprise_id": "E-1",
+            "company_id": "C-1",
+            "data_origin": "production",
+            "work_order_id": "WO-h2",
+            "outcome_status": "accepted",
+            "verified_by": "software.qa.qa-lead",
+            "verification_results": [
+              "pass"
+            ],
+            "reviewer_handles": [
+              "software.qa.qa-lead"
+            ],
+            "actor_handles": [
+              "software.eng.engineer-2"
+            ],
+            "participant_handles": [
+              "software.eng.engineer-2",
+              "software.qa.qa-lead"
+            ],
+            "runs": [
+              {
+                "id": "R-h2-eng",
+                "found": true,
+                "status": "completed",
+                "agent_handle": "software.eng.engineer-2",
+                "work_order_id": "WO-h2"
+              },
+              {
+                "id": "R-h2-qa",
+                "found": true,
+                "status": "completed",
+                "agent_handle": "software.qa.qa-lead",
+                "work_order_id": "WO-h2"
+              }
+            ],
+            "recorder_principal_id": "P-worker",
+            "regression_count": 0,
+            "lesson_applied": true
+          }
+        ]
+      },
+      "expected": {
+        "problems": [],
+        "outcome_problems": [],
+        "passed": true
+      }
+    },
+    {
+      "name": "no held-out cases",
+      "facts": {
+        "lesson": {
+          "enterprise_id": "E-1",
+          "company_id": "C-1",
+          "data_origin": "production",
+          "author_principal_id": "P-author",
+          "source_episode_ids": [
+            "EP-src"
+          ],
+          "source_work_order_ids": [
+            "WO-src"
+          ],
+          "source_agent_handles": [
+            "software.eng.engineer",
+            "software.qa.qa-engineer"
+          ],
+          "source_recorder_principal_ids": [
+            "P-worker"
+          ]
+        },
+        "evaluator": {
+          "principal_id": "P-eval",
+          "kind": "human",
+          "agent_handle": null
+        },
+        "cases": []
+      },
+      "expected": {
+        "problems": [
+          "evaluation.no_cases"
+        ],
+        "outcome_problems": [],
+        "passed": false
+      }
+    },
+    {
+      "name": "fabricated episode id",
+      "facts": {
+        "lesson": {
+          "enterprise_id": "E-1",
+          "company_id": "C-1",
+          "data_origin": "production",
+          "author_principal_id": "P-author",
+          "source_episode_ids": [
+            "EP-src"
+          ],
+          "source_work_order_ids": [
+            "WO-src"
+          ],
+          "source_agent_handles": [
+            "software.eng.engineer",
+            "software.qa.qa-engineer"
+          ],
+          "source_recorder_principal_ids": [
+            "P-worker"
+          ]
+        },
+        "evaluator": {
+          "principal_id": "P-eval",
+          "kind": "human",
+          "agent_handle": null
+        },
+        "cases": [
+          {
+            "ref": "EP-fabricated",
+            "found": false
+          }
+        ]
+      },
+      "expected": {
+        "problems": [
+          "evaluation.case_not_found"
+        ],
+        "outcome_problems": [],
+        "passed": false
+      }
+    },
+    {
+      "name": "episode of another enterprise",
+      "facts": {
+        "lesson": {
+          "enterprise_id": "E-1",
+          "company_id": "C-1",
+          "data_origin": "production",
+          "author_principal_id": "P-author",
+          "source_episode_ids": [
+            "EP-src"
+          ],
+          "source_work_order_ids": [
+            "WO-src"
+          ],
+          "source_agent_handles": [
+            "software.eng.engineer",
+            "software.qa.qa-engineer"
+          ],
+          "source_recorder_principal_ids": [
+            "P-worker"
+          ]
+        },
+        "evaluator": {
+          "principal_id": "P-eval",
+          "kind": "human",
+          "agent_handle": null
+        },
+        "cases": [
+          {
+            "ref": "EP-h1",
+            "found": true,
+            "enterprise_id": "E-2",
+            "company_id": "C-1",
+            "data_origin": "production",
+            "work_order_id": "WO-h1",
+            "outcome_status": "accepted",
+            "verified_by": "software.qa.qa-lead",
+            "verification_results": [
+              "pass"
+            ],
+            "reviewer_handles": [
+              "software.qa.qa-lead"
+            ],
+            "actor_handles": [
+              "software.eng.engineer-2"
+            ],
+            "participant_handles": [
+              "software.eng.engineer-2",
+              "software.qa.qa-lead"
+            ],
+            "runs": [
+              {
+                "id": "R-h1-eng",
+                "found": true,
+                "status": "completed",
+                "agent_handle": "software.eng.engineer-2",
+                "work_order_id": "WO-h1"
+              },
+              {
+                "id": "R-h1-qa",
+                "found": true,
+                "status": "completed",
+                "agent_handle": "software.qa.qa-lead",
+                "work_order_id": "WO-h1"
+              }
+            ],
+            "recorder_principal_id": "P-worker",
+            "regression_count": 0,
+            "lesson_applied": true
+          }
+        ]
+      },
+      "expected": {
+        "problems": [
+          "evaluation.tenant_mismatch"
+        ],
+        "outcome_problems": [],
+        "passed": false
+      }
+    },
+    {
+      "name": "episode of another company",
+      "facts": {
+        "lesson": {
+          "enterprise_id": "E-1",
+          "company_id": "C-1",
+          "data_origin": "production",
+          "author_principal_id": "P-author",
+          "source_episode_ids": [
+            "EP-src"
+          ],
+          "source_work_order_ids": [
+            "WO-src"
+          ],
+          "source_agent_handles": [
+            "software.eng.engineer",
+            "software.qa.qa-engineer"
+          ],
+          "source_recorder_principal_ids": [
+            "P-worker"
+          ]
+        },
+        "evaluator": {
+          "principal_id": "P-eval",
+          "kind": "human",
+          "agent_handle": null
+        },
+        "cases": [
+          {
+            "ref": "EP-h1",
+            "found": true,
+            "enterprise_id": "E-1",
+            "company_id": "C-2",
+            "data_origin": "production",
+            "work_order_id": "WO-h1",
+            "outcome_status": "accepted",
+            "verified_by": "software.qa.qa-lead",
+            "verification_results": [
+              "pass"
+            ],
+            "reviewer_handles": [
+              "software.qa.qa-lead"
+            ],
+            "actor_handles": [
+              "software.eng.engineer-2"
+            ],
+            "participant_handles": [
+              "software.eng.engineer-2",
+              "software.qa.qa-lead"
+            ],
+            "runs": [
+              {
+                "id": "R-h1-eng",
+                "found": true,
+                "status": "completed",
+                "agent_handle": "software.eng.engineer-2",
+                "work_order_id": "WO-h1"
+              },
+              {
+                "id": "R-h1-qa",
+                "found": true,
+                "status": "completed",
+                "agent_handle": "software.qa.qa-lead",
+                "work_order_id": "WO-h1"
+              }
+            ],
+            "recorder_principal_id": "P-worker",
+            "regression_count": 0,
+            "lesson_applied": true
+          }
+        ]
+      },
+      "expected": {
+        "problems": [
+          "evaluation.company_mismatch"
+        ],
+        "outcome_problems": [],
+        "passed": false
+      }
+    },
+    {
+      "name": "enterprise-wide lesson accepts held-out cases from any company",
+      "facts": {
+        "lesson": {
+          "enterprise_id": "E-1",
+          "data_origin": "production",
+          "author_principal_id": "P-author",
+          "source_episode_ids": [
+            "EP-src"
+          ],
+          "source_work_order_ids": [
+            "WO-src"
+          ],
+          "source_agent_handles": [
+            "software.eng.engineer",
+            "software.qa.qa-engineer"
+          ],
+          "source_recorder_principal_ids": [
+            "P-worker"
+          ]
+        },
+        "evaluator": {
+          "principal_id": "P-eval",
+          "kind": "human",
+          "agent_handle": null
+        },
+        "cases": [
+          {
+            "ref": "EP-h1",
+            "found": true,
+            "enterprise_id": "E-1",
+            "company_id": "C-2",
+            "data_origin": "production",
+            "work_order_id": "WO-h1",
+            "outcome_status": "accepted",
+            "verified_by": "software.qa.qa-lead",
+            "verification_results": [
+              "pass"
+            ],
+            "reviewer_handles": [
+              "software.qa.qa-lead"
+            ],
+            "actor_handles": [
+              "software.eng.engineer-2"
+            ],
+            "participant_handles": [
+              "software.eng.engineer-2",
+              "software.qa.qa-lead"
+            ],
+            "runs": [
+              {
+                "id": "R-h1-eng",
+                "found": true,
+                "status": "completed",
+                "agent_handle": "software.eng.engineer-2",
+                "work_order_id": "WO-h1"
+              },
+              {
+                "id": "R-h1-qa",
+                "found": true,
+                "status": "completed",
+                "agent_handle": "software.qa.qa-lead",
+                "work_order_id": "WO-h1"
+              }
+            ],
+            "recorder_principal_id": "P-worker",
+            "regression_count": 0,
+            "lesson_applied": true
+          }
+        ]
+      },
+      "expected": {
+        "problems": [],
+        "outcome_problems": [],
+        "passed": true
+      }
+    },
+    {
+      "name": "synthetic_fixture held-out case",
+      "facts": {
+        "lesson": {
+          "enterprise_id": "E-1",
+          "company_id": "C-1",
+          "data_origin": "production",
+          "author_principal_id": "P-author",
+          "source_episode_ids": [
+            "EP-src"
+          ],
+          "source_work_order_ids": [
+            "WO-src"
+          ],
+          "source_agent_handles": [
+            "software.eng.engineer",
+            "software.qa.qa-engineer"
+          ],
+          "source_recorder_principal_ids": [
+            "P-worker"
+          ]
+        },
+        "evaluator": {
+          "principal_id": "P-eval",
+          "kind": "human",
+          "agent_handle": null
+        },
+        "cases": [
+          {
+            "ref": "EP-h1",
+            "found": true,
+            "enterprise_id": "E-1",
+            "company_id": "C-1",
+            "data_origin": "synthetic_fixture",
+            "work_order_id": "WO-h1",
+            "outcome_status": "accepted",
+            "verified_by": "software.qa.qa-lead",
+            "verification_results": [
+              "pass"
+            ],
+            "reviewer_handles": [
+              "software.qa.qa-lead"
+            ],
+            "actor_handles": [
+              "software.eng.engineer-2"
+            ],
+            "participant_handles": [
+              "software.eng.engineer-2",
+              "software.qa.qa-lead"
+            ],
+            "runs": [
+              {
+                "id": "R-h1-eng",
+                "found": true,
+                "status": "completed",
+                "agent_handle": "software.eng.engineer-2",
+                "work_order_id": "WO-h1"
+              },
+              {
+                "id": "R-h1-qa",
+                "found": true,
+                "status": "completed",
+                "agent_handle": "software.qa.qa-lead",
+                "work_order_id": "WO-h1"
+              }
+            ],
+            "recorder_principal_id": "P-worker",
+            "regression_count": 0,
+            "lesson_applied": true
+          }
+        ]
+      },
+      "expected": {
+        "problems": [
+          "evaluation.synthetic_fixture"
+        ],
+        "outcome_problems": [],
+        "passed": false
+      }
+    },
+    {
+      "name": "research case for a production lesson",
+      "facts": {
+        "lesson": {
+          "enterprise_id": "E-1",
+          "company_id": "C-1",
+          "data_origin": "production",
+          "author_principal_id": "P-author",
+          "source_episode_ids": [
+            "EP-src"
+          ],
+          "source_work_order_ids": [
+            "WO-src"
+          ],
+          "source_agent_handles": [
+            "software.eng.engineer",
+            "software.qa.qa-engineer"
+          ],
+          "source_recorder_principal_ids": [
+            "P-worker"
+          ]
+        },
+        "evaluator": {
+          "principal_id": "P-eval",
+          "kind": "human",
+          "agent_handle": null
+        },
+        "cases": [
+          {
+            "ref": "EP-h1",
+            "found": true,
+            "enterprise_id": "E-1",
+            "company_id": "C-1",
+            "data_origin": "research",
+            "work_order_id": "WO-h1",
+            "outcome_status": "accepted",
+            "verified_by": "software.qa.qa-lead",
+            "verification_results": [
+              "pass"
+            ],
+            "reviewer_handles": [
+              "software.qa.qa-lead"
+            ],
+            "actor_handles": [
+              "software.eng.engineer-2"
+            ],
+            "participant_handles": [
+              "software.eng.engineer-2",
+              "software.qa.qa-lead"
+            ],
+            "runs": [
+              {
+                "id": "R-h1-eng",
+                "found": true,
+                "status": "completed",
+                "agent_handle": "software.eng.engineer-2",
+                "work_order_id": "WO-h1"
+              },
+              {
+                "id": "R-h1-qa",
+                "found": true,
+                "status": "completed",
+                "agent_handle": "software.qa.qa-lead",
+                "work_order_id": "WO-h1"
+              }
+            ],
+            "recorder_principal_id": "P-worker",
+            "regression_count": 0,
+            "lesson_applied": true
+          }
+        ]
+      },
+      "expected": {
+        "problems": [
+          "evaluation.data_origin_mixed"
+        ],
+        "outcome_problems": [],
+        "passed": false
+      }
+    },
+    {
+      "name": "production case for a research lesson",
+      "facts": {
+        "lesson": {
+          "enterprise_id": "E-1",
+          "company_id": "C-1",
+          "data_origin": "research",
+          "author_principal_id": "P-author",
+          "source_episode_ids": [
+            "EP-src"
+          ],
+          "source_work_order_ids": [
+            "WO-src"
+          ],
+          "source_agent_handles": [
+            "software.eng.engineer",
+            "software.qa.qa-engineer"
+          ],
+          "source_recorder_principal_ids": [
+            "P-worker"
+          ]
+        },
+        "evaluator": {
+          "principal_id": "P-eval",
+          "kind": "human",
+          "agent_handle": null
+        },
+        "cases": [
+          {
+            "ref": "EP-h1",
+            "found": true,
+            "enterprise_id": "E-1",
+            "company_id": "C-1",
+            "data_origin": "production",
+            "work_order_id": "WO-h1",
+            "outcome_status": "accepted",
+            "verified_by": "software.qa.qa-lead",
+            "verification_results": [
+              "pass"
+            ],
+            "reviewer_handles": [
+              "software.qa.qa-lead"
+            ],
+            "actor_handles": [
+              "software.eng.engineer-2"
+            ],
+            "participant_handles": [
+              "software.eng.engineer-2",
+              "software.qa.qa-lead"
+            ],
+            "runs": [
+              {
+                "id": "R-h1-eng",
+                "found": true,
+                "status": "completed",
+                "agent_handle": "software.eng.engineer-2",
+                "work_order_id": "WO-h1"
+              },
+              {
+                "id": "R-h1-qa",
+                "found": true,
+                "status": "completed",
+                "agent_handle": "software.qa.qa-lead",
+                "work_order_id": "WO-h1"
+              }
+            ],
+            "recorder_principal_id": "P-worker",
+            "regression_count": 0,
+            "lesson_applied": true
+          }
+        ]
+      },
+      "expected": {
+        "problems": [
+          "evaluation.data_origin_mixed"
+        ],
+        "outcome_problems": [],
+        "passed": false
+      }
+    },
+    {
+      "name": "source episode reused as held-out case",
+      "facts": {
+        "lesson": {
+          "enterprise_id": "E-1",
+          "company_id": "C-1",
+          "data_origin": "production",
+          "author_principal_id": "P-author",
+          "source_episode_ids": [
+            "EP-src"
+          ],
+          "source_work_order_ids": [
+            "WO-src"
+          ],
+          "source_agent_handles": [
+            "software.eng.engineer",
+            "software.qa.qa-engineer"
+          ],
+          "source_recorder_principal_ids": [
+            "P-worker"
+          ]
+        },
+        "evaluator": {
+          "principal_id": "P-eval",
+          "kind": "human",
+          "agent_handle": null
+        },
+        "cases": [
+          {
+            "ref": "EP-src",
+            "found": true,
+            "enterprise_id": "E-1",
+            "company_id": "C-1",
+            "data_origin": "production",
+            "work_order_id": "WO-src",
+            "outcome_status": "accepted",
+            "verified_by": "software.qa.qa-lead",
+            "verification_results": [
+              "pass"
+            ],
+            "reviewer_handles": [
+              "software.qa.qa-lead"
+            ],
+            "actor_handles": [
+              "software.eng.engineer-2"
+            ],
+            "participant_handles": [
+              "software.eng.engineer-2",
+              "software.qa.qa-lead"
+            ],
+            "runs": [
+              {
+                "id": "R-src-eng",
+                "found": true,
+                "status": "completed",
+                "agent_handle": "software.eng.engineer-2",
+                "work_order_id": "WO-src"
+              },
+              {
+                "id": "R-src-qa",
+                "found": true,
+                "status": "completed",
+                "agent_handle": "software.qa.qa-lead",
+                "work_order_id": "WO-src"
+              }
+            ],
+            "recorder_principal_id": "P-worker",
+            "regression_count": 0,
+            "lesson_applied": true
+          }
+        ]
+      },
+      "expected": {
+        "problems": [
+          "evaluation.same_work_order",
+          "evaluation.source_episode_reused"
+        ],
+        "outcome_problems": [],
+        "passed": false
+      }
+    },
+    {
+      "name": "other episode from the same Work Order as a source episode",
+      "facts": {
+        "lesson": {
+          "enterprise_id": "E-1",
+          "company_id": "C-1",
+          "data_origin": "production",
+          "author_principal_id": "P-author",
+          "source_episode_ids": [
+            "EP-src"
+          ],
+          "source_work_order_ids": [
+            "WO-src"
+          ],
+          "source_agent_handles": [
+            "software.eng.engineer",
+            "software.qa.qa-engineer"
+          ],
+          "source_recorder_principal_ids": [
+            "P-worker"
+          ]
+        },
+        "evaluator": {
+          "principal_id": "P-eval",
+          "kind": "human",
+          "agent_handle": null
+        },
+        "cases": [
+          {
+            "ref": "EP-h3",
+            "found": true,
+            "enterprise_id": "E-1",
+            "company_id": "C-1",
+            "data_origin": "production",
+            "work_order_id": "WO-src",
+            "outcome_status": "accepted",
+            "verified_by": "software.qa.qa-lead",
+            "verification_results": [
+              "pass"
+            ],
+            "reviewer_handles": [
+              "software.qa.qa-lead"
+            ],
+            "actor_handles": [
+              "software.eng.engineer-2"
+            ],
+            "participant_handles": [
+              "software.eng.engineer-2",
+              "software.qa.qa-lead"
+            ],
+            "runs": [
+              {
+                "id": "R-h3-eng",
+                "found": true,
+                "status": "completed",
+                "agent_handle": "software.eng.engineer-2",
+                "work_order_id": "WO-src"
+              },
+              {
+                "id": "R-h3-qa",
+                "found": true,
+                "status": "completed",
+                "agent_handle": "software.qa.qa-lead",
+                "work_order_id": "WO-src"
+              }
+            ],
+            "recorder_principal_id": "P-worker",
+            "regression_count": 0,
+            "lesson_applied": true
+          }
+        ]
+      },
+      "expected": {
+        "problems": [
+          "evaluation.same_work_order"
+        ],
+        "outcome_problems": [],
+        "passed": false
+      }
+    },
+    {
+      "name": "held-out case without a Work Order",
+      "facts": {
+        "lesson": {
+          "enterprise_id": "E-1",
+          "company_id": "C-1",
+          "data_origin": "production",
+          "author_principal_id": "P-author",
+          "source_episode_ids": [
+            "EP-src"
+          ],
+          "source_work_order_ids": [
+            "WO-src"
+          ],
+          "source_agent_handles": [
+            "software.eng.engineer",
+            "software.qa.qa-engineer"
+          ],
+          "source_recorder_principal_ids": [
+            "P-worker"
+          ]
+        },
+        "evaluator": {
+          "principal_id": "P-eval",
+          "kind": "human",
+          "agent_handle": null
+        },
+        "cases": [
+          {
+            "ref": "EP-h1",
+            "found": true,
+            "enterprise_id": "E-1",
+            "company_id": "C-1",
+            "data_origin": "production",
+            "outcome_status": "accepted",
+            "verified_by": "software.qa.qa-lead",
+            "verification_results": [
+              "pass"
+            ],
+            "reviewer_handles": [
+              "software.qa.qa-lead"
+            ],
+            "actor_handles": [
+              "software.eng.engineer-2"
+            ],
+            "participant_handles": [
+              "software.eng.engineer-2",
+              "software.qa.qa-lead"
+            ],
+            "runs": [
+              {
+                "id": "R-h1-eng",
+                "found": true,
+                "status": "completed",
+                "agent_handle": "software.eng.engineer-2",
+                "work_order_id": null
+              },
+              {
+                "id": "R-h1-qa",
+                "found": true,
+                "status": "completed",
+                "agent_handle": "software.qa.qa-lead",
+                "work_order_id": null
+              }
+            ],
+            "recorder_principal_id": "P-worker",
+            "regression_count": 0,
+            "lesson_applied": true
+          }
+        ]
+      },
+      "expected": {
+        "problems": [
+          "evaluation.work_order_missing"
+        ],
+        "outcome_problems": [],
+        "passed": false
+      }
+    },
+    {
+      "name": "held-out case citing an execution that is not a recorded run",
+      "facts": {
+        "lesson": {
+          "enterprise_id": "E-1",
+          "company_id": "C-1",
+          "data_origin": "production",
+          "author_principal_id": "P-author",
+          "source_episode_ids": [
+            "EP-src"
+          ],
+          "source_work_order_ids": [
+            "WO-src"
+          ],
+          "source_agent_handles": [
+            "software.eng.engineer",
+            "software.qa.qa-engineer"
+          ],
+          "source_recorder_principal_ids": [
+            "P-worker"
+          ]
+        },
+        "evaluator": {
+          "principal_id": "P-eval",
+          "kind": "human",
+          "agent_handle": null
+        },
+        "cases": [
+          {
+            "ref": "EP-h1",
+            "found": true,
+            "enterprise_id": "E-1",
+            "company_id": "C-1",
+            "data_origin": "production",
+            "work_order_id": "WO-h1",
+            "outcome_status": "accepted",
+            "verified_by": "software.qa.qa-lead",
+            "verification_results": [
+              "pass"
+            ],
+            "reviewer_handles": [
+              "software.qa.qa-lead"
+            ],
+            "actor_handles": [
+              "software.eng.engineer-2"
+            ],
+            "participant_handles": [
+              "software.eng.engineer-2",
+              "software.qa.qa-lead"
+            ],
+            "runs": [
+              {
+                "id": "R-fabricated",
+                "found": false,
+                "status": null,
+                "agent_handle": null,
+                "work_order_id": null
+              }
+            ],
+            "recorder_principal_id": "P-worker",
+            "regression_count": 0,
+            "lesson_applied": true
+          }
+        ]
+      },
+      "expected": {
+        "problems": [
+          "evaluation.run_missing"
+        ],
+        "outcome_problems": [],
+        "passed": false
+      }
+    },
+    {
+      "name": "held-out case citing a run of another Work Order",
+      "facts": {
+        "lesson": {
+          "enterprise_id": "E-1",
+          "company_id": "C-1",
+          "data_origin": "production",
+          "author_principal_id": "P-author",
+          "source_episode_ids": [
+            "EP-src"
+          ],
+          "source_work_order_ids": [
+            "WO-src"
+          ],
+          "source_agent_handles": [
+            "software.eng.engineer",
+            "software.qa.qa-engineer"
+          ],
+          "source_recorder_principal_ids": [
+            "P-worker"
+          ]
+        },
+        "evaluator": {
+          "principal_id": "P-eval",
+          "kind": "human",
+          "agent_handle": null
+        },
+        "cases": [
+          {
+            "ref": "EP-h1",
+            "found": true,
+            "enterprise_id": "E-1",
+            "company_id": "C-1",
+            "data_origin": "production",
+            "work_order_id": "WO-h1",
+            "outcome_status": "accepted",
+            "verified_by": "software.qa.qa-lead",
+            "verification_results": [
+              "pass"
+            ],
+            "reviewer_handles": [
+              "software.qa.qa-lead"
+            ],
+            "actor_handles": [
+              "software.eng.engineer-2"
+            ],
+            "participant_handles": [
+              "software.eng.engineer-2",
+              "software.qa.qa-lead"
+            ],
+            "runs": [
+              {
+                "id": "R-h1-eng",
+                "found": true,
+                "status": "completed",
+                "agent_handle": "software.eng.engineer-2",
+                "work_order_id": "WO-other"
+              },
+              {
+                "id": "R-h1-qa",
+                "found": true,
+                "status": "completed",
+                "agent_handle": "software.qa.qa-lead",
+                "work_order_id": "WO-other"
+              }
+            ],
+            "recorder_principal_id": "P-worker",
+            "regression_count": 0,
+            "lesson_applied": true
+          }
+        ]
+      },
+      "expected": {
+        "problems": [
+          "evaluation.run_missing"
+        ],
+        "outcome_problems": [],
+        "passed": false
+      }
+    },
+    {
+      "name": "duplicate held-out case",
+      "facts": {
+        "lesson": {
+          "enterprise_id": "E-1",
+          "company_id": "C-1",
+          "data_origin": "production",
+          "author_principal_id": "P-author",
+          "source_episode_ids": [
+            "EP-src"
+          ],
+          "source_work_order_ids": [
+            "WO-src"
+          ],
+          "source_agent_handles": [
+            "software.eng.engineer",
+            "software.qa.qa-engineer"
+          ],
+          "source_recorder_principal_ids": [
+            "P-worker"
+          ]
+        },
+        "evaluator": {
+          "principal_id": "P-eval",
+          "kind": "human",
+          "agent_handle": null
+        },
+        "cases": [
+          {
+            "ref": "EP-h1",
+            "found": true,
+            "enterprise_id": "E-1",
+            "company_id": "C-1",
+            "data_origin": "production",
+            "work_order_id": "WO-h1",
+            "outcome_status": "accepted",
+            "verified_by": "software.qa.qa-lead",
+            "verification_results": [
+              "pass"
+            ],
+            "reviewer_handles": [
+              "software.qa.qa-lead"
+            ],
+            "actor_handles": [
+              "software.eng.engineer-2"
+            ],
+            "participant_handles": [
+              "software.eng.engineer-2",
+              "software.qa.qa-lead"
+            ],
+            "runs": [
+              {
+                "id": "R-h1-eng",
+                "found": true,
+                "status": "completed",
+                "agent_handle": "software.eng.engineer-2",
+                "work_order_id": "WO-h1"
+              },
+              {
+                "id": "R-h1-qa",
+                "found": true,
+                "status": "completed",
+                "agent_handle": "software.qa.qa-lead",
+                "work_order_id": "WO-h1"
+              }
+            ],
+            "recorder_principal_id": "P-worker",
+            "regression_count": 0,
+            "lesson_applied": true
+          },
+          {
+            "ref": "EP-h1",
+            "found": true,
+            "enterprise_id": "E-1",
+            "company_id": "C-1",
+            "data_origin": "production",
+            "work_order_id": "WO-h1",
+            "outcome_status": "accepted",
+            "verified_by": "software.qa.qa-lead",
+            "verification_results": [
+              "pass"
+            ],
+            "reviewer_handles": [
+              "software.qa.qa-lead"
+            ],
+            "actor_handles": [
+              "software.eng.engineer-2"
+            ],
+            "participant_handles": [
+              "software.eng.engineer-2",
+              "software.qa.qa-lead"
+            ],
+            "runs": [
+              {
+                "id": "R-h1-eng",
+                "found": true,
+                "status": "completed",
+                "agent_handle": "software.eng.engineer-2",
+                "work_order_id": "WO-h1"
+              },
+              {
+                "id": "R-h1-qa",
+                "found": true,
+                "status": "completed",
+                "agent_handle": "software.qa.qa-lead",
+                "work_order_id": "WO-h1"
+              }
+            ],
+            "recorder_principal_id": "P-worker",
+            "regression_count": 0,
+            "lesson_applied": true
+          }
+        ]
+      },
+      "expected": {
+        "problems": [
+          "evaluation.duplicate_case"
+        ],
+        "outcome_problems": [],
+        "passed": false
+      }
+    },
+    {
+      "name": "lesson author evaluates own lesson",
+      "facts": {
+        "lesson": {
+          "enterprise_id": "E-1",
+          "company_id": "C-1",
+          "data_origin": "production",
+          "author_principal_id": "P-author",
+          "source_episode_ids": [
+            "EP-src"
+          ],
+          "source_work_order_ids": [
+            "WO-src"
+          ],
+          "source_agent_handles": [
+            "software.eng.engineer",
+            "software.qa.qa-engineer"
+          ],
+          "source_recorder_principal_ids": [
+            "P-worker"
+          ]
+        },
+        "evaluator": {
+          "principal_id": "P-author",
+          "kind": "human",
+          "agent_handle": null
+        },
+        "cases": [
+          {
+            "ref": "EP-h1",
+            "found": true,
+            "enterprise_id": "E-1",
+            "company_id": "C-1",
+            "data_origin": "production",
+            "work_order_id": "WO-h1",
+            "outcome_status": "accepted",
+            "verified_by": "software.qa.qa-lead",
+            "verification_results": [
+              "pass"
+            ],
+            "reviewer_handles": [
+              "software.qa.qa-lead"
+            ],
+            "actor_handles": [
+              "software.eng.engineer-2"
+            ],
+            "participant_handles": [
+              "software.eng.engineer-2",
+              "software.qa.qa-lead"
+            ],
+            "runs": [
+              {
+                "id": "R-h1-eng",
+                "found": true,
+                "status": "completed",
+                "agent_handle": "software.eng.engineer-2",
+                "work_order_id": "WO-h1"
+              },
+              {
+                "id": "R-h1-qa",
+                "found": true,
+                "status": "completed",
+                "agent_handle": "software.qa.qa-lead",
+                "work_order_id": "WO-h1"
+              }
+            ],
+            "recorder_principal_id": "P-worker",
+            "regression_count": 0,
+            "lesson_applied": true
+          },
+          {
+            "ref": "EP-h2",
+            "found": true,
+            "enterprise_id": "E-1",
+            "company_id": "C-1",
+            "data_origin": "production",
+            "work_order_id": "WO-h2",
+            "outcome_status": "accepted",
+            "verified_by": "software.qa.qa-lead",
+            "verification_results": [
+              "pass"
+            ],
+            "reviewer_handles": [
+              "software.qa.qa-lead"
+            ],
+            "actor_handles": [
+              "software.eng.engineer-2"
+            ],
+            "participant_handles": [
+              "software.eng.engineer-2",
+              "software.qa.qa-lead"
+            ],
+            "runs": [
+              {
+                "id": "R-h2-eng",
+                "found": true,
+                "status": "completed",
+                "agent_handle": "software.eng.engineer-2",
+                "work_order_id": "WO-h2"
+              },
+              {
+                "id": "R-h2-qa",
+                "found": true,
+                "status": "completed",
+                "agent_handle": "software.qa.qa-lead",
+                "work_order_id": "WO-h2"
+              }
+            ],
+            "recorder_principal_id": "P-worker",
+            "regression_count": 0,
+            "lesson_applied": true
+          }
+        ]
+      },
+      "expected": {
+        "problems": [
+          "evaluator.is_author"
+        ],
+        "outcome_problems": [],
+        "passed": false
+      }
+    },
+    {
+      "name": "lesson without a recorded author",
+      "facts": {
+        "lesson": {
+          "enterprise_id": "E-1",
+          "company_id": "C-1",
+          "data_origin": "production",
+          "source_episode_ids": [
+            "EP-src"
+          ],
+          "source_work_order_ids": [
+            "WO-src"
+          ],
+          "source_agent_handles": [
+            "software.eng.engineer",
+            "software.qa.qa-engineer"
+          ],
+          "source_recorder_principal_ids": [
+            "P-worker"
+          ]
+        },
+        "evaluator": {
+          "principal_id": "P-eval",
+          "kind": "human",
+          "agent_handle": null
+        },
+        "cases": [
+          {
+            "ref": "EP-h1",
+            "found": true,
+            "enterprise_id": "E-1",
+            "company_id": "C-1",
+            "data_origin": "production",
+            "work_order_id": "WO-h1",
+            "outcome_status": "accepted",
+            "verified_by": "software.qa.qa-lead",
+            "verification_results": [
+              "pass"
+            ],
+            "reviewer_handles": [
+              "software.qa.qa-lead"
+            ],
+            "actor_handles": [
+              "software.eng.engineer-2"
+            ],
+            "participant_handles": [
+              "software.eng.engineer-2",
+              "software.qa.qa-lead"
+            ],
+            "runs": [
+              {
+                "id": "R-h1-eng",
+                "found": true,
+                "status": "completed",
+                "agent_handle": "software.eng.engineer-2",
+                "work_order_id": "WO-h1"
+              },
+              {
+                "id": "R-h1-qa",
+                "found": true,
+                "status": "completed",
+                "agent_handle": "software.qa.qa-lead",
+                "work_order_id": "WO-h1"
+              }
+            ],
+            "recorder_principal_id": "P-worker",
+            "regression_count": 0,
+            "lesson_applied": true
+          },
+          {
+            "ref": "EP-h2",
+            "found": true,
+            "enterprise_id": "E-1",
+            "company_id": "C-1",
+            "data_origin": "production",
+            "work_order_id": "WO-h2",
+            "outcome_status": "accepted",
+            "verified_by": "software.qa.qa-lead",
+            "verification_results": [
+              "pass"
+            ],
+            "reviewer_handles": [
+              "software.qa.qa-lead"
+            ],
+            "actor_handles": [
+              "software.eng.engineer-2"
+            ],
+            "participant_handles": [
+              "software.eng.engineer-2",
+              "software.qa.qa-lead"
+            ],
+            "runs": [
+              {
+                "id": "R-h2-eng",
+                "found": true,
+                "status": "completed",
+                "agent_handle": "software.eng.engineer-2",
+                "work_order_id": "WO-h2"
+              },
+              {
+                "id": "R-h2-qa",
+                "found": true,
+                "status": "completed",
+                "agent_handle": "software.qa.qa-lead",
+                "work_order_id": "WO-h2"
+              }
+            ],
+            "recorder_principal_id": "P-worker",
+            "regression_count": 0,
+            "lesson_applied": true
+          }
+        ]
+      },
+      "expected": {
+        "problems": [
+          "evaluator.author_unknown"
+        ],
+        "outcome_problems": [],
+        "passed": false
+      }
+    },
+    {
+      "name": "AI evaluator whose agent produced a source episode",
+      "facts": {
+        "lesson": {
+          "enterprise_id": "E-1",
+          "company_id": "C-1",
+          "data_origin": "production",
+          "author_principal_id": "P-author",
+          "source_episode_ids": [
+            "EP-src"
+          ],
+          "source_work_order_ids": [
+            "WO-src"
+          ],
+          "source_agent_handles": [
+            "software.eng.engineer",
+            "software.qa.qa-engineer"
+          ],
+          "source_recorder_principal_ids": [
+            "P-worker"
+          ]
+        },
+        "evaluator": {
+          "principal_id": "P-ai-eng",
+          "kind": "ai",
+          "agent_handle": "software.eng.engineer"
+        },
+        "cases": [
+          {
+            "ref": "EP-h1",
+            "found": true,
+            "enterprise_id": "E-1",
+            "company_id": "C-1",
+            "data_origin": "production",
+            "work_order_id": "WO-h1",
+            "outcome_status": "accepted",
+            "verified_by": "software.qa.qa-lead",
+            "verification_results": [
+              "pass"
+            ],
+            "reviewer_handles": [
+              "software.qa.qa-lead"
+            ],
+            "actor_handles": [
+              "software.eng.engineer-2"
+            ],
+            "participant_handles": [
+              "software.eng.engineer-2",
+              "software.qa.qa-lead"
+            ],
+            "runs": [
+              {
+                "id": "R-h1-eng",
+                "found": true,
+                "status": "completed",
+                "agent_handle": "software.eng.engineer-2",
+                "work_order_id": "WO-h1"
+              },
+              {
+                "id": "R-h1-qa",
+                "found": true,
+                "status": "completed",
+                "agent_handle": "software.qa.qa-lead",
+                "work_order_id": "WO-h1"
+              }
+            ],
+            "recorder_principal_id": "P-worker",
+            "regression_count": 0,
+            "lesson_applied": true
+          },
+          {
+            "ref": "EP-h2",
+            "found": true,
+            "enterprise_id": "E-1",
+            "company_id": "C-1",
+            "data_origin": "production",
+            "work_order_id": "WO-h2",
+            "outcome_status": "accepted",
+            "verified_by": "software.qa.qa-lead",
+            "verification_results": [
+              "pass"
+            ],
+            "reviewer_handles": [
+              "software.qa.qa-lead"
+            ],
+            "actor_handles": [
+              "software.eng.engineer-2"
+            ],
+            "participant_handles": [
+              "software.eng.engineer-2",
+              "software.qa.qa-lead"
+            ],
+            "runs": [
+              {
+                "id": "R-h2-eng",
+                "found": true,
+                "status": "completed",
+                "agent_handle": "software.eng.engineer-2",
+                "work_order_id": "WO-h2"
+              },
+              {
+                "id": "R-h2-qa",
+                "found": true,
+                "status": "completed",
+                "agent_handle": "software.qa.qa-lead",
+                "work_order_id": "WO-h2"
+              }
+            ],
+            "recorder_principal_id": "P-worker",
+            "regression_count": 0,
+            "lesson_applied": true
+          }
+        ]
+      },
+      "expected": {
+        "problems": [
+          "evaluator.source_agent"
+        ],
+        "outcome_problems": [],
+        "passed": false
+      }
+    },
+    {
+      "name": "AI evaluator that took part in a held-out case",
+      "facts": {
+        "lesson": {
+          "enterprise_id": "E-1",
+          "company_id": "C-1",
+          "data_origin": "production",
+          "author_principal_id": "P-author",
+          "source_episode_ids": [
+            "EP-src"
+          ],
+          "source_work_order_ids": [
+            "WO-src"
+          ],
+          "source_agent_handles": [
+            "software.eng.engineer",
+            "software.qa.qa-engineer"
+          ],
+          "source_recorder_principal_ids": [
+            "P-worker"
+          ]
+        },
+        "evaluator": {
+          "principal_id": "P-ai-qa",
+          "kind": "ai",
+          "agent_handle": "software.qa.qa-lead"
+        },
+        "cases": [
+          {
+            "ref": "EP-h1",
+            "found": true,
+            "enterprise_id": "E-1",
+            "company_id": "C-1",
+            "data_origin": "production",
+            "work_order_id": "WO-h1",
+            "outcome_status": "accepted",
+            "verified_by": "software.qa.qa-lead",
+            "verification_results": [
+              "pass"
+            ],
+            "reviewer_handles": [
+              "software.qa.qa-lead"
+            ],
+            "actor_handles": [
+              "software.eng.engineer-2"
+            ],
+            "participant_handles": [
+              "software.eng.engineer-2",
+              "software.qa.qa-lead"
+            ],
+            "runs": [
+              {
+                "id": "R-h1-eng",
+                "found": true,
+                "status": "completed",
+                "agent_handle": "software.eng.engineer-2",
+                "work_order_id": "WO-h1"
+              },
+              {
+                "id": "R-h1-qa",
+                "found": true,
+                "status": "completed",
+                "agent_handle": "software.qa.qa-lead",
+                "work_order_id": "WO-h1"
+              }
+            ],
+            "recorder_principal_id": "P-worker",
+            "regression_count": 0,
+            "lesson_applied": true
+          },
+          {
+            "ref": "EP-h2",
+            "found": true,
+            "enterprise_id": "E-1",
+            "company_id": "C-1",
+            "data_origin": "production",
+            "work_order_id": "WO-h2",
+            "outcome_status": "accepted",
+            "verified_by": "software.qa.qa-lead",
+            "verification_results": [
+              "pass"
+            ],
+            "reviewer_handles": [
+              "software.qa.qa-lead"
+            ],
+            "actor_handles": [
+              "software.eng.engineer-2"
+            ],
+            "participant_handles": [
+              "software.eng.engineer-2",
+              "software.qa.qa-lead"
+            ],
+            "runs": [
+              {
+                "id": "R-h2-eng",
+                "found": true,
+                "status": "completed",
+                "agent_handle": "software.eng.engineer-2",
+                "work_order_id": "WO-h2"
+              },
+              {
+                "id": "R-h2-qa",
+                "found": true,
+                "status": "completed",
+                "agent_handle": "software.qa.qa-lead",
+                "work_order_id": "WO-h2"
+              }
+            ],
+            "recorder_principal_id": "P-worker",
+            "regression_count": 0,
+            "lesson_applied": true
+          }
+        ]
+      },
+      "expected": {
+        "problems": [
+          "evaluator.held_out_participant"
+        ],
+        "outcome_problems": [],
+        "passed": false
+      }
+    },
+    {
+      "name": "independent AI evaluator",
+      "facts": {
+        "lesson": {
+          "enterprise_id": "E-1",
+          "company_id": "C-1",
+          "data_origin": "production",
+          "author_principal_id": "P-author",
+          "source_episode_ids": [
+            "EP-src"
+          ],
+          "source_work_order_ids": [
+            "WO-src"
+          ],
+          "source_agent_handles": [
+            "software.eng.engineer",
+            "software.qa.qa-engineer"
+          ],
+          "source_recorder_principal_ids": [
+            "P-worker"
+          ]
+        },
+        "evaluator": {
+          "principal_id": "P-ai-arch",
+          "kind": "ai",
+          "agent_handle": "software.arch.architect"
+        },
+        "cases": [
+          {
+            "ref": "EP-h1",
+            "found": true,
+            "enterprise_id": "E-1",
+            "company_id": "C-1",
+            "data_origin": "production",
+            "work_order_id": "WO-h1",
+            "outcome_status": "accepted",
+            "verified_by": "software.qa.qa-lead",
+            "verification_results": [
+              "pass"
+            ],
+            "reviewer_handles": [
+              "software.qa.qa-lead"
+            ],
+            "actor_handles": [
+              "software.eng.engineer-2"
+            ],
+            "participant_handles": [
+              "software.eng.engineer-2",
+              "software.qa.qa-lead"
+            ],
+            "runs": [
+              {
+                "id": "R-h1-eng",
+                "found": true,
+                "status": "completed",
+                "agent_handle": "software.eng.engineer-2",
+                "work_order_id": "WO-h1"
+              },
+              {
+                "id": "R-h1-qa",
+                "found": true,
+                "status": "completed",
+                "agent_handle": "software.qa.qa-lead",
+                "work_order_id": "WO-h1"
+              }
+            ],
+            "recorder_principal_id": "P-worker",
+            "regression_count": 0,
+            "lesson_applied": true
+          },
+          {
+            "ref": "EP-h2",
+            "found": true,
+            "enterprise_id": "E-1",
+            "company_id": "C-1",
+            "data_origin": "production",
+            "work_order_id": "WO-h2",
+            "outcome_status": "accepted",
+            "verified_by": "software.qa.qa-lead",
+            "verification_results": [
+              "pass"
+            ],
+            "reviewer_handles": [
+              "software.qa.qa-lead"
+            ],
+            "actor_handles": [
+              "software.eng.engineer-2"
+            ],
+            "participant_handles": [
+              "software.eng.engineer-2",
+              "software.qa.qa-lead"
+            ],
+            "runs": [
+              {
+                "id": "R-h2-eng",
+                "found": true,
+                "status": "completed",
+                "agent_handle": "software.eng.engineer-2",
+                "work_order_id": "WO-h2"
+              },
+              {
+                "id": "R-h2-qa",
+                "found": true,
+                "status": "completed",
+                "agent_handle": "software.qa.qa-lead",
+                "work_order_id": "WO-h2"
+              }
+            ],
+            "recorder_principal_id": "P-worker",
+            "regression_count": 0,
+            "lesson_applied": true
+          }
+        ]
+      },
+      "expected": {
+        "problems": [],
+        "outcome_problems": [],
+        "passed": true
+      }
+    },
+    {
+      "name": "service evaluating episodes it recorded itself",
+      "facts": {
+        "lesson": {
+          "enterprise_id": "E-1",
+          "company_id": "C-1",
+          "data_origin": "production",
+          "author_principal_id": "P-author",
+          "source_episode_ids": [
+            "EP-src"
+          ],
+          "source_work_order_ids": [
+            "WO-src"
+          ],
+          "source_agent_handles": [
+            "software.eng.engineer",
+            "software.qa.qa-engineer"
+          ],
+          "source_recorder_principal_ids": [
+            "P-worker"
+          ]
+        },
+        "evaluator": {
+          "principal_id": "P-worker",
+          "kind": "service",
+          "agent_handle": null
+        },
+        "cases": [
+          {
+            "ref": "EP-h1",
+            "found": true,
+            "enterprise_id": "E-1",
+            "company_id": "C-1",
+            "data_origin": "production",
+            "work_order_id": "WO-h1",
+            "outcome_status": "accepted",
+            "verified_by": "software.qa.qa-lead",
+            "verification_results": [
+              "pass"
+            ],
+            "reviewer_handles": [
+              "software.qa.qa-lead"
+            ],
+            "actor_handles": [
+              "software.eng.engineer-2"
+            ],
+            "participant_handles": [
+              "software.eng.engineer-2",
+              "software.qa.qa-lead"
+            ],
+            "runs": [
+              {
+                "id": "R-h1-eng",
+                "found": true,
+                "status": "completed",
+                "agent_handle": "software.eng.engineer-2",
+                "work_order_id": "WO-h1"
+              },
+              {
+                "id": "R-h1-qa",
+                "found": true,
+                "status": "completed",
+                "agent_handle": "software.qa.qa-lead",
+                "work_order_id": "WO-h1"
+              }
+            ],
+            "recorder_principal_id": "P-worker",
+            "regression_count": 0,
+            "lesson_applied": true
+          },
+          {
+            "ref": "EP-h2",
+            "found": true,
+            "enterprise_id": "E-1",
+            "company_id": "C-1",
+            "data_origin": "production",
+            "work_order_id": "WO-h2",
+            "outcome_status": "accepted",
+            "verified_by": "software.qa.qa-lead",
+            "verification_results": [
+              "pass"
+            ],
+            "reviewer_handles": [
+              "software.qa.qa-lead"
+            ],
+            "actor_handles": [
+              "software.eng.engineer-2"
+            ],
+            "participant_handles": [
+              "software.eng.engineer-2",
+              "software.qa.qa-lead"
+            ],
+            "runs": [
+              {
+                "id": "R-h2-eng",
+                "found": true,
+                "status": "completed",
+                "agent_handle": "software.eng.engineer-2",
+                "work_order_id": "WO-h2"
+              },
+              {
+                "id": "R-h2-qa",
+                "found": true,
+                "status": "completed",
+                "agent_handle": "software.qa.qa-lead",
+                "work_order_id": "WO-h2"
+              }
+            ],
+            "recorder_principal_id": "P-worker",
+            "regression_count": 0,
+            "lesson_applied": true
+          }
+        ]
+      },
+      "expected": {
+        "problems": [
+          "evaluator.service_own_output"
+        ],
+        "outcome_problems": [],
+        "passed": false
+      }
+    },
+    {
+      "name": "service that recorded none of the evidence",
+      "facts": {
+        "lesson": {
+          "enterprise_id": "E-1",
+          "company_id": "C-1",
+          "data_origin": "production",
+          "author_principal_id": "P-author",
+          "source_episode_ids": [
+            "EP-src"
+          ],
+          "source_work_order_ids": [
+            "WO-src"
+          ],
+          "source_agent_handles": [
+            "software.eng.engineer",
+            "software.qa.qa-engineer"
+          ],
+          "source_recorder_principal_ids": [
+            "P-worker"
+          ]
+        },
+        "evaluator": {
+          "principal_id": "P-svc-eval",
+          "kind": "service",
+          "agent_handle": null
+        },
+        "cases": [
+          {
+            "ref": "EP-h1",
+            "found": true,
+            "enterprise_id": "E-1",
+            "company_id": "C-1",
+            "data_origin": "production",
+            "work_order_id": "WO-h1",
+            "outcome_status": "accepted",
+            "verified_by": "software.qa.qa-lead",
+            "verification_results": [
+              "pass"
+            ],
+            "reviewer_handles": [
+              "software.qa.qa-lead"
+            ],
+            "actor_handles": [
+              "software.eng.engineer-2"
+            ],
+            "participant_handles": [
+              "software.eng.engineer-2",
+              "software.qa.qa-lead"
+            ],
+            "runs": [
+              {
+                "id": "R-h1-eng",
+                "found": true,
+                "status": "completed",
+                "agent_handle": "software.eng.engineer-2",
+                "work_order_id": "WO-h1"
+              },
+              {
+                "id": "R-h1-qa",
+                "found": true,
+                "status": "completed",
+                "agent_handle": "software.qa.qa-lead",
+                "work_order_id": "WO-h1"
+              }
+            ],
+            "recorder_principal_id": "P-worker",
+            "regression_count": 0,
+            "lesson_applied": true
+          },
+          {
+            "ref": "EP-h2",
+            "found": true,
+            "enterprise_id": "E-1",
+            "company_id": "C-1",
+            "data_origin": "production",
+            "work_order_id": "WO-h2",
+            "outcome_status": "accepted",
+            "verified_by": "software.qa.qa-lead",
+            "verification_results": [
+              "pass"
+            ],
+            "reviewer_handles": [
+              "software.qa.qa-lead"
+            ],
+            "actor_handles": [
+              "software.eng.engineer-2"
+            ],
+            "participant_handles": [
+              "software.eng.engineer-2",
+              "software.qa.qa-lead"
+            ],
+            "runs": [
+              {
+                "id": "R-h2-eng",
+                "found": true,
+                "status": "completed",
+                "agent_handle": "software.eng.engineer-2",
+                "work_order_id": "WO-h2"
+              },
+              {
+                "id": "R-h2-qa",
+                "found": true,
+                "status": "completed",
+                "agent_handle": "software.qa.qa-lead",
+                "work_order_id": "WO-h2"
+              }
+            ],
+            "recorder_principal_id": "P-worker",
+            "regression_count": 0,
+            "lesson_applied": true
+          }
+        ]
+      },
+      "expected": {
+        "problems": [],
+        "outcome_problems": [],
+        "passed": true
+      }
+    },
+    {
+      "name": "service that recorded only a held-out case",
+      "facts": {
+        "lesson": {
+          "enterprise_id": "E-1",
+          "company_id": "C-1",
+          "data_origin": "production",
+          "author_principal_id": "P-author",
+          "source_episode_ids": [
+            "EP-src"
+          ],
+          "source_work_order_ids": [
+            "WO-src"
+          ],
+          "source_agent_handles": [
+            "software.eng.engineer",
+            "software.qa.qa-engineer"
+          ],
+          "source_recorder_principal_ids": [
+            "P-other"
+          ]
+        },
+        "evaluator": {
+          "principal_id": "P-worker",
+          "kind": "service",
+          "agent_handle": null
+        },
+        "cases": [
+          {
+            "ref": "EP-h1",
+            "found": true,
+            "enterprise_id": "E-1",
+            "company_id": "C-1",
+            "data_origin": "production",
+            "work_order_id": "WO-h1",
+            "outcome_status": "accepted",
+            "verified_by": "software.qa.qa-lead",
+            "verification_results": [
+              "pass"
+            ],
+            "reviewer_handles": [
+              "software.qa.qa-lead"
+            ],
+            "actor_handles": [
+              "software.eng.engineer-2"
+            ],
+            "participant_handles": [
+              "software.eng.engineer-2",
+              "software.qa.qa-lead"
+            ],
+            "runs": [
+              {
+                "id": "R-h1-eng",
+                "found": true,
+                "status": "completed",
+                "agent_handle": "software.eng.engineer-2",
+                "work_order_id": "WO-h1"
+              },
+              {
+                "id": "R-h1-qa",
+                "found": true,
+                "status": "completed",
+                "agent_handle": "software.qa.qa-lead",
+                "work_order_id": "WO-h1"
+              }
+            ],
+            "recorder_principal_id": "P-worker",
+            "regression_count": 0,
+            "lesson_applied": true
+          },
+          {
+            "ref": "EP-h2",
+            "found": true,
+            "enterprise_id": "E-1",
+            "company_id": "C-1",
+            "data_origin": "production",
+            "work_order_id": "WO-h2",
+            "outcome_status": "accepted",
+            "verified_by": "software.qa.qa-lead",
+            "verification_results": [
+              "pass"
+            ],
+            "reviewer_handles": [
+              "software.qa.qa-lead"
+            ],
+            "actor_handles": [
+              "software.eng.engineer-2"
+            ],
+            "participant_handles": [
+              "software.eng.engineer-2",
+              "software.qa.qa-lead"
+            ],
+            "runs": [
+              {
+                "id": "R-h2-eng",
+                "found": true,
+                "status": "completed",
+                "agent_handle": "software.eng.engineer-2",
+                "work_order_id": "WO-h2"
+              },
+              {
+                "id": "R-h2-qa",
+                "found": true,
+                "status": "completed",
+                "agent_handle": "software.qa.qa-lead",
+                "work_order_id": "WO-h2"
+              }
+            ],
+            "recorder_principal_id": "P-worker",
+            "regression_count": 0,
+            "lesson_applied": true
+          }
+        ]
+      },
+      "expected": {
+        "problems": [
+          "evaluator.service_own_output"
+        ],
+        "outcome_problems": [],
+        "passed": false
+      }
+    },
+    {
+      "name": "held-out case verified by the agent that made the change",
+      "facts": {
+        "lesson": {
+          "enterprise_id": "E-1",
+          "company_id": "C-1",
+          "data_origin": "production",
+          "author_principal_id": "P-author",
+          "source_episode_ids": [
+            "EP-src"
+          ],
+          "source_work_order_ids": [
+            "WO-src"
+          ],
+          "source_agent_handles": [
+            "software.eng.engineer",
+            "software.qa.qa-engineer"
+          ],
+          "source_recorder_principal_ids": [
+            "P-worker"
+          ]
+        },
+        "evaluator": {
+          "principal_id": "P-eval",
+          "kind": "human",
+          "agent_handle": null
+        },
+        "cases": [
+          {
+            "ref": "EP-h1",
+            "found": true,
+            "enterprise_id": "E-1",
+            "company_id": "C-1",
+            "data_origin": "production",
+            "work_order_id": "WO-h1",
+            "outcome_status": "accepted",
+            "verified_by": "software.eng.engineer-2",
+            "verification_results": [
+              "pass"
+            ],
+            "reviewer_handles": [
+              "software.eng.engineer-2",
+              "software.qa.qa-lead"
+            ],
+            "actor_handles": [
+              "software.eng.engineer-2"
+            ],
+            "participant_handles": [
+              "software.eng.engineer-2",
+              "software.qa.qa-lead"
+            ],
+            "runs": [
+              {
+                "id": "R-h1-eng",
+                "found": true,
+                "status": "completed",
+                "agent_handle": "software.eng.engineer-2",
+                "work_order_id": "WO-h1"
+              },
+              {
+                "id": "R-h1-qa",
+                "found": true,
+                "status": "completed",
+                "agent_handle": "software.qa.qa-lead",
+                "work_order_id": "WO-h1"
+              }
+            ],
+            "recorder_principal_id": "P-worker",
+            "regression_count": 0,
+            "lesson_applied": true
+          }
+        ]
+      },
+      "expected": {
+        "problems": [],
+        "outcome_problems": [
+          "evaluation.pass_rate_below_threshold"
+        ],
+        "passed": false
+      }
+    },
+    {
+      "name": "held-out case verified by an agent not listed as reviewer",
+      "facts": {
+        "lesson": {
+          "enterprise_id": "E-1",
+          "company_id": "C-1",
+          "data_origin": "production",
+          "author_principal_id": "P-author",
+          "source_episode_ids": [
+            "EP-src"
+          ],
+          "source_work_order_ids": [
+            "WO-src"
+          ],
+          "source_agent_handles": [
+            "software.eng.engineer",
+            "software.qa.qa-engineer"
+          ],
+          "source_recorder_principal_ids": [
+            "P-worker"
+          ]
+        },
+        "evaluator": {
+          "principal_id": "P-eval",
+          "kind": "human",
+          "agent_handle": null
+        },
+        "cases": [
+          {
+            "ref": "EP-h1",
+            "found": true,
+            "enterprise_id": "E-1",
+            "company_id": "C-1",
+            "data_origin": "production",
+            "work_order_id": "WO-h1",
+            "outcome_status": "accepted",
+            "verified_by": "software.qa.qa-lead",
+            "verification_results": [
+              "pass"
+            ],
+            "reviewer_handles": [],
+            "actor_handles": [
+              "software.eng.engineer-2"
+            ],
+            "participant_handles": [
+              "software.eng.engineer-2",
+              "software.qa.qa-lead"
+            ],
+            "runs": [
+              {
+                "id": "R-h1-eng",
+                "found": true,
+                "status": "completed",
+                "agent_handle": "software.eng.engineer-2",
+                "work_order_id": "WO-h1"
+              },
+              {
+                "id": "R-h1-qa",
+                "found": true,
+                "status": "completed",
+                "agent_handle": "software.qa.qa-lead",
+                "work_order_id": "WO-h1"
+              }
+            ],
+            "recorder_principal_id": "P-worker",
+            "regression_count": 0,
+            "lesson_applied": true
+          }
+        ]
+      },
+      "expected": {
+        "problems": [],
+        "outcome_problems": [
+          "evaluation.pass_rate_below_threshold"
+        ],
+        "passed": false
+      }
+    },
+    {
+      "name": "held-out case whose verifier never ran",
+      "facts": {
+        "lesson": {
+          "enterprise_id": "E-1",
+          "company_id": "C-1",
+          "data_origin": "production",
+          "author_principal_id": "P-author",
+          "source_episode_ids": [
+            "EP-src"
+          ],
+          "source_work_order_ids": [
+            "WO-src"
+          ],
+          "source_agent_handles": [
+            "software.eng.engineer",
+            "software.qa.qa-engineer"
+          ],
+          "source_recorder_principal_ids": [
+            "P-worker"
+          ]
+        },
+        "evaluator": {
+          "principal_id": "P-eval",
+          "kind": "human",
+          "agent_handle": null
+        },
+        "cases": [
+          {
+            "ref": "EP-h1",
+            "found": true,
+            "enterprise_id": "E-1",
+            "company_id": "C-1",
+            "data_origin": "production",
+            "work_order_id": "WO-h1",
+            "outcome_status": "accepted",
+            "verified_by": "software.qa.qa-lead",
+            "verification_results": [
+              "pass"
+            ],
+            "reviewer_handles": [
+              "software.qa.qa-lead"
+            ],
+            "actor_handles": [
+              "software.eng.engineer-2"
+            ],
+            "participant_handles": [
+              "software.eng.engineer-2",
+              "software.qa.qa-lead"
+            ],
+            "runs": [
+              {
+                "id": "R-h1-eng",
+                "found": true,
+                "status": "completed",
+                "agent_handle": "software.eng.engineer-2",
+                "work_order_id": "WO-h1"
+              }
+            ],
+            "recorder_principal_id": "P-worker",
+            "regression_count": 0,
+            "lesson_applied": true
+          }
+        ]
+      },
+      "expected": {
+        "problems": [],
+        "outcome_problems": [
+          "evaluation.pass_rate_below_threshold"
+        ],
+        "passed": false
+      }
+    },
+    {
+      "name": "held-out case without a verifier",
+      "facts": {
+        "lesson": {
+          "enterprise_id": "E-1",
+          "company_id": "C-1",
+          "data_origin": "production",
+          "author_principal_id": "P-author",
+          "source_episode_ids": [
+            "EP-src"
+          ],
+          "source_work_order_ids": [
+            "WO-src"
+          ],
+          "source_agent_handles": [
+            "software.eng.engineer",
+            "software.qa.qa-engineer"
+          ],
+          "source_recorder_principal_ids": [
+            "P-worker"
+          ]
+        },
+        "evaluator": {
+          "principal_id": "P-eval",
+          "kind": "human",
+          "agent_handle": null
+        },
+        "cases": [
+          {
+            "ref": "EP-h1",
+            "found": true,
+            "enterprise_id": "E-1",
+            "company_id": "C-1",
+            "data_origin": "production",
+            "work_order_id": "WO-h1",
+            "outcome_status": "accepted",
+            "verification_results": [
+              "pass"
+            ],
+            "reviewer_handles": [
+              "software.qa.qa-lead"
+            ],
+            "actor_handles": [
+              "software.eng.engineer-2"
+            ],
+            "participant_handles": [
+              "software.eng.engineer-2",
+              "software.qa.qa-lead"
+            ],
+            "runs": [
+              {
+                "id": "R-h1-eng",
+                "found": true,
+                "status": "completed",
+                "agent_handle": "software.eng.engineer-2",
+                "work_order_id": "WO-h1"
+              },
+              {
+                "id": "R-h1-qa",
+                "found": true,
+                "status": "completed",
+                "agent_handle": "software.qa.qa-lead",
+                "work_order_id": "WO-h1"
+              }
+            ],
+            "recorder_principal_id": "P-worker",
+            "regression_count": 0,
+            "lesson_applied": true
+          }
+        ]
+      },
+      "expected": {
+        "problems": [],
+        "outcome_problems": [
+          "evaluation.pass_rate_below_threshold"
+        ],
+        "passed": false
+      }
+    },
+    {
+      "name": "held-out case with a rejected outcome",
+      "facts": {
+        "lesson": {
+          "enterprise_id": "E-1",
+          "company_id": "C-1",
+          "data_origin": "production",
+          "author_principal_id": "P-author",
+          "source_episode_ids": [
+            "EP-src"
+          ],
+          "source_work_order_ids": [
+            "WO-src"
+          ],
+          "source_agent_handles": [
+            "software.eng.engineer",
+            "software.qa.qa-engineer"
+          ],
+          "source_recorder_principal_ids": [
+            "P-worker"
+          ]
+        },
+        "evaluator": {
+          "principal_id": "P-eval",
+          "kind": "human",
+          "agent_handle": null
+        },
+        "cases": [
+          {
+            "ref": "EP-h1",
+            "found": true,
+            "enterprise_id": "E-1",
+            "company_id": "C-1",
+            "data_origin": "production",
+            "work_order_id": "WO-h1",
+            "outcome_status": "rejected",
+            "verified_by": "software.qa.qa-lead",
+            "verification_results": [
+              "pass"
+            ],
+            "reviewer_handles": [
+              "software.qa.qa-lead"
+            ],
+            "actor_handles": [
+              "software.eng.engineer-2"
+            ],
+            "participant_handles": [
+              "software.eng.engineer-2",
+              "software.qa.qa-lead"
+            ],
+            "runs": [
+              {
+                "id": "R-h1-eng",
+                "found": true,
+                "status": "completed",
+                "agent_handle": "software.eng.engineer-2",
+                "work_order_id": "WO-h1"
+              },
+              {
+                "id": "R-h1-qa",
+                "found": true,
+                "status": "completed",
+                "agent_handle": "software.qa.qa-lead",
+                "work_order_id": "WO-h1"
+              }
+            ],
+            "recorder_principal_id": "P-worker",
+            "regression_count": 0,
+            "lesson_applied": true
+          }
+        ]
+      },
+      "expected": {
+        "problems": [],
+        "outcome_problems": [
+          "evaluation.pass_rate_below_threshold"
+        ],
+        "passed": false
+      }
+    },
+    {
+      "name": "held-out case with a failed criterion",
+      "facts": {
+        "lesson": {
+          "enterprise_id": "E-1",
+          "company_id": "C-1",
+          "data_origin": "production",
+          "author_principal_id": "P-author",
+          "source_episode_ids": [
+            "EP-src"
+          ],
+          "source_work_order_ids": [
+            "WO-src"
+          ],
+          "source_agent_handles": [
+            "software.eng.engineer",
+            "software.qa.qa-engineer"
+          ],
+          "source_recorder_principal_ids": [
+            "P-worker"
+          ]
+        },
+        "evaluator": {
+          "principal_id": "P-eval",
+          "kind": "human",
+          "agent_handle": null
+        },
+        "cases": [
+          {
+            "ref": "EP-h1",
+            "found": true,
+            "enterprise_id": "E-1",
+            "company_id": "C-1",
+            "data_origin": "production",
+            "work_order_id": "WO-h1",
+            "outcome_status": "accepted",
+            "verified_by": "software.qa.qa-lead",
+            "verification_results": [
+              "pass",
+              "fail"
+            ],
+            "reviewer_handles": [
+              "software.qa.qa-lead"
+            ],
+            "actor_handles": [
+              "software.eng.engineer-2"
+            ],
+            "participant_handles": [
+              "software.eng.engineer-2",
+              "software.qa.qa-lead"
+            ],
+            "runs": [
+              {
+                "id": "R-h1-eng",
+                "found": true,
+                "status": "completed",
+                "agent_handle": "software.eng.engineer-2",
+                "work_order_id": "WO-h1"
+              },
+              {
+                "id": "R-h1-qa",
+                "found": true,
+                "status": "completed",
+                "agent_handle": "software.qa.qa-lead",
+                "work_order_id": "WO-h1"
+              }
+            ],
+            "recorder_principal_id": "P-worker",
+            "regression_count": 0,
+            "lesson_applied": true
+          }
+        ]
+      },
+      "expected": {
+        "problems": [],
+        "outcome_problems": [
+          "evaluation.pass_rate_below_threshold"
+        ],
+        "passed": false
+      }
+    },
+    {
+      "name": "held-out case without verification results",
+      "facts": {
+        "lesson": {
+          "enterprise_id": "E-1",
+          "company_id": "C-1",
+          "data_origin": "production",
+          "author_principal_id": "P-author",
+          "source_episode_ids": [
+            "EP-src"
+          ],
+          "source_work_order_ids": [
+            "WO-src"
+          ],
+          "source_agent_handles": [
+            "software.eng.engineer",
+            "software.qa.qa-engineer"
+          ],
+          "source_recorder_principal_ids": [
+            "P-worker"
+          ]
+        },
+        "evaluator": {
+          "principal_id": "P-eval",
+          "kind": "human",
+          "agent_handle": null
+        },
+        "cases": [
+          {
+            "ref": "EP-h1",
+            "found": true,
+            "enterprise_id": "E-1",
+            "company_id": "C-1",
+            "data_origin": "production",
+            "work_order_id": "WO-h1",
+            "outcome_status": "accepted",
+            "verified_by": "software.qa.qa-lead",
+            "verification_results": [],
+            "reviewer_handles": [
+              "software.qa.qa-lead"
+            ],
+            "actor_handles": [
+              "software.eng.engineer-2"
+            ],
+            "participant_handles": [
+              "software.eng.engineer-2",
+              "software.qa.qa-lead"
+            ],
+            "runs": [
+              {
+                "id": "R-h1-eng",
+                "found": true,
+                "status": "completed",
+                "agent_handle": "software.eng.engineer-2",
+                "work_order_id": "WO-h1"
+              },
+              {
+                "id": "R-h1-qa",
+                "found": true,
+                "status": "completed",
+                "agent_handle": "software.qa.qa-lead",
+                "work_order_id": "WO-h1"
+              }
+            ],
+            "recorder_principal_id": "P-worker",
+            "regression_count": 0,
+            "lesson_applied": true
+          }
+        ]
+      },
+      "expected": {
+        "problems": [],
+        "outcome_problems": [
+          "evaluation.pass_rate_below_threshold"
+        ],
+        "passed": false
+      }
+    },
+    {
+      "name": "held-out case whose engineer run failed",
+      "facts": {
+        "lesson": {
+          "enterprise_id": "E-1",
+          "company_id": "C-1",
+          "data_origin": "production",
+          "author_principal_id": "P-author",
+          "source_episode_ids": [
+            "EP-src"
+          ],
+          "source_work_order_ids": [
+            "WO-src"
+          ],
+          "source_agent_handles": [
+            "software.eng.engineer",
+            "software.qa.qa-engineer"
+          ],
+          "source_recorder_principal_ids": [
+            "P-worker"
+          ]
+        },
+        "evaluator": {
+          "principal_id": "P-eval",
+          "kind": "human",
+          "agent_handle": null
+        },
+        "cases": [
+          {
+            "ref": "EP-h1",
+            "found": true,
+            "enterprise_id": "E-1",
+            "company_id": "C-1",
+            "data_origin": "production",
+            "work_order_id": "WO-h1",
+            "outcome_status": "accepted",
+            "verified_by": "software.qa.qa-lead",
+            "verification_results": [
+              "pass"
+            ],
+            "reviewer_handles": [
+              "software.qa.qa-lead"
+            ],
+            "actor_handles": [
+              "software.eng.engineer-2"
+            ],
+            "participant_handles": [
+              "software.eng.engineer-2",
+              "software.qa.qa-lead"
+            ],
+            "runs": [
+              {
+                "id": "R-h1-eng",
+                "found": true,
+                "status": "failed",
+                "agent_handle": "software.eng.engineer-2",
+                "work_order_id": "WO-h1"
+              },
+              {
+                "id": "R-h1-qa",
+                "found": true,
+                "status": "completed",
+                "agent_handle": "software.qa.qa-lead",
+                "work_order_id": "WO-h1"
+              }
+            ],
+            "recorder_principal_id": "P-worker",
+            "regression_count": 0,
+            "lesson_applied": true
+          }
+        ]
+      },
+      "expected": {
+        "problems": [],
+        "outcome_problems": [
+          "evaluation.pass_rate_below_threshold"
+        ],
+        "passed": false
+      }
+    },
+    {
+      "name": "held-out case with a regression",
+      "facts": {
+        "lesson": {
+          "enterprise_id": "E-1",
+          "company_id": "C-1",
+          "data_origin": "production",
+          "author_principal_id": "P-author",
+          "source_episode_ids": [
+            "EP-src"
+          ],
+          "source_work_order_ids": [
+            "WO-src"
+          ],
+          "source_agent_handles": [
+            "software.eng.engineer",
+            "software.qa.qa-engineer"
+          ],
+          "source_recorder_principal_ids": [
+            "P-worker"
+          ]
+        },
+        "evaluator": {
+          "principal_id": "P-eval",
+          "kind": "human",
+          "agent_handle": null
+        },
+        "cases": [
+          {
+            "ref": "EP-h1",
+            "found": true,
+            "enterprise_id": "E-1",
+            "company_id": "C-1",
+            "data_origin": "production",
+            "work_order_id": "WO-h1",
+            "outcome_status": "accepted",
+            "verified_by": "software.qa.qa-lead",
+            "verification_results": [
+              "pass"
+            ],
+            "reviewer_handles": [
+              "software.qa.qa-lead"
+            ],
+            "actor_handles": [
+              "software.eng.engineer-2"
+            ],
+            "participant_handles": [
+              "software.eng.engineer-2",
+              "software.qa.qa-lead"
+            ],
+            "runs": [
+              {
+                "id": "R-h1-eng",
+                "found": true,
+                "status": "completed",
+                "agent_handle": "software.eng.engineer-2",
+                "work_order_id": "WO-h1"
+              },
+              {
+                "id": "R-h1-qa",
+                "found": true,
+                "status": "completed",
+                "agent_handle": "software.qa.qa-lead",
+                "work_order_id": "WO-h1"
+              }
+            ],
+            "recorder_principal_id": "P-worker",
+            "regression_count": 1,
+            "lesson_applied": true
+          }
+        ]
+      },
+      "expected": {
+        "problems": [],
+        "outcome_problems": [
+          "evaluation.pass_rate_below_threshold",
+          "evaluation.regressions_observed"
+        ],
+        "passed": false
+      }
+    },
+    {
+      "name": "four of five cases pass",
+      "facts": {
+        "lesson": {
+          "enterprise_id": "E-1",
+          "company_id": "C-1",
+          "data_origin": "production",
+          "author_principal_id": "P-author",
+          "source_episode_ids": [
+            "EP-src"
+          ],
+          "source_work_order_ids": [
+            "WO-src"
+          ],
+          "source_agent_handles": [
+            "software.eng.engineer",
+            "software.qa.qa-engineer"
+          ],
+          "source_recorder_principal_ids": [
+            "P-worker"
+          ]
+        },
+        "evaluator": {
+          "principal_id": "P-eval",
+          "kind": "human",
+          "agent_handle": null
+        },
+        "cases": [
+          {
+            "ref": "EP-h1",
+            "found": true,
+            "enterprise_id": "E-1",
+            "company_id": "C-1",
+            "data_origin": "production",
+            "work_order_id": "WO-h1",
+            "outcome_status": "accepted",
+            "verified_by": "software.qa.qa-lead",
+            "verification_results": [
+              "pass"
+            ],
+            "reviewer_handles": [
+              "software.qa.qa-lead"
+            ],
+            "actor_handles": [
+              "software.eng.engineer-2"
+            ],
+            "participant_handles": [
+              "software.eng.engineer-2",
+              "software.qa.qa-lead"
+            ],
+            "runs": [
+              {
+                "id": "R-h1-eng",
+                "found": true,
+                "status": "completed",
+                "agent_handle": "software.eng.engineer-2",
+                "work_order_id": "WO-h1"
+              },
+              {
+                "id": "R-h1-qa",
+                "found": true,
+                "status": "completed",
+                "agent_handle": "software.qa.qa-lead",
+                "work_order_id": "WO-h1"
+              }
+            ],
+            "recorder_principal_id": "P-worker",
+            "regression_count": 0,
+            "lesson_applied": true
+          },
+          {
+            "ref": "EP-h2",
+            "found": true,
+            "enterprise_id": "E-1",
+            "company_id": "C-1",
+            "data_origin": "production",
+            "work_order_id": "WO-h2",
+            "outcome_status": "accepted",
+            "verified_by": "software.qa.qa-lead",
+            "verification_results": [
+              "pass"
+            ],
+            "reviewer_handles": [
+              "software.qa.qa-lead"
+            ],
+            "actor_handles": [
+              "software.eng.engineer-2"
+            ],
+            "participant_handles": [
+              "software.eng.engineer-2",
+              "software.qa.qa-lead"
+            ],
+            "runs": [
+              {
+                "id": "R-h2-eng",
+                "found": true,
+                "status": "completed",
+                "agent_handle": "software.eng.engineer-2",
+                "work_order_id": "WO-h2"
+              },
+              {
+                "id": "R-h2-qa",
+                "found": true,
+                "status": "completed",
+                "agent_handle": "software.qa.qa-lead",
+                "work_order_id": "WO-h2"
+              }
+            ],
+            "recorder_principal_id": "P-worker",
+            "regression_count": 0,
+            "lesson_applied": true
+          },
+          {
+            "ref": "EP-h3",
+            "found": true,
+            "enterprise_id": "E-1",
+            "company_id": "C-1",
+            "data_origin": "production",
+            "work_order_id": "WO-h3",
+            "outcome_status": "accepted",
+            "verified_by": "software.qa.qa-lead",
+            "verification_results": [
+              "pass"
+            ],
+            "reviewer_handles": [
+              "software.qa.qa-lead"
+            ],
+            "actor_handles": [
+              "software.eng.engineer-2"
+            ],
+            "participant_handles": [
+              "software.eng.engineer-2",
+              "software.qa.qa-lead"
+            ],
+            "runs": [
+              {
+                "id": "R-h3-eng",
+                "found": true,
+                "status": "completed",
+                "agent_handle": "software.eng.engineer-2",
+                "work_order_id": "WO-h3"
+              },
+              {
+                "id": "R-h3-qa",
+                "found": true,
+                "status": "completed",
+                "agent_handle": "software.qa.qa-lead",
+                "work_order_id": "WO-h3"
+              }
+            ],
+            "recorder_principal_id": "P-worker",
+            "regression_count": 0,
+            "lesson_applied": true
+          },
+          {
+            "ref": "EP-h4",
+            "found": true,
+            "enterprise_id": "E-1",
+            "company_id": "C-1",
+            "data_origin": "production",
+            "work_order_id": "WO-h4",
+            "outcome_status": "accepted",
+            "verified_by": "software.qa.qa-lead",
+            "verification_results": [
+              "pass"
+            ],
+            "reviewer_handles": [
+              "software.qa.qa-lead"
+            ],
+            "actor_handles": [
+              "software.eng.engineer-2"
+            ],
+            "participant_handles": [
+              "software.eng.engineer-2",
+              "software.qa.qa-lead"
+            ],
+            "runs": [
+              {
+                "id": "R-h4-eng",
+                "found": true,
+                "status": "completed",
+                "agent_handle": "software.eng.engineer-2",
+                "work_order_id": "WO-h4"
+              },
+              {
+                "id": "R-h4-qa",
+                "found": true,
+                "status": "completed",
+                "agent_handle": "software.qa.qa-lead",
+                "work_order_id": "WO-h4"
+              }
+            ],
+            "recorder_principal_id": "P-worker",
+            "regression_count": 0,
+            "lesson_applied": true
+          },
+          {
+            "ref": "EP-h5",
+            "found": true,
+            "enterprise_id": "E-1",
+            "company_id": "C-1",
+            "data_origin": "production",
+            "work_order_id": "WO-h5",
+            "outcome_status": "rejected",
+            "verified_by": "software.qa.qa-lead",
+            "verification_results": [
+              "pass"
+            ],
+            "reviewer_handles": [
+              "software.qa.qa-lead"
+            ],
+            "actor_handles": [
+              "software.eng.engineer-2"
+            ],
+            "participant_handles": [
+              "software.eng.engineer-2",
+              "software.qa.qa-lead"
+            ],
+            "runs": [
+              {
+                "id": "R-h5-eng",
+                "found": true,
+                "status": "completed",
+                "agent_handle": "software.eng.engineer-2",
+                "work_order_id": "WO-h5"
+              },
+              {
+                "id": "R-h5-qa",
+                "found": true,
+                "status": "completed",
+                "agent_handle": "software.qa.qa-lead",
+                "work_order_id": "WO-h5"
+              }
+            ],
+            "recorder_principal_id": "P-worker",
+            "regression_count": 0,
+            "lesson_applied": true
+          }
+        ]
+      },
+      "expected": {
+        "problems": [],
+        "outcome_problems": [],
+        "passed": true
+      }
+    },
+    {
+      "name": "three of five cases pass",
+      "facts": {
+        "lesson": {
+          "enterprise_id": "E-1",
+          "company_id": "C-1",
+          "data_origin": "production",
+          "author_principal_id": "P-author",
+          "source_episode_ids": [
+            "EP-src"
+          ],
+          "source_work_order_ids": [
+            "WO-src"
+          ],
+          "source_agent_handles": [
+            "software.eng.engineer",
+            "software.qa.qa-engineer"
+          ],
+          "source_recorder_principal_ids": [
+            "P-worker"
+          ]
+        },
+        "evaluator": {
+          "principal_id": "P-eval",
+          "kind": "human",
+          "agent_handle": null
+        },
+        "cases": [
+          {
+            "ref": "EP-h1",
+            "found": true,
+            "enterprise_id": "E-1",
+            "company_id": "C-1",
+            "data_origin": "production",
+            "work_order_id": "WO-h1",
+            "outcome_status": "accepted",
+            "verified_by": "software.qa.qa-lead",
+            "verification_results": [
+              "pass"
+            ],
+            "reviewer_handles": [
+              "software.qa.qa-lead"
+            ],
+            "actor_handles": [
+              "software.eng.engineer-2"
+            ],
+            "participant_handles": [
+              "software.eng.engineer-2",
+              "software.qa.qa-lead"
+            ],
+            "runs": [
+              {
+                "id": "R-h1-eng",
+                "found": true,
+                "status": "completed",
+                "agent_handle": "software.eng.engineer-2",
+                "work_order_id": "WO-h1"
+              },
+              {
+                "id": "R-h1-qa",
+                "found": true,
+                "status": "completed",
+                "agent_handle": "software.qa.qa-lead",
+                "work_order_id": "WO-h1"
+              }
+            ],
+            "recorder_principal_id": "P-worker",
+            "regression_count": 0,
+            "lesson_applied": true
+          },
+          {
+            "ref": "EP-h2",
+            "found": true,
+            "enterprise_id": "E-1",
+            "company_id": "C-1",
+            "data_origin": "production",
+            "work_order_id": "WO-h2",
+            "outcome_status": "accepted",
+            "verified_by": "software.qa.qa-lead",
+            "verification_results": [
+              "pass"
+            ],
+            "reviewer_handles": [
+              "software.qa.qa-lead"
+            ],
+            "actor_handles": [
+              "software.eng.engineer-2"
+            ],
+            "participant_handles": [
+              "software.eng.engineer-2",
+              "software.qa.qa-lead"
+            ],
+            "runs": [
+              {
+                "id": "R-h2-eng",
+                "found": true,
+                "status": "completed",
+                "agent_handle": "software.eng.engineer-2",
+                "work_order_id": "WO-h2"
+              },
+              {
+                "id": "R-h2-qa",
+                "found": true,
+                "status": "completed",
+                "agent_handle": "software.qa.qa-lead",
+                "work_order_id": "WO-h2"
+              }
+            ],
+            "recorder_principal_id": "P-worker",
+            "regression_count": 0,
+            "lesson_applied": true
+          },
+          {
+            "ref": "EP-h3",
+            "found": true,
+            "enterprise_id": "E-1",
+            "company_id": "C-1",
+            "data_origin": "production",
+            "work_order_id": "WO-h3",
+            "outcome_status": "accepted",
+            "verified_by": "software.qa.qa-lead",
+            "verification_results": [
+              "pass"
+            ],
+            "reviewer_handles": [
+              "software.qa.qa-lead"
+            ],
+            "actor_handles": [
+              "software.eng.engineer-2"
+            ],
+            "participant_handles": [
+              "software.eng.engineer-2",
+              "software.qa.qa-lead"
+            ],
+            "runs": [
+              {
+                "id": "R-h3-eng",
+                "found": true,
+                "status": "completed",
+                "agent_handle": "software.eng.engineer-2",
+                "work_order_id": "WO-h3"
+              },
+              {
+                "id": "R-h3-qa",
+                "found": true,
+                "status": "completed",
+                "agent_handle": "software.qa.qa-lead",
+                "work_order_id": "WO-h3"
+              }
+            ],
+            "recorder_principal_id": "P-worker",
+            "regression_count": 0,
+            "lesson_applied": true
+          },
+          {
+            "ref": "EP-h4",
+            "found": true,
+            "enterprise_id": "E-1",
+            "company_id": "C-1",
+            "data_origin": "production",
+            "work_order_id": "WO-h4",
+            "outcome_status": "rejected",
+            "verified_by": "software.qa.qa-lead",
+            "verification_results": [
+              "pass"
+            ],
+            "reviewer_handles": [
+              "software.qa.qa-lead"
+            ],
+            "actor_handles": [
+              "software.eng.engineer-2"
+            ],
+            "participant_handles": [
+              "software.eng.engineer-2",
+              "software.qa.qa-lead"
+            ],
+            "runs": [
+              {
+                "id": "R-h4-eng",
+                "found": true,
+                "status": "completed",
+                "agent_handle": "software.eng.engineer-2",
+                "work_order_id": "WO-h4"
+              },
+              {
+                "id": "R-h4-qa",
+                "found": true,
+                "status": "completed",
+                "agent_handle": "software.qa.qa-lead",
+                "work_order_id": "WO-h4"
+              }
+            ],
+            "recorder_principal_id": "P-worker",
+            "regression_count": 0,
+            "lesson_applied": true
+          },
+          {
+            "ref": "EP-h5",
+            "found": true,
+            "enterprise_id": "E-1",
+            "company_id": "C-1",
+            "data_origin": "production",
+            "work_order_id": "WO-h5",
+            "outcome_status": "accepted",
+            "verified_by": "software.qa.qa-lead",
+            "verification_results": [
+              "fail"
+            ],
+            "reviewer_handles": [
+              "software.qa.qa-lead"
+            ],
+            "actor_handles": [
+              "software.eng.engineer-2"
+            ],
+            "participant_handles": [
+              "software.eng.engineer-2",
+              "software.qa.qa-lead"
+            ],
+            "runs": [
+              {
+                "id": "R-h5-eng",
+                "found": true,
+                "status": "completed",
+                "agent_handle": "software.eng.engineer-2",
+                "work_order_id": "WO-h5"
+              },
+              {
+                "id": "R-h5-qa",
+                "found": true,
+                "status": "completed",
+                "agent_handle": "software.qa.qa-lead",
+                "work_order_id": "WO-h5"
+              }
+            ],
+            "recorder_principal_id": "P-worker",
+            "regression_count": 0,
+            "lesson_applied": true
+          }
+        ]
+      },
+      "expected": {
+        "problems": [],
+        "outcome_problems": [
+          "evaluation.pass_rate_below_threshold"
+        ],
+        "passed": false
+      }
+    },
+    {
+      "name": "four of five pass but one shows a regression",
+      "facts": {
+        "lesson": {
+          "enterprise_id": "E-1",
+          "company_id": "C-1",
+          "data_origin": "production",
+          "author_principal_id": "P-author",
+          "source_episode_ids": [
+            "EP-src"
+          ],
+          "source_work_order_ids": [
+            "WO-src"
+          ],
+          "source_agent_handles": [
+            "software.eng.engineer",
+            "software.qa.qa-engineer"
+          ],
+          "source_recorder_principal_ids": [
+            "P-worker"
+          ]
+        },
+        "evaluator": {
+          "principal_id": "P-eval",
+          "kind": "human",
+          "agent_handle": null
+        },
+        "cases": [
+          {
+            "ref": "EP-h1",
+            "found": true,
+            "enterprise_id": "E-1",
+            "company_id": "C-1",
+            "data_origin": "production",
+            "work_order_id": "WO-h1",
+            "outcome_status": "accepted",
+            "verified_by": "software.qa.qa-lead",
+            "verification_results": [
+              "pass"
+            ],
+            "reviewer_handles": [
+              "software.qa.qa-lead"
+            ],
+            "actor_handles": [
+              "software.eng.engineer-2"
+            ],
+            "participant_handles": [
+              "software.eng.engineer-2",
+              "software.qa.qa-lead"
+            ],
+            "runs": [
+              {
+                "id": "R-h1-eng",
+                "found": true,
+                "status": "completed",
+                "agent_handle": "software.eng.engineer-2",
+                "work_order_id": "WO-h1"
+              },
+              {
+                "id": "R-h1-qa",
+                "found": true,
+                "status": "completed",
+                "agent_handle": "software.qa.qa-lead",
+                "work_order_id": "WO-h1"
+              }
+            ],
+            "recorder_principal_id": "P-worker",
+            "regression_count": 0,
+            "lesson_applied": true
+          },
+          {
+            "ref": "EP-h2",
+            "found": true,
+            "enterprise_id": "E-1",
+            "company_id": "C-1",
+            "data_origin": "production",
+            "work_order_id": "WO-h2",
+            "outcome_status": "accepted",
+            "verified_by": "software.qa.qa-lead",
+            "verification_results": [
+              "pass"
+            ],
+            "reviewer_handles": [
+              "software.qa.qa-lead"
+            ],
+            "actor_handles": [
+              "software.eng.engineer-2"
+            ],
+            "participant_handles": [
+              "software.eng.engineer-2",
+              "software.qa.qa-lead"
+            ],
+            "runs": [
+              {
+                "id": "R-h2-eng",
+                "found": true,
+                "status": "completed",
+                "agent_handle": "software.eng.engineer-2",
+                "work_order_id": "WO-h2"
+              },
+              {
+                "id": "R-h2-qa",
+                "found": true,
+                "status": "completed",
+                "agent_handle": "software.qa.qa-lead",
+                "work_order_id": "WO-h2"
+              }
+            ],
+            "recorder_principal_id": "P-worker",
+            "regression_count": 0,
+            "lesson_applied": true
+          },
+          {
+            "ref": "EP-h3",
+            "found": true,
+            "enterprise_id": "E-1",
+            "company_id": "C-1",
+            "data_origin": "production",
+            "work_order_id": "WO-h3",
+            "outcome_status": "accepted",
+            "verified_by": "software.qa.qa-lead",
+            "verification_results": [
+              "pass"
+            ],
+            "reviewer_handles": [
+              "software.qa.qa-lead"
+            ],
+            "actor_handles": [
+              "software.eng.engineer-2"
+            ],
+            "participant_handles": [
+              "software.eng.engineer-2",
+              "software.qa.qa-lead"
+            ],
+            "runs": [
+              {
+                "id": "R-h3-eng",
+                "found": true,
+                "status": "completed",
+                "agent_handle": "software.eng.engineer-2",
+                "work_order_id": "WO-h3"
+              },
+              {
+                "id": "R-h3-qa",
+                "found": true,
+                "status": "completed",
+                "agent_handle": "software.qa.qa-lead",
+                "work_order_id": "WO-h3"
+              }
+            ],
+            "recorder_principal_id": "P-worker",
+            "regression_count": 0,
+            "lesson_applied": true
+          },
+          {
+            "ref": "EP-h4",
+            "found": true,
+            "enterprise_id": "E-1",
+            "company_id": "C-1",
+            "data_origin": "production",
+            "work_order_id": "WO-h4",
+            "outcome_status": "accepted",
+            "verified_by": "software.qa.qa-lead",
+            "verification_results": [
+              "pass"
+            ],
+            "reviewer_handles": [
+              "software.qa.qa-lead"
+            ],
+            "actor_handles": [
+              "software.eng.engineer-2"
+            ],
+            "participant_handles": [
+              "software.eng.engineer-2",
+              "software.qa.qa-lead"
+            ],
+            "runs": [
+              {
+                "id": "R-h4-eng",
+                "found": true,
+                "status": "completed",
+                "agent_handle": "software.eng.engineer-2",
+                "work_order_id": "WO-h4"
+              },
+              {
+                "id": "R-h4-qa",
+                "found": true,
+                "status": "completed",
+                "agent_handle": "software.qa.qa-lead",
+                "work_order_id": "WO-h4"
+              }
+            ],
+            "recorder_principal_id": "P-worker",
+            "regression_count": 0,
+            "lesson_applied": true
+          },
+          {
+            "ref": "EP-h5",
+            "found": true,
+            "enterprise_id": "E-1",
+            "company_id": "C-1",
+            "data_origin": "production",
+            "work_order_id": "WO-h5",
+            "outcome_status": "accepted",
+            "verified_by": "software.qa.qa-lead",
+            "verification_results": [
+              "pass"
+            ],
+            "reviewer_handles": [
+              "software.qa.qa-lead"
+            ],
+            "actor_handles": [
+              "software.eng.engineer-2"
+            ],
+            "participant_handles": [
+              "software.eng.engineer-2",
+              "software.qa.qa-lead"
+            ],
+            "runs": [
+              {
+                "id": "R-h5-eng",
+                "found": true,
+                "status": "completed",
+                "agent_handle": "software.eng.engineer-2",
+                "work_order_id": "WO-h5"
+              },
+              {
+                "id": "R-h5-qa",
+                "found": true,
+                "status": "completed",
+                "agent_handle": "software.qa.qa-lead",
+                "work_order_id": "WO-h5"
+              }
+            ],
+            "recorder_principal_id": "P-worker",
+            "regression_count": 2,
+            "lesson_applied": true
+          }
+        ]
+      },
+      "expected": {
+        "problems": [],
+        "outcome_problems": [
+          "evaluation.regressions_observed"
+        ],
+        "passed": false
+      }
+    }
+  ],
+  "verification": [
+    {
+      "name": "independent person verifies a passed evaluation of the current version",
+      "facts": {
+        "lesson": {
+          "status": "evaluated",
+          "distillation_level": "L1",
+          "version": 1,
+          "author_principal_id": "P-author",
+          "has_recommendation": true,
+          "open_contradiction_count": 0
+        },
+        "verifier": {
+          "principal_id": "P-reviewer",
+          "kind": "human",
+          "agent_handle": null
+        },
+        "evaluation": {
+          "lesson_version": 1,
+          "passed": true
+        }
+      },
+      "expected": {
+        "problems": []
+      }
+    },
+    {
+      "name": "candidate without evaluation",
+      "facts": {
+        "lesson": {
+          "status": "candidate",
+          "distillation_level": "L1",
+          "version": 1,
+          "author_principal_id": "P-author",
+          "has_recommendation": true,
+          "open_contradiction_count": 0
+        },
+        "verifier": {
+          "principal_id": "P-reviewer",
+          "kind": "human",
+          "agent_handle": null
+        }
+      },
+      "expected": {
+        "problems": [
+          "verification.invalid_status",
+          "verification.no_evaluation"
+        ]
+      }
+    },
+    {
+      "name": "metadata claims only: no evaluation recorded",
+      "facts": {
+        "lesson": {
+          "status": "evaluated",
+          "distillation_level": "L1",
+          "version": 1,
+          "author_principal_id": "P-author",
+          "has_recommendation": true,
+          "open_contradiction_count": 0
+        },
+        "verifier": {
+          "principal_id": "P-reviewer",
+          "kind": "human",
+          "agent_handle": null
+        }
+      },
+      "expected": {
+        "problems": [
+          "verification.no_evaluation"
+        ]
+      }
+    },
+    {
+      "name": "L0 raw lesson",
+      "facts": {
+        "lesson": {
+          "status": "evaluated",
+          "distillation_level": "L0",
+          "version": 1,
+          "author_principal_id": "P-author",
+          "has_recommendation": true,
+          "open_contradiction_count": 0
+        },
+        "verifier": {
+          "principal_id": "P-reviewer",
+          "kind": "human",
+          "agent_handle": null
+        },
+        "evaluation": {
+          "lesson_version": 1,
+          "passed": true
+        }
+      },
+      "expected": {
+        "problems": [
+          "verification.raw_level"
+        ]
+      }
+    },
+    {
+      "name": "evaluation of an older version",
+      "facts": {
+        "lesson": {
+          "status": "evaluated",
+          "distillation_level": "L1",
+          "version": 2,
+          "author_principal_id": "P-author",
+          "has_recommendation": true,
+          "open_contradiction_count": 0
+        },
+        "verifier": {
+          "principal_id": "P-reviewer",
+          "kind": "human",
+          "agent_handle": null
+        },
+        "evaluation": {
+          "lesson_version": 1,
+          "passed": true
+        }
+      },
+      "expected": {
+        "problems": [
+          "verification.no_evaluation"
+        ]
+      }
+    },
+    {
+      "name": "failed evaluation",
+      "facts": {
+        "lesson": {
+          "status": "evaluated",
+          "distillation_level": "L1",
+          "version": 1,
+          "author_principal_id": "P-author",
+          "has_recommendation": true,
+          "open_contradiction_count": 0
+        },
+        "verifier": {
+          "principal_id": "P-reviewer",
+          "kind": "human",
+          "agent_handle": null
+        },
+        "evaluation": {
+          "lesson_version": 1,
+          "passed": false
+        }
+      },
+      "expected": {
+        "problems": [
+          "verification.evaluation_failed"
+        ]
+      }
+    },
+    {
+      "name": "no structured recommendation",
+      "facts": {
+        "lesson": {
+          "status": "evaluated",
+          "distillation_level": "L1",
+          "version": 1,
+          "author_principal_id": "P-author",
+          "has_recommendation": false,
+          "open_contradiction_count": 0
+        },
+        "verifier": {
+          "principal_id": "P-reviewer",
+          "kind": "human",
+          "agent_handle": null
+        },
+        "evaluation": {
+          "lesson_version": 1,
+          "passed": true
+        }
+      },
+      "expected": {
+        "problems": [
+          "verification.recommendation_missing"
+        ]
+      }
+    },
+    {
+      "name": "open contradiction",
+      "facts": {
+        "lesson": {
+          "status": "evaluated",
+          "distillation_level": "L1",
+          "version": 1,
+          "author_principal_id": "P-author",
+          "has_recommendation": true,
+          "open_contradiction_count": 1
+        },
+        "verifier": {
+          "principal_id": "P-reviewer",
+          "kind": "human",
+          "agent_handle": null
+        },
+        "evaluation": {
+          "lesson_version": 1,
+          "passed": true
+        }
+      },
+      "expected": {
+        "problems": [
+          "verification.contradiction_open"
+        ]
+      }
+    },
+    {
+      "name": "AI verifier",
+      "facts": {
+        "lesson": {
+          "status": "evaluated",
+          "distillation_level": "L1",
+          "version": 1,
+          "author_principal_id": "P-author",
+          "has_recommendation": true,
+          "open_contradiction_count": 0
+        },
+        "verifier": {
+          "principal_id": "P-ai",
+          "kind": "ai",
+          "agent_handle": "software.arch.architect"
+        },
+        "evaluation": {
+          "lesson_version": 1,
+          "passed": true
+        }
+      },
+      "expected": {
+        "problems": [
+          "verifier.not_human"
+        ]
+      }
+    },
+    {
+      "name": "service verifier",
+      "facts": {
+        "lesson": {
+          "status": "evaluated",
+          "distillation_level": "L1",
+          "version": 1,
+          "author_principal_id": "P-author",
+          "has_recommendation": true,
+          "open_contradiction_count": 0
+        },
+        "verifier": {
+          "principal_id": "P-worker",
+          "kind": "service",
+          "agent_handle": null
+        },
+        "evaluation": {
+          "lesson_version": 1,
+          "passed": true
+        }
+      },
+      "expected": {
+        "problems": [
+          "verifier.not_human"
+        ]
+      }
+    },
+    {
+      "name": "author verifies own lesson",
+      "facts": {
+        "lesson": {
+          "status": "evaluated",
+          "distillation_level": "L1",
+          "version": 1,
+          "author_principal_id": "P-author",
+          "has_recommendation": true,
+          "open_contradiction_count": 0
+        },
+        "verifier": {
+          "principal_id": "P-author",
+          "kind": "human",
+          "agent_handle": null
+        },
+        "evaluation": {
+          "lesson_version": 1,
+          "passed": true
+        }
+      },
+      "expected": {
+        "problems": [
+          "verifier.is_author"
+        ]
+      }
+    },
+    {
+      "name": "lesson without a recorded author",
+      "facts": {
+        "lesson": {
+          "status": "evaluated",
+          "distillation_level": "L1",
+          "version": 1,
+          "has_recommendation": true,
+          "open_contradiction_count": 0
+        },
+        "verifier": {
+          "principal_id": "P-reviewer",
+          "kind": "human",
+          "agent_handle": null
+        },
+        "evaluation": {
+          "lesson_version": 1,
+          "passed": true
+        }
+      },
+      "expected": {
+        "problems": [
+          "verifier.author_unknown"
+        ]
+      }
+    },
+    {
+      "name": "already verified",
+      "facts": {
+        "lesson": {
+          "status": "verified",
+          "distillation_level": "L1",
+          "version": 1,
+          "author_principal_id": "P-author",
+          "has_recommendation": true,
+          "open_contradiction_count": 0
+        },
+        "verifier": {
+          "principal_id": "P-reviewer",
+          "kind": "human",
+          "agent_handle": null
+        },
+        "evaluation": {
+          "lesson_version": 1,
+          "passed": true
+        }
+      },
+      "expected": {
+        "problems": [
+          "verification.invalid_status"
+        ]
+      }
+    }
+  ],
+  "registry_promotion": [
+    {
+      "name": "verified L1 lesson promoted to L2 with a released skill version",
+      "facts": {
+        "lesson": {
+          "status": "verified",
+          "distillation_level": "L1",
+          "author_principal_id": "P-author",
+          "open_contradiction_count": 0,
+          "registry_item_version_id": null
+        },
+        "promoter": {
+          "principal_id": "P-reviewer",
+          "kind": "human"
+        },
+        "target_level": "L2",
+        "registry_ref": {
+          "item_type": "skill",
+          "key": "impact-analysis",
+          "version": "0.1.0",
+          "digest": "sha256:abababababababababababababababababababababababababababababababab"
+        },
+        "resolved": {
+          "id": "RIV-1",
+          "item_type": "skill",
+          "key": "impact-analysis",
+          "version": "0.1.0",
+          "digest": "sha256:abababababababababababababababababababababababababababababababab",
+          "item_retired": false
+        }
+      },
+      "expected": {
+        "problems": []
+      }
+    },
+    {
+      "name": "target level defaults to L2 for an L1 lesson",
+      "facts": {
+        "lesson": {
+          "status": "verified",
+          "distillation_level": "L1",
+          "author_principal_id": "P-author",
+          "open_contradiction_count": 0,
+          "registry_item_version_id": null
+        },
+        "promoter": {
+          "principal_id": "P-reviewer",
+          "kind": "human"
+        },
+        "registry_ref": {
+          "item_type": "skill",
+          "key": "impact-analysis",
+          "version": "0.1.0",
+          "digest": "sha256:abababababababababababababababababababababababababababababababab"
+        },
+        "resolved": {
+          "id": "RIV-1",
+          "item_type": "skill",
+          "key": "impact-analysis",
+          "version": "0.1.0",
+          "digest": "sha256:abababababababababababababababababababababababababababababababab",
+          "item_retired": false
+        }
+      },
+      "expected": {
+        "problems": []
+      }
+    },
+    {
+      "name": "fake registry key",
+      "facts": {
+        "lesson": {
+          "status": "verified",
+          "distillation_level": "L1",
+          "author_principal_id": "P-author",
+          "open_contradiction_count": 0,
+          "registry_item_version_id": null
+        },
+        "promoter": {
+          "principal_id": "P-reviewer",
+          "kind": "human"
+        },
+        "target_level": "L2",
+        "registry_ref": {
+          "item_type": "skill",
+          "key": "STD-FAKE-999",
+          "version": "0.1.0",
+          "digest": "sha256:abababababababababababababababababababababababababababababababab"
+        }
+      },
+      "expected": {
+        "problems": [
+          "promotion.registry_version_not_found"
+        ]
+      }
+    },
+    {
+      "name": "digest-format-only claim",
+      "facts": {
+        "lesson": {
+          "status": "verified",
+          "distillation_level": "L1",
+          "author_principal_id": "P-author",
+          "open_contradiction_count": 0,
+          "registry_item_version_id": null
+        },
+        "promoter": {
+          "principal_id": "P-reviewer",
+          "kind": "human"
+        },
+        "target_level": "L2",
+        "registry_ref": {
+          "item_type": "skill",
+          "key": "impact-analysis",
+          "version": "0.1.0",
+          "digest": "sha256:cdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcd"
+        },
+        "resolved": {
+          "id": "RIV-1",
+          "item_type": "skill",
+          "key": "impact-analysis",
+          "version": "0.1.0",
+          "digest": "sha256:abababababababababababababababababababababababababababababababab",
+          "item_retired": false
+        }
+      },
+      "expected": {
+        "problems": [
+          "promotion.registry_digest_mismatch"
+        ]
+      }
+    },
+    {
+      "name": "malformed registry digest",
+      "facts": {
+        "lesson": {
+          "status": "verified",
+          "distillation_level": "L1",
+          "author_principal_id": "P-author",
+          "open_contradiction_count": 0,
+          "registry_item_version_id": null
+        },
+        "promoter": {
+          "principal_id": "P-reviewer",
+          "kind": "human"
+        },
+        "target_level": "L2",
+        "registry_ref": {
+          "item_type": "skill",
+          "key": "impact-analysis",
+          "version": "0.1.0",
+          "digest": "sha256:abc"
+        }
+      },
+      "expected": {
+        "problems": [
+          "promotion.registry_ref_invalid_digest"
+        ]
+      }
+    },
+    {
+      "name": "no registry reference",
+      "facts": {
+        "lesson": {
+          "status": "verified",
+          "distillation_level": "L1",
+          "author_principal_id": "P-author",
+          "open_contradiction_count": 0,
+          "registry_item_version_id": null
+        },
+        "promoter": {
+          "principal_id": "P-reviewer",
+          "kind": "human"
+        },
+        "target_level": "L2"
+      },
+      "expected": {
+        "problems": [
+          "promotion.registry_ref_missing"
+        ]
+      }
+    },
+    {
+      "name": "registry key string without version and digest",
+      "facts": {
+        "lesson": {
+          "status": "verified",
+          "distillation_level": "L1",
+          "author_principal_id": "P-author",
+          "open_contradiction_count": 0,
+          "registry_item_version_id": null
+        },
+        "promoter": {
+          "principal_id": "P-reviewer",
+          "kind": "human"
+        },
+        "target_level": "L2",
+        "registry_ref": {
+          "key": "impact-analysis"
+        }
+      },
+      "expected": {
+        "problems": [
+          "promotion.registry_ref_missing"
+        ]
+      }
+    },
+    {
+      "name": "retired registry item",
+      "facts": {
+        "lesson": {
+          "status": "verified",
+          "distillation_level": "L1",
+          "author_principal_id": "P-author",
+          "open_contradiction_count": 0,
+          "registry_item_version_id": null
+        },
+        "promoter": {
+          "principal_id": "P-reviewer",
+          "kind": "human"
+        },
+        "target_level": "L2",
+        "registry_ref": {
+          "item_type": "skill",
+          "key": "impact-analysis",
+          "version": "0.1.0",
+          "digest": "sha256:abababababababababababababababababababababababababababababababab"
+        },
+        "resolved": {
+          "id": "RIV-1",
+          "item_type": "skill",
+          "key": "impact-analysis",
+          "version": "0.1.0",
+          "digest": "sha256:abababababababababababababababababababababababababababababababab",
+          "item_retired": true
+        }
+      },
+      "expected": {
+        "problems": [
+          "promotion.registry_item_retired"
+        ]
+      }
+    },
+    {
+      "name": "L1 straight to L3",
+      "facts": {
+        "lesson": {
+          "status": "verified",
+          "distillation_level": "L1",
+          "author_principal_id": "P-author",
+          "open_contradiction_count": 0,
+          "registry_item_version_id": null
+        },
+        "promoter": {
+          "principal_id": "P-reviewer",
+          "kind": "human"
+        },
+        "target_level": "L3",
+        "registry_ref": {
+          "item_type": "skill",
+          "key": "impact-analysis",
+          "version": "0.1.0",
+          "digest": "sha256:abababababababababababababababababababababababababababababababab"
+        },
+        "resolved": {
+          "id": "RIV-1",
+          "item_type": "skill",
+          "key": "impact-analysis",
+          "version": "0.1.0",
+          "digest": "sha256:abababababababababababababababababababababababababababababababab",
+          "item_retired": false
+        }
+      },
+      "expected": {
+        "problems": [
+          "promotion.invalid_target_level"
+        ]
+      }
+    },
+    {
+      "name": "L0 lesson",
+      "facts": {
+        "lesson": {
+          "status": "verified",
+          "distillation_level": "L0",
+          "author_principal_id": "P-author",
+          "open_contradiction_count": 0,
+          "registry_item_version_id": null
+        },
+        "promoter": {
+          "principal_id": "P-reviewer",
+          "kind": "human"
+        },
+        "target_level": "L2",
+        "registry_ref": {
+          "item_type": "skill",
+          "key": "impact-analysis",
+          "version": "0.1.0",
+          "digest": "sha256:abababababababababababababababababababababababababababababababab"
+        },
+        "resolved": {
+          "id": "RIV-1",
+          "item_type": "skill",
+          "key": "impact-analysis",
+          "version": "0.1.0",
+          "digest": "sha256:abababababababababababababababababababababababababababababababab",
+          "item_retired": false
+        }
+      },
+      "expected": {
+        "problems": [
+          "promotion.invalid_target_level"
+        ]
+      }
+    },
+    {
+      "name": "demotion L2 to L1",
+      "facts": {
+        "lesson": {
+          "status": "promoted",
+          "distillation_level": "L2",
+          "author_principal_id": "P-author",
+          "open_contradiction_count": 0,
+          "registry_item_version_id": null
+        },
+        "promoter": {
+          "principal_id": "P-reviewer",
+          "kind": "human"
+        },
+        "target_level": "L1",
+        "registry_ref": {
+          "item_type": "skill",
+          "key": "impact-analysis",
+          "version": "0.1.0",
+          "digest": "sha256:abababababababababababababababababababababababababababababababab"
+        },
+        "resolved": {
+          "id": "RIV-1",
+          "item_type": "skill",
+          "key": "impact-analysis",
+          "version": "0.1.0",
+          "digest": "sha256:abababababababababababababababababababababababababababababababab",
+          "item_retired": false
+        }
+      },
+      "expected": {
+        "problems": [
+          "promotion.invalid_target_level"
+        ]
+      }
+    },
+    {
+      "name": "promoted L2 lesson to L3 golden path",
+      "facts": {
+        "lesson": {
+          "status": "promoted",
+          "distillation_level": "L2",
+          "author_principal_id": "P-author",
+          "open_contradiction_count": 0,
+          "registry_item_version_id": "RIV-0"
+        },
+        "promoter": {
+          "principal_id": "P-reviewer",
+          "kind": "human"
+        },
+        "target_level": "L3",
+        "registry_ref": {
+          "item_type": "golden_path",
+          "key": "rails-api-postgresql",
+          "version": "0.1.1",
+          "digest": "sha256:abababababababababababababababababababababababababababababababab"
+        },
+        "resolved": {
+          "id": "RIV-2",
+          "item_type": "golden_path",
+          "key": "rails-api-postgresql",
+          "version": "0.1.1",
+          "digest": "sha256:abababababababababababababababababababababababababababababababab",
+          "item_retired": false
+        }
+      },
+      "expected": {
+        "problems": []
+      }
+    },
+    {
+      "name": "L3 lesson into a standard",
+      "facts": {
+        "lesson": {
+          "status": "monitored",
+          "distillation_level": "L2",
+          "author_principal_id": "P-author",
+          "open_contradiction_count": 0,
+          "registry_item_version_id": null
+        },
+        "promoter": {
+          "principal_id": "P-reviewer",
+          "kind": "human"
+        },
+        "target_level": "L3",
+        "registry_ref": {
+          "item_type": "standard",
+          "key": "STD-GEN-006",
+          "version": "1.1.0",
+          "digest": "sha256:abababababababababababababababababababababababababababababababab"
+        },
+        "resolved": {
+          "id": "RIV-3",
+          "item_type": "standard",
+          "key": "STD-GEN-006",
+          "version": "1.1.0",
+          "digest": "sha256:abababababababababababababababababababababababababababababababab",
+          "item_retired": false
+        }
+      },
+      "expected": {
+        "problems": [
+          "promotion.registry_kind_mismatch"
+        ]
+      }
+    },
+    {
+      "name": "L2 lesson into a golden path",
+      "facts": {
+        "lesson": {
+          "status": "verified",
+          "distillation_level": "L1",
+          "author_principal_id": "P-author",
+          "open_contradiction_count": 0,
+          "registry_item_version_id": null
+        },
+        "promoter": {
+          "principal_id": "P-reviewer",
+          "kind": "human"
+        },
+        "target_level": "L2",
+        "registry_ref": {
+          "item_type": "golden_path",
+          "key": "rails-api-postgresql",
+          "version": "0.1.1",
+          "digest": "sha256:abababababababababababababababababababababababababababababababab"
+        },
+        "resolved": {
+          "id": "RIV-2",
+          "item_type": "golden_path",
+          "key": "rails-api-postgresql",
+          "version": "0.1.1",
+          "digest": "sha256:abababababababababababababababababababababababababababababababab",
+          "item_retired": false
+        }
+      },
+      "expected": {
+        "problems": [
+          "promotion.registry_kind_mismatch"
+        ]
+      }
+    },
+    {
+      "name": "same registry version linked again",
+      "facts": {
+        "lesson": {
+          "status": "promoted",
+          "distillation_level": "L2",
+          "author_principal_id": "P-author",
+          "open_contradiction_count": 0,
+          "registry_item_version_id": "RIV-1"
+        },
+        "promoter": {
+          "principal_id": "P-reviewer",
+          "kind": "human"
+        },
+        "target_level": "L2",
+        "registry_ref": {
+          "item_type": "skill",
+          "key": "impact-analysis",
+          "version": "0.1.0",
+          "digest": "sha256:abababababababababababababababababababababababababababababababab"
+        },
+        "resolved": {
+          "id": "RIV-1",
+          "item_type": "skill",
+          "key": "impact-analysis",
+          "version": "0.1.0",
+          "digest": "sha256:abababababababababababababababababababababababababababababababab",
+          "item_retired": false
+        }
+      },
+      "expected": {
+        "problems": [
+          "promotion.registry_version_unchanged"
+        ]
+      }
+    },
+    {
+      "name": "newer registry version at the same level",
+      "facts": {
+        "lesson": {
+          "status": "monitored",
+          "distillation_level": "L2",
+          "author_principal_id": "P-author",
+          "open_contradiction_count": 0,
+          "registry_item_version_id": "RIV-0"
+        },
+        "promoter": {
+          "principal_id": "P-reviewer",
+          "kind": "human"
+        },
+        "target_level": "L2",
+        "registry_ref": {
+          "item_type": "skill",
+          "key": "impact-analysis",
+          "version": "0.1.0",
+          "digest": "sha256:abababababababababababababababababababababababababababababababab"
+        },
+        "resolved": {
+          "id": "RIV-1",
+          "item_type": "skill",
+          "key": "impact-analysis",
+          "version": "0.1.0",
+          "digest": "sha256:abababababababababababababababababababababababababababababababab",
+          "item_retired": false
+        }
+      },
+      "expected": {
+        "problems": []
+      }
+    },
+    {
+      "name": "candidate lesson",
+      "facts": {
+        "lesson": {
+          "status": "candidate",
+          "distillation_level": "L1",
+          "author_principal_id": "P-author",
+          "open_contradiction_count": 0,
+          "registry_item_version_id": null
+        },
+        "promoter": {
+          "principal_id": "P-reviewer",
+          "kind": "human"
+        },
+        "target_level": "L2",
+        "registry_ref": {
+          "item_type": "skill",
+          "key": "impact-analysis",
+          "version": "0.1.0",
+          "digest": "sha256:abababababababababababababababababababababababababababababababab"
+        },
+        "resolved": {
+          "id": "RIV-1",
+          "item_type": "skill",
+          "key": "impact-analysis",
+          "version": "0.1.0",
+          "digest": "sha256:abababababababababababababababababababababababababababababababab",
+          "item_retired": false
+        }
+      },
+      "expected": {
+        "problems": [
+          "promotion.invalid_status"
+        ]
+      }
+    },
+    {
+      "name": "deprecated lesson",
+      "facts": {
+        "lesson": {
+          "status": "deprecated",
+          "distillation_level": "L1",
+          "author_principal_id": "P-author",
+          "open_contradiction_count": 0,
+          "registry_item_version_id": null
+        },
+        "promoter": {
+          "principal_id": "P-reviewer",
+          "kind": "human"
+        },
+        "target_level": "L2",
+        "registry_ref": {
+          "item_type": "skill",
+          "key": "impact-analysis",
+          "version": "0.1.0",
+          "digest": "sha256:abababababababababababababababababababababababababababababababab"
+        },
+        "resolved": {
+          "id": "RIV-1",
+          "item_type": "skill",
+          "key": "impact-analysis",
+          "version": "0.1.0",
+          "digest": "sha256:abababababababababababababababababababababababababababababababab",
+          "item_retired": false
+        }
+      },
+      "expected": {
+        "problems": [
+          "promotion.invalid_status"
+        ]
+      }
+    },
+    {
+      "name": "open contradiction",
+      "facts": {
+        "lesson": {
+          "status": "verified",
+          "distillation_level": "L1",
+          "author_principal_id": "P-author",
+          "open_contradiction_count": 2,
+          "registry_item_version_id": null
+        },
+        "promoter": {
+          "principal_id": "P-reviewer",
+          "kind": "human"
+        },
+        "target_level": "L2",
+        "registry_ref": {
+          "item_type": "skill",
+          "key": "impact-analysis",
+          "version": "0.1.0",
+          "digest": "sha256:abababababababababababababababababababababababababababababababab"
+        },
+        "resolved": {
+          "id": "RIV-1",
+          "item_type": "skill",
+          "key": "impact-analysis",
+          "version": "0.1.0",
+          "digest": "sha256:abababababababababababababababababababababababababababababababab",
+          "item_retired": false
+        }
+      },
+      "expected": {
+        "problems": [
+          "promotion.contradiction_open"
+        ]
+      }
+    },
+    {
+      "name": "AI promoter",
+      "facts": {
+        "lesson": {
+          "status": "verified",
+          "distillation_level": "L1",
+          "author_principal_id": "P-author",
+          "open_contradiction_count": 0,
+          "registry_item_version_id": null
+        },
+        "promoter": {
+          "principal_id": "P-ai",
+          "kind": "ai"
+        },
+        "target_level": "L2",
+        "registry_ref": {
+          "item_type": "skill",
+          "key": "impact-analysis",
+          "version": "0.1.0",
+          "digest": "sha256:abababababababababababababababababababababababababababababababab"
+        },
+        "resolved": {
+          "id": "RIV-1",
+          "item_type": "skill",
+          "key": "impact-analysis",
+          "version": "0.1.0",
+          "digest": "sha256:abababababababababababababababababababababababababababababababab",
+          "item_retired": false
+        }
+      },
+      "expected": {
+        "problems": [
+          "promoter.not_human"
+        ]
+      }
+    },
+    {
+      "name": "author promotes own lesson",
+      "facts": {
+        "lesson": {
+          "status": "verified",
+          "distillation_level": "L1",
+          "author_principal_id": "P-author",
+          "open_contradiction_count": 0,
+          "registry_item_version_id": null
+        },
+        "promoter": {
+          "principal_id": "P-author",
+          "kind": "human"
+        },
+        "target_level": "L2",
+        "registry_ref": {
+          "item_type": "skill",
+          "key": "impact-analysis",
+          "version": "0.1.0",
+          "digest": "sha256:abababababababababababababababababababababababababababababababab"
+        },
+        "resolved": {
+          "id": "RIV-1",
+          "item_type": "skill",
+          "key": "impact-analysis",
+          "version": "0.1.0",
+          "digest": "sha256:abababababababababababababababababababababababababababababababab",
+          "item_retired": false
+        }
+      },
+      "expected": {
+        "problems": [
+          "promoter.is_author"
+        ]
+      }
+    }
+  ],
+  "contradictions": [
+    {
+      "name": "conflicting active lessons with overlapping applicability",
+      "facts": {
+        "lesson": {
+          "id": "L-new",
+          "enterprise_id": "E-1",
+          "company_id": "C-1",
+          "data_origin": "production",
+          "technologies": [
+            "rails"
+          ],
+          "recommendation": {
+            "action": "require",
+            "subject": "Parity tests before editing shared scopes"
+          }
+        },
+        "others": [
+          {
+            "id": "L-a",
+            "status": "verified",
+            "enterprise_id": "E-1",
+            "company_id": "C-1",
+            "data_origin": "production",
+            "technologies": [
+              {
+                "name": "Rails",
+                "range": ">=7.0"
+              }
+            ],
+            "recommendation": {
+              "action": "avoid",
+              "subject": "parity tests before editing   shared scopes"
+            }
+          },
+          {
+            "id": "L-b",
+            "status": "candidate",
+            "enterprise_id": "E-1",
+            "company_id": "C-1",
+            "data_origin": "production",
+            "technologies": [
+              {
+                "name": "Rails",
+                "range": ">=7.0"
+              }
+            ],
+            "recommendation": {
+              "action": "avoid",
+              "subject": "parity tests before editing   shared scopes"
+            }
+          },
+          {
+            "id": "L-c",
+            "status": "verified",
+            "enterprise_id": "E-1",
+            "company_id": "C-2",
+            "data_origin": "production",
+            "technologies": [
+              {
+                "name": "Rails",
+                "range": ">=7.0"
+              }
+            ],
+            "recommendation": {
+              "action": "avoid",
+              "subject": "parity tests before editing   shared scopes"
+            }
+          },
+          {
+            "id": "L-d",
+            "status": "verified",
+            "enterprise_id": "E-1",
+            "data_origin": "production",
+            "technologies": [
+              {
+                "name": "Rails",
+                "range": ">=7.0"
+              }
+            ],
+            "recommendation": {
+              "action": "avoid",
+              "subject": "parity tests before editing   shared scopes"
+            },
+            "company_id": null
+          },
+          {
+            "id": "L-e",
+            "status": "verified",
+            "enterprise_id": "E-1",
+            "company_id": "C-1",
+            "data_origin": "production",
+            "technologies": [
+              "django"
+            ],
+            "recommendation": {
+              "action": "avoid",
+              "subject": "parity tests before editing   shared scopes"
+            }
+          },
+          {
+            "id": "L-f",
+            "status": "monitored",
+            "enterprise_id": "E-1",
+            "company_id": "C-1",
+            "data_origin": "production",
+            "technologies": [],
+            "recommendation": {
+              "action": "forbid",
+              "subject": "Parity tests before editing shared scopes"
+            }
+          },
+          {
+            "id": "L-g",
+            "status": "promoted",
+            "enterprise_id": "E-1",
+            "company_id": "C-1",
+            "data_origin": "production",
+            "technologies": [
+              {
+                "name": "Rails",
+                "range": ">=7.0"
+              }
+            ],
+            "recommendation": {
+              "action": "prefer",
+              "subject": "Parity tests before editing shared scopes"
+            }
+          },
+          {
+            "id": "L-h",
+            "status": "verified",
+            "enterprise_id": "E-1",
+            "company_id": "C-1",
+            "data_origin": "research",
+            "technologies": [
+              {
+                "name": "Rails",
+                "range": ">=7.0"
+              }
+            ],
+            "recommendation": {
+              "action": "avoid",
+              "subject": "parity tests before editing   shared scopes"
+            }
+          },
+          {
+            "id": "L-i",
+            "status": "verified",
+            "enterprise_id": "E-1",
+            "company_id": "C-1",
+            "data_origin": "production",
+            "technologies": [
+              {
+                "name": "Rails",
+                "range": ">=7.0"
+              }
+            ],
+            "recommendation": {
+              "action": "avoid",
+              "subject": "Something else entirely"
+            }
+          },
+          {
+            "id": "L-j",
+            "status": "verified",
+            "enterprise_id": "E-2",
+            "company_id": "C-1",
+            "data_origin": "production",
+            "technologies": [
+              {
+                "name": "Rails",
+                "range": ">=7.0"
+              }
+            ],
+            "recommendation": {
+              "action": "avoid",
+              "subject": "parity tests before editing   shared scopes"
+            }
+          },
+          {
+            "id": "L-k",
+            "status": "retired",
+            "enterprise_id": "E-1",
+            "company_id": "C-1",
+            "data_origin": "production",
+            "technologies": [
+              {
+                "name": "Rails",
+                "range": ">=7.0"
+              }
+            ],
+            "recommendation": {
+              "action": "avoid",
+              "subject": "parity tests before editing   shared scopes"
+            }
+          },
+          {
+            "id": "L-l",
+            "status": "deprecated",
+            "enterprise_id": "E-1",
+            "company_id": "C-1",
+            "data_origin": "production",
+            "technologies": [
+              {
+                "name": "Rails",
+                "range": ">=7.0"
+              }
+            ],
+            "recommendation": {
+              "action": "avoid",
+              "subject": "parity tests before editing   shared scopes"
+            }
+          },
+          {
+            "id": "L-new",
+            "status": "verified",
+            "enterprise_id": "E-1",
+            "company_id": "C-1",
+            "data_origin": "production",
+            "technologies": [
+              {
+                "name": "Rails",
+                "range": ">=7.0"
+              }
+            ],
+            "recommendation": {
+              "action": "avoid",
+              "subject": "parity tests before editing   shared scopes"
+            }
+          }
+        ]
+      },
+      "expected": {
+        "conflicting_ids": [
+          "L-a",
+          "L-d",
+          "L-f"
+        ]
+      }
+    },
+    {
+      "name": "lesson without a recommendation is never compared",
+      "facts": {
+        "lesson": {
+          "id": "L-new",
+          "enterprise_id": "E-1",
+          "company_id": "C-1",
+          "data_origin": "production",
+          "technologies": [
+            "rails"
+          ]
+        },
+        "others": [
+          {
+            "id": "L-a",
+            "status": "verified",
+            "enterprise_id": "E-1",
+            "company_id": "C-1",
+            "data_origin": "production",
+            "technologies": [
+              {
+                "name": "Rails",
+                "range": ">=7.0"
+              }
+            ],
+            "recommendation": {
+              "action": "avoid",
+              "subject": "parity tests before editing   shared scopes"
+            }
+          },
+          {
+            "id": "L-b",
+            "status": "candidate",
+            "enterprise_id": "E-1",
+            "company_id": "C-1",
+            "data_origin": "production",
+            "technologies": [
+              {
+                "name": "Rails",
+                "range": ">=7.0"
+              }
+            ],
+            "recommendation": {
+              "action": "avoid",
+              "subject": "parity tests before editing   shared scopes"
+            }
+          },
+          {
+            "id": "L-c",
+            "status": "verified",
+            "enterprise_id": "E-1",
+            "company_id": "C-2",
+            "data_origin": "production",
+            "technologies": [
+              {
+                "name": "Rails",
+                "range": ">=7.0"
+              }
+            ],
+            "recommendation": {
+              "action": "avoid",
+              "subject": "parity tests before editing   shared scopes"
+            }
+          },
+          {
+            "id": "L-d",
+            "status": "verified",
+            "enterprise_id": "E-1",
+            "data_origin": "production",
+            "technologies": [
+              {
+                "name": "Rails",
+                "range": ">=7.0"
+              }
+            ],
+            "recommendation": {
+              "action": "avoid",
+              "subject": "parity tests before editing   shared scopes"
+            },
+            "company_id": null
+          },
+          {
+            "id": "L-e",
+            "status": "verified",
+            "enterprise_id": "E-1",
+            "company_id": "C-1",
+            "data_origin": "production",
+            "technologies": [
+              "django"
+            ],
+            "recommendation": {
+              "action": "avoid",
+              "subject": "parity tests before editing   shared scopes"
+            }
+          },
+          {
+            "id": "L-f",
+            "status": "monitored",
+            "enterprise_id": "E-1",
+            "company_id": "C-1",
+            "data_origin": "production",
+            "technologies": [],
+            "recommendation": {
+              "action": "forbid",
+              "subject": "Parity tests before editing shared scopes"
+            }
+          },
+          {
+            "id": "L-g",
+            "status": "promoted",
+            "enterprise_id": "E-1",
+            "company_id": "C-1",
+            "data_origin": "production",
+            "technologies": [
+              {
+                "name": "Rails",
+                "range": ">=7.0"
+              }
+            ],
+            "recommendation": {
+              "action": "prefer",
+              "subject": "Parity tests before editing shared scopes"
+            }
+          },
+          {
+            "id": "L-h",
+            "status": "verified",
+            "enterprise_id": "E-1",
+            "company_id": "C-1",
+            "data_origin": "research",
+            "technologies": [
+              {
+                "name": "Rails",
+                "range": ">=7.0"
+              }
+            ],
+            "recommendation": {
+              "action": "avoid",
+              "subject": "parity tests before editing   shared scopes"
+            }
+          },
+          {
+            "id": "L-i",
+            "status": "verified",
+            "enterprise_id": "E-1",
+            "company_id": "C-1",
+            "data_origin": "production",
+            "technologies": [
+              {
+                "name": "Rails",
+                "range": ">=7.0"
+              }
+            ],
+            "recommendation": {
+              "action": "avoid",
+              "subject": "Something else entirely"
+            }
+          },
+          {
+            "id": "L-j",
+            "status": "verified",
+            "enterprise_id": "E-2",
+            "company_id": "C-1",
+            "data_origin": "production",
+            "technologies": [
+              {
+                "name": "Rails",
+                "range": ">=7.0"
+              }
+            ],
+            "recommendation": {
+              "action": "avoid",
+              "subject": "parity tests before editing   shared scopes"
+            }
+          },
+          {
+            "id": "L-k",
+            "status": "retired",
+            "enterprise_id": "E-1",
+            "company_id": "C-1",
+            "data_origin": "production",
+            "technologies": [
+              {
+                "name": "Rails",
+                "range": ">=7.0"
+              }
+            ],
+            "recommendation": {
+              "action": "avoid",
+              "subject": "parity tests before editing   shared scopes"
+            }
+          },
+          {
+            "id": "L-l",
+            "status": "deprecated",
+            "enterprise_id": "E-1",
+            "company_id": "C-1",
+            "data_origin": "production",
+            "technologies": [
+              {
+                "name": "Rails",
+                "range": ">=7.0"
+              }
+            ],
+            "recommendation": {
+              "action": "avoid",
+              "subject": "parity tests before editing   shared scopes"
+            }
+          },
+          {
+            "id": "L-new",
+            "status": "verified",
+            "enterprise_id": "E-1",
+            "company_id": "C-1",
+            "data_origin": "production",
+            "technologies": [
+              {
+                "name": "Rails",
+                "range": ">=7.0"
+              }
+            ],
+            "recommendation": {
+              "action": "avoid",
+              "subject": "parity tests before editing   shared scopes"
+            }
+          }
+        ]
+      },
+      "expected": {
+        "conflicting_ids": []
+      }
+    },
+    {
+      "name": "enterprise-wide lesson overlaps every company",
+      "facts": {
+        "lesson": {
+          "id": "L-new",
+          "enterprise_id": "E-1",
+          "company_id": null,
+          "data_origin": "production",
+          "technologies": [],
+          "recommendation": {
+            "action": "require",
+            "subject": "Parity tests before editing shared scopes"
+          }
+        },
+        "others": [
+          {
+            "id": "L-a",
+            "status": "verified",
+            "enterprise_id": "E-1",
+            "company_id": "C-1",
+            "data_origin": "production",
+            "technologies": [
+              {
+                "name": "Rails",
+                "range": ">=7.0"
+              }
+            ],
+            "recommendation": {
+              "action": "avoid",
+              "subject": "parity tests before editing   shared scopes"
+            }
+          },
+          {
+            "id": "L-b",
+            "status": "candidate",
+            "enterprise_id": "E-1",
+            "company_id": "C-1",
+            "data_origin": "production",
+            "technologies": [
+              {
+                "name": "Rails",
+                "range": ">=7.0"
+              }
+            ],
+            "recommendation": {
+              "action": "avoid",
+              "subject": "parity tests before editing   shared scopes"
+            }
+          },
+          {
+            "id": "L-c",
+            "status": "verified",
+            "enterprise_id": "E-1",
+            "company_id": "C-2",
+            "data_origin": "production",
+            "technologies": [
+              {
+                "name": "Rails",
+                "range": ">=7.0"
+              }
+            ],
+            "recommendation": {
+              "action": "avoid",
+              "subject": "parity tests before editing   shared scopes"
+            }
+          },
+          {
+            "id": "L-d",
+            "status": "verified",
+            "enterprise_id": "E-1",
+            "data_origin": "production",
+            "technologies": [
+              {
+                "name": "Rails",
+                "range": ">=7.0"
+              }
+            ],
+            "recommendation": {
+              "action": "avoid",
+              "subject": "parity tests before editing   shared scopes"
+            },
+            "company_id": null
+          },
+          {
+            "id": "L-e",
+            "status": "verified",
+            "enterprise_id": "E-1",
+            "company_id": "C-1",
+            "data_origin": "production",
+            "technologies": [
+              "django"
+            ],
+            "recommendation": {
+              "action": "avoid",
+              "subject": "parity tests before editing   shared scopes"
+            }
+          },
+          {
+            "id": "L-f",
+            "status": "monitored",
+            "enterprise_id": "E-1",
+            "company_id": "C-1",
+            "data_origin": "production",
+            "technologies": [],
+            "recommendation": {
+              "action": "forbid",
+              "subject": "Parity tests before editing shared scopes"
+            }
+          },
+          {
+            "id": "L-g",
+            "status": "promoted",
+            "enterprise_id": "E-1",
+            "company_id": "C-1",
+            "data_origin": "production",
+            "technologies": [
+              {
+                "name": "Rails",
+                "range": ">=7.0"
+              }
+            ],
+            "recommendation": {
+              "action": "prefer",
+              "subject": "Parity tests before editing shared scopes"
+            }
+          },
+          {
+            "id": "L-h",
+            "status": "verified",
+            "enterprise_id": "E-1",
+            "company_id": "C-1",
+            "data_origin": "research",
+            "technologies": [
+              {
+                "name": "Rails",
+                "range": ">=7.0"
+              }
+            ],
+            "recommendation": {
+              "action": "avoid",
+              "subject": "parity tests before editing   shared scopes"
+            }
+          },
+          {
+            "id": "L-i",
+            "status": "verified",
+            "enterprise_id": "E-1",
+            "company_id": "C-1",
+            "data_origin": "production",
+            "technologies": [
+              {
+                "name": "Rails",
+                "range": ">=7.0"
+              }
+            ],
+            "recommendation": {
+              "action": "avoid",
+              "subject": "Something else entirely"
+            }
+          },
+          {
+            "id": "L-j",
+            "status": "verified",
+            "enterprise_id": "E-2",
+            "company_id": "C-1",
+            "data_origin": "production",
+            "technologies": [
+              {
+                "name": "Rails",
+                "range": ">=7.0"
+              }
+            ],
+            "recommendation": {
+              "action": "avoid",
+              "subject": "parity tests before editing   shared scopes"
+            }
+          },
+          {
+            "id": "L-k",
+            "status": "retired",
+            "enterprise_id": "E-1",
+            "company_id": "C-1",
+            "data_origin": "production",
+            "technologies": [
+              {
+                "name": "Rails",
+                "range": ">=7.0"
+              }
+            ],
+            "recommendation": {
+              "action": "avoid",
+              "subject": "parity tests before editing   shared scopes"
+            }
+          },
+          {
+            "id": "L-l",
+            "status": "deprecated",
+            "enterprise_id": "E-1",
+            "company_id": "C-1",
+            "data_origin": "production",
+            "technologies": [
+              {
+                "name": "Rails",
+                "range": ">=7.0"
+              }
+            ],
+            "recommendation": {
+              "action": "avoid",
+              "subject": "parity tests before editing   shared scopes"
+            }
+          },
+          {
+            "id": "L-new",
+            "status": "verified",
+            "enterprise_id": "E-1",
+            "company_id": "C-1",
+            "data_origin": "production",
+            "technologies": [
+              {
+                "name": "Rails",
+                "range": ">=7.0"
+              }
+            ],
+            "recommendation": {
+              "action": "avoid",
+              "subject": "parity tests before editing   shared scopes"
+            }
+          }
+        ]
+      },
+      "expected": {
+        "conflicting_ids": [
+          "L-a",
+          "L-c",
+          "L-d",
+          "L-e",
+          "L-f"
+        ]
+      }
+    },
+    {
+      "name": "malformed recommendation action is ignored",
+      "facts": {
+        "lesson": {
+          "id": "L-new",
+          "enterprise_id": "E-1",
+          "company_id": "C-1",
+          "data_origin": "production",
+          "technologies": [
+            "rails"
+          ],
+          "recommendation": {
+            "action": "maybe",
+            "subject": "Parity tests before editing shared scopes"
+          }
+        },
+        "others": [
+          {
+            "id": "L-a",
+            "status": "verified",
+            "enterprise_id": "E-1",
+            "company_id": "C-1",
+            "data_origin": "production",
+            "technologies": [
+              {
+                "name": "Rails",
+                "range": ">=7.0"
+              }
+            ],
+            "recommendation": {
+              "action": "avoid",
+              "subject": "parity tests before editing   shared scopes"
+            }
+          },
+          {
+            "id": "L-b",
+            "status": "candidate",
+            "enterprise_id": "E-1",
+            "company_id": "C-1",
+            "data_origin": "production",
+            "technologies": [
+              {
+                "name": "Rails",
+                "range": ">=7.0"
+              }
+            ],
+            "recommendation": {
+              "action": "avoid",
+              "subject": "parity tests before editing   shared scopes"
+            }
+          },
+          {
+            "id": "L-c",
+            "status": "verified",
+            "enterprise_id": "E-1",
+            "company_id": "C-2",
+            "data_origin": "production",
+            "technologies": [
+              {
+                "name": "Rails",
+                "range": ">=7.0"
+              }
+            ],
+            "recommendation": {
+              "action": "avoid",
+              "subject": "parity tests before editing   shared scopes"
+            }
+          },
+          {
+            "id": "L-d",
+            "status": "verified",
+            "enterprise_id": "E-1",
+            "data_origin": "production",
+            "technologies": [
+              {
+                "name": "Rails",
+                "range": ">=7.0"
+              }
+            ],
+            "recommendation": {
+              "action": "avoid",
+              "subject": "parity tests before editing   shared scopes"
+            },
+            "company_id": null
+          },
+          {
+            "id": "L-e",
+            "status": "verified",
+            "enterprise_id": "E-1",
+            "company_id": "C-1",
+            "data_origin": "production",
+            "technologies": [
+              "django"
+            ],
+            "recommendation": {
+              "action": "avoid",
+              "subject": "parity tests before editing   shared scopes"
+            }
+          },
+          {
+            "id": "L-f",
+            "status": "monitored",
+            "enterprise_id": "E-1",
+            "company_id": "C-1",
+            "data_origin": "production",
+            "technologies": [],
+            "recommendation": {
+              "action": "forbid",
+              "subject": "Parity tests before editing shared scopes"
+            }
+          },
+          {
+            "id": "L-g",
+            "status": "promoted",
+            "enterprise_id": "E-1",
+            "company_id": "C-1",
+            "data_origin": "production",
+            "technologies": [
+              {
+                "name": "Rails",
+                "range": ">=7.0"
+              }
+            ],
+            "recommendation": {
+              "action": "prefer",
+              "subject": "Parity tests before editing shared scopes"
+            }
+          },
+          {
+            "id": "L-h",
+            "status": "verified",
+            "enterprise_id": "E-1",
+            "company_id": "C-1",
+            "data_origin": "research",
+            "technologies": [
+              {
+                "name": "Rails",
+                "range": ">=7.0"
+              }
+            ],
+            "recommendation": {
+              "action": "avoid",
+              "subject": "parity tests before editing   shared scopes"
+            }
+          },
+          {
+            "id": "L-i",
+            "status": "verified",
+            "enterprise_id": "E-1",
+            "company_id": "C-1",
+            "data_origin": "production",
+            "technologies": [
+              {
+                "name": "Rails",
+                "range": ">=7.0"
+              }
+            ],
+            "recommendation": {
+              "action": "avoid",
+              "subject": "Something else entirely"
+            }
+          },
+          {
+            "id": "L-j",
+            "status": "verified",
+            "enterprise_id": "E-2",
+            "company_id": "C-1",
+            "data_origin": "production",
+            "technologies": [
+              {
+                "name": "Rails",
+                "range": ">=7.0"
+              }
+            ],
+            "recommendation": {
+              "action": "avoid",
+              "subject": "parity tests before editing   shared scopes"
+            }
+          },
+          {
+            "id": "L-k",
+            "status": "retired",
+            "enterprise_id": "E-1",
+            "company_id": "C-1",
+            "data_origin": "production",
+            "technologies": [
+              {
+                "name": "Rails",
+                "range": ">=7.0"
+              }
+            ],
+            "recommendation": {
+              "action": "avoid",
+              "subject": "parity tests before editing   shared scopes"
+            }
+          },
+          {
+            "id": "L-l",
+            "status": "deprecated",
+            "enterprise_id": "E-1",
+            "company_id": "C-1",
+            "data_origin": "production",
+            "technologies": [
+              {
+                "name": "Rails",
+                "range": ">=7.0"
+              }
+            ],
+            "recommendation": {
+              "action": "avoid",
+              "subject": "parity tests before editing   shared scopes"
+            }
+          },
+          {
+            "id": "L-new",
+            "status": "verified",
+            "enterprise_id": "E-1",
+            "company_id": "C-1",
+            "data_origin": "production",
+            "technologies": [
+              {
+                "name": "Rails",
+                "range": ">=7.0"
+              }
+            ],
+            "recommendation": {
+              "action": "avoid",
+              "subject": "parity tests before editing   shared scopes"
+            }
+          }
+        ]
+      },
+      "expected": {
+        "conflicting_ids": []
+      }
+    }
+  ],
+  "outcome_observation": [
+    {
+      "name": "completed run that pinned the current version, recorded episode",
+      "facts": {
+        "lesson": {
+          "id": "L-1",
+          "status": "monitored",
+          "company_id": "C-1",
+          "data_origin": "production",
+          "versions": [
+            {
+              "version": 1,
+              "digest": "sha256:d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1"
+            },
+            {
+              "version": 2,
+              "digest": "sha256:d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2"
+            }
+          ]
+        },
+        "run": {
+          "id": "R-1",
+          "found": true,
+          "status": "completed",
+          "company_id": "C-1",
+          "experience_refs": [
+            {
+              "kind": "lesson",
+              "id": "L-1",
+              "version": 2,
+              "digest": "sha256:d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2",
+              "disclosure_level": "insight"
+            }
+          ]
+        },
+        "episode": {
+          "found": true,
+          "data_origin": "production",
+          "execution_ids": [
+            "R-1",
+            "R-2"
+          ],
+          "regression_count": 1
+        },
+        "already_recorded": false
+      },
+      "expected": {
+        "problems": []
+      }
+    },
+    {
+      "name": "run pinned an earlier version",
+      "facts": {
+        "lesson": {
+          "id": "L-1",
+          "status": "monitored",
+          "company_id": "C-1",
+          "data_origin": "production",
+          "versions": [
+            {
+              "version": 1,
+              "digest": "sha256:d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1"
+            },
+            {
+              "version": 2,
+              "digest": "sha256:d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2"
+            }
+          ]
+        },
+        "run": {
+          "id": "R-1",
+          "found": true,
+          "status": "completed",
+          "company_id": "C-1",
+          "experience_refs": [
+            {
+              "kind": "lesson",
+              "id": "L-1",
+              "version": 1,
+              "digest": "sha256:d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1",
+              "disclosure_level": "evidence"
+            }
+          ]
+        },
+        "episode": {
+          "found": true,
+          "data_origin": "production",
+          "execution_ids": [
+            "R-1",
+            "R-2"
+          ],
+          "regression_count": 1
+        },
+        "already_recorded": false
+      },
+      "expected": {
+        "problems": []
+      }
+    },
+    {
+      "name": "verified lesson",
+      "facts": {
+        "lesson": {
+          "id": "L-1",
+          "status": "verified",
+          "company_id": "C-1",
+          "data_origin": "production",
+          "versions": [
+            {
+              "version": 1,
+              "digest": "sha256:d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1"
+            },
+            {
+              "version": 2,
+              "digest": "sha256:d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2"
+            }
+          ]
+        },
+        "run": {
+          "id": "R-1",
+          "found": true,
+          "status": "completed",
+          "company_id": "C-1",
+          "experience_refs": [
+            {
+              "kind": "lesson",
+              "id": "L-1",
+              "version": 2,
+              "digest": "sha256:d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2",
+              "disclosure_level": "insight"
+            }
+          ]
+        },
+        "episode": {
+          "found": true,
+          "data_origin": "production",
+          "execution_ids": [
+            "R-1",
+            "R-2"
+          ],
+          "regression_count": 1
+        },
+        "already_recorded": false
+      },
+      "expected": {
+        "problems": []
+      }
+    },
+    {
+      "name": "candidate lesson",
+      "facts": {
+        "lesson": {
+          "id": "L-1",
+          "status": "candidate",
+          "company_id": "C-1",
+          "data_origin": "production",
+          "versions": [
+            {
+              "version": 1,
+              "digest": "sha256:d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1"
+            },
+            {
+              "version": 2,
+              "digest": "sha256:d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2"
+            }
+          ]
+        },
+        "run": {
+          "id": "R-1",
+          "found": true,
+          "status": "completed",
+          "company_id": "C-1",
+          "experience_refs": [
+            {
+              "kind": "lesson",
+              "id": "L-1",
+              "version": 2,
+              "digest": "sha256:d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2",
+              "disclosure_level": "insight"
+            }
+          ]
+        },
+        "episode": {
+          "found": true,
+          "data_origin": "production",
+          "execution_ids": [
+            "R-1",
+            "R-2"
+          ],
+          "regression_count": 1
+        },
+        "already_recorded": false
+      },
+      "expected": {
+        "problems": [
+          "outcome.lesson_not_monitorable"
+        ]
+      }
+    },
+    {
+      "name": "retired lesson",
+      "facts": {
+        "lesson": {
+          "id": "L-1",
+          "status": "retired",
+          "company_id": "C-1",
+          "data_origin": "production",
+          "versions": [
+            {
+              "version": 1,
+              "digest": "sha256:d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1"
+            },
+            {
+              "version": 2,
+              "digest": "sha256:d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2"
+            }
+          ]
+        },
+        "run": {
+          "id": "R-1",
+          "found": true,
+          "status": "completed",
+          "company_id": "C-1",
+          "experience_refs": [
+            {
+              "kind": "lesson",
+              "id": "L-1",
+              "version": 2,
+              "digest": "sha256:d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2",
+              "disclosure_level": "insight"
+            }
+          ]
+        },
+        "episode": {
+          "found": true,
+          "data_origin": "production",
+          "execution_ids": [
+            "R-1",
+            "R-2"
+          ],
+          "regression_count": 1
+        },
+        "already_recorded": false
+      },
+      "expected": {
+        "problems": [
+          "outcome.lesson_not_monitorable"
+        ]
+      }
+    },
+    {
+      "name": "run not recorded",
+      "facts": {
+        "lesson": {
+          "id": "L-1",
+          "status": "monitored",
+          "company_id": "C-1",
+          "data_origin": "production",
+          "versions": [
+            {
+              "version": 1,
+              "digest": "sha256:d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1"
+            },
+            {
+              "version": 2,
+              "digest": "sha256:d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2"
+            }
+          ]
+        },
+        "run": {
+          "id": "R-1",
+          "found": false,
+          "status": "completed",
+          "company_id": "C-1",
+          "experience_refs": [
+            {
+              "kind": "lesson",
+              "id": "L-1",
+              "version": 2,
+              "digest": "sha256:d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2",
+              "disclosure_level": "insight"
+            }
+          ]
+        },
+        "episode": {
+          "found": true,
+          "data_origin": "production",
+          "execution_ids": [
+            "R-1",
+            "R-2"
+          ],
+          "regression_count": 1
+        },
+        "already_recorded": false
+      },
+      "expected": {
+        "problems": [
+          "outcome.run_not_found"
+        ]
+      }
+    },
+    {
+      "name": "no run at all",
+      "facts": {
+        "lesson": {
+          "id": "L-1",
+          "status": "monitored",
+          "company_id": "C-1",
+          "data_origin": "production",
+          "versions": [
+            {
+              "version": 1,
+              "digest": "sha256:d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1"
+            },
+            {
+              "version": 2,
+              "digest": "sha256:d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2"
+            }
+          ]
+        },
+        "episode": {
+          "found": true,
+          "data_origin": "production",
+          "execution_ids": [
+            "R-1",
+            "R-2"
+          ],
+          "regression_count": 1
+        },
+        "already_recorded": false
+      },
+      "expected": {
+        "problems": [
+          "outcome.run_not_found"
+        ]
+      }
+    },
+    {
+      "name": "run still running",
+      "facts": {
+        "lesson": {
+          "id": "L-1",
+          "status": "monitored",
+          "company_id": "C-1",
+          "data_origin": "production",
+          "versions": [
+            {
+              "version": 1,
+              "digest": "sha256:d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1"
+            },
+            {
+              "version": 2,
+              "digest": "sha256:d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2"
+            }
+          ]
+        },
+        "run": {
+          "id": "R-1",
+          "found": true,
+          "status": "running",
+          "company_id": "C-1",
+          "experience_refs": [
+            {
+              "kind": "lesson",
+              "id": "L-1",
+              "version": 2,
+              "digest": "sha256:d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2",
+              "disclosure_level": "insight"
+            }
+          ]
+        },
+        "episode": {
+          "found": true,
+          "data_origin": "production",
+          "execution_ids": [
+            "R-1",
+            "R-2"
+          ],
+          "regression_count": 1
+        },
+        "already_recorded": false
+      },
+      "expected": {
+        "problems": [
+          "outcome.run_not_completed"
+        ]
+      }
+    },
+    {
+      "name": "run did not pin the lesson",
+      "facts": {
+        "lesson": {
+          "id": "L-1",
+          "status": "monitored",
+          "company_id": "C-1",
+          "data_origin": "production",
+          "versions": [
+            {
+              "version": 1,
+              "digest": "sha256:d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1"
+            },
+            {
+              "version": 2,
+              "digest": "sha256:d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2"
+            }
+          ]
+        },
+        "run": {
+          "id": "R-1",
+          "found": true,
+          "status": "completed",
+          "company_id": "C-1",
+          "experience_refs": []
+        },
+        "episode": {
+          "found": true,
+          "data_origin": "production",
+          "execution_ids": [
+            "R-1",
+            "R-2"
+          ],
+          "regression_count": 1
+        },
+        "already_recorded": false
+      },
+      "expected": {
+        "problems": [
+          "outcome.lesson_not_applied"
+        ]
+      }
+    },
+    {
+      "name": "run pinned another lesson",
+      "facts": {
+        "lesson": {
+          "id": "L-1",
+          "status": "monitored",
+          "company_id": "C-1",
+          "data_origin": "production",
+          "versions": [
+            {
+              "version": 1,
+              "digest": "sha256:d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1"
+            },
+            {
+              "version": 2,
+              "digest": "sha256:d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2"
+            }
+          ]
+        },
+        "run": {
+          "id": "R-1",
+          "found": true,
+          "status": "completed",
+          "company_id": "C-1",
+          "experience_refs": [
+            {
+              "kind": "lesson",
+              "id": "L-2",
+              "version": 2,
+              "digest": "sha256:d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2",
+              "disclosure_level": "insight"
+            }
+          ]
+        },
+        "episode": {
+          "found": true,
+          "data_origin": "production",
+          "execution_ids": [
+            "R-1",
+            "R-2"
+          ],
+          "regression_count": 1
+        },
+        "already_recorded": false
+      },
+      "expected": {
+        "problems": [
+          "outcome.lesson_not_applied"
+        ]
+      }
+    },
+    {
+      "name": "run pinned an episode with the lesson id",
+      "facts": {
+        "lesson": {
+          "id": "L-1",
+          "status": "monitored",
+          "company_id": "C-1",
+          "data_origin": "production",
+          "versions": [
+            {
+              "version": 1,
+              "digest": "sha256:d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1"
+            },
+            {
+              "version": 2,
+              "digest": "sha256:d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2"
+            }
+          ]
+        },
+        "run": {
+          "id": "R-1",
+          "found": true,
+          "status": "completed",
+          "company_id": "C-1",
+          "experience_refs": [
+            {
+              "kind": "episode",
+              "id": "L-1",
+              "version": 2,
+              "digest": "sha256:d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2",
+              "disclosure_level": "insight"
+            }
+          ]
+        },
+        "episode": {
+          "found": true,
+          "data_origin": "production",
+          "execution_ids": [
+            "R-1",
+            "R-2"
+          ],
+          "regression_count": 1
+        },
+        "already_recorded": false
+      },
+      "expected": {
+        "problems": [
+          "outcome.lesson_not_applied"
+        ]
+      }
+    },
+    {
+      "name": "pinned digest was fabricated",
+      "facts": {
+        "lesson": {
+          "id": "L-1",
+          "status": "monitored",
+          "company_id": "C-1",
+          "data_origin": "production",
+          "versions": [
+            {
+              "version": 1,
+              "digest": "sha256:d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1"
+            },
+            {
+              "version": 2,
+              "digest": "sha256:d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2"
+            }
+          ]
+        },
+        "run": {
+          "id": "R-1",
+          "found": true,
+          "status": "completed",
+          "company_id": "C-1",
+          "experience_refs": [
+            {
+              "kind": "lesson",
+              "id": "L-1",
+              "version": 2,
+              "digest": "sha256:d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1",
+              "disclosure_level": "insight"
+            }
+          ]
+        },
+        "episode": {
+          "found": true,
+          "data_origin": "production",
+          "execution_ids": [
+            "R-1",
+            "R-2"
+          ],
+          "regression_count": 1
+        },
+        "already_recorded": false
+      },
+      "expected": {
+        "problems": [
+          "outcome.pin_mismatch"
+        ]
+      }
+    },
+    {
+      "name": "pinned version never existed",
+      "facts": {
+        "lesson": {
+          "id": "L-1",
+          "status": "monitored",
+          "company_id": "C-1",
+          "data_origin": "production",
+          "versions": [
+            {
+              "version": 1,
+              "digest": "sha256:d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1"
+            },
+            {
+              "version": 2,
+              "digest": "sha256:d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2"
+            }
+          ]
+        },
+        "run": {
+          "id": "R-1",
+          "found": true,
+          "status": "completed",
+          "company_id": "C-1",
+          "experience_refs": [
+            {
+              "kind": "lesson",
+              "id": "L-1",
+              "version": 7,
+              "digest": "sha256:d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2",
+              "disclosure_level": "insight"
+            }
+          ]
+        },
+        "episode": {
+          "found": true,
+          "data_origin": "production",
+          "execution_ids": [
+            "R-1",
+            "R-2"
+          ],
+          "regression_count": 1
+        },
+        "already_recorded": false
+      },
+      "expected": {
+        "problems": [
+          "outcome.pin_mismatch"
+        ]
+      }
+    },
+    {
+      "name": "episode not recorded",
+      "facts": {
+        "lesson": {
+          "id": "L-1",
+          "status": "monitored",
+          "company_id": "C-1",
+          "data_origin": "production",
+          "versions": [
+            {
+              "version": 1,
+              "digest": "sha256:d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1"
+            },
+            {
+              "version": 2,
+              "digest": "sha256:d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2"
+            }
+          ]
+        },
+        "run": {
+          "id": "R-1",
+          "found": true,
+          "status": "completed",
+          "company_id": "C-1",
+          "experience_refs": [
+            {
+              "kind": "lesson",
+              "id": "L-1",
+              "version": 2,
+              "digest": "sha256:d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2",
+              "disclosure_level": "insight"
+            }
+          ]
+        },
+        "episode": {
+          "found": false,
+          "data_origin": "production",
+          "execution_ids": [
+            "R-1",
+            "R-2"
+          ],
+          "regression_count": 1
+        },
+        "already_recorded": false
+      },
+      "expected": {
+        "problems": [
+          "outcome.episode_not_found"
+        ]
+      }
+    },
+    {
+      "name": "episode does not include the run",
+      "facts": {
+        "lesson": {
+          "id": "L-1",
+          "status": "monitored",
+          "company_id": "C-1",
+          "data_origin": "production",
+          "versions": [
+            {
+              "version": 1,
+              "digest": "sha256:d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1"
+            },
+            {
+              "version": 2,
+              "digest": "sha256:d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2"
+            }
+          ]
+        },
+        "run": {
+          "id": "R-1",
+          "found": true,
+          "status": "completed",
+          "company_id": "C-1",
+          "experience_refs": [
+            {
+              "kind": "lesson",
+              "id": "L-1",
+              "version": 2,
+              "digest": "sha256:d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2",
+              "disclosure_level": "insight"
+            }
+          ]
+        },
+        "episode": {
+          "found": true,
+          "data_origin": "production",
+          "execution_ids": [
+            "R-2"
+          ],
+          "regression_count": 1
+        },
+        "already_recorded": false
+      },
+      "expected": {
+        "problems": [
+          "outcome.episode_run_mismatch"
+        ]
+      }
+    },
+    {
+      "name": "synthetic_fixture episode",
+      "facts": {
+        "lesson": {
+          "id": "L-1",
+          "status": "monitored",
+          "company_id": "C-1",
+          "data_origin": "production",
+          "versions": [
+            {
+              "version": 1,
+              "digest": "sha256:d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1"
+            },
+            {
+              "version": 2,
+              "digest": "sha256:d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2"
+            }
+          ]
+        },
+        "run": {
+          "id": "R-1",
+          "found": true,
+          "status": "completed",
+          "company_id": "C-1",
+          "experience_refs": [
+            {
+              "kind": "lesson",
+              "id": "L-1",
+              "version": 2,
+              "digest": "sha256:d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2",
+              "disclosure_level": "insight"
+            }
+          ]
+        },
+        "episode": {
+          "found": true,
+          "data_origin": "synthetic_fixture",
+          "execution_ids": [
+            "R-1",
+            "R-2"
+          ],
+          "regression_count": 1
+        },
+        "already_recorded": false
+      },
+      "expected": {
+        "problems": [
+          "outcome.synthetic_fixture"
+        ]
+      }
+    },
+    {
+      "name": "research episode for a production lesson",
+      "facts": {
+        "lesson": {
+          "id": "L-1",
+          "status": "monitored",
+          "company_id": "C-1",
+          "data_origin": "production",
+          "versions": [
+            {
+              "version": 1,
+              "digest": "sha256:d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1"
+            },
+            {
+              "version": 2,
+              "digest": "sha256:d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2"
+            }
+          ]
+        },
+        "run": {
+          "id": "R-1",
+          "found": true,
+          "status": "completed",
+          "company_id": "C-1",
+          "experience_refs": [
+            {
+              "kind": "lesson",
+              "id": "L-1",
+              "version": 2,
+              "digest": "sha256:d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2",
+              "disclosure_level": "insight"
+            }
+          ]
+        },
+        "episode": {
+          "found": true,
+          "data_origin": "research",
+          "execution_ids": [
+            "R-1",
+            "R-2"
+          ],
+          "regression_count": 1
+        },
+        "already_recorded": false
+      },
+      "expected": {
+        "problems": [
+          "outcome.data_origin_mixed"
+        ]
+      }
+    },
+    {
+      "name": "run of another company",
+      "facts": {
+        "lesson": {
+          "id": "L-1",
+          "status": "monitored",
+          "company_id": "C-1",
+          "data_origin": "production",
+          "versions": [
+            {
+              "version": 1,
+              "digest": "sha256:d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1"
+            },
+            {
+              "version": 2,
+              "digest": "sha256:d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2"
+            }
+          ]
+        },
+        "run": {
+          "id": "R-1",
+          "found": true,
+          "status": "completed",
+          "company_id": "C-2",
+          "experience_refs": [
+            {
+              "kind": "lesson",
+              "id": "L-1",
+              "version": 2,
+              "digest": "sha256:d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2",
+              "disclosure_level": "insight"
+            }
+          ]
+        },
+        "episode": {
+          "found": true,
+          "data_origin": "production",
+          "execution_ids": [
+            "R-1",
+            "R-2"
+          ],
+          "regression_count": 1
+        },
+        "already_recorded": false
+      },
+      "expected": {
+        "problems": [
+          "outcome.company_mismatch"
+        ]
+      }
+    },
+    {
+      "name": "outcome already recorded",
+      "facts": {
+        "lesson": {
+          "id": "L-1",
+          "status": "monitored",
+          "company_id": "C-1",
+          "data_origin": "production",
+          "versions": [
+            {
+              "version": 1,
+              "digest": "sha256:d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1"
+            },
+            {
+              "version": 2,
+              "digest": "sha256:d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2"
+            }
+          ]
+        },
+        "run": {
+          "id": "R-1",
+          "found": true,
+          "status": "completed",
+          "company_id": "C-1",
+          "experience_refs": [
+            {
+              "kind": "lesson",
+              "id": "L-1",
+              "version": 2,
+              "digest": "sha256:d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2",
+              "disclosure_level": "insight"
+            }
+          ]
+        },
+        "episode": {
+          "found": true,
+          "data_origin": "production",
+          "execution_ids": [
+            "R-1",
+            "R-2"
+          ],
+          "regression_count": 1
+        },
+        "already_recorded": true
+      },
+      "expected": {
+        "problems": [
+          "outcome.duplicate"
+        ]
+      }
+    }
+  ],
+  "monitor_decision": [
+    {
+      "name": "no outcomes",
+      "regressed": [],
+      "expected": {
+        "flagged": false,
+        "reason": null,
+        "total": 0,
+        "regressions": 0,
+        "consecutive": 0
+      }
+    },
+    {
+      "name": "one clean outcome",
+      "regressed": [
+        false
+      ],
+      "expected": {
+        "flagged": false,
+        "reason": null,
+        "total": 1,
+        "regressions": 0,
+        "consecutive": 0
+      }
+    },
+    {
+      "name": "one regression after a clean outcome",
+      "regressed": [
+        false,
+        true
+      ],
+      "expected": {
+        "flagged": false,
+        "reason": null,
+        "total": 2,
+        "regressions": 1,
+        "consecutive": 1
+      }
+    },
+    {
+      "name": "two consecutive regressions",
+      "regressed": [
+        false,
+        true,
+        true
+      ],
+      "expected": {
+        "flagged": true,
+        "reason": "consecutive_regressions",
+        "total": 3,
+        "regressions": 2,
+        "consecutive": 2
+      }
+    },
+    {
+      "name": "two regressions from the start",
+      "regressed": [
+        true,
+        true
+      ],
+      "expected": {
+        "flagged": true,
+        "reason": "consecutive_regressions",
+        "total": 2,
+        "regressions": 2,
+        "consecutive": 2
+      }
+    },
+    {
+      "name": "one in three regressed",
+      "regressed": [
+        true,
+        false,
+        false
+      ],
+      "expected": {
+        "flagged": true,
+        "reason": "regression_rate",
+        "total": 3,
+        "regressions": 1,
+        "consecutive": 0
+      }
+    },
+    {
+      "name": "one in four regressed (rate not above 1/4)",
+      "regressed": [
+        true,
+        false,
+        false,
+        false
+      ],
+      "expected": {
+        "flagged": false,
+        "reason": null,
+        "total": 4,
+        "regressions": 1,
+        "consecutive": 0
+      }
+    },
+    {
+      "name": "regression then recovery below minimum observations",
+      "regressed": [
+        true,
+        false
+      ],
+      "expected": {
+        "flagged": false,
+        "reason": null,
+        "total": 2,
+        "regressions": 1,
+        "consecutive": 0
+      }
+    }
+  ],
+  "usage_summary": [
+    {
+      "name": "groups by kind, unit and measurement; unknown keeps a null amount",
+      "entries": [
+        {
+          "kind": "cost",
+          "unit": "USD",
+          "measurement": "actual",
+          "amount": "0.42"
+        },
+        {
+          "kind": "cost",
+          "unit": "USD",
+          "measurement": "actual",
+          "amount": "0.08"
+        },
+        {
+          "kind": "cost",
+          "unit": "USD",
+          "measurement": "estimated",
+          "amount": "0.15"
+        },
+        {
+          "kind": "input_tokens",
+          "unit": "tokens",
+          "measurement": "unknown",
+          "amount": null
+        },
+        {
+          "kind": "input_tokens",
+          "unit": "tokens",
+          "measurement": "actual",
+          "amount": "1200"
+        },
+        {
+          "kind": "input_tokens",
+          "unit": "tokens",
+          "measurement": "actual",
+          "amount": "800"
+        }
+      ],
+      "expected": [
+        {
+          "kind": "cost",
+          "unit": "USD",
+          "measurement": "actual",
+          "amount": "0.5",
+          "entries": 2
+        },
+        {
+          "kind": "cost",
+          "unit": "USD",
+          "measurement": "estimated",
+          "amount": "0.15",
+          "entries": 1
+        },
+        {
+          "kind": "input_tokens",
+          "unit": "tokens",
+          "measurement": "actual",
+          "amount": "2000",
+          "entries": 2
+        },
+        {
+          "kind": "input_tokens",
+          "unit": "tokens",
+          "measurement": "unknown",
+          "amount": null,
+          "entries": 1
+        }
+      ]
+    },
+    {
+      "name": "no usage evidence",
+      "entries": [],
+      "expected": []
+    }
+  ]
+}

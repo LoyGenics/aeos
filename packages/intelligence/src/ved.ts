@@ -63,7 +63,9 @@ export interface LessonApplicability {
 }
 
 // ---------------------------------------------------------------------------
-// Lesson Lifecycle State Machine (ADR-0012 §8, Constitution v3.0 §12.3-12.8)
+// Lesson lifecycle (ADR-0012 §8, ADR-0020). Statuses describe the lesson's
+// current version; content changes (revision, level promotion, rollback)
+// append a new version instead of transitioning.
 // ---------------------------------------------------------------------------
 
 export const LESSON_STATUSES = [
@@ -74,19 +76,729 @@ export const LESSON_STATUSES = [
   'monitored',
   'deprecated',
   'retired',
+  'rejected',
 ] as const;
 
 export type LessonStatus = (typeof LESSON_STATUSES)[number];
 
+/** Identical to Aeos::LessonGates::ALLOWED_TRANSITIONS (shared test vector `allowed_transitions`). */
 export const ALLOWED_LESSON_TRANSITIONS: Readonly<Record<LessonStatus, readonly LessonStatus[]>> = {
-  candidate: ['evaluated', 'retired'],
-  evaluated: ['verified', 'deprecated', 'retired'],
+  candidate: ['evaluated', 'rejected', 'deprecated', 'retired'],
+  evaluated: ['evaluated', 'verified', 'rejected', 'deprecated', 'retired'],
   verified: ['promoted', 'monitored', 'deprecated', 'retired'],
-  promoted: ['monitored', 'deprecated', 'retired'],
-  monitored: ['deprecated', 'retired'],
+  promoted: ['promoted', 'monitored', 'deprecated', 'retired'],
+  monitored: ['promoted', 'deprecated', 'retired'],
   deprecated: ['retired'],
+  rejected: ['retired'],
   retired: [],
 };
+
+export const RETRIEVABLE_LESSON_STATUSES: readonly LessonStatus[] = ['verified', 'promoted', 'monitored'];
+const PROMOTABLE_STATUSES: readonly string[] = ['verified', 'promoted', 'monitored'];
+const MONITORABLE_STATUSES: readonly string[] = ['verified', 'promoted', 'monitored', 'deprecated'];
+const INACTIVE_STATUSES: readonly string[] = ['deprecated', 'retired', 'rejected'];
+
+export const RECOMMENDATION_ACTIONS = ['prefer', 'require', 'avoid', 'forbid'] as const;
+export type RecommendationAction = (typeof RECOMMENDATION_ACTIONS)[number];
+
+export interface LessonRecommendation {
+  readonly action: RecommendationAction;
+  readonly subject: string;
+}
+
+/** Same values as Aeos::LessonGates (shared test vector `constants`). */
+export const LESSON_GATE_CONSTANTS = {
+  minHeldOutCases: 1,
+  minPassRate: { numerator: 4, denominator: 5 },
+  monitorMaxConsecutiveRegressions: 2,
+  monitorMaxRegressionRate: { numerator: 1, denominator: 4 },
+  monitorMinObservations: 3,
+  registryTypesByLevel: { L2: ['standard', 'skill'], L3: ['skill', 'golden_path'] } as Readonly<Record<string, readonly string[]>>,
+  retrievableStatuses: RETRIEVABLE_LESSON_STATUSES,
+} as const;
+
+const DIGEST_FORMAT = /^sha256:[0-9a-f]{64}$/;
+const CONFLICTING_ACTIONS = new Set(['avoid|prefer', 'forbid|prefer', 'avoid|require', 'forbid|require']);
+
+// ---------------------------------------------------------------------------
+// Gates. Inputs are "facts" built from persisted (or resolver-provided)
+// records, in the snake_case wire format of
+// packages/contracts/test-vectors/lesson-gates.json. Aeos::LessonGates in
+// core-api implements the same rules; both are held to those vectors.
+// ---------------------------------------------------------------------------
+
+export interface LessonGateProblem {
+  readonly code: string;
+  readonly message: string;
+}
+
+const problem = (code: string, message: string): LessonGateProblem => ({ code, message });
+
+export interface PrincipalFacts {
+  readonly principal_id: string;
+  readonly kind: 'human' | 'ai' | 'service' | string;
+  readonly agent_handle?: string | null;
+}
+
+export interface HeldOutRunFacts {
+  readonly id: string;
+  readonly found: boolean;
+  readonly status?: string | null;
+  readonly agent_handle?: string | null;
+  readonly work_order_id?: string | null;
+}
+
+export interface HeldOutCaseFacts {
+  readonly ref: string;
+  readonly found: boolean;
+  readonly enterprise_id?: string | null;
+  readonly company_id?: string | null;
+  readonly data_origin?: string | null;
+  readonly work_order_id?: string | null;
+  readonly outcome_status?: string | null;
+  readonly verified_by?: string | null;
+  readonly verification_results?: readonly string[];
+  readonly reviewer_handles?: readonly string[];
+  readonly actor_handles?: readonly string[];
+  readonly participant_handles?: readonly string[];
+  readonly runs?: readonly HeldOutRunFacts[];
+  readonly recorder_principal_id?: string | null;
+  readonly regression_count?: number;
+  readonly lesson_applied?: boolean;
+}
+
+export interface HeldOutEvaluationFacts {
+  readonly lesson: {
+    readonly enterprise_id: string;
+    readonly company_id?: string | null;
+    readonly data_origin: string;
+    readonly author_principal_id?: string | null;
+    readonly source_episode_ids?: readonly string[];
+    readonly source_work_order_ids?: readonly string[];
+    readonly source_agent_handles?: readonly string[];
+    readonly source_recorder_principal_ids?: readonly string[];
+  };
+  readonly evaluator: PrincipalFacts;
+  readonly cases?: readonly HeldOutCaseFacts[];
+}
+
+export interface HeldOutCaseResult {
+  readonly ref: string;
+  readonly work_order_id: string | null;
+  readonly result: 'pass' | 'fail';
+  readonly failure_codes: readonly string[];
+  readonly regression_count: number;
+  readonly lesson_applied: boolean;
+}
+
+export interface HeldOutEvaluationResult {
+  /** Integrity problems: the evaluation is rejected and nothing is recorded. */
+  readonly problems: readonly LessonGateProblem[];
+  /** A real negative result: recorded as a failed evaluation. */
+  readonly outcome_problems: readonly LessonGateProblem[];
+  readonly cases: readonly HeldOutCaseResult[];
+  readonly passed: boolean;
+  readonly case_count: number;
+  readonly passed_case_count: number;
+  readonly regression_count: number;
+  readonly applied_case_count: number;
+}
+
+export function lessonTransitionAllowed(from: string, to: string): boolean {
+  return (ALLOWED_LESSON_TRANSITIONS[from as LessonStatus] ?? []).includes(to as LessonStatus);
+}
+
+export function checkHeldOutEvaluation(facts: HeldOutEvaluationFacts): HeldOutEvaluationResult {
+  const { lesson, evaluator } = facts;
+  const cases = facts.cases ?? [];
+  const problems: LessonGateProblem[] = [];
+
+  if (cases.length === 0) {
+    problems.push(problem('evaluation.no_cases', 'a held-out evaluation must reference at least one recorded episode'));
+  }
+  const counts = new Map<string, number>();
+  for (const kase of cases) counts.set(kase.ref, (counts.get(kase.ref) ?? 0) + 1);
+  for (const [ref, count] of counts) {
+    if (count > 1) problems.push(problem('evaluation.duplicate_case', `held-out case ${ref} is listed more than once`));
+  }
+
+  const sourceEpisodes = new Set(lesson.source_episode_ids ?? []);
+  const sourceWorkOrders = new Set(lesson.source_work_order_ids ?? []);
+  const results: HeldOutCaseResult[] = [];
+
+  for (const kase of cases) {
+    const ref = kase.ref;
+    if (!kase.found) {
+      problems.push(problem('evaluation.case_not_found', `held-out case ${ref} is not a recorded episode of this enterprise`));
+      continue;
+    }
+    if (kase.enterprise_id !== lesson.enterprise_id) {
+      problems.push(problem('evaluation.tenant_mismatch', `held-out case ${ref} belongs to another enterprise`));
+      continue;
+    }
+    if (lesson.company_id != null && kase.company_id !== lesson.company_id) {
+      problems.push(problem('evaluation.company_mismatch', `held-out case ${ref} belongs to another company than the lesson`));
+    }
+    if (kase.data_origin === 'synthetic_fixture') {
+      problems.push(problem('evaluation.synthetic_fixture', `held-out case ${ref} is a synthetic_fixture and can never be evaluation data`));
+    } else if (kase.data_origin !== lesson.data_origin) {
+      problems.push(
+        problem('evaluation.data_origin_mixed', `held-out case ${ref} is ${String(kase.data_origin)} data but the lesson was distilled from ${lesson.data_origin} data`),
+      );
+    }
+    if (sourceEpisodes.has(ref)) {
+      problems.push(problem('evaluation.source_episode_reused', `held-out case ${ref} is one of the lesson's source episodes`));
+    }
+    if (kase.work_order_id == null) {
+      problems.push(problem('evaluation.work_order_missing', `held-out case ${ref} has no Work Order, so task separation cannot be shown`));
+    } else if (sourceWorkOrders.has(kase.work_order_id)) {
+      problems.push(problem('evaluation.same_work_order', `held-out case ${ref} comes from the same Work Order as a source episode`));
+    }
+    const runs = kase.runs ?? [];
+    if (runs.length === 0 || runs.some((run) => !run.found || (run.work_order_id ?? null) !== (kase.work_order_id ?? null))) {
+      problems.push(problem('evaluation.run_missing', `held-out case ${ref} cites executions that are not recorded agent runs of its Work Order`));
+    }
+    results.push(evaluateCaseOutcome(kase, runs));
+  }
+
+  problems.push(...checkEvaluator(lesson, evaluator, cases.filter((kase) => kase.found)));
+
+  const caseCount = cases.length;
+  const passedCaseCount = results.filter((r) => r.result === 'pass').length;
+  const regressionCount = results.reduce((sum, r) => sum + r.regression_count, 0);
+  const outcomeProblems: LessonGateProblem[] = [];
+  if (problems.length === 0) {
+    const { numerator, denominator } = LESSON_GATE_CONSTANTS.minPassRate;
+    if (caseCount < LESSON_GATE_CONSTANTS.minHeldOutCases || passedCaseCount * denominator < Math.max(caseCount, 1) * numerator) {
+      outcomeProblems.push(
+        problem(
+          'evaluation.pass_rate_below_threshold',
+          `${passedCaseCount} of ${caseCount} held-out cases passed independent verification (at least 4 of 5 required)`,
+        ),
+      );
+    }
+    if (regressionCount > 0) {
+      outcomeProblems.push(problem('evaluation.regressions_observed', `${regressionCount} regression(s) were recorded in held-out cases`));
+    }
+  }
+
+  return {
+    problems,
+    outcome_problems: outcomeProblems,
+    cases: results,
+    passed: problems.length === 0 && outcomeProblems.length === 0,
+    case_count: caseCount,
+    passed_case_count: passedCaseCount,
+    regression_count: regressionCount,
+    applied_case_count: results.filter((r) => r.lesson_applied).length,
+  };
+}
+
+function evaluateCaseOutcome(kase: HeldOutCaseFacts, runs: readonly HeldOutRunFacts[]): HeldOutCaseResult {
+  const failures: string[] = [];
+  if (runs.some((run) => run.found && run.status !== 'completed')) failures.push('run_not_completed');
+  if (!independentlyVerified(kase, runs)) failures.push('not_independently_verified');
+  const regressions = kase.regression_count ?? 0;
+  if (regressions > 0) failures.push('regressions_observed');
+  return {
+    ref: kase.ref,
+    work_order_id: kase.work_order_id ?? null,
+    result: failures.length === 0 ? 'pass' : 'fail',
+    failure_codes: failures,
+    regression_count: regressions,
+    lesson_applied: kase.lesson_applied === true,
+  };
+}
+
+function independentlyVerified(kase: HeldOutCaseFacts, runs: readonly HeldOutRunFacts[]): boolean {
+  const verifier = kase.verified_by ?? null;
+  const results = kase.verification_results ?? [];
+  if (kase.outcome_status !== 'accepted') return false;
+  if (verifier === null || results.length === 0 || results.some((r) => r !== 'pass')) return false;
+  if (!(kase.reviewer_handles ?? []).includes(verifier)) return false;
+  if ((kase.actor_handles ?? []).includes(verifier)) return false;
+  return runs.some((run) => run.found && run.agent_handle === verifier && run.status === 'completed');
+}
+
+function checkEvaluator(
+  lesson: HeldOutEvaluationFacts['lesson'],
+  evaluator: PrincipalFacts,
+  foundCases: readonly HeldOutCaseFacts[],
+): LessonGateProblem[] {
+  const problems: LessonGateProblem[] = [];
+  if (lesson.author_principal_id == null) {
+    problems.push(problem('evaluator.author_unknown', 'the lesson has no recorded author, so independence cannot be shown'));
+  } else if (evaluator.principal_id === lesson.author_principal_id) {
+    problems.push(problem('evaluator.is_author', 'the lesson author cannot evaluate their own lesson'));
+  }
+  const handle = evaluator.agent_handle ?? null;
+  if (handle !== null) {
+    if ((lesson.source_agent_handles ?? []).includes(handle)) {
+      problems.push(problem('evaluator.source_agent', `agent ${handle} produced a source episode of this lesson`));
+    }
+    if (foundCases.some((kase) => (kase.participant_handles ?? []).includes(handle))) {
+      problems.push(problem('evaluator.held_out_participant', `agent ${handle} took part in a held-out case it would be judging`));
+    }
+  }
+  if (evaluator.kind === 'service') {
+    const recorded = [...(lesson.source_recorder_principal_ids ?? []), ...foundCases.map((kase) => kase.recorder_principal_id ?? null)];
+    if (recorded.includes(evaluator.principal_id)) {
+      problems.push(problem('evaluator.service_own_output', 'a service cannot evaluate a lesson using episodes it recorded itself'));
+    }
+  }
+  return problems;
+}
+
+export interface VerificationFacts {
+  readonly lesson: {
+    readonly status: string;
+    readonly distillation_level: string;
+    readonly version: number;
+    readonly author_principal_id?: string | null;
+    readonly has_recommendation: boolean;
+    readonly open_contradiction_count: number;
+  };
+  readonly verifier: PrincipalFacts;
+  readonly evaluation?: { readonly lesson_version: number; readonly passed: boolean } | null;
+}
+
+export function checkLessonVerification(facts: VerificationFacts): LessonGateProblem[] {
+  const { lesson, verifier } = facts;
+  const evaluation = facts.evaluation ?? null;
+  const problems: LessonGateProblem[] = [];
+  if (lesson.status !== 'evaluated') {
+    problems.push(problem('verification.invalid_status', `only an evaluated lesson can be verified (status is ${lesson.status})`));
+  }
+  if (lesson.distillation_level === 'L0') {
+    problems.push(problem('verification.raw_level', 'an L0 raw lesson must be distilled into an L1 insight before it can be verified'));
+  }
+  if (evaluation === null || evaluation.lesson_version !== lesson.version) {
+    problems.push(problem('verification.no_evaluation', 'no held-out evaluation is recorded for the current lesson version'));
+  } else if (evaluation.passed !== true) {
+    problems.push(problem('verification.evaluation_failed', 'the latest held-out evaluation of this version did not pass'));
+  }
+  if (!lesson.has_recommendation) {
+    problems.push(problem('verification.recommendation_missing', 'a lesson needs a structured recommendation before it can be verified'));
+  }
+  if (lesson.open_contradiction_count > 0) {
+    problems.push(problem('verification.contradiction_open', 'the lesson contradicts an active lesson; resolve the contradiction first'));
+  }
+  if (verifier.kind !== 'human') {
+    problems.push(problem('verifier.not_human', 'only a person can verify a lesson (agents and services never approve)'));
+  }
+  if (lesson.author_principal_id == null) {
+    problems.push(problem('verifier.author_unknown', 'the lesson has no recorded author, so independence cannot be shown'));
+  } else if (verifier.principal_id === lesson.author_principal_id) {
+    problems.push(problem('verifier.is_author', 'the lesson author cannot verify their own lesson'));
+  }
+  return problems;
+}
+
+export interface RegistryRefFacts {
+  readonly item_type?: string | null;
+  readonly key?: string | null;
+  readonly version?: string | null;
+  readonly digest?: string | null;
+}
+
+export interface RegistryPromotionFacts {
+  readonly lesson: {
+    readonly status: string;
+    readonly distillation_level: string;
+    readonly author_principal_id?: string | null;
+    readonly open_contradiction_count: number;
+    readonly registry_item_version_id?: string | null;
+  };
+  readonly promoter: PrincipalFacts;
+  readonly target_level?: string | null;
+  readonly registry_ref?: RegistryRefFacts | null;
+  readonly resolved?: {
+    readonly id: string;
+    readonly item_type: string;
+    readonly key: string;
+    readonly version: string;
+    readonly digest: string;
+    readonly item_retired: boolean;
+  } | null;
+}
+
+export function defaultTargetLevel(current: string): string {
+  return current === 'L1' ? 'L2' : current;
+}
+
+function validTargetLevel(current: string, target: string): boolean {
+  switch (current) {
+    case 'L1':
+      return target === 'L2';
+    case 'L2':
+      return target === 'L2' || target === 'L3';
+    case 'L3':
+      return target === 'L3';
+    default:
+      return false;
+  }
+}
+
+export function checkRegistryPromotion(facts: RegistryPromotionFacts): LessonGateProblem[] {
+  const { lesson, promoter } = facts;
+  const current = lesson.distillation_level;
+  const target = facts.target_level ?? defaultTargetLevel(current);
+  const ref = facts.registry_ref ?? null;
+  const resolved = facts.resolved ?? null;
+  const problems: LessonGateProblem[] = [];
+
+  if (!PROMOTABLE_STATUSES.includes(lesson.status)) {
+    problems.push(problem('promotion.invalid_status', `only a verified, promoted or monitored lesson can be promoted (status is ${lesson.status})`));
+  }
+  if (!validTargetLevel(current, target)) {
+    problems.push(problem('promotion.invalid_target_level', `a ${current} lesson cannot be promoted to ${JSON.stringify(target)} (L1→L2→L3, one level at a time)`));
+  }
+  const fields = ['item_type', 'key', 'version', 'digest'] as const;
+  if (ref === null || fields.some((field) => !ref[field])) {
+    problems.push(problem('promotion.registry_ref_missing', 'promotion to L2/L3 must reference a released registry version (item_type, key, version, digest)'));
+  } else if (!DIGEST_FORMAT.test(String(ref.digest))) {
+    problems.push(problem('promotion.registry_ref_invalid_digest', 'registry digest must be sha256:<64 hex>'));
+  } else if (resolved === null) {
+    problems.push(problem('promotion.registry_version_not_found', `${String(ref.item_type)} ${String(ref.key)}@${String(ref.version)} is not a released registry version of this enterprise`));
+  } else if (resolved.digest !== ref.digest) {
+    problems.push(problem('promotion.registry_digest_mismatch', `${String(ref.key)}@${String(ref.version)} has a different digest in the registry`));
+  } else {
+    if (resolved.item_retired) {
+      problems.push(problem('promotion.registry_item_retired', `registry item ${String(ref.key)} is retired`));
+    }
+    const allowed = LESSON_GATE_CONSTANTS.registryTypesByLevel[target];
+    if (allowed && !allowed.includes(resolved.item_type)) {
+      problems.push(problem('promotion.registry_kind_mismatch', `${target} lessons are promoted into ${allowed.join(' or ')}, not ${resolved.item_type}`));
+    }
+    if (target === current && resolved.id === (lesson.registry_item_version_id ?? null)) {
+      problems.push(problem('promotion.registry_version_unchanged', `the lesson is already linked to this registry version at ${current}`));
+    }
+  }
+  if (lesson.open_contradiction_count > 0) {
+    problems.push(problem('promotion.contradiction_open', 'the lesson contradicts an active lesson; resolve the contradiction first'));
+  }
+  if (promoter.kind !== 'human') {
+    problems.push(problem('promoter.not_human', 'only a person can promote a lesson into the registry path'));
+  }
+  if (promoter.principal_id === (lesson.author_principal_id ?? undefined)) {
+    problems.push(problem('promoter.is_author', 'the lesson author cannot promote their own lesson'));
+  }
+  return problems;
+}
+
+export interface ContradictionLessonFacts {
+  readonly id: string;
+  readonly status?: string;
+  readonly enterprise_id: string;
+  readonly company_id?: string | null;
+  readonly data_origin: string;
+  readonly technologies?: readonly (string | { readonly name: string; readonly range?: string })[];
+  readonly recommendation?: { readonly action?: string; readonly subject?: string } | null;
+}
+
+export interface ContradictionFacts {
+  readonly lesson: ContradictionLessonFacts;
+  readonly others?: readonly ContradictionLessonFacts[];
+}
+
+function normalizedRecommendation(recommendation: ContradictionLessonFacts['recommendation']): { action: string; subject: string } | null {
+  if (recommendation == null || typeof recommendation !== 'object') return null;
+  const action = String(recommendation.action ?? '');
+  const subject = String(recommendation.subject ?? '')
+    .trim()
+    .toLowerCase()
+    .replace(/\s+/g, ' ');
+  if (subject === '' || !(RECOMMENDATION_ACTIONS as readonly string[]).includes(action)) return null;
+  return { action, subject };
+}
+
+function normalizedTechnologies(list: ContradictionLessonFacts['technologies']): Set<string> {
+  const out = new Set<string>();
+  for (const entry of list ?? []) {
+    const name = typeof entry === 'string' ? entry : entry.name;
+    const normalized = String(name ?? '').trim().toLowerCase();
+    if (normalized !== '') out.add(normalized);
+  }
+  return out;
+}
+
+/** An empty technology list means "applies everywhere", so it overlaps anything. */
+function technologiesOverlap(left: ContradictionLessonFacts['technologies'], right: ContradictionLessonFacts['technologies']): boolean {
+  const a = normalizedTechnologies(left);
+  const b = normalizedTechnologies(right);
+  if (a.size === 0 || b.size === 0) return true;
+  for (const name of a) if (b.has(name)) return true;
+  return false;
+}
+
+/** Ids (sorted) of active lessons whose applicability overlaps and whose recommendation conflicts. */
+export function detectLessonContradictions(facts: ContradictionFacts): string[] {
+  const { lesson } = facts;
+  const mine = normalizedRecommendation(lesson.recommendation);
+  if (mine === null) return [];
+  const ids: string[] = [];
+  for (const other of facts.others ?? []) {
+    if (other.id === lesson.id) continue;
+    if (!(RETRIEVABLE_LESSON_STATUSES as readonly string[]).includes(other.status ?? '')) continue;
+    if (other.enterprise_id !== lesson.enterprise_id || other.data_origin !== lesson.data_origin) continue;
+    const lessonCompany = lesson.company_id ?? null;
+    const otherCompany = other.company_id ?? null;
+    if (lessonCompany !== null && otherCompany !== null && lessonCompany !== otherCompany) continue;
+    if (!technologiesOverlap(lesson.technologies, other.technologies)) continue;
+    const theirs = normalizedRecommendation(other.recommendation);
+    if (theirs === null || theirs.subject !== mine.subject) continue;
+    if (!CONFLICTING_ACTIONS.has([mine.action, theirs.action].sort().join('|'))) continue;
+    ids.push(other.id);
+  }
+  return ids.sort();
+}
+
+export interface ExperienceRefPin {
+  readonly kind: 'episode' | 'lesson' | string;
+  readonly id: string;
+  readonly version: number;
+  readonly digest: string;
+  readonly disclosure_level?: string;
+}
+
+export interface OutcomeObservationFacts {
+  readonly lesson: {
+    readonly id: string;
+    readonly status: string;
+    readonly company_id?: string | null;
+    readonly data_origin: string;
+    readonly versions: readonly { readonly version: number; readonly digest: string }[];
+  };
+  readonly run?: {
+    readonly id: string;
+    readonly found: boolean;
+    readonly status?: string | null;
+    readonly company_id?: string | null;
+    readonly experience_refs?: readonly ExperienceRefPin[];
+  } | null;
+  readonly episode?: {
+    readonly found: boolean;
+    readonly data_origin?: string | null;
+    readonly execution_ids?: readonly string[];
+    readonly regression_count?: number;
+  } | null;
+  readonly already_recorded?: boolean;
+}
+
+export function checkOutcomeObservation(facts: OutcomeObservationFacts): LessonGateProblem[] {
+  const { lesson } = facts;
+  const run = facts.run ?? null;
+  const episode = facts.episode ?? null;
+  const problems: LessonGateProblem[] = [];
+  if (!MONITORABLE_STATUSES.includes(lesson.status)) {
+    problems.push(
+      problem('outcome.lesson_not_monitorable', `outcomes are recorded only for verified, promoted, monitored or deprecated lessons (status is ${lesson.status})`),
+    );
+  }
+  if (facts.already_recorded) problems.push(problem('outcome.duplicate', 'the outcome of this run is already recorded for the lesson'));
+
+  if (run === null || !run.found) {
+    problems.push(problem('outcome.run_not_found', 'the agent run is not recorded in this enterprise'));
+  } else {
+    if (run.status !== 'completed') problems.push(problem('outcome.run_not_completed', 'the agent run has not completed'));
+    if (lesson.company_id != null && run.company_id !== lesson.company_id) {
+      problems.push(problem('outcome.company_mismatch', 'the agent run belongs to another company than the lesson'));
+    }
+    const pins = (run.experience_refs ?? []).filter((ref) => ref.kind === 'lesson' && ref.id === lesson.id);
+    if (pins.length === 0) {
+      problems.push(problem('outcome.lesson_not_applied', "the run's execution metadata does not pin this lesson"));
+    } else {
+      const versions = new Map(lesson.versions.map((v) => [v.version, v.digest]));
+      if (!pins.some((pin) => versions.get(pin.version) === pin.digest)) {
+        problems.push(problem('outcome.pin_mismatch', 'the run pinned a lesson version/digest that this lesson never had'));
+      }
+    }
+  }
+
+  if (episode === null || !episode.found) {
+    problems.push(problem('outcome.episode_not_found', 'the episode is not recorded in this enterprise'));
+  } else {
+    if (run !== null && run.found && !(episode.execution_ids ?? []).includes(run.id)) {
+      problems.push(problem('outcome.episode_run_mismatch', 'the episode does not include the agent run'));
+    }
+    if (episode.data_origin === 'synthetic_fixture') {
+      problems.push(problem('outcome.synthetic_fixture', 'synthetic_fixture episodes are never monitoring evidence'));
+    } else if (episode.data_origin !== lesson.data_origin) {
+      problems.push(problem('outcome.data_origin_mixed', `the episode is ${String(episode.data_origin)} data but the lesson is ${lesson.data_origin}`));
+    }
+  }
+  return problems;
+}
+
+export interface MonitorDecision {
+  readonly flagged: boolean;
+  readonly reason: 'consecutive_regressions' | 'regression_rate' | null;
+  readonly total: number;
+  readonly regressions: number;
+  readonly consecutive: number;
+}
+
+/** `regressed` is ordered oldest first; each entry is derived from a recorded episode. */
+export function monitorDecision(regressed: readonly boolean[]): MonitorDecision {
+  const total = regressed.length;
+  const regressions = regressed.filter((r) => r === true).length;
+  let consecutive = 0;
+  for (let i = regressed.length - 1; i >= 0 && regressed[i] === true; i--) consecutive += 1;
+  const { numerator, denominator } = LESSON_GATE_CONSTANTS.monitorMaxRegressionRate;
+  let reason: MonitorDecision['reason'] = null;
+  if (consecutive >= LESSON_GATE_CONSTANTS.monitorMaxConsecutiveRegressions) {
+    reason = 'consecutive_regressions';
+  } else if (total >= LESSON_GATE_CONSTANTS.monitorMinObservations && regressions * denominator > total * numerator) {
+    reason = 'regression_rate';
+  }
+  return { flagged: reason !== null, reason, total, regressions, consecutive };
+}
+
+export interface UsageEntry {
+  readonly kind: string;
+  readonly unit: string;
+  readonly measurement: string;
+  readonly amount: string | null;
+}
+
+export interface UsageSummaryEntry extends UsageEntry {
+  readonly entries: number;
+}
+
+function addDecimal(left: string, right: string): string {
+  const [li = '0', lf = ''] = left.split('.');
+  const [ri = '0', rf = ''] = right.split('.');
+  const scale = Math.max(lf.length, rf.length);
+  const sum = BigInt(li + lf.padEnd(scale, '0')) + BigInt(ri + rf.padEnd(scale, '0'));
+  const digits = sum.toString().padStart(scale + 1, '0');
+  const integer = digits.slice(0, digits.length - scale) || '0';
+  const fraction = digits.slice(digits.length - scale).replace(/0+$/, '');
+  return fraction ? `${integer}.${fraction}` : integer;
+}
+
+/** Sums usage per (kind, unit, measurement); unknown keeps a null amount, actual and estimated never mix. */
+export function summarizeUsage(entries: readonly UsageEntry[]): UsageSummaryEntry[] {
+  const groups = new Map<string, { kind: string; unit: string; measurement: string; amount: string | null; entries: number }>();
+  for (const entry of entries) {
+    const key = JSON.stringify([entry.kind, entry.unit, entry.measurement]);
+    let group = groups.get(key);
+    if (!group) {
+      group = { kind: entry.kind, unit: entry.unit, measurement: entry.measurement, amount: null, entries: 0 };
+      groups.set(key, group);
+    }
+    group.entries += 1;
+    if (entry.measurement === 'unknown' || entry.amount === null) continue;
+    group.amount = addDecimal(group.amount ?? '0', entry.amount);
+  }
+  const compare = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0);
+  return [...groups.values()].sort(
+    (a, b) => compare(a.kind, b.kind) || compare(a.unit, b.unit) || compare(a.measurement, b.measurement),
+  );
+}
+
+// ---------------------------------------------------------------------------
+// Evidence resolution. The store never trusts claimed metadata: every id is
+// resolved through a LessonEvidenceResolver (core-api resolves the same ids
+// from PostgreSQL) and only the resolved records reach the gates.
+// ---------------------------------------------------------------------------
+
+export interface PrincipalRef {
+  readonly principalId: string;
+  readonly kind: 'human' | 'ai' | 'service';
+  readonly agentHandle?: string | null;
+}
+
+export interface PhasedUsageEntry extends UsageEntry {
+  readonly phase: string;
+}
+
+export interface EpisodeEvidenceRecord {
+  readonly id: string;
+  readonly version: number;
+  readonly digest: string;
+  readonly enterpriseId: string;
+  readonly companyId: string | null;
+  readonly workOrderId: string | null;
+  readonly dataOrigin: DataOrigin;
+  readonly outcomeStatus: 'accepted' | 'rejected' | 'abandoned' | 'partially_resolved';
+  readonly verifiedBy: string | null;
+  readonly verificationResults: readonly ('pass' | 'fail' | 'not_verified')[];
+  readonly agents: readonly { readonly handle: string; readonly participation: 'author' | 'repairer' | 'reviewer' | 'advisor' }[];
+  /** Handles of the actors of action/repair timeline steps. */
+  readonly actorHandles: readonly string[];
+  readonly executionIds: readonly string[];
+  readonly regressionCount: number;
+  /** Principal that recorded the episode (core-api: the `experience.episode_recorded` audit actor). */
+  readonly recordedByPrincipalId: string | null;
+  /** Episode-level usage (validation, learning, storage). */
+  readonly usage?: readonly PhasedUsageEntry[];
+}
+
+export interface AgentRunEvidenceRecord {
+  readonly id: string;
+  readonly enterpriseId: string;
+  readonly companyId: string;
+  readonly workOrderId: string;
+  readonly agentHandle: string;
+  readonly status: 'queued' | 'running' | 'completed' | 'failed' | 'cancelled' | 'timed_out' | 'blocked';
+  /** `harness.experience_refs` of the run's finalized execution metadata. */
+  readonly experienceRefs: readonly ExperienceRefPin[];
+  readonly usage?: readonly PhasedUsageEntry[];
+}
+
+export interface RegistryVersionEvidenceRecord {
+  readonly id: string;
+  readonly enterpriseId: string;
+  readonly itemType: 'standard' | 'skill' | 'golden_path';
+  readonly key: string;
+  readonly version: string;
+  readonly digest: string;
+  readonly itemRetired: boolean;
+}
+
+export interface LessonEvidenceResolver {
+  findEpisode(id: string): EpisodeEvidenceRecord | undefined;
+  findAgentRun(id: string): AgentRunEvidenceRecord | undefined;
+  findRegistryVersion(itemType: string, key: string, version: string): RegistryVersionEvidenceRecord | undefined;
+}
+
+/** Map-backed resolver for the research harness and tests. */
+export class InMemoryLessonEvidence implements LessonEvidenceResolver {
+  private readonly episodes = new Map<string, EpisodeEvidenceRecord>();
+  private readonly runs = new Map<string, AgentRunEvidenceRecord>();
+  private readonly registry = new Map<string, RegistryVersionEvidenceRecord>();
+
+  addEpisode(episode: EpisodeEvidenceRecord): this {
+    this.episodes.set(episode.id, episode);
+    return this;
+  }
+
+  addAgentRun(run: AgentRunEvidenceRecord): this {
+    this.runs.set(run.id, run);
+    return this;
+  }
+
+  addRegistryVersion(version: RegistryVersionEvidenceRecord): this {
+    this.registry.set(JSON.stringify([version.itemType, version.key, version.version]), version);
+    return this;
+  }
+
+  findEpisode(id: string): EpisodeEvidenceRecord | undefined {
+    return this.episodes.get(id);
+  }
+
+  findAgentRun(id: string): AgentRunEvidenceRecord | undefined {
+    return this.runs.get(id);
+  }
+
+  findRegistryVersion(itemType: string, key: string, version: string): RegistryVersionEvidenceRecord | undefined {
+    return this.registry.get(JSON.stringify([itemType, key, version]));
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Lesson store types
+// ---------------------------------------------------------------------------
 
 export type LessonLifecycleErrorCode =
   | 'not_found'
@@ -99,128 +811,120 @@ export type LessonLifecycleErrorCode =
   | 'pass_rate_below_threshold'
   | 'regressions_in_evaluation'
   | 'invalid_evidence'
-  | 'invalid_semver';
+  | 'invalid_semver'
+  | 'mixed_data_origin'
+  | 'human_required'
+  | 'contradiction_open'
+  | 'registry_ref_invalid'
+  | 'registry_promotion_required';
 
 export class LessonLifecycleError extends Error {
   readonly code: LessonLifecycleErrorCode;
+  /** Gate problems with the same codes core-api returns. */
+  readonly problems: readonly LessonGateProblem[];
 
-  constructor(code: LessonLifecycleErrorCode, message: string) {
+  constructor(code: LessonLifecycleErrorCode, message: string, problems: readonly LessonGateProblem[] = []) {
     super(message);
     this.name = 'LessonLifecycleError';
     this.code = code;
+    this.problems = problems;
   }
 }
 
-export interface SourceEpisodeReference {
-  readonly episodeId: string;
-  readonly version: number;
-  readonly digest: string;
-  readonly workOrderId: string | null;
+function errorCodeFor(code: string): LessonLifecycleErrorCode {
+  if (code.endsWith('.synthetic_fixture')) return 'synthetic_fixture_rejected';
+  if (code === 'evaluation.same_work_order' || code === 'evaluation.source_episode_reused') return 'held_out_leakage';
+  if (code === 'evaluation.no_cases' || code === 'verification.no_evaluation' || code === 'verification.invalid_status') {
+    return 'missing_independent_evaluation';
+  }
+  if (code === 'evaluation.pass_rate_below_threshold') return 'pass_rate_below_threshold';
+  if (code === 'evaluation.regressions_observed') return 'regressions_in_evaluation';
+  if (code.endsWith('.not_human')) return 'human_required';
+  if (code.startsWith('evaluator.') || code.startsWith('verifier.') || code === 'promoter.is_author') return 'self_verification_forbidden';
+  if (code.endsWith('.contradiction_open')) return 'contradiction_open';
+  if (code.startsWith('promotion.registry_')) return 'registry_ref_invalid';
+  if (code.endsWith('.data_origin_mixed')) return 'mixed_data_origin';
+  if (
+    code === 'promotion.invalid_status' ||
+    code === 'promotion.invalid_target_level' ||
+    code === 'outcome.lesson_not_monitorable' ||
+    code === 'verification.raw_level'
+  ) {
+    return 'invalid_transition';
+  }
+  return 'invalid_evidence';
 }
 
-export interface LessonEvaluationInput {
-  readonly evaluatorId: string;
-  readonly heldOutTaskIds: readonly string[];
-  readonly passedTaskIds: readonly string[];
-  readonly failedTaskIds: readonly string[];
-  readonly regressionTaskIds: readonly string[];
-  readonly evaluatedAt: string;
-  readonly evidenceRefs: readonly string[];
-  readonly dataOrigin: DataOrigin;
-  readonly notes?: string;
-}
-
-export interface LessonEvaluationRecord {
-  readonly evaluatorId: string;
-  readonly heldOutTaskIds: readonly string[];
-  readonly passedTaskIds: readonly string[];
-  readonly failedTaskIds: readonly string[];
-  readonly regressionTaskIds: readonly string[];
-  readonly passRate: number;
-  readonly regressionRate: number;
-  readonly evaluatedAt: string;
-  readonly evidenceRefs: readonly string[];
-  readonly dataOrigin: Exclude<DataOrigin, 'synthetic_fixture'>;
-  readonly notes: string | null;
-  readonly digest: string;
-}
-
-export interface MonitorOutcomeInput {
-  readonly taskId: string;
-  readonly regressed: boolean;
-  readonly costDelta: number;
-  readonly tokenDelta?: number;
-  readonly observedAt?: string;
-  readonly notes?: string;
-}
-
-export interface MonitorOutcomeRecord {
-  readonly taskId: string;
-  readonly regressed: boolean;
-  readonly costDelta: number;
-  readonly tokenDelta: number | null;
-  readonly observedAt: string;
-  readonly notes: string | null;
-}
-
-export interface LessonVersionSnapshot {
-  readonly version: number;
-  readonly status: LessonStatus;
-  readonly level: DistillationLevel;
-  readonly artifact: DistilledArtifact;
-  readonly recordedAt: string;
-  readonly reason: string;
-  readonly actorId: string;
-  readonly digest: string;
-  readonly supersedesVersion: number | null;
-}
-
-export interface LessonRecord {
-  readonly id: string;
-  readonly enterpriseId: string;
-  readonly companyId: string | null;
-  readonly authorId: string;
-  readonly sourceAuthorIds: readonly string[];
-  readonly sourceEpisodes: readonly SourceEpisodeReference[];
-  readonly sourceEpisodeWorkOrders: readonly string[];
-  readonly dataOrigin: Exclude<DataOrigin, 'synthetic_fixture'>;
-  readonly status: LessonStatus;
-  readonly level: DistillationLevel;
-  readonly version: number;
-  readonly artifact: DistilledArtifact;
-  readonly evaluation: LessonEvaluationRecord | null;
-  readonly verifiedBy: string | null;
-  readonly promotionProposal: RegistryPromotionProposal | null;
-  readonly monitorOutcomes: readonly MonitorOutcomeRecord[];
-  readonly degradationFlagged: boolean;
-  readonly degradationReason: string | null;
-  readonly supersededBy: string | null;
-  readonly digest: string;
-  readonly versionHistory: readonly LessonVersionSnapshot[];
+function rejectWith(problems: readonly LessonGateProblem[], context: string): never {
+  const first = problems[0];
+  const code = first ? errorCodeFor(first.code) : 'invalid_evidence';
+  throw new LessonLifecycleError(code, `${context}: ${problems.map((p) => p.code).join(', ')}`, problems);
 }
 
 export interface CreateCandidateLessonInput {
   readonly id: string;
   readonly enterpriseId: string;
   readonly companyId: string | null;
-  readonly authorId: string;
-  readonly sourceAuthorIds?: readonly string[];
-  readonly sourceEpisodes: readonly SourceEpisodeReference[];
-  readonly sourceEpisodeWorkOrders: readonly string[];
-  readonly dataOrigin: DataOrigin;
+  readonly author: PrincipalRef;
+  /** Recorded episodes the lesson was distilled from (resolved, never trusted). */
+  readonly sourceEpisodeIds: readonly string[];
   readonly artifact: DistilledArtifact;
+  readonly recommendation?: LessonRecommendation | null;
   readonly createdAt: string;
 }
 
-export interface VerifyLessonInput {
-  readonly verifierId: string;
-  readonly verifiedAt: string;
-  readonly minPassRate?: number;
-  readonly maxRegressionRate?: number;
-  readonly minHeldOutTasks?: number;
+export interface LessonEvaluationInput {
+  readonly evaluator: PrincipalRef;
+  /** Recorded episodes from other Work Orders that serve as held-out cases. */
+  readonly heldOutEpisodeIds: readonly string[];
+  readonly evaluatedAt: string;
+  readonly notes?: string;
 }
 
-export interface PromoteToRegistryOptions {
+export interface LessonEvaluationRecord {
+  readonly lessonVersion: number;
+  readonly lessonDigest: string;
+  readonly evaluatorId: string;
+  readonly evaluatorKind: PrincipalRef['kind'];
+  readonly heldOutEpisodeIds: readonly string[];
+  readonly cases: readonly HeldOutCaseResult[];
+  readonly passed: boolean;
+  /** Reporting only; the gate decides with integer arithmetic. */
+  readonly passRate: number;
+  readonly regressionCount: number;
+  readonly appliedCaseCount: number;
+  readonly outcomeProblems: readonly LessonGateProblem[];
+  /** Usage of independent verification runs plus episode-level validation/learning usage. */
+  readonly learningCost: readonly UsageSummaryEntry[];
+  readonly dataOrigin: 'production' | 'research';
+  readonly evaluatedAt: string;
+  readonly notes: string | null;
+  readonly digest: string;
+}
+
+export interface VerifyLessonInput {
+  readonly verifier: PrincipalRef;
+  readonly verifiedAt: string;
+}
+
+export interface RegistryRef {
+  readonly itemType: string;
+  readonly key: string;
+  readonly version: string;
+  readonly digest: string;
+}
+
+export interface PromoteToRegistryInput {
+  readonly registryRef: RegistryRef | null;
+  readonly targetLevel?: DistillationLevel;
+  /** Required when the level changes; its level must equal the target level. */
+  readonly artifact?: DistilledArtifact;
+  readonly promoter: PrincipalRef;
+  readonly promotedAt: string;
+  readonly reason?: string;
+}
+
+export interface DraftRegistryPromotionOptions {
   readonly targetKind: 'standard' | 'skill';
   readonly targetKey: string;
   readonly currentRegistryVersion: string;
@@ -255,7 +959,7 @@ export interface RegistryPromotionProposal {
     readonly evaluatorId: string;
     readonly verifierId: string;
     readonly evaluationDigest: string;
-    readonly sourceEpisodes: readonly SourceEpisodeReference[];
+    readonly sourceEpisodeIds: readonly string[];
     readonly sourceWorkOrders: readonly string[];
   };
   readonly regressionTests: readonly { readonly id: string; readonly description: string; readonly command: string }[];
@@ -266,15 +970,99 @@ export interface RegistryPromotionProposal {
   readonly digest: string;
 }
 
+export interface MonitorOutcomeInput {
+  readonly agentRunId: string;
+  readonly episodeId: string;
+  readonly observedAt: string;
+  readonly recordedBy: string;
+}
+
+export interface MonitorOutcomeRecord {
+  readonly agentRunId: string;
+  readonly episodeId: string;
+  readonly pinnedVersion: number;
+  readonly regressed: boolean;
+  readonly regressionCount: number;
+  readonly observedAt: string;
+  readonly action: 'none' | 'deprecated';
+}
+
 export interface MonitorUpdateResult {
   readonly lesson: LessonRecord;
   readonly totalApplications: number;
   readonly regressionCount: number;
   readonly regressionRate: number;
   readonly consecutiveRegressions: number;
-  readonly cumulativeCostDelta: number;
   readonly autoDeprecated: boolean;
   readonly flagged: boolean;
+}
+
+export interface LessonVersionSnapshot {
+  readonly version: number;
+  readonly level: DistillationLevel;
+  readonly artifact: DistilledArtifact;
+  readonly recommendation: LessonRecommendation | null;
+  readonly registryVersionId: string | null;
+  readonly digest: string;
+  readonly changeKind: 'created' | 'revised' | 'promoted' | 'rolled_back';
+  readonly rolledBackToVersion: number | null;
+  readonly supersedesVersion: number | null;
+  readonly recordedAt: string;
+  readonly actorId: string;
+  readonly reason: string;
+}
+
+/** Lifecycle event: every status change and every appended version (never removed). */
+export interface LessonHistoryEvent {
+  readonly eventType: 'created' | 'transitioned' | 'revised' | 'promoted' | 'rolled_back';
+  readonly fromStatus: LessonStatus | null;
+  readonly status: LessonStatus;
+  readonly version: number;
+  readonly level: DistillationLevel;
+  readonly recordedAt: string;
+  readonly reason: string;
+  readonly actorId: string;
+  readonly digest: string;
+}
+
+export interface LessonContradiction {
+  readonly lessonId: string;
+  readonly conflictingLessonId: string;
+  readonly lessonVersion: number;
+  readonly status: 'open' | 'resolved';
+  readonly resolution: 'not_conflicting' | 'superseded_by_revision' | 'counterpart_inactive' | null;
+  readonly note: string | null;
+  readonly detectedAt: string;
+  readonly resolvedAt: string | null;
+  readonly resolvedBy: string | null;
+}
+
+export interface LessonRecord {
+  readonly id: string;
+  readonly enterpriseId: string;
+  readonly companyId: string | null;
+  readonly author: PrincipalRef;
+  readonly sourceEpisodeIds: readonly string[];
+  readonly sourceWorkOrderIds: readonly string[];
+  readonly dataOrigin: 'production' | 'research';
+  readonly status: LessonStatus;
+  readonly level: DistillationLevel;
+  readonly version: number;
+  readonly digest: string;
+  readonly artifact: DistilledArtifact;
+  readonly recommendation: LessonRecommendation | null;
+  readonly evaluation: LessonEvaluationRecord | null;
+  readonly evaluations: readonly LessonEvaluationRecord[];
+  readonly verifiedBy: string | null;
+  readonly registryVersion: RegistryVersionEvidenceRecord | null;
+  readonly promotionProposal: RegistryPromotionProposal | null;
+  readonly monitorOutcomes: readonly MonitorOutcomeRecord[];
+  readonly degradationFlagged: boolean;
+  readonly degradationReason: string | null;
+  readonly supersededBy: string | null;
+  readonly openContradictionCount: number;
+  readonly versions: readonly LessonVersionSnapshot[];
+  readonly history: readonly LessonHistoryEvent[];
 }
 
 export interface FailedApproachInput {
@@ -308,16 +1096,6 @@ export interface FailedApproachRecord {
   readonly alternativesFound: readonly string[];
   readonly recordedAt: string;
   readonly digest: string;
-}
-
-export interface LessonLifecycleStoreOptions {
-  readonly defaultMinPassRate?: number;
-  readonly defaultMaxRegressionRate?: number;
-  readonly defaultMinHeldOutTasks?: number;
-  readonly monitorMaxRegressionRate?: number;
-  readonly monitorMaxConsecutiveRegressions?: number;
-  readonly monitorMinObservationsForRateDeprecation?: number;
-  readonly autoDeprecateOnRegression?: boolean;
 }
 
 // ---------------------------------------------------------------------------
@@ -364,361 +1142,334 @@ function bumpSemver(version: string, bump: 'patch' | 'minor'): string {
   return bump === 'minor' ? `${major}.${minor + 1}.0` : `${major}.${minor}.${patch + 1}`;
 }
 
+const principalFacts = (principal: PrincipalRef): PrincipalFacts => ({
+  principal_id: principal.principalId,
+  kind: principal.kind,
+  agent_handle: principal.agentHandle ?? null,
+});
+
+const technologiesOf = (artifact: DistilledArtifact): readonly { readonly name: string }[] =>
+  artifact.level === 'L0' ? [] : artifact.applicability.technologies;
+
 interface MutableLesson {
   id: string;
   enterpriseId: string;
   companyId: string | null;
-  authorId: string;
-  sourceAuthorIds: string[];
-  sourceEpisodes: SourceEpisodeReference[];
-  sourceEpisodeWorkOrders: string[];
-  dataOrigin: Exclude<DataOrigin, 'synthetic_fixture'>;
+  author: PrincipalRef;
+  sourceEpisodeIds: string[];
+  sourceWorkOrderIds: string[];
+  sourceAgentHandles: string[];
+  sourceRecorderPrincipalIds: string[];
+  dataOrigin: 'production' | 'research';
   status: LessonStatus;
   level: DistillationLevel;
   version: number;
+  digest: string;
   artifact: DistilledArtifact;
-  evaluation: LessonEvaluationRecord | null;
+  recommendation: LessonRecommendation | null;
+  evaluations: LessonEvaluationRecord[];
   verifiedBy: string | null;
+  registryVersion: RegistryVersionEvidenceRecord | null;
   promotionProposal: RegistryPromotionProposal | null;
   monitorOutcomes: MonitorOutcomeRecord[];
   degradationFlagged: boolean;
   degradationReason: string | null;
   supersededBy: string | null;
-  digest: string;
-  versionHistory: LessonVersionSnapshot[];
+  versions: LessonVersionSnapshot[];
+  history: LessonHistoryEvent[];
 }
 
 export class LessonLifecycleStore {
   private readonly lessons = new Map<string, MutableLesson>();
+  private readonly contradictions: LessonContradiction[] = [];
   private readonly failedApproaches = new Map<string, FailedApproachRecord>();
-  private readonly defaultMinPassRate: number;
-  private readonly defaultMaxRegressionRate: number;
-  private readonly defaultMinHeldOutTasks: number;
-  private readonly monitorMaxRegressionRate: number;
-  private readonly monitorMaxConsecutiveRegressions: number;
-  private readonly monitorMinObservationsForRateDeprecation: number;
-  private readonly autoDeprecateOnRegression: boolean;
+  private readonly registrySnapshots = new Map<string, RegistryVersionEvidenceRecord>();
+  private readonly evidenceResolver: LessonEvidenceResolver;
 
-  constructor(options: LessonLifecycleStoreOptions = {}) {
-    this.defaultMinPassRate = options.defaultMinPassRate ?? 0.8;
-    this.defaultMaxRegressionRate = options.defaultMaxRegressionRate ?? 0;
-    this.defaultMinHeldOutTasks = options.defaultMinHeldOutTasks ?? 1;
-    this.monitorMaxRegressionRate = options.monitorMaxRegressionRate ?? 0.25;
-    this.monitorMaxConsecutiveRegressions = options.monitorMaxConsecutiveRegressions ?? 2;
-    this.monitorMinObservationsForRateDeprecation = options.monitorMinObservationsForRateDeprecation ?? 3;
-    this.autoDeprecateOnRegression = options.autoDeprecateOnRegression ?? true;
+  /** Every id the store is given is resolved through `evidenceResolver`; claimed metadata is never trusted. */
+  constructor(evidenceResolver: LessonEvidenceResolver) {
+    this.evidenceResolver = evidenceResolver;
   }
 
+  // -------------------------------------------------------------- creation
+
   createCandidate(input: CreateCandidateLessonInput): LessonRecord {
-    if (input.dataOrigin === 'synthetic_fixture') {
-      throw new LessonLifecycleError(
-        'synthetic_fixture_rejected',
-        `Candidate lesson ${input.id} cannot be distilled from synthetic_fixture data`,
-      );
-    }
     if (this.lessons.has(input.id)) {
       throw new LessonLifecycleError('duplicate_id', `Lesson ${input.id} already exists`);
     }
-    if (input.sourceEpisodes.length === 0) {
-      throw new LessonLifecycleError('invalid_evidence', `Lesson ${input.id} must reference at least one source episode`);
+    const sourceIds = [...new Set(input.sourceEpisodeIds)];
+    if (sourceIds.length === 0) {
+      throw new LessonLifecycleError('invalid_evidence', `Lesson ${input.id} must reference at least one recorded source episode`);
     }
+    const sources = sourceIds.map((id) => {
+      const episode = this.evidenceResolver.findEpisode(id);
+      if (!episode || episode.enterpriseId !== input.enterpriseId) {
+        throw new LessonLifecycleError('invalid_evidence', `Source episode ${id} is not a recorded episode of enterprise ${input.enterpriseId}`);
+      }
+      if (episode.dataOrigin === 'synthetic_fixture') {
+        throw new LessonLifecycleError('synthetic_fixture_rejected', `Lesson ${input.id} cannot be distilled from synthetic_fixture episode ${id}`);
+      }
+      if (input.companyId !== null && episode.companyId !== input.companyId) {
+        throw new LessonLifecycleError('invalid_evidence', `Source episode ${id} belongs to another company than lesson ${input.id}`);
+      }
+      return episode;
+    });
+    const origins = new Set(sources.map((s) => s.dataOrigin));
+    if (origins.size !== 1) {
+      throw new LessonLifecycleError('mixed_data_origin', `Lesson ${input.id} mixes production and research source episodes`);
+    }
+    const dataOrigin = [...origins][0] as 'production' | 'research';
 
-    const combinedWorkOrders = [
-      ...new Set([
-        ...input.sourceEpisodeWorkOrders,
-        ...input.sourceEpisodes.map((e) => e.workOrderId).filter((id): id is string => id !== null),
-      ]),
-    ].sort();
-
-    const sourceAuthorIds = [...new Set([input.authorId, ...(input.sourceAuthorIds ?? [])])].sort();
-
-    const snapshotBody = {
-      id: input.id,
-      version: 1,
-      status: 'candidate' as const,
-      level: input.artifact.level,
-      artifact: input.artifact,
-      sourceEpisodes: input.sourceEpisodes,
-      sourceEpisodeWorkOrders: combinedWorkOrders,
-    };
-    const digest = canonicalSeal(snapshotBody);
-
-    const initialSnapshot: LessonVersionSnapshot = {
-      version: 1,
-      status: 'candidate',
-      level: input.artifact.level,
-      artifact: input.artifact,
-      recordedAt: input.createdAt,
-      reason: 'initial_candidate_distillation',
-      actorId: input.authorId,
-      digest,
-      supersedesVersion: null,
-    };
-
-    const record: MutableLesson = {
+    const lesson: MutableLesson = {
       id: input.id,
       enterpriseId: input.enterpriseId,
       companyId: input.companyId,
-      authorId: input.authorId,
-      sourceAuthorIds,
-      sourceEpisodes: [...input.sourceEpisodes],
-      sourceEpisodeWorkOrders: combinedWorkOrders,
-      dataOrigin: input.dataOrigin,
+      author: input.author,
+      sourceEpisodeIds: sourceIds.sort(),
+      sourceWorkOrderIds: [...new Set(sources.map((s) => s.workOrderId).filter((id): id is string => id !== null))].sort(),
+      sourceAgentHandles: [...new Set(sources.flatMap((s) => s.agents.map((a) => a.handle)))].sort(),
+      sourceRecorderPrincipalIds: [...new Set(sources.map((s) => s.recordedByPrincipalId).filter((id): id is string => id !== null))].sort(),
+      dataOrigin,
       status: 'candidate',
       level: input.artifact.level,
-      version: 1,
+      version: 0,
+      digest: '',
       artifact: input.artifact,
-      evaluation: null,
+      recommendation: input.recommendation ?? null,
+      evaluations: [],
       verifiedBy: null,
+      registryVersion: null,
       promotionProposal: null,
       monitorOutcomes: [],
       degradationFlagged: false,
       degradationReason: null,
       supersededBy: null,
-      digest,
-      versionHistory: [initialSnapshot],
+      versions: [],
+      history: [],
     };
-
-    this.lessons.set(input.id, record);
-    return this.freezeLesson(record);
+    this.lessons.set(input.id, lesson);
+    this.appendVersion(lesson, {
+      changeKind: 'created',
+      artifact: input.artifact,
+      recommendation: lesson.recommendation,
+      registryVersion: null,
+      status: 'candidate',
+      actorId: input.author.principalId,
+      recordedAt: input.createdAt,
+      reason: 'initial_candidate_distillation',
+    });
+    this.detectContradictions(lesson, input.createdAt);
+    return this.freezeLesson(lesson);
   }
 
   /**
-   * Upgrades the distillation level of a lesson (e.g. L1 -> L2 diagnostic checklist or L2 -> L3 executable capability)
-   * while preserving immutable version history.
+   * Appends a new content version at L0 or L1 (e.g. distilling an L0 trace into
+   * an L1 insight). The new version starts over as `candidate`: an evaluation of
+   * an earlier version never verifies new content. L2/L3 content only arrives
+   * through promoteToRegistry.
    */
-  upgradeDistillationLevel(
+  reviseLesson(
     lessonId: string,
-    input: { readonly artifact: DistilledArtifact; readonly actorId: string; readonly recordedAt: string; readonly reason: string },
+    input: {
+      readonly artifact: DistilledArtifact;
+      readonly recommendation?: LessonRecommendation | null;
+      readonly actor: PrincipalRef;
+      readonly recordedAt: string;
+      readonly reason: string;
+    },
   ): LessonRecord {
     const lesson = this.mustGet(lessonId);
     if (lesson.status === 'retired') {
-      throw new LessonLifecycleError('invalid_transition', `Cannot upgrade retired lesson ${lessonId}`);
+      throw new LessonLifecycleError('invalid_transition', `Cannot revise retired lesson ${lessonId}`);
     }
-    const currentIdx = DISTILLATION_LEVELS.indexOf(lesson.level);
-    const nextIdx = DISTILLATION_LEVELS.indexOf(input.artifact.level);
-    if (nextIdx < currentIdx) {
+    if (input.artifact.level === 'L2' || input.artifact.level === 'L3' || lesson.level === 'L2' || lesson.level === 'L3') {
       throw new LessonLifecycleError(
-        'invalid_transition',
-        `Cannot downgrade lesson ${lessonId} distillation level from ${lesson.level} to ${input.artifact.level}`,
+        'registry_promotion_required',
+        `L2/L3 lesson content changes only through a released registry version (lesson ${lessonId})`,
       );
     }
-
-    const prevVersion = lesson.version;
-    lesson.version += 1;
-    lesson.level = input.artifact.level;
-    lesson.artifact = input.artifact;
-    lesson.digest = canonicalSeal({
-      id: lesson.id,
-      version: lesson.version,
-      status: lesson.status,
-      level: lesson.level,
-      artifact: lesson.artifact,
-    });
-    lesson.versionHistory.push({
-      version: lesson.version,
-      status: lesson.status,
-      level: lesson.level,
-      artifact: lesson.artifact,
+    if (DISTILLATION_LEVELS.indexOf(input.artifact.level) < DISTILLATION_LEVELS.indexOf(lesson.level)) {
+      throw new LessonLifecycleError('invalid_transition', `Cannot downgrade lesson ${lessonId} from ${lesson.level} to ${input.artifact.level}`);
+    }
+    this.resolveContradictionsOf(lesson, 'superseded_by_revision', input.recordedAt, input.actor.principalId, true);
+    lesson.verifiedBy = null;
+    this.appendVersion(lesson, {
+      changeKind: 'revised',
+      artifact: input.artifact,
+      recommendation: input.recommendation === undefined ? lesson.recommendation : input.recommendation,
+      registryVersion: null,
+      status: 'candidate',
+      actorId: input.actor.principalId,
       recordedAt: input.recordedAt,
       reason: input.reason,
-      actorId: input.actorId,
-      digest: lesson.digest,
-      supersedesVersion: prevVersion,
     });
+    this.detectContradictions(lesson, input.recordedAt);
     return this.freezeLesson(lesson);
   }
 
+  // ------------------------------------------------------------ evaluation
+
   /**
-   * Transitions `candidate -> evaluated` after verifying independent evaluator identity,
-   * zero overlap between `heldOutTaskIds` and `sourceEpisodeWorkOrders`, and non-synthetic origin.
+   * Records an independent held-out evaluation of the current version. Integrity
+   * problems (fabricated or foreign ids, synthetic or mixed-origin data, cases
+   * from the lesson's own Work Orders, a non-independent evaluator) reject the
+   * evaluation; real negative results are recorded as a failed evaluation.
    */
-  evaluateLesson(lessonId: string, evaluation: LessonEvaluationInput): LessonRecord {
+  evaluateLesson(lessonId: string, input: LessonEvaluationInput): LessonRecord {
     const lesson = this.mustGet(lessonId);
     this.assertTransition(lesson, 'evaluated');
 
-    if (evaluation.dataOrigin === 'synthetic_fixture') {
-      throw new LessonLifecycleError(
-        'synthetic_fixture_rejected',
-        `Lesson ${lessonId} cannot be evaluated on synthetic_fixture data`,
-      );
-    }
-    if (!evaluation.evaluatorId || lesson.sourceAuthorIds.includes(evaluation.evaluatorId) || evaluation.evaluatorId === lesson.authorId) {
-      throw new LessonLifecycleError(
-        'self_verification_forbidden',
-        `Evaluator "${evaluation.evaluatorId}" cannot evaluate lesson ${lessonId} authored by "${lesson.authorId}"`,
-      );
-    }
-    if (evaluation.heldOutTaskIds.length === 0) {
-      throw new LessonLifecycleError(
-        'missing_independent_evaluation',
-        `Lesson ${lessonId} evaluation requires at least one held-out task`,
-      );
-    }
-    if (evaluation.evidenceRefs.length === 0) {
-      throw new LessonLifecycleError(
-        'invalid_evidence',
-        `Lesson ${lessonId} evaluation must cite verifiable evidence references`,
-      );
-    }
+    const caseFacts: HeldOutCaseFacts[] = input.heldOutEpisodeIds.map((ref) => this.heldOutCaseFacts(lesson, ref));
+    const result = checkHeldOutEvaluation({
+      lesson: {
+        enterprise_id: lesson.enterpriseId,
+        company_id: lesson.companyId,
+        data_origin: lesson.dataOrigin,
+        author_principal_id: lesson.author.principalId,
+        source_episode_ids: lesson.sourceEpisodeIds,
+        source_work_order_ids: lesson.sourceWorkOrderIds,
+        source_agent_handles: lesson.sourceAgentHandles,
+        source_recorder_principal_ids: lesson.sourceRecorderPrincipalIds,
+      },
+      evaluator: principalFacts(input.evaluator),
+      cases: caseFacts,
+    });
+    if (result.problems.length > 0) rejectWith(result.problems, `Held-out evaluation of lesson ${lessonId} rejected`);
 
-    const heldOutSet = new Set(evaluation.heldOutTaskIds);
-    const sourceSet = new Set([
-      ...lesson.sourceEpisodeWorkOrders,
-      ...lesson.sourceEpisodes.map((e) => e.episodeId),
-    ]);
-    const overlap = [...heldOutSet].filter((taskId) => sourceSet.has(taskId)).sort();
-    if (overlap.length > 0) {
-      throw new LessonLifecycleError(
-        'held_out_leakage',
-        `Held-out tasks [${overlap.join(', ')}] overlap source episode work orders for lesson ${lessonId}`,
-      );
-    }
+    const learningCost = summarizeUsage(
+      result.cases.flatMap((kase) => {
+        const episode = this.evidenceResolver.findEpisode(kase.ref);
+        if (!episode) return [];
+        const episodeUsage = (episode.usage ?? []).filter((u) => u.phase === 'validation' || u.phase === 'learning');
+        const verifierUsage = episode.executionIds
+          .map((id) => this.evidenceResolver.findAgentRun(id))
+          .filter((run): run is AgentRunEvidenceRecord => run !== undefined && run.agentHandle === episode.verifiedBy)
+          .flatMap((run) => run.usage ?? []);
+        return [...episodeUsage, ...verifierUsage];
+      }),
+    );
 
-    const passedUnique = new Set(evaluation.passedTaskIds);
-    const failedUnique = new Set(evaluation.failedTaskIds);
-    const regressionUnique = new Set(evaluation.regressionTaskIds);
-    for (const tid of [...passedUnique, ...failedUnique, ...regressionUnique]) {
-      if (!heldOutSet.has(tid)) {
-        throw new LessonLifecycleError(
-          'invalid_evidence',
-          `Task ${tid} in evaluation results is not listed in heldOutTaskIds`,
-        );
-      }
-    }
-    for (const tid of passedUnique) {
-      if (failedUnique.has(tid)) {
-        throw new LessonLifecycleError('invalid_evidence', `Task ${tid} cannot be both passed and failed`);
-      }
-    }
-    if (passedUnique.size + failedUnique.size !== heldOutSet.size) {
-      throw new LessonLifecycleError(
-        'invalid_evidence',
-        `Passed (${passedUnique.size}) + failed (${failedUnique.size}) must equal total unique held-out tasks (${heldOutSet.size})`,
-      );
-    }
-
-    const passRate = Number((passedUnique.size / heldOutSet.size).toFixed(6));
-    const regressionRate = Number((regressionUnique.size / heldOutSet.size).toFixed(6));
-
-    const evalBody = {
-      lessonId,
-      evaluatorId: evaluation.evaluatorId,
-      heldOutTaskIds: [...heldOutSet].sort(),
-      passedTaskIds: [...passedUnique].sort(),
-      failedTaskIds: [...failedUnique].sort(),
-      regressionTaskIds: [...regressionUnique].sort(),
-      passRate,
-      regressionRate,
-      evaluatedAt: evaluation.evaluatedAt,
-      evidenceRefs: [...evaluation.evidenceRefs],
-      dataOrigin: evaluation.dataOrigin,
-      notes: evaluation.notes ?? null,
+    const recordBody = {
+      lessonVersion: lesson.version,
+      lessonDigest: lesson.digest,
+      evaluatorId: input.evaluator.principalId,
+      evaluatorKind: input.evaluator.kind,
+      heldOutEpisodeIds: [...input.heldOutEpisodeIds],
+      cases: result.cases,
+      passed: result.passed,
+      passRate: result.case_count === 0 ? 0 : Number((result.passed_case_count / result.case_count).toFixed(6)),
+      regressionCount: result.regression_count,
+      appliedCaseCount: result.applied_case_count,
+      outcomeProblems: result.outcome_problems,
+      learningCost,
+      dataOrigin: lesson.dataOrigin,
+      evaluatedAt: input.evaluatedAt,
+      notes: input.notes ?? null,
     };
-
-    const evalRecord: LessonEvaluationRecord = {
-      evaluatorId: evaluation.evaluatorId,
-      heldOutTaskIds: evalBody.heldOutTaskIds,
-      passedTaskIds: evalBody.passedTaskIds,
-      failedTaskIds: evalBody.failedTaskIds,
-      regressionTaskIds: evalBody.regressionTaskIds,
-      passRate,
-      regressionRate,
-      evaluatedAt: evaluation.evaluatedAt,
-      evidenceRefs: [...evaluation.evidenceRefs],
-      dataOrigin: evaluation.dataOrigin,
-      notes: evaluation.notes ?? null,
-      digest: canonicalSeal(evalBody),
-    };
-
-    lesson.evaluation = evalRecord;
-    this.commitTransition(lesson, 'evaluated', evaluation.evaluatorId, evaluation.evaluatedAt, 'independent_held_out_evaluation');
+    lesson.evaluations.push({ ...recordBody, digest: canonicalSeal({ lessonId, ...recordBody }) });
+    this.commitTransition(
+      lesson,
+      'evaluated',
+      input.evaluator.principalId,
+      input.evaluatedAt,
+      result.passed ? 'independent_held_out_evaluation_passed' : 'independent_held_out_evaluation_failed',
+    );
     return this.freezeLesson(lesson);
   }
 
-  /**
-   * Transitions `evaluated -> verified`. Strictly rejects `candidate -> verified`
-   * and enforces independent evaluator, disjoint held-out tasks, and threshold checks.
-   */
+  private heldOutCaseFacts(lesson: MutableLesson, ref: string): HeldOutCaseFacts {
+    const episode = this.evidenceResolver.findEpisode(ref);
+    if (!episode) return { ref, found: false };
+    const runs: HeldOutRunFacts[] = episode.executionIds.map((id) => {
+      const run = this.evidenceResolver.findAgentRun(id);
+      return run && run.enterpriseId === episode.enterpriseId
+        ? { id, found: true, status: run.status, agent_handle: run.agentHandle, work_order_id: run.workOrderId }
+        : { id, found: false, status: null, agent_handle: null, work_order_id: null };
+    });
+    const versions = new Map(lesson.versions.map((v) => [v.version, v.digest]));
+    const applied = episode.executionIds.some((id) =>
+      (this.evidenceResolver.findAgentRun(id)?.experienceRefs ?? []).some(
+        (pin) => pin.kind === 'lesson' && pin.id === lesson.id && pin.version === lesson.version && versions.get(pin.version) === pin.digest,
+      ),
+    );
+    return {
+      ref,
+      found: true,
+      enterprise_id: episode.enterpriseId,
+      company_id: episode.companyId,
+      data_origin: episode.dataOrigin,
+      work_order_id: episode.workOrderId,
+      outcome_status: episode.outcomeStatus,
+      verified_by: episode.verifiedBy,
+      verification_results: episode.verificationResults,
+      reviewer_handles: episode.agents.filter((a) => a.participation === 'reviewer').map((a) => a.handle),
+      actor_handles: episode.actorHandles,
+      participant_handles: episode.agents.map((a) => a.handle),
+      runs,
+      recorder_principal_id: episode.recordedByPrincipalId,
+      regression_count: episode.regressionCount,
+      lesson_applied: applied,
+    };
+  }
+
+  /** `evaluated -> verified`: a person independent of the lesson confirms a passed evaluation of this version. */
   verifyLesson(lessonId: string, input: VerifyLessonInput): LessonRecord {
     const lesson = this.mustGet(lessonId);
-    if (lesson.status === 'candidate') {
-      throw new LessonLifecycleError(
-        'missing_independent_evaluation',
-        `Lesson ${lessonId} cannot transition directly from candidate to verified without independent held-out evaluation`,
-      );
+    this.detectContradictions(lesson, input.verifiedAt);
+    const evaluation = this.latestEvaluation(lesson);
+    const problems = checkLessonVerification({
+      lesson: {
+        status: lesson.status,
+        distillation_level: lesson.level,
+        version: lesson.version,
+        author_principal_id: lesson.author.principalId,
+        has_recommendation: normalizedRecommendation(lesson.recommendation) !== null,
+        open_contradiction_count: this.openContradictionCount(lesson),
+      },
+      verifier: principalFacts(input.verifier),
+      evaluation: evaluation ? { lesson_version: evaluation.lessonVersion, passed: evaluation.passed } : null,
+    });
+    if (problems.length > 0) {
+      const failed = problems.find((p) => p.code === 'verification.evaluation_failed');
+      const outcome = failed ? evaluation?.outcomeProblems[0] : undefined;
+      if (outcome && problems[0]?.code === 'verification.evaluation_failed') {
+        throw new LessonLifecycleError(errorCodeFor(outcome.code), `Lesson ${lessonId} evaluation did not pass: ${outcome.message}`, problems);
+      }
+      rejectWith(problems, `Verification of lesson ${lessonId} rejected`);
     }
-    this.assertTransition(lesson, 'verified');
-
-    const evaluation = lesson.evaluation;
-    if (!evaluation) {
-      throw new LessonLifecycleError(
-        'missing_independent_evaluation',
-        `Lesson ${lessonId} has no recorded held-out evaluation evidence`,
-      );
-    }
-    if (input.verifierId === lesson.authorId || lesson.sourceAuthorIds.includes(input.verifierId)) {
-      throw new LessonLifecycleError(
-        'self_verification_forbidden',
-        `Verifier "${input.verifierId}" cannot verify lesson ${lessonId} authored by "${lesson.authorId}"`,
-      );
-    }
-    if (evaluation.evaluatorId === lesson.authorId || lesson.sourceAuthorIds.includes(evaluation.evaluatorId)) {
-      throw new LessonLifecycleError(
-        'self_verification_forbidden',
-        `Evaluation for lesson ${lessonId} was not independent of author "${lesson.authorId}"`,
-      );
-    }
-
-    const minHeldOut = input.minHeldOutTasks ?? this.defaultMinHeldOutTasks;
-    if (evaluation.heldOutTaskIds.length < minHeldOut) {
-      throw new LessonLifecycleError(
-        'missing_independent_evaluation',
-        `Lesson ${lessonId} requires at least ${minHeldOut} held-out tasks, got ${evaluation.heldOutTaskIds.length}`,
-      );
-    }
-
-    const minPassRate = input.minPassRate ?? this.defaultMinPassRate;
-    if (evaluation.passRate < minPassRate) {
-      throw new LessonLifecycleError(
-        'pass_rate_below_threshold',
-        `Lesson ${lessonId} pass rate ${evaluation.passRate} is below required threshold ${minPassRate}`,
-      );
-    }
-
-    const maxRegRate = input.maxRegressionRate ?? this.defaultMaxRegressionRate;
-    if (evaluation.regressionRate > maxRegRate) {
-      throw new LessonLifecycleError(
-        'regressions_in_evaluation',
-        `Lesson ${lessonId} regression rate ${evaluation.regressionRate} exceeds max allowed ${maxRegRate}`,
-      );
-    }
-
-    lesson.verifiedBy = input.verifierId;
-    this.commitTransition(lesson, 'verified', input.verifierId, input.verifiedAt, 'independent_verification_passed');
+    lesson.verifiedBy = input.verifier.principalId;
+    this.commitTransition(lesson, 'verified', input.verifier.principalId, input.verifiedAt, 'independent_verification_passed');
     return this.freezeLesson(lesson);
   }
 
-  /**
-   * Produces a deterministic, reviewable Registry Promotion Proposal without mutating
-   * any runtime rules directly, transitioning `verified -> promoted`.
-   */
-  promoteToRegistry(lessonId: string, options: PromoteToRegistryOptions): RegistryPromotionProposal {
+  rejectLesson(lessonId: string, input: { readonly actor: PrincipalRef; readonly recordedAt: string; readonly reason: string }): LessonRecord {
     const lesson = this.mustGet(lessonId);
-    this.assertTransition(lesson, 'promoted');
+    this.assertTransition(lesson, 'rejected');
+    this.commitTransition(lesson, 'rejected', input.actor.principalId, input.recordedAt, input.reason);
+    this.resolveContradictionsOf(lesson, 'counterpart_inactive', input.recordedAt, input.actor.principalId, false);
+    return this.freezeLesson(lesson);
+  }
 
-    if (!lesson.evaluation || !lesson.verifiedBy) {
+  // ------------------------------------------------------------- promotion
+
+  /**
+   * Drafts the registry change (for PR review) that would carry a verified
+   * lesson into a standard or skill. It does not transition the lesson: the
+   * lesson is promoted only once the reviewed change is a released registry
+   * version (promoteToRegistry).
+   */
+  draftRegistryPromotion(lessonId: string, options: DraftRegistryPromotionOptions): RegistryPromotionProposal {
+    const lesson = this.mustGet(lessonId);
+    const evaluation = this.latestPassedEvaluation(lesson);
+    if (!PROMOTABLE_STATUSES.includes(lesson.status) || !evaluation || !lesson.verifiedBy) {
       throw new LessonLifecycleError(
         'missing_independent_evaluation',
-        `Lesson ${lessonId} must have independent evaluation and verification before promotion`,
+        `Lesson ${lessonId} must have independent evaluation and verification before a registry change is drafted`,
       );
     }
-
     const proposedVersion = bumpSemver(options.currentRegistryVersion, options.bump);
     const defaultPath =
-      options.targetKind === 'standard'
-        ? `governance/standards/${options.targetKey.toLowerCase()}.yaml`
-        : `skills/${options.targetKey}/skill.yaml`;
+      options.targetKind === 'standard' ? `governance/standards/${options.targetKey.toLowerCase()}.yaml` : `skills/${options.targetKey}/skill.yaml`;
     const targetFilePath = options.targetFilePath ?? defaultPath;
 
     const derivedRegressionTests: { readonly id: string; readonly description: string; readonly command: string }[] = [];
@@ -730,32 +1481,16 @@ export class LessonLifecycleStore {
       });
     } else if (lesson.artifact.level === 'L2') {
       lesson.artifact.regressionChecks.forEach((check, idx) => {
-        derivedRegressionTests.push({
-          id: `REG-${lesson.id}-${idx + 1}`,
-          description: check,
-          command: `aeos-verify --lesson ${lesson.id} --check ${idx + 1}`,
-        });
+        derivedRegressionTests.push({ id: `REG-${lesson.id}-${idx + 1}`, description: check, command: `aeos-verify --lesson ${lesson.id} --check ${idx + 1}` });
       });
     } else {
       derivedRegressionTests.push({
         id: `REG-${lesson.id}-HELDOUT`,
-        description: `Verify lesson ${lesson.id} against held-out tasks [${lesson.evaluation.heldOutTaskIds.join(', ')}]`,
-        command: `aeos-eval --lesson ${lesson.id} --tasks ${lesson.evaluation.heldOutTaskIds.join(',')}`,
+        description: `Verify lesson ${lesson.id} against held-out episodes [${evaluation.heldOutEpisodeIds.join(', ')}]`,
+        command: `aeos-eval --lesson ${lesson.id} --episodes ${evaluation.heldOutEpisodeIds.join(',')}`,
       });
     }
-    if (options.additionalRegressionTests) {
-      derivedRegressionTests.push(...options.additionalRegressionTests);
-    }
-
-    const patchPayload: Record<string, unknown> = {
-      key: options.targetKey,
-      version: proposedVersion,
-      distillationLevel: lesson.level,
-      artifact: lesson.artifact,
-      sourceLessonId: lesson.id,
-      sourceLessonVersion: lesson.version,
-      sourceLessonDigest: lesson.digest,
-    };
+    if (options.additionalRegressionTests) derivedRegressionTests.push(...options.additionalRegressionTests);
 
     const proposalBody = {
       schema: 'aeos.registry-promotion-proposal/v1' as const,
@@ -774,15 +1509,23 @@ export class LessonLifecycleStore {
         requiresPrReview: true as const,
         requiresSnapshotRefresh: true as const,
         snapshotCommand: 'pnpm --filter @aeos/standards snapshot' as const,
-        payload: patchPayload,
+        payload: {
+          key: options.targetKey,
+          version: proposedVersion,
+          distillationLevel: lesson.level,
+          artifact: lesson.artifact,
+          sourceLessonId: lesson.id,
+          sourceLessonVersion: lesson.version,
+          sourceLessonDigest: lesson.digest,
+        },
       },
       provenance: {
-        authorId: lesson.authorId,
-        evaluatorId: lesson.evaluation.evaluatorId,
+        authorId: lesson.author.principalId,
+        evaluatorId: evaluation.evaluatorId,
         verifierId: lesson.verifiedBy,
-        evaluationDigest: lesson.evaluation.digest,
-        sourceEpisodes: lesson.sourceEpisodes,
-        sourceWorkOrders: lesson.sourceEpisodeWorkOrders,
+        evaluationDigest: evaluation.digest,
+        sourceEpisodeIds: lesson.sourceEpisodeIds,
+        sourceWorkOrders: lesson.sourceWorkOrderIds,
       },
       regressionTests: derivedRegressionTests,
       reviewStatus: 'pending_pr_review' as const,
@@ -790,20 +1533,96 @@ export class LessonLifecycleStore {
       proposedBy: options.proposedBy,
       proposedAt: options.proposedAt,
     };
-
-    const proposal: RegistryPromotionProposal = {
-      ...proposalBody,
-      digest: canonicalSeal(proposalBody),
-    };
-
+    const proposal: RegistryPromotionProposal = { ...proposalBody, digest: canonicalSeal(proposalBody) };
     lesson.promotionProposal = proposal;
-    this.commitTransition(lesson, 'promoted', options.proposedBy, options.proposedAt, `promotion_proposal:${proposal.proposalId}`);
     return proposal;
   }
 
   /**
-   * Explicitly transitions a promoted (or verified) lesson into `monitored` status.
+   * Promotes a verified lesson to L2/L3 by linking a released registry version
+   * (item type, key, version and digest must resolve). Appends a new version.
    */
+  promoteToRegistry(lessonId: string, input: PromoteToRegistryInput): LessonRecord {
+    const lesson = this.mustGet(lessonId);
+    this.detectContradictions(lesson, input.promotedAt);
+    const ref = input.registryRef;
+    const found = ref ? this.evidenceResolver.findRegistryVersion(ref.itemType, ref.key, ref.version) : undefined;
+    const resolved = found && found.enterpriseId === lesson.enterpriseId ? found : null;
+    const target = input.targetLevel ?? (defaultTargetLevel(lesson.level) as DistillationLevel);
+    const problems = checkRegistryPromotion({
+      lesson: {
+        status: lesson.status,
+        distillation_level: lesson.level,
+        author_principal_id: lesson.author.principalId,
+        open_contradiction_count: this.openContradictionCount(lesson),
+        registry_item_version_id: lesson.registryVersion?.id ?? null,
+      },
+      promoter: principalFacts(input.promoter),
+      target_level: target,
+      registry_ref: ref ? { item_type: ref.itemType, key: ref.key, version: ref.version, digest: ref.digest } : null,
+      resolved: resolved
+        ? { id: resolved.id, item_type: resolved.itemType, key: resolved.key, version: resolved.version, digest: resolved.digest, item_retired: resolved.itemRetired }
+        : null,
+    });
+    if (problems.length > 0) rejectWith(problems, `Promotion of lesson ${lessonId} rejected`);
+    const artifact = input.artifact ?? lesson.artifact;
+    if (artifact.level !== target) {
+      throw new LessonLifecycleError('invalid_evidence', `Promotion of lesson ${lessonId} to ${target} needs a ${target} artifact`);
+    }
+    this.appendVersion(lesson, {
+      changeKind: 'promoted',
+      artifact,
+      recommendation: lesson.recommendation,
+      registryVersion: resolved,
+      status: 'promoted',
+      actorId: input.promoter.principalId,
+      recordedAt: input.promotedAt,
+      reason: input.reason ?? `registry:${resolved?.itemType}:${resolved?.key}@${resolved?.version}`,
+    });
+    return this.freezeLesson(lesson);
+  }
+
+  /**
+   * Restores the content of an earlier, verified or promoted version as a new
+   * version (history is never rewritten). Only a person may roll back.
+   */
+  rollbackLesson(
+    lessonId: string,
+    input: { readonly toVersion: number; readonly actor: PrincipalRef; readonly recordedAt: string; readonly reason: string },
+  ): LessonRecord {
+    const lesson = this.mustGet(lessonId);
+    if (input.actor.kind !== 'human') {
+      throw new LessonLifecycleError('human_required', `Only a person can roll back lesson ${lessonId}`);
+    }
+    if (lesson.status === 'retired') {
+      throw new LessonLifecycleError('invalid_transition', `Cannot roll back retired lesson ${lessonId}`);
+    }
+    const target = lesson.versions.find((v) => v.version === input.toVersion);
+    if (!target || input.toVersion >= lesson.version) {
+      throw new LessonLifecycleError('invalid_transition', `Lesson ${lessonId} has no earlier version ${input.toVersion}`);
+    }
+    const wasVerified =
+      lesson.evaluations.some((e) => e.lessonVersion === target.version && e.passed) &&
+      lesson.history.some((h) => h.version === target.version && h.status === 'verified');
+    if (!wasVerified && target.registryVersionId === null) {
+      throw new LessonLifecycleError('missing_independent_evaluation', `Version ${input.toVersion} of lesson ${lessonId} was never verified`);
+    }
+    const registryVersion = target.registryVersionId === null ? null : (this.registrySnapshots.get(target.registryVersionId) ?? null);
+    this.appendVersion(lesson, {
+      changeKind: 'rolled_back',
+      artifact: target.artifact,
+      recommendation: target.recommendation,
+      registryVersion,
+      status: target.registryVersionId === null ? 'verified' : 'promoted',
+      actorId: input.actor.principalId,
+      recordedAt: input.recordedAt,
+      reason: input.reason,
+      rolledBackToVersion: target.version,
+    });
+    this.detectContradictions(lesson, input.recordedAt);
+    return this.freezeLesson(lesson);
+  }
+
   startMonitoring(lessonId: string, actorId: string, recordedAt: string): LessonRecord {
     const lesson = this.mustGet(lessonId);
     this.assertTransition(lesson, 'monitored');
@@ -812,79 +1631,66 @@ export class LessonLifecycleStore {
   }
 
   /**
-   * Records longitudinal monitoring performance and automatically flags or transitions
-   * regressing lessons to `deprecated` while preserving full immutable version history.
+   * Records the outcome of a completed run that pinned this lesson. Whether it
+   * regressed is read from the recorded episode, never from the caller. Flags
+   * and deprecates on 2 consecutive regressions or a rate above 1/4 (≥ 3 outcomes).
    */
-  recordMonitorOutcome(lessonId: string, outcome: MonitorOutcomeInput): MonitorUpdateResult {
+  recordMonitorOutcome(lessonId: string, input: MonitorOutcomeInput): MonitorUpdateResult {
     const lesson = this.mustGet(lessonId);
-    const observedAt = outcome.observedAt ?? '2026-11-26T00:00:00Z';
-
-    if (lesson.status === 'promoted' || lesson.status === 'verified') {
-      this.commitTransition(lesson, 'monitored', 'ved-monitor', observedAt, 'auto_enter_monitoring');
-    } else if (lesson.status !== 'monitored') {
-      throw new LessonLifecycleError(
-        'invalid_transition',
-        `Cannot record monitor outcome for lesson ${lessonId} in status "${lesson.status}"`,
-      );
-    }
-
-    lesson.monitorOutcomes.push({
-      taskId: outcome.taskId,
-      regressed: outcome.regressed,
-      costDelta: outcome.costDelta,
-      tokenDelta: outcome.tokenDelta ?? null,
-      observedAt,
-      notes: outcome.notes ?? null,
+    const runRecord = this.evidenceResolver.findAgentRun(input.agentRunId);
+    const run = runRecord && runRecord.enterpriseId === lesson.enterpriseId ? runRecord : undefined;
+    const episodeRecord = this.evidenceResolver.findEpisode(input.episodeId);
+    const episode = episodeRecord && episodeRecord.enterpriseId === lesson.enterpriseId ? episodeRecord : undefined;
+    const problems = checkOutcomeObservation({
+      lesson: {
+        id: lesson.id,
+        status: lesson.status,
+        company_id: lesson.companyId,
+        data_origin: lesson.dataOrigin,
+        versions: lesson.versions.map((v) => ({ version: v.version, digest: v.digest })),
+      },
+      run: run
+        ? { id: run.id, found: true, status: run.status, company_id: run.companyId, experience_refs: run.experienceRefs }
+        : { id: input.agentRunId, found: false },
+      episode: episode
+        ? { found: true, data_origin: episode.dataOrigin, execution_ids: episode.executionIds, regression_count: episode.regressionCount }
+        : { found: false },
+      already_recorded: lesson.monitorOutcomes.some((o) => o.agentRunId === input.agentRunId),
     });
+    if (problems.length > 0 || !run || !episode) rejectWith(problems, `Outcome for lesson ${lessonId} rejected`);
 
-    const totalApplications = lesson.monitorOutcomes.length;
-    const regressionCount = lesson.monitorOutcomes.filter((o) => o.regressed).length;
-    const regressionRate = Number((regressionCount / totalApplications).toFixed(6));
-    const cumulativeCostDelta = Number(
-      lesson.monitorOutcomes.reduce((sum, o) => sum + o.costDelta, 0).toFixed(6),
-    );
-
-    let consecutiveRegressions = 0;
-    for (let i = lesson.monitorOutcomes.length - 1; i >= 0; i--) {
-      if (lesson.monitorOutcomes[i]?.regressed) {
-        consecutiveRegressions += 1;
-      } else {
-        break;
-      }
+    if (lesson.status === 'verified' || lesson.status === 'promoted') {
+      this.commitTransition(lesson, 'monitored', input.recordedBy, input.observedAt, 'auto_enter_monitoring');
     }
-
-    let flagged = lesson.degradationFlagged;
-    let reason = lesson.degradationReason;
-    if (consecutiveRegressions >= this.monitorMaxConsecutiveRegressions) {
-      flagged = true;
-      reason = `Consecutive regressions (${consecutiveRegressions}) reached threshold (${this.monitorMaxConsecutiveRegressions})`;
-    } else if (
-      totalApplications >= this.monitorMinObservationsForRateDeprecation &&
-      regressionRate > this.monitorMaxRegressionRate
-    ) {
-      flagged = true;
-      reason = `Longitudinal regression rate (${regressionRate}) exceeded threshold (${this.monitorMaxRegressionRate}) over ${totalApplications} applications`;
-    }
-
-    let autoDeprecated = false;
-    if (flagged) {
+    const pin = run.experienceRefs.find((ref) => ref.kind === 'lesson' && ref.id === lesson.id && lesson.versions.some((v) => v.version === ref.version && v.digest === ref.digest));
+    const regressed = episode.regressionCount > 0;
+    const decision = monitorDecision([...lesson.monitorOutcomes.map((o) => o.regressed), regressed]);
+    const deprecate = decision.flagged && (RETRIEVABLE_LESSON_STATUSES as readonly string[]).includes(lesson.status);
+    lesson.monitorOutcomes.push({
+      agentRunId: run.id,
+      episodeId: episode.id,
+      pinnedVersion: pin?.version ?? lesson.version,
+      regressed,
+      regressionCount: episode.regressionCount,
+      observedAt: input.observedAt,
+      action: deprecate ? 'deprecated' : 'none',
+    });
+    if (decision.flagged) {
       lesson.degradationFlagged = true;
-      lesson.degradationReason = reason;
-      if (this.autoDeprecateOnRegression) {
-        this.commitTransition(lesson, 'deprecated', 'ved-monitor', observedAt, reason ?? 'longitudinal_regression_detected');
-        autoDeprecated = true;
-      }
+      lesson.degradationReason = decision.reason;
     }
-
+    if (deprecate) {
+      this.commitTransition(lesson, 'deprecated', input.recordedBy, input.observedAt, decision.reason ?? 'regression_monitoring');
+      this.resolveContradictionsOf(lesson, 'counterpart_inactive', input.observedAt, input.recordedBy, false);
+    }
     return {
       lesson: this.freezeLesson(lesson),
-      totalApplications,
-      regressionCount,
-      regressionRate,
-      consecutiveRegressions,
-      cumulativeCostDelta,
-      autoDeprecated,
-      flagged,
+      totalApplications: decision.total,
+      regressionCount: decision.regressions,
+      regressionRate: decision.total === 0 ? 0 : Number((decision.regressions / decision.total).toFixed(6)),
+      consecutiveRegressions: decision.consecutive,
+      autoDeprecated: deprecate,
+      flagged: decision.flagged,
     };
   }
 
@@ -894,6 +1700,7 @@ export class LessonLifecycleStore {
     lesson.degradationFlagged = true;
     lesson.degradationReason = input.reason;
     this.commitTransition(lesson, 'deprecated', input.actorId, input.recordedAt, input.reason);
+    this.resolveContradictionsOf(lesson, 'counterpart_inactive', input.recordedAt, input.actorId, false);
     return this.freezeLesson(lesson);
   }
 
@@ -905,14 +1712,108 @@ export class LessonLifecycleStore {
     this.assertTransition(lesson, 'retired');
     lesson.supersededBy = input.supersededBy ?? null;
     this.commitTransition(lesson, 'retired', input.actorId, input.recordedAt, input.reason);
+    this.resolveContradictionsOf(lesson, 'counterpart_inactive', input.recordedAt, input.actorId, false);
     return this.freezeLesson(lesson);
   }
 
-  /**
-   * Explicitly validates an arbitrary status transition (rejects illegal jumps like candidate -> verified).
-   */
+  // -------------------------------------------------------- contradictions
+
+  /** A person records that two flagged lessons do not actually conflict (note required). */
+  resolveContradiction(
+    lessonId: string,
+    conflictingLessonId: string,
+    input: { readonly actor: PrincipalRef; readonly note: string; readonly resolvedAt: string },
+  ): LessonContradiction {
+    if (input.actor.kind !== 'human') {
+      throw new LessonLifecycleError('human_required', 'Only a person can resolve a lesson contradiction');
+    }
+    if (!input.note.trim()) {
+      throw new LessonLifecycleError('invalid_evidence', 'Resolving a contradiction requires a note explaining why the lessons do not conflict');
+    }
+    const idx = this.contradictions.findIndex(
+      (c) => c.status === 'open' && ((c.lessonId === lessonId && c.conflictingLessonId === conflictingLessonId) || (c.lessonId === conflictingLessonId && c.conflictingLessonId === lessonId)),
+    );
+    const open = this.contradictions[idx];
+    if (!open) throw new LessonLifecycleError('not_found', `No open contradiction between ${lessonId} and ${conflictingLessonId}`);
+    const resolved: LessonContradiction = {
+      ...open,
+      status: 'resolved',
+      resolution: 'not_conflicting',
+      note: input.note,
+      resolvedAt: input.resolvedAt,
+      resolvedBy: input.actor.principalId,
+    };
+    this.contradictions[idx] = resolved;
+    return resolved;
+  }
+
+  listContradictions(lessonId: string): readonly LessonContradiction[] {
+    return this.contradictions.filter((c) => c.lessonId === lessonId || c.conflictingLessonId === lessonId);
+  }
+
+  private detectContradictions(lesson: MutableLesson, detectedAt: string): void {
+    const others = [...this.lessons.values()].map((other) => this.contradictionFacts(other));
+    const ids = detectLessonContradictions({ lesson: this.contradictionFacts(lesson), others });
+    for (const otherId of ids) {
+      const known = this.contradictions.some(
+        (c) => c.lessonId === lesson.id && c.conflictingLessonId === otherId && c.lessonVersion === lesson.version,
+      );
+      if (known) continue;
+      this.contradictions.push({
+        lessonId: lesson.id,
+        conflictingLessonId: otherId,
+        lessonVersion: lesson.version,
+        status: 'open',
+        resolution: null,
+        note: null,
+        detectedAt,
+        resolvedAt: null,
+        resolvedBy: null,
+      });
+    }
+  }
+
+  private contradictionFacts(lesson: MutableLesson): ContradictionLessonFacts {
+    return {
+      id: lesson.id,
+      status: lesson.status,
+      enterprise_id: lesson.enterpriseId,
+      company_id: lesson.companyId,
+      data_origin: lesson.dataOrigin,
+      technologies: technologiesOf(lesson.artifact),
+      recommendation: lesson.recommendation,
+    };
+  }
+
+  private openContradictionCount(lesson: MutableLesson): number {
+    return this.contradictions.filter((c) => {
+      if (c.status !== 'open') return false;
+      const counterpart = c.lessonId === lesson.id ? c.conflictingLessonId : c.conflictingLessonId === lesson.id ? c.lessonId : null;
+      if (counterpart === null) return false;
+      const other = this.lessons.get(counterpart);
+      return other !== undefined && !INACTIVE_STATUSES.includes(other.status);
+    }).length;
+  }
+
+  private resolveContradictionsOf(
+    lesson: MutableLesson,
+    resolution: 'superseded_by_revision' | 'counterpart_inactive',
+    resolvedAt: string,
+    actorId: string,
+    ownOnly: boolean,
+  ): void {
+    this.contradictions.forEach((c, idx) => {
+      if (c.status !== 'open') return;
+      const involved = ownOnly ? c.lessonId === lesson.id : c.lessonId === lesson.id || c.conflictingLessonId === lesson.id;
+      if (!involved) return;
+      this.contradictions[idx] = { ...c, status: 'resolved', resolution, resolvedAt, resolvedBy: actorId };
+    });
+  }
+
+  // ---------------------------------------------------------------- queries
+
   canTransition(from: LessonStatus, to: LessonStatus): boolean {
-    return ALLOWED_LESSON_TRANSITIONS[from].includes(to);
+    return lessonTransitionAllowed(from, to);
   }
 
   getLesson(lessonId: string): LessonRecord | undefined {
@@ -920,8 +1821,14 @@ export class LessonLifecycleStore {
     return lesson ? this.freezeLesson(lesson) : undefined;
   }
 
-  getVersionHistory(lessonId: string): readonly LessonVersionSnapshot[] {
-    return [...this.mustGet(lessonId).versionHistory];
+  /** Lifecycle events (status changes and appended versions), oldest first. */
+  getVersionHistory(lessonId: string): readonly LessonHistoryEvent[] {
+    return [...this.mustGet(lessonId).history];
+  }
+
+  /** Content versions, oldest first. */
+  getVersions(lessonId: string): readonly LessonVersionSnapshot[] {
+    return [...this.mustGet(lessonId).versions];
   }
 
   listLessons(filter?: { readonly status?: LessonStatus; readonly enterpriseId?: string; readonly level?: DistillationLevel }): readonly LessonRecord[] {
@@ -935,33 +1842,21 @@ export class LessonLifecycleStore {
       .map((l) => this.freezeLesson(l));
   }
 
-  // -------------------------------------------------------------------------
-  // Negative experience retention (Constitution v3.0 §12.4)
-  // -------------------------------------------------------------------------
+  // -------------------------------------------- negative experience retention
 
   recordFailedApproach(input: FailedApproachInput): FailedApproachRecord {
     if (input.dataOrigin === 'synthetic_fixture') {
-      throw new LessonLifecycleError(
-        'synthetic_fixture_rejected',
-        `FailedApproachRecord ${input.id} cannot originate from synthetic_fixture`,
-      );
+      throw new LessonLifecycleError('synthetic_fixture_rejected', `FailedApproachRecord ${input.id} cannot originate from synthetic_fixture`);
     }
     if (this.failedApproaches.has(input.id)) {
       throw new LessonLifecycleError('duplicate_id', `FailedApproachRecord ${input.id} already exists`);
     }
     if (input.evidenceRefs.length === 0) {
-      throw new LessonLifecycleError(
-        'invalid_evidence',
-        `FailedApproachRecord ${input.id} must cite supporting evidence`,
-      );
+      throw new LessonLifecycleError('invalid_evidence', `FailedApproachRecord ${input.id} must cite supporting evidence`);
     }
     if (!input.attempted.trim() || !input.failureReason.trim()) {
-      throw new LessonLifecycleError(
-        'invalid_evidence',
-        `FailedApproachRecord ${input.id} requires non-empty attempted approach and failureReason`,
-      );
+      throw new LessonLifecycleError('invalid_evidence', `FailedApproachRecord ${input.id} requires non-empty attempted approach and failureReason`);
     }
-
     const body = {
       id: input.id,
       enterpriseId: input.enterpriseId,
@@ -977,11 +1872,7 @@ export class LessonLifecycleStore {
       alternativesFound: [...input.alternativesFound],
       recordedAt: input.recordedAt,
     };
-
-    const record: FailedApproachRecord = {
-      ...body,
-      digest: canonicalSeal(body),
-    };
+    const record: FailedApproachRecord = { ...body, digest: canonicalSeal(body) };
     this.failedApproaches.set(input.id, record);
     return record;
   }
@@ -998,53 +1889,102 @@ export class LessonLifecycleStore {
     });
   }
 
+  // ---------------------------------------------------------------- internals
+
+  private latestEvaluation(lesson: MutableLesson): LessonEvaluationRecord | null {
+    return lesson.evaluations.at(-1) ?? null;
+  }
+
+  private latestPassedEvaluation(lesson: MutableLesson): LessonEvaluationRecord | null {
+    return [...lesson.evaluations].reverse().find((e) => e.passed) ?? null;
+  }
+
   private mustGet(lessonId: string): MutableLesson {
     const lesson = this.lessons.get(lessonId);
-    if (!lesson) {
-      throw new LessonLifecycleError('not_found', `Lesson ${lessonId} does not exist`);
-    }
+    if (!lesson) throw new LessonLifecycleError('not_found', `Lesson ${lessonId} does not exist`);
     return lesson;
   }
 
   private assertTransition(lesson: MutableLesson, next: LessonStatus): void {
-    if (!this.canTransition(lesson.status, next)) {
-      throw new LessonLifecycleError(
-        'invalid_transition',
-        `Invalid lesson transition for ${lesson.id}: "${lesson.status}" -> "${next}"`,
-      );
+    if (!lessonTransitionAllowed(lesson.status, next)) {
+      throw new LessonLifecycleError('invalid_transition', `Invalid lesson transition for ${lesson.id}: "${lesson.status}" -> "${next}"`);
     }
   }
 
-  private commitTransition(
+  private appendVersion(
     lesson: MutableLesson,
-    nextStatus: LessonStatus,
-    actorId: string,
-    recordedAt: string,
-    reason: string,
+    change: {
+      readonly changeKind: LessonVersionSnapshot['changeKind'];
+      readonly artifact: DistilledArtifact;
+      readonly recommendation: LessonRecommendation | null;
+      readonly registryVersion: RegistryVersionEvidenceRecord | null;
+      readonly status: LessonStatus;
+      readonly actorId: string;
+      readonly recordedAt: string;
+      readonly reason: string;
+      readonly rolledBackToVersion?: number;
+    },
   ): void {
-    const prevVersion = lesson.version;
+    const previous = lesson.version === 0 ? null : lesson.version;
+    const fromStatus = previous === null ? null : lesson.status;
     lesson.version += 1;
-    lesson.status = nextStatus;
+    lesson.level = change.artifact.level;
+    lesson.artifact = change.artifact;
+    lesson.recommendation = change.recommendation;
+    lesson.registryVersion = change.registryVersion;
+    if (change.registryVersion) this.registrySnapshots.set(change.registryVersion.id, change.registryVersion);
+    lesson.status = change.status;
     lesson.digest = canonicalSeal({
       id: lesson.id,
       version: lesson.version,
-      status: lesson.status,
       level: lesson.level,
       artifact: lesson.artifact,
-      evaluationDigest: lesson.evaluation?.digest ?? null,
-      verifiedBy: lesson.verifiedBy,
-      promotionProposalDigest: lesson.promotionProposal?.digest ?? null,
+      recommendation: lesson.recommendation,
+      sourceEpisodeIds: lesson.sourceEpisodeIds,
+      registryVersionId: lesson.registryVersion?.id ?? null,
+      registryVersionDigest: lesson.registryVersion?.digest ?? null,
     });
-    lesson.versionHistory.push({
+    lesson.versions.push({
       version: lesson.version,
-      status: lesson.status,
       level: lesson.level,
       artifact: lesson.artifact,
+      recommendation: lesson.recommendation,
+      registryVersionId: lesson.registryVersion?.id ?? null,
+      digest: lesson.digest,
+      changeKind: change.changeKind,
+      rolledBackToVersion: change.rolledBackToVersion ?? null,
+      supersedesVersion: previous,
+      recordedAt: change.recordedAt,
+      actorId: change.actorId,
+      reason: change.reason,
+    });
+    const eventType: LessonHistoryEvent['eventType'] = change.changeKind === 'created' ? 'created' : change.changeKind;
+    lesson.history.push({
+      eventType,
+      fromStatus,
+      status: lesson.status,
+      version: lesson.version,
+      level: lesson.level,
+      recordedAt: change.recordedAt,
+      reason: change.reason,
+      actorId: change.actorId,
+      digest: lesson.digest,
+    });
+  }
+
+  private commitTransition(lesson: MutableLesson, nextStatus: LessonStatus, actorId: string, recordedAt: string, reason: string): void {
+    const fromStatus = lesson.status;
+    lesson.status = nextStatus;
+    lesson.history.push({
+      eventType: 'transitioned',
+      fromStatus,
+      status: nextStatus,
+      version: lesson.version,
+      level: lesson.level,
       recordedAt,
       reason,
       actorId,
       digest: lesson.digest,
-      supersedesVersion: prevVersion,
     });
   }
 
@@ -1053,24 +1993,28 @@ export class LessonLifecycleStore {
       id: lesson.id,
       enterpriseId: lesson.enterpriseId,
       companyId: lesson.companyId,
-      authorId: lesson.authorId,
-      sourceAuthorIds: [...lesson.sourceAuthorIds],
-      sourceEpisodes: [...lesson.sourceEpisodes],
-      sourceEpisodeWorkOrders: [...lesson.sourceEpisodeWorkOrders],
+      author: lesson.author,
+      sourceEpisodeIds: [...lesson.sourceEpisodeIds],
+      sourceWorkOrderIds: [...lesson.sourceWorkOrderIds],
       dataOrigin: lesson.dataOrigin,
       status: lesson.status,
       level: lesson.level,
       version: lesson.version,
+      digest: lesson.digest,
       artifact: lesson.artifact,
-      evaluation: lesson.evaluation,
+      recommendation: lesson.recommendation,
+      evaluation: this.latestEvaluation(lesson),
+      evaluations: [...lesson.evaluations],
       verifiedBy: lesson.verifiedBy,
+      registryVersion: lesson.registryVersion,
       promotionProposal: lesson.promotionProposal,
       monitorOutcomes: [...lesson.monitorOutcomes],
       degradationFlagged: lesson.degradationFlagged,
       degradationReason: lesson.degradationReason,
       supersededBy: lesson.supersededBy,
-      digest: lesson.digest,
-      versionHistory: [...lesson.versionHistory],
+      openContradictionCount: this.openContradictionCount(lesson),
+      versions: [...lesson.versions],
+      history: [...lesson.history],
     };
   }
 }
