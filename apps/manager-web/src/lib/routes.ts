@@ -21,12 +21,16 @@ export const paths = {
   world: (view: 'world' | 'network' = 'world') => `/world?view=${view}`,
   workOrders: () => '/work-orders',
   workOrder: (key: string) => `/work-orders/${encodeURIComponent(key)}`,
+  customerRequests: () => '/customer-requests',
+  customerRequest: (key: string) => `/customer-requests/${encodeURIComponent(key)}`,
   approvals: () => '/approvals',
   connections: () => '/connections',
   experience: () => '/experience',
   evolution: () => '/evolution',
   finops: () => '/finops',
   research: () => '/research',
+  schedules: () => '/schedules',
+  technologyRadar: () => '/technology-radar',
 };
 
 /** DOM id of a standard's card on the Standards tab (also its URL fragment). */

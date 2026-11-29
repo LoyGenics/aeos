@@ -61,6 +61,18 @@ export const routes: RouteObject[] = [
             lazy: () => import('../features/work/WorkOrderDetailPage').then((m) => ({ Component: m.WorkOrderDetailPage })),
           },
           {
+            path: 'customer-requests',
+            lazy: () =>
+              import('../features/customers/CustomerRequestsPage').then((m) => ({ Component: m.CustomerRequestsPage })),
+          },
+          {
+            path: 'customer-requests/:key',
+            lazy: () =>
+              import('../features/customers/CustomerRequestDetailPage').then((m) => ({
+                Component: m.CustomerRequestDetailPage,
+              })),
+          },
+          {
             path: 'agents',
             lazy: () => import('../features/agents/AgentsPage').then((m) => ({ Component: m.AgentsPage })),
           },
@@ -117,6 +129,14 @@ export const routes: RouteObject[] = [
           {
             path: 'approvals',
             lazy: () => import('../features/approvals/ApprovalsPage').then((m) => ({ Component: m.ApprovalsPage })),
+          },
+          {
+            path: 'schedules',
+            lazy: () => import('../features/schedules/SchedulesPage').then((m) => ({ Component: m.SchedulesPage })),
+          },
+          {
+            path: 'technology-radar',
+            lazy: () => import('../features/radar/TechnologyRadarPage').then((m) => ({ Component: m.TechnologyRadarPage })),
           },
           {
             path: 'audit',

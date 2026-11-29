@@ -1,0 +1,16 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:aeos:schema:events:customer_request.received:v1",
+  "title": "customer_request.received v1 — data payload",
+  "description": "A customer request was captured (ADR-0025). Requester names and contact details are deliberately not part of the event.",
+  "type": "object",
+  "required": ["customer_request_id", "customer_request_key", "company_id", "requesting_company_id", "priority"],
+  "additionalProperties": false,
+  "properties": {
+    "customer_request_id": { "type": "string", "format": "uuid" },
+    "customer_request_key": { "type": "string", "pattern": "^CR-[0-9]{4,}$" },
+    "company_id": { "type": "string", "format": "uuid" },
+    "requesting_company_id": { "type": ["string", "null"], "format": "uuid" },
+    "priority": { "enum": ["low", "normal", "high", "urgent"] }
+  }
+}

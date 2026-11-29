@@ -221,12 +221,14 @@ describe('ExecutionBackendRegistry and adapters', () => {
       },
     });
 
-    expect(probed).toHaveLength(2);
+    expect(probed).toHaveLength(3);
     const claude = probed.find((d) => d.key === 'claude-code-cli');
     const codex = probed.find((d) => d.key === 'codex-cli');
+    const gemini = probed.find((d) => d.key === 'gemini-cli');
 
     expect(claude).toBeDefined();
     expect(codex).toBeDefined();
+    expect(gemini?.availability.status).toBe('unavailable');
 
     for (const descriptor of probed) {
       expect(validateExecutionBackend(descriptor)).toEqual([]);
@@ -243,7 +245,7 @@ describe('ExecutionBackendRegistry and adapters', () => {
 
     // Live host probe also produces schema-valid honest descriptors without throwing
     const liveProbed = probeInstalledCliBackends();
-    expect(liveProbed).toHaveLength(2);
+    expect(liveProbed).toHaveLength(3);
     for (const descriptor of liveProbed) {
       expect(validateExecutionBackend(descriptor)).toEqual([]);
       expect(descriptor.authentication.credential_boundary).toBe('runner_local');

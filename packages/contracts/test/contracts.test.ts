@@ -138,6 +138,61 @@ describe("work order lifecycle", () => {
   });
 });
 
+describe("customer request lifecycle (ADR-0025)", () => {
+  const lifecycle = readJson(join(root, "schemas/work/customer-request-lifecycle.v1.json"));
+  const states = Object.keys(lifecycle.states);
+  const eventSchema = schemaFor("customer_request.state_changed.v1");
+
+  it("uses exactly the states and events of the customer_request.state_changed event", () => {
+    expect([...states].sort()).toEqual([...eventSchema.properties.to_state.enum].sort());
+    expect([...states].sort()).toEqual([...eventSchema.properties.from_state.enum].sort());
+    const events = [...new Set(lifecycle.transitions.map((t: { event: string }) => t.event))].sort();
+    expect(events).toEqual([...eventSchema.properties.event.enum].sort());
+  });
+
+  it("only references declared states; terminal and final states are declared", () => {
+    expect(states).toContain(lifecycle.initial);
+    for (const s of [...lifecycle.final, ...lifecycle.terminal]) expect(states).toContain(s);
+    for (const t of lifecycle.transitions) {
+      expect(states, JSON.stringify(t)).toContain(t.from);
+      expect(states, JSON.stringify(t)).toContain(t.to);
+    }
+  });
+
+  it("has no transitions out of terminal states", () => {
+    expect(lifecycle.transitions.filter((t: { from: string }) => lifecycle.terminal.includes(t.from))).toEqual([]);
+  });
+
+  it("reaches delivered or declined from every state", () => {
+    const next = new Map<string, string[]>();
+    for (const t of lifecycle.transitions) next.set(t.from, [...(next.get(t.from) ?? []), t.to]);
+    for (const start of states) {
+      const seen = new Set([start]);
+      const queue = [start];
+      let reachesFinal = lifecycle.final.includes(start);
+      while (queue.length && !reachesFinal) {
+        for (const to of next.get(queue.shift()!) ?? []) {
+          if (lifecycle.final.includes(to)) reachesFinal = true;
+          if (!seen.has(to)) {
+            seen.add(to);
+            queue.push(to);
+          }
+        }
+      }
+      expect(reachesFinal, start).toBe(true);
+    }
+  });
+
+  it("only a plan decision moves a request to planned, and declining always needs a reason", () => {
+    const toPlanned = lifecycle.transitions.filter((t: { to: string }) => t.to === "planned");
+    expect(toPlanned.map((t: { via?: string }) => t.via)).toEqual(["plan_decision"]);
+    for (const t of lifecycle.transitions.filter((t: { event: string }) => t.event === "decline")) {
+      expect(t.requires_reason, JSON.stringify(t)).toBe(true);
+      expect(t.human_only, JSON.stringify(t)).toBe(true);
+    }
+  });
+});
+
 describe("OpenAPI document", () => {
   const doc = readYaml(join(root, "openapi/core-api.v1.yaml"));
 

@@ -89,8 +89,93 @@ export type { RedactionReport } from './redactor.ts';
 export {
   DETERMINISTIC_LOCAL_RUNNER_DESCRIPTOR,
   ExecutionBackendRegistry,
+  parseClaudeAuthStatus,
+  parseCodexLoginStatus,
+  probeCliBackends,
   probeInstalledCliBackends,
 } from './adapters.ts';
+export type { CliAuthStatus, CliBackendProbe } from './adapters.ts';
+export {
+  blendedPricePerMTok,
+  candidatesFromRecords,
+  DEFAULT_RETRY_POLICY,
+  executeWithFallback,
+  KNOWN_BACKEND_CAPABILITIES,
+  routeTask,
+  RoutingExhaustedError,
+  RoutingRefusedError,
+  smoothedSuccessRate,
+  TASK_CAPABILITIES,
+} from './router.ts';
+export type {
+  AttemptRecord,
+  BackendRecord,
+  BillingMode,
+  CandidateRejection,
+  ConnectionAuthMethod,
+  ConnectionHealth,
+  ConnectionQuota,
+  ConnectionRecord,
+  FallbackOptions,
+  RankedCandidate,
+  RejectionCode,
+  RetryPolicy,
+  RoutingCandidate,
+  RoutingDecision,
+  RoutingRequest,
+  TaskCapability,
+} from './router.ts';
+export { extractJsonDocument, minimalCliEnv, parseJsonLine, runCliProcess } from './cliProcess.ts';
+export type { CliProcessResult, RunCliOptions, SpawnFn } from './cliProcess.ts';
+export {
+  buildCodexExecArgs,
+  CODEX_CLI_BACKEND_KEY,
+  CodexCliSessionAdapter,
+  codexSandboxFor,
+  codexSessionEnforcement,
+  CodexStructuredCallError,
+  runCodexStructured,
+  usageFromCodexTurns,
+} from './codexCli.ts';
+export type { CodexCliOptions, CodexSandbox, CodexStructuredOptions } from './codexCli.ts';
+export {
+  buildGeminiArgs,
+  GEMINI_AUTH_EXIT_CODE,
+  GEMINI_CLI_BACKEND_KEY,
+  geminiExitMeaning,
+  GEMINI_NO_MCP_SENTINEL,
+  geminiAllowedTools,
+  GeminiCliSessionAdapter,
+  geminiPolicyToml,
+  geminiSessionEnforcement,
+  geminiShellMode,
+  GeminiStructuredCallError,
+  runGeminiStructured,
+  usageFromGeminiJsonStats,
+  usageFromGeminiStreamStats,
+} from './geminiCli.ts';
+export type { GeminiCliOptions, GeminiStructuredOptions } from './geminiCli.ts';
+export {
+  ANTHROPIC_API_VERSION,
+  AnthropicMessagesAdapter,
+  GeminiGenerateContentAdapter,
+  ModelCallError,
+  OPENAI_COMPATIBLE_PRESETS,
+  OpenAiCompatibleChatAdapter,
+  usageFromModelTelemetry,
+} from './httpModels.ts';
+export type { FetchLike, HttpModelAdapterOptions, OpenAiCompatibleOptions, OpenAiCompatiblePreset } from './httpModels.ts';
+export { ElevenLabsSpeechAdapter, OpenAiImageGenerationAdapter } from './media.ts';
+export type {
+  ImageGenerationAdapter,
+  ImageGenerationRequest,
+  ImageGenerationResult,
+  MediaAdapterOptions,
+  MediaArtifact,
+  SpeechSynthesisAdapter,
+  SpeechSynthesisRequest,
+  SpeechSynthesisResult,
+} from './media.ts';
 export {
   advisoryLimit,
   buildClaudeSandboxSettings,
@@ -141,7 +226,7 @@ export type {
   ClaudeSessionPlanInput,
   PredictionInput,
 } from './claudeCode.ts';
-export { depthForRisk, predictImpactWithClaude, predictionPrompt } from './claudePrediction.ts';
+export { depthForRisk, predictImpact, predictImpactWithClaude, predictionPrompt } from './claudePrediction.ts';
 export type { ClaudePredictionResult } from './claudePrediction.ts';
 export {
   buildStructuredCallMetadata,
@@ -152,7 +237,15 @@ export {
   runClaudeStructured,
   toModelSchema,
 } from './claudeAgents.ts';
-export type { ClaudeStructuredCallOptions, ClaudeStructuredResult, PlanningAgentOptions, StructuredCallMetadataInput, WorkOrderBrief } from './claudeAgents.ts';
+export type {
+  ClaudeStructuredCallOptions,
+  ClaudeStructuredResult,
+  PlanningAgentOptions,
+  StructuredCaller,
+  StructuredCallMetadataInput,
+  StructuredCallResult,
+  WorkOrderBrief,
+} from './claudeAgents.ts';
 export { assertModelContextForRequest, assertModelContextIntegrity, harnessContextFields, ModelContextError } from './modelContext.ts';
 export type { SuppliedModelContext } from './modelContext.ts';
 export { distillCandidateLessons, distillUnsuccessfulRunLessons } from './distill.ts';
