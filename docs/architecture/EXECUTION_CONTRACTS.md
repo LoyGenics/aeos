@@ -1,10 +1,12 @@
-# Execution, context, experience & world contracts (prepared for Milestones 3–7)
+# Execution, context, experience & world contracts
 
 These contracts exist as validated JSON Schemas (Draft 2020-12, compatible with
 both strict Ajv and Ruby `json_schemer`) with examples and tests in
-`packages/contracts`. **No runtime execution, context assembly, experience
-capture, or Living World projection producers exist yet**; nothing here is
-claimed as implemented.
+`packages/contracts` (152 contract tests at `a04906a`). Since Milestones 3–7 and the
+v4.0 directive every contract below has a runtime producer or consumer; the status
+line under each heading says which, and what has and has not run against a real model.
+Contract additions after this file's first version (lesson versions, customer-request
+plans, radar scan, experiment result, enforcement block) are listed at the end.
 
 ## Work Order — `schemas/work/work-order.v1.schema.json`
 
@@ -46,12 +48,18 @@ continuity/interruption, model selection and pinning, usage telemetry quality
 (`unattended_use` must be `permitted` with sources before unattended dispatch).
 
 Example: `examples/execution-backend.v1/claude-code-cli.json` — flags verified
-from the local `claude --help` (2.1.311); end-to-end dispatch and terms are
-`unverified`.
+from the local `claude --help` (2.1.311). Backends are registered by
+`Execution::BackendRegistrar` from `cli probe-backends` output; the probe never marks a
+CLI `available` on its own (that needs `--verified-run`), and terms stay `unverified`, so
+runs are supervised. `ai_connections` (ADR-0022) record how AEOS reaches a provider; the
+worker's capability router picks among registered backends and active connections.
+Probe results per provider are in [../PROVIDER_VERIFICATION.md](../PROVIDER_VERIFICATION.md).
 
 ## Portable agent run handoff — `schemas/execution/` (Constitution v3.0 §6.5, ADR-0010)
 
-Contract-only (no runtime runner yet). Both contracts use canonical UTC second
+Producers: `LocalRunner` and the Claude Code, Codex and Gemini adapters in `@aeos/execution`
+(Claude Code ran real Work Orders; Codex and Gemini are tested with fake CLIs only).
+Both contracts use canonical UTC second
 timestamps, safe integers, normalized decimals, and `sha256:<hex>` digests.
 
 - `agent-run-request.v1` (`aeos.agent-run-request/v1`) — control-plane dispatch
@@ -81,8 +89,9 @@ timestamps, safe integers, normalized decimals, and `sha256:<hex>` digests.
 
 ## Context assembly & budget packet — `schemas/context/context-packet.v1.schema.json` (v3.0 §9, ADR-0013)
 
-Contract-only (minimal runtime assembler starts in Milestone 3; selective
-experience retrieval in Milestone 5). Explicit, authority-separated context
+Producer: `@aeos/context-intelligence` `assembleContextPacket`, called by the worker once
+per Work Order; consumer: `supply.ts`, which verifies it against the content of its items
+before any model call (ADR-0019). Explicit, authority-separated context
 packet (`aeos.context-packet/v1`) assembled before an agent run:
 - `scope`, `task_profile` (`task_type`, `risk_level`, `complexity`, `role`),
   pinned `standards_lock_digest`, and `data_origin`.
@@ -136,15 +145,17 @@ decimal strings, `sha256:<hex>` digests. Sealed documents are stored verbatim.
 Invariants JSON Schema cannot express are implemented once in
 `@aeos/contracts` (`src/experience.ts`: `checkPrediction`,
 `checkExecutionMetadata`, `checkEpisode`, stable problem codes) and pinned by
-violation fixtures (`examples/invariant-violations/`). The Ruby port is a
-Milestone 3 deliverable. Synthetic fixtures under `examples/` are marked
-`data_origin: synthetic_fixture`. No producer exists yet.
+violation fixtures (`examples/invariant-violations/`). The Ruby port
+(`Aeos::ExperienceInvariants`) runs on every episode and prediction write. Synthetic
+fixtures under `examples/` are marked `data_origin: synthetic_fixture` and are refused
+by a database CHECK on `experience_episodes`. Producers: `@aeos/execution` pipeline
+(episodes, including `abandoned` episodes), `Execution::RunOrchestrator` (predictions).
 
 ## Living World & Dual-View projection — `schemas/world/` (v3.0 §15–18, ADR-0014)
 
-Contract-only (server-owned event projector and first vertical slice start in
-Milestone 7, after real execution events exist and human review selects a visual
-direction from [LIVING_WORLD_CONCEPTS.md](../design/LIVING_WORLD_CONCEPTS.md)):
+Producer: `World::ProjectionBuilder` in core-api (REST and the SSE stream); consumer: the
+manager UI. Human review selected Concept A from
+[LIVING_WORLD_CONCEPTS.md](../design/LIVING_WORLD_CONCEPTS.md) (ADR-0014):
 
 - `world-scene.v1` (`aeos.world-scene/v1`) — declarative spatial scene across
   four levels (`enterprise_world`, `company_interior`, `department_workspace`,
@@ -170,10 +181,35 @@ direction from [LIVING_WORLD_CONCEPTS.md](../design/LIVING_WORLD_CONCEPTS.md)):
     `stale|offline`;
   - `data_origin: demo_simulation` requires `demo_banner_required: true`.
 
-## Next (Milestone 3 runtime)
-Work Order tables + state machine in Rails, capability matching and backend
-registry, Temporal spike (ADR-0009) + outbox relay, minimal Context Intelligence
-assembler emitting `context-packet.v1`, deterministic local runner consuming
-`agent-run-request.v1` and returning `agent-run-result.v1` linked to
-`execution-metadata.v1`, Ruby port of the experience invariants, and append-only
-prediction storage with control-plane `received_at`.
+## Later additions
+
+- `execution-metadata.v1` — optional `harness.context_supply` (packet id and digest, sha256 of
+  the rendered block; ADR-0019) and `enforcement` (ADR-0021): the agent session boundary
+  (`shell: sandboxed|removed|not_allowed|unsandboxed`, mechanism, egress), the commands
+  boundary (`container|host|none`, network, mount, image and digest, limits, timeout) and
+  per-limit `runtime` (named mechanism required) / `advisory` (mechanism must be null) /
+  `not_set`. The schema rejects a runtime limit without a mechanism, an advisory one with a
+  mechanism, host commands that name an image, and container records without a digest.
+- `experience-episode.v1` — optional `applied_experience` per execution, candidate lessons
+  with mechanism, context, consequence, applicability, uncertainty and a structured
+  `recommendation` (ADR-0019); `checkEpisode` and the Ruby port reject an applied record that
+  differs from the pinned metadata (`experience.applied_mismatch`).
+- `experience-lesson-version.v1` (`aeos.experience-lesson-version/v1`) — the immutable content
+  of one lesson version; its sha256 canonical digest is what runs pin (ADR-0020).
+- `customer-request-lifecycle.v1.json`, `customer-request-plan.v1` (ADR-0025).
+- `technology-radar-scan.v1` — a document of facts (URL fetched, retrieval time, HTTP
+  status, body digest, versions and dates, and since ADR-0028 `advisory_check` entries with
+  request and response digests and the advisories reduced to recorded facts); rings and
+  advisory matches are derived by core-api (ADR-0023, ADR-0028).
+- `academy-brief.v1` (`aeos.academy-brief/v1`) — a brief built from verified inputs with
+  fixed templates; `authority` is a schema constant `data_only`, every source carries a
+  digest, study items are questions, never directives; invalid fixtures cover imperative
+  items, instruction authority, model-generated text and sources without digests (ADR-0028).
+- `experiment-manifest.v1` (run plan, dataset digest, arms) and `experiment-result.v1`
+  (one raw row per planned run, sealed; validated and made immutable by core-api;
+  `evidence_class` `test_fixture` or `executed_live`) (ADR-0027).
+- `organization-change-proposal.v1` — optional `interventions` (12 kinds) (ADR-0024).
+- Shared vectors: `packages/contracts/test-vectors/` (`canonical-json.json`,
+  `lesson-gates.json`, `workflow-worker-lesson-requests.json`).
+- OpenAPI: `packages/contracts/openapi/core-api.v1.yaml`, 100% response coverage enforced
+  by the core-api test suite.

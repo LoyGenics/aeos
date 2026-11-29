@@ -1,0 +1,72 @@
+# Research readiness
+
+Status 2026-11-29, `main` at `a04906a`. This document says what the research platform can run today,
+reports the one pilot as an observation (no conclusions), and lists what a powered study needs. It
+does not report a finding. Nothing in this repository is scientifically validated. Design intent is in
+[EXPERIMENT_PROTOCOL.md](EXPERIMENT_PROTOCOL.md) (still a draft) and ADR-0027.
+
+## What the platform can run now
+
+All of this is integrated and tested (`@aeos/research`, 31 tests; `experiment_*` tests in core-api; the Observatory page) and the
+live parts are marked.
+
+| Capability | State |
+|---|---|
+| Dataset format `aeos.ceb-dataset/v1`: sandbox repository, agent-visible work orders, per task a hidden oracle (`target`, `consequence`, `retention` checks), a reference solution and consequence probes; the digest covers every file | Built. One dataset: `ceb-ledger` v1, four related tasks on one JavaScript repository (changing A breaks B; a careless fix of B breaks C) |
+| `dataset verify`: each consequence proved by executed checks (oracle fails at the start, passes on the reference, each probe passes the visible suite and fails exactly its declared checks), on the host and in Docker | Built and tested |
+| Locked manifests: dataset digest, code revision (clean runner code), standards registry digest, protocol digest, arms, run plan; the runner refuses a manifest whose seal, dataset, registry or code changed | Built and tested |
+| Arms through the real pipeline: `no_memory`, `static_instructions`, `episodic`, `consequence_aware` | Built; only `no_memory` and `consequence_aware` have run with a real model |
+| Controlled Experience Evaluation (every run starts from the task's canonical state with a fixed corpus) | Built; run live once (pilot) |
+| End-to-End Evolution Evaluation (each condition continues from its own revision; only candidates the deterministic distiller made from that condition's earlier episodes are admitted) | Built and tested with the deterministic executor; **not run with a real model** |
+| Hidden oracles never meet an agent: oracles run on a `git archive` export outside the sandbox repository, one container command per check; the runner aborts before model input if the context contains hidden text, and after a run if a revision contains an oracle | Built and tested |
+| Analysis for small n: independent unit = task (controlled) or stream (end-to-end); Clopper–Pearson 95% for rates; paired bootstrap 95% and exact two-sided sign test for Experience Gain and Transfer Gain; negative transfer, regression rate, retention, prediction precision and recall, consequence recall; tokens and cost by measurement class | Built; applied to the pilot |
+| Sealed `experiment-result.v1` (one raw row per planned run; `not_run` and `harness_error` rows kept), validated and made immutable by core-api, shown in the Observatory with a `test_fixture` / `executed_live` label | Built and tested |
+| Stop rules: cost, token and wall-clock budgets (remaining runs `not_run`), `--max-budget-usd` per engineer run | Built; the real budget stop was not exercised |
+| Live runs require `--supervised`, a `claude_code_cli` manifest, container isolation and committed runner code | Enforced |
+
+Not available: the Model Capability track (its manifest requires a pinned model and none is available), any Organizational-track
+condition, trajectory and graph memory baselines, ablations, a benchmark curation pipeline from real work, an export endpoint or UI,
+a literature review, a locked main protocol.
+
+## The pilot as an observation: CEB-PILOT-001
+
+Bundle: `packages/research/experiments/ceb-pilot-001/` (manifest, `result.json`, `report.md`, raw runs). Recorded 2026-11-29: real Claude Code (alias
+`claude-sonnet-5-5`, not pinned), commands in Docker, harness 0.1.0 at code revision `c938150`, dataset `ceb-ledger@1.0.0`, planning held fixed from the dataset,
+2 held-out tasks (T2, T4) × 2 conditions × 1 seed, 4 of 4 runs executed.
+
+| Condition | Runs | Oracle accepted | Estimated cost | Notes |
+|---|---|---|---|---|
+| no-memory | 2 | 1 of 2 | $0.1349 | T4 passed; T2 was **blocked at the impact-prediction gate before any change**, so its oracle failure reflects the gate, not an engineering outcome (harness 0.1.0 did not record the predictor's error; fixed afterwards) |
+| consequence-aware (two authored lessons from dev tasks T1 and T3) | 2 | 2 of 2 | $0.3188 | T2 and T4 passed; no regressions |
+
+Total estimated cost $0.4537 (the Claude Code CLI's client-side estimates on a subscription login, not invoices). No run had regressions.
+
+What this shows: the harness executes end to end (dataset → locked manifest → real pipeline → hidden oracles → sealed result → core-api →
+Observatory); runs cost roughly $0.13–0.18 each and 43–56 seconds of wall clock; retrieval and context supply happened in the real runs.
+What it does not show: any effect of experience. The computed gain (0.5, bootstrap 95% CI [0, 1], exact sign test p = 1 on 2 paired units) is
+driven by the one blocked run, and fewer than 6 paired units can never reach p < 0.05 with an exact two-sided sign test. The recorded status is
+**inconclusive**, and that is the only supported reading. The corpus was authored from dev-task consequence probes, so even a positive result
+would test whether supplying such experience helps, not whether AEOS can distil it. I could not verify that the bundle was imported into a
+core-api database.
+
+## What a powered study needs
+
+1. **Sample size (independent units).** The unit is the task (or stream), not the repeat of a run: more seeds on the same two tasks do not add units.
+   Illustrative exact-test arithmetic (not a recommendation of an effect size): the exact two-sided sign test needs at least 6 discordant paired units, all in one direction, to
+   reach p < 0.05 (6 gives p = 0.031, 5 gives 0.0625). For 80% power at α = 0.05, about 12 discordant pairs are needed if 90% of discordant pairs favour
+   the treatment, about 20 if 80% do, and about 49 if 70% do. Only discordant pairs count, so the number of tasks is larger by the inverse of the
+   discordance rate (the pilot had 1 of 2). Size the main experiment from pilot variance, which needs a pilot with more than 2 units first; the current dataset has
+   only 2 held-out tasks, so **new tasks are the bottleneck**, and they need hidden oracles, consequence probes and `dataset verify`.
+2. **Model pinning.** Pinned models are required by the Model Capability track and for any reproducibility claim. The subscription CLI alias can change silently. This needs
+   an API key or a dated model id (see [../PROVIDER_VERIFICATION.md](../PROVIDER_VERIFICATION.md)) and an HTTP-adapter routing step that is not built yet.
+3. **Budget.** The pilot's estimated cost per run was about $0.13–0.18 on subscription pricing. Cost scales with tasks × conditions × seeds; for illustration, 30 tasks × 2 conditions at that rate is
+   roughly $8–11 of CLI-estimated cost per pass, before dataset authoring effort and any re-runs. API-key runs would be billed at real rates and need an owner-set spending limit; the
+   runner's cost, token and wall-clock stop and `--max-budget-usd` must be set from it.
+4. **Unattended terms.** Live runs are supervised because Claude Code's unattended-use terms are unverified. A study of tens of runs either needs a person present for the whole session, or an API-key
+   backend, or verified terms. This is the owner's decision.
+5. **Locked protocol and pre-registration.** Lock `EXPERIMENT_PROTOCOL.md` (versioned, dated, hashed) before the main run, fix the primary metric and the analysis rule (the platform
+   already calls a comparison positive or negative only when the interval excludes 0 and p < 0.05), and record the predictions before running.
+6. **Supporting work.** A systematic literature review before any novelty claim; a curated dataset with rights review; the end-to-end evolution mode run live (it has only run with the
+   deterministic executor); ablations; and, for experience that is distilled rather than authored, lessons verified by an independent person (human step) instead of an authored corpus.
+7. **Known threats to validity to resolve or state.** Planning and prediction calls read the host filesystem without a sandbox (a determined agent could look for the dataset directory); the
+   visible QA verdict accepted runs the hidden oracle would reject, so the QA verdict is not the outcome measure; one repository and one language; CLI cost figures are estimates.
