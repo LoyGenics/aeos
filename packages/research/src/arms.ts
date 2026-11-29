@@ -16,8 +16,13 @@ import { stableUuid, type Arm, type ResearchTenant } from './manifest.ts';
 /** LessonRecord shape the memory policy reads (core-api lessons index). */
 type LessonRecord = Parameters<typeof decideMemory>[0]['lessons'] extends ReadonlyArray<infer T> | null ? T : never;
 
+/** Served version document shape the memory policy pins against (aeos.experience-lesson-version/v1). */
+type LessonVersionDocument = NonNullable<Parameters<typeof decideMemory>[0]['documents']> extends ReadonlyMap<string, infer D> ? D : never;
+
 export interface ResearchLesson {
   record: LessonRecord;
+  /** The version document whose canonical digest is `record.digest`, as core-api would serve it. */
+  document: LessonVersionDocument;
   sourceTaskIds: string[];
 }
 
@@ -46,18 +51,60 @@ export interface ArmContext {
 
 const EPISODE_FULL_MATCH = 5;
 
-function lessonRecord(tenant: ResearchTenant, lesson: Omit<LessonRecord, 'id' | 'company_id' | 'created_at' | 'updated_at' | 'promoted_registry_item_key' | 'source_episode_id' | 'status'>, recordedAt: string): LessonRecord {
-  return {
+type LessonFields = Pick<LessonRecord, 'key' | 'version' | 'distillation_level' | 'evidence_level' | 'title' | 'mechanism' | 'applicability' | 'limitations' | 'evaluation_evidence'>;
+
+/**
+ * A research lesson as core-api would serve it (ADR-0020): the record carries the
+ * canonical digest of its version document, and the memory policy only supplies
+ * a lesson whose served document hashes to that digest (ADR-0019 amendment).
+ */
+function researchLesson(
+  tenant: ResearchTenant,
+  lesson: LessonFields,
+  recordedAt: string,
+  sourceEpisodes: Array<{ id: string; digest: string }>,
+): { record: LessonRecord; document: LessonVersionDocument } {
+  const id = stableUuid(`aeos-ceb-lesson:${tenant.enterprise_id}`, `${lesson.key}@${lesson.version}`);
+  const document = {
+    schema: 'aeos.experience-lesson-version/v1',
+    lesson_id: id,
+    enterprise_id: tenant.enterprise_id,
+    company_id: tenant.company_id,
+    key: lesson.key,
+    version: lesson.version,
+    distillation_level: lesson.distillation_level,
+    evidence_level: lesson.evidence_level,
+    data_origin: 'research',
+    title: lesson.title,
+    mechanism: lesson.mechanism,
+    applicability: lesson.applicability,
+    limitations: lesson.limitations,
+    recommendation: null,
+    source_episodes: sourceEpisodes,
+    registry_ref: null,
+    change: { kind: 'created', supersedes_version: null, rolled_back_to_version: null },
+  } as LessonVersionDocument;
+  const record: LessonRecord = {
     ...lesson,
-    id: stableUuid(`aeos-ceb-lesson:${tenant.enterprise_id}`, `${lesson.key}@${lesson.version}`),
+    id,
     company_id: tenant.company_id,
     source_episode_id: null,
+    digest: digestOf(document),
     // Corpus lessons are verified by the dataset's executed consequence probes; stream lessons by the manifest's admission rule.
     status: 'verified',
+    data_origin: 'research',
+    recommendation: null,
+    evaluation: null,
     promoted_registry_item_key: null,
+    registry_ref: null,
+    author_principal_id: null,
+    verified_by_principal_id: null,
+    verified_at: null,
+    open_contradiction_count: 0,
     created_at: recordedAt,
     updated_at: recordedAt,
   };
+  return { record, document };
 }
 
 /** Experience the dataset's fixed corpus provides (Controlled Experience Evaluation), restricted to the manifest's memory sources. */
@@ -68,7 +115,7 @@ export function corpusPools(dataset: Dataset, tenant: ResearchTenant, memorySour
       .filter((lesson) => allowed(lesson.source_task_ids))
       .map((lesson) => ({
         sourceTaskIds: [...lesson.source_task_ids],
-        record: lessonRecord(
+        ...researchLesson(
           tenant,
           {
             key: lesson.key,
@@ -82,6 +129,7 @@ export function corpusPools(dataset: Dataset, tenant: ResearchTenant, memorySour
             evaluation_evidence: { ...lesson.evaluation_evidence, data_origin: 'research', dataset_digest: dataset.digest },
           },
           '2026-01-01T00:00:00Z',
+          [],
         ),
       })),
     episodes: dataset.experience.episodes
@@ -123,7 +171,7 @@ export function lessonsFromRun(params: { tenant: ResearchTenant; runId: string; 
     .filter((candidate: CandidateLesson) => (candidate.evidence_refs ?? []).length > 0)
     .map((candidate, index) => ({
       sourceTaskIds: [params.task.id],
-      record: lessonRecord(
+      ...researchLesson(
         params.tenant,
         {
           key: `ceb-stream-${params.runId}-${index + 1}`,
@@ -141,6 +189,7 @@ export function lessonsFromRun(params: { tenant: ResearchTenant; runId: string; 
           evaluation_evidence: { method: 'ceb_e2e_admission_rule', rule: 'distilled_candidates', held_out_cases: 0, data_origin: 'research' },
         },
         params.recordedAt,
+        [{ id: params.episode.id, digest: params.episode.seal.digest }],
       ),
     }));
 }
@@ -197,7 +246,7 @@ export function prepareArmContext(params: {
     repositoryRef: params.repositoryRef,
     capabilities: [],
   };
-  const policy = (experienceArm: 'baseline' | 'with_experience', skip: boolean, lessons: LessonRecord[] | null) =>
+  const policy = (experienceArm: 'baseline' | 'with_experience', skip: boolean, lessons: ResearchLesson[] | null) =>
     decideMemory({
       skipExperience: skip,
       experienceArm,
@@ -206,7 +255,8 @@ export function prepareArmContext(params: {
       companyId: tenant.company_id,
       companyKey: tenant.company_key,
       task: memoryTask,
-      lessons,
+      lessons: lessons ? lessons.map((lesson) => lesson.record) : null,
+      documents: lessons ? new Map(lessons.map((lesson) => [lesson.record.id, lesson.document])) : null,
     });
 
   if (arm === 'no_memory') {
@@ -236,7 +286,7 @@ export function prepareArmContext(params: {
       sources,
     };
   }
-  const decision = policy('with_experience', false, params.pools.lessons.map((lesson) => lesson.record));
+  const decision = policy('with_experience', false, params.pools.lessons);
   for (const lesson of params.pools.lessons) sources.set(lesson.record.id, lesson.sourceTaskIds);
   return {
     memoryMode: decision.memoryMode,
