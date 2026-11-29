@@ -46,6 +46,7 @@ export interface WorkOrderDetail {
   state: string;
   company: CompanyRef;
   risk_classification: 'low' | 'medium' | 'high' | 'critical';
+  required_capabilities?: string[];
   requirements: Array<{ id: string; statement?: string; text?: string }>;
   acceptance_criteria: Array<{ id: string; statement?: string; text?: string }>;
 }
@@ -111,6 +112,40 @@ export interface CompleteAgentRunBody {
   execution_metadata: unknown;
   result_payload?: unknown;
   failure?: unknown;
+}
+
+/** `IntelligenceSerializer.lesson` (GET/POST /api/v1/experience/lessons). */
+export interface LessonRecord {
+  id: string;
+  company_id: string | null;
+  source_episode_id: string | null;
+  key: string;
+  version: number;
+  distillation_level: 'L1' | 'L2' | 'L3';
+  status: 'candidate' | 'evaluated' | 'verified' | 'promoted' | 'monitored' | 'deprecated' | 'retired';
+  evidence_level: 'hypothesis' | 'supported';
+  title: string;
+  mechanism: string;
+  applicability: Record<string, unknown>;
+  limitations: unknown[];
+  evaluation_evidence: Record<string, unknown>;
+  promoted_registry_item_key: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+/** LessonCreateRequest. core-api always creates lessons as `candidate`. */
+export interface CreateLessonBody {
+  company_key: string;
+  source_episode_id: string;
+  key: string;
+  version: number;
+  distillation_level: 'L1' | 'L2' | 'L3';
+  evidence_level: 'hypothesis' | 'supported';
+  title: string;
+  mechanism: string;
+  applicability: Record<string, unknown>;
+  limitations: string[];
 }
 
 export type FetchFn = (input: string, init: RequestInit) => Promise<Response>;
@@ -236,11 +271,21 @@ export class CoreApiClient {
     return this.request('POST', `/api/v1/execution_requests/${encodeURIComponent(id)}/reject`, { reason });
   }
 
-  listEpisodes(): Promise<Array<{ episode_id: string; version: number }>> {
+  listEpisodes(): Promise<Array<{ id: string; episode_id: string; version: number; digest: string }>> {
     return this.request('GET', '/api/v1/experience/episodes');
   }
 
-  createEpisode(episode: unknown): Promise<{ episode_id: string; version: number; digest: string }> {
+  createEpisode(episode: unknown): Promise<{ id: string; episode_id: string; version: number; digest: string }> {
     return this.request('POST', '/api/v1/experience/episodes', { episode });
+  }
+
+  /** Every lesson the principal may see; the worker filters client-side (status, company, applicability). */
+  listLessons(): Promise<LessonRecord[]> {
+    return this.request('GET', '/api/v1/experience/lessons');
+  }
+
+  /** Records a candidate lesson. The worker never transitions lessons (verification is a human lifecycle step). */
+  createLesson(body: CreateLessonBody): Promise<LessonRecord> {
+    return this.request('POST', '/api/v1/experience/lessons', body);
   }
 }

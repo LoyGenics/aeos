@@ -5,6 +5,7 @@ import type { AgentSessionAdapter, AgentSessionContext, AgentSessionEvent, Agent
 import type { ClaudeStructuredResult } from './claudeAgents.ts';
 import { toModelSchema } from './claudeAgents.ts';
 import { buildClaudeCodePrompt, type PredictionInput } from './claudeCode.ts';
+import type { SuppliedModelContext } from './modelContext.ts';
 import { extractJsonDocument, minimalCliEnv, parseJsonLine, runCliProcess, type SpawnFn } from './cliProcess.ts';
 import { redactSecrets } from './redactor.ts';
 import { assertExecutionBackend } from './schemas.ts';
@@ -44,6 +45,8 @@ export interface CodexCliOptions {
   timeoutMs?: number;
   verificationCommands?: ReadonlyArray<ReadonlyArray<string>>;
   operatorInstructions?: string;
+  /** Verified context block (ADR-0019) for the session and prediction prompts; checked against the run request. */
+  modelContext?: SuppliedModelContext;
   spawnFn?: SpawnFn;
   clock?: () => Date;
   predictor?: (input: PredictionInput) => Promise<{ prediction: ImpactPrediction; usage: UsageItem[] }>;
@@ -218,7 +221,9 @@ export class CodexCliSessionAdapter implements AgentSessionAdapter {
     this.lastPredictionError = null;
     if (!this.options.predictor) return null;
     try {
-      const { prediction, usage } = await this.options.predictor(input);
+      const { prediction, usage } = await this.options.predictor(
+        this.options.modelContext ? { ...input, modelContext: this.options.modelContext } : input,
+      );
       this.predictionUsage = usage;
       return prediction;
     } catch (error) {
@@ -247,7 +252,7 @@ export class CodexCliSessionAdapter implements AgentSessionAdapter {
       };
     }
 
-    const prompt = buildClaudeCodePrompt(context, this.options.operatorInstructions);
+    const prompt = buildClaudeCodePrompt(context, this.options.operatorInstructions, this.options.modelContext);
     const args = buildCodexExecArgs({ sandbox, networkEgress: context.networkEgress, ...(this.options.model ? { model: this.options.model } : {}) }, prompt);
     const state: CodexStreamState = { threadId: null, usage: null, lastMessage: '', errors: [], turnFailed: false, toolCalls: 0 };
     const seen = new Set<string>();

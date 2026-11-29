@@ -4,6 +4,7 @@ import { isAbsolute, join, relative } from 'node:path';
 import type { AgentSessionAdapter, AgentSessionContext, AgentSessionEvent, AgentSessionOutcome } from './adapters.ts';
 import type { ClaudeStructuredResult } from './claudeAgents.ts';
 import { buildClaudeCodePrompt, type PredictionInput } from './claudeCode.ts';
+import type { SuppliedModelContext } from './modelContext.ts';
 import { extractJsonDocument, minimalCliEnv, parseJsonLine, runCliProcess, type SpawnFn } from './cliProcess.ts';
 import { redactSecrets } from './redactor.ts';
 import { assertExecutionBackend } from './schemas.ts';
@@ -54,6 +55,8 @@ export interface GeminiCliOptions {
   timeoutMs?: number;
   verificationCommands?: ReadonlyArray<ReadonlyArray<string>>;
   operatorInstructions?: string;
+  /** Verified context block (ADR-0019) for the session and prediction prompts; checked against the run request. */
+  modelContext?: SuppliedModelContext;
   spawnFn?: SpawnFn;
   clock?: () => Date;
   predictor?: (input: PredictionInput) => Promise<{ prediction: ImpactPrediction; usage: UsageItem[] }>;
@@ -187,7 +190,9 @@ export class GeminiCliSessionAdapter implements AgentSessionAdapter {
     this.lastPredictionError = null;
     if (!this.options.predictor) return null;
     try {
-      const { prediction, usage } = await this.options.predictor(input);
+      const { prediction, usage } = await this.options.predictor(
+        this.options.modelContext ? { ...input, modelContext: this.options.modelContext } : input,
+      );
       this.predictionUsage = usage;
       return prediction;
     } catch (error) {
@@ -201,7 +206,7 @@ export class GeminiCliSessionAdapter implements AgentSessionAdapter {
     const predictionUsage = this.predictionUsage;
     this.predictionUsage = [];
     const allowed = geminiAllowedTools(context.allowedTools, context.approvalRequiredTools, context.networkEgress);
-    const prompt = buildClaudeCodePrompt(context, this.options.operatorInstructions);
+    const prompt = buildClaudeCodePrompt(context, this.options.operatorInstructions, this.options.modelContext);
     let sessionId: string | null = null;
     let resolvedModel: string | null = null;
     let resultEvent: Record<string, unknown> | null = null;

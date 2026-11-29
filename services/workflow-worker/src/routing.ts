@@ -19,6 +19,7 @@ import {
   type ExecutionBackend,
   type RoutingDecision,
   type StructuredCaller,
+  type SuppliedModelContext,
   type TaskCapability,
 } from '@aeos/execution';
 import type { ClaudeRunnerConfig, CliRunnerConfig } from './config.ts';
@@ -154,13 +155,15 @@ export function engineerAdapterFor(
   key: string,
   descriptor: ExecutionBackend,
   deps: RunnerDeps,
-  options: { model?: string; maxTurns: number; prediction: Omit<CallLimits, 'signal'>; onPredicting: () => void },
+  options: { model?: string; maxTurns: number; prediction: Omit<CallLimits, 'signal'>; onPredicting: () => void; modelContext?: SuppliedModelContext },
 ): AgentSessionAdapter {
   const spawn = deps.spawnFn ? { spawnFn: deps.spawnFn } : {};
   const model = options.model ? { model: options.model } : {};
+  // Every backend receives the same verified context block (ADR-0019) in its session and prediction prompts.
+  const context = options.modelContext ? { modelContext: options.modelContext } : {};
   if (key === CLAUDE_CODE_BACKEND_KEY) {
     return new ClaudeCodeSessionAdapter({
-      descriptor, binary: deps.claude.binary, env: deps.claude.env, bare: deps.claude.bare, maxTurns: options.maxTurns, ...model, ...spawn,
+      descriptor, binary: deps.claude.binary, env: deps.claude.env, bare: deps.claude.bare, maxTurns: options.maxTurns, ...model, ...spawn, ...context,
       predictor: async (input) => {
         options.onPredicting();
         const { prediction, call } = await predictImpactWithClaude(input, {
@@ -177,10 +180,10 @@ export function engineerAdapterFor(
     return { prediction, usage: call.usage };
   };
   if (key === CODEX_CLI_BACKEND_KEY) {
-    return new CodexCliSessionAdapter({ descriptor, binary: deps.codex?.binary ?? 'codex', env: deps.codex?.env ?? {}, ...model, ...spawn, predictor });
+    return new CodexCliSessionAdapter({ descriptor, binary: deps.codex?.binary ?? 'codex', env: deps.codex?.env ?? {}, ...model, ...spawn, ...context, predictor });
   }
   if (key === GEMINI_CLI_BACKEND_KEY) {
-    return new GeminiCliSessionAdapter({ descriptor, binary: deps.gemini?.binary ?? 'gemini', env: deps.gemini?.env ?? {}, ...model, ...spawn, predictor });
+    return new GeminiCliSessionAdapter({ descriptor, binary: deps.gemini?.binary ?? 'gemini', env: deps.gemini?.env ?? {}, ...model, ...spawn, ...context, predictor });
   }
   throw ApplicationFailure.nonRetryable(`This worker has no agent-session adapter for "${key}"`, 'BackendNotSupported');
 }

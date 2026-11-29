@@ -33,8 +33,11 @@ const USAGE = `Usage:
                 --business-analyst HANDLE --architect HANDLE --engineer HANDLE --qa HANDLE
                 --verify "CMD ARGS" [--verify ...] [--supervised] [--model ALIAS] [--max-turns N]
                 [--backend KEY] [--problem TEXT] [--constraint TEXT ...] [--data-origin production|research] [--wait]
+                [--skip-experience] [--experience-arm baseline|with_experience]
       Starts the softwareWorkOrderWorkflow. --verify values are split on whitespace (no shell).
-      --backend is a preference for the capability router; it never forces an unqualified backend.`;
+      --backend is a preference for the capability router; it never forces an unqualified backend.
+      --skip-experience runs without prior experience (memory "none"); research runs need an
+      explicit --experience-arm to receive experience (ADR-0019).`;
 
 export function splitCommand(value: string): string[] {
   return value.trim().split(/\s+/).filter((part) => part.length > 0);
@@ -54,6 +57,10 @@ export function buildStartInput(
   if (verify.length === 0) throw new Error(`at least one --verify command is required\n\n${USAGE}`);
   const dataOrigin = (values['data-origin'] as string | undefined) ?? 'production';
   if (dataOrigin !== 'production' && dataOrigin !== 'research') throw new Error('--data-origin must be production or research');
+  const experienceArm = (values['experience-arm'] as string | undefined) ?? null;
+  if (experienceArm !== null && experienceArm !== 'baseline' && experienceArm !== 'with_experience') {
+    throw new Error('--experience-arm must be baseline or with_experience');
+  }
   const maxTurns = values['max-turns'] ? Number(values['max-turns']) : null;
   if (maxTurns !== null && (!Number.isInteger(maxTurns) || maxTurns < 1)) throw new Error('--max-turns must be a positive integer');
   return {
@@ -71,6 +78,8 @@ export function buildStartInput(
     constraints: (values['constraint'] as string[] | undefined) ?? [],
     claude: { model: (values['model'] as string | undefined) ?? null, maxTurns },
     preferredBackendKey: (values['backend'] as string | undefined) ?? null,
+    skipExperience: values['skip-experience'] === true,
+    experienceArm,
     engineerRunId: ids?.engineerRunId ?? randomUUID(),
     qaRunId: ids?.qaRunId ?? randomUUID(),
     businessAnalystRunId: ids?.businessAnalystRunId ?? randomUUID(),
@@ -210,6 +219,8 @@ export async function main(argv: string[]): Promise<void> {
       problem: { type: 'string' },
       constraint: { type: 'string', multiple: true },
       'data-origin': { type: 'string' },
+      'skip-experience': { type: 'boolean' },
+      'experience-arm': { type: 'string' },
       wait: { type: 'boolean' },
       backend: { type: 'string' },
     },

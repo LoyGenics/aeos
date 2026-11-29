@@ -131,6 +131,8 @@ export interface AssembleContextInput {
   knowledge?: KnowledgeContextInput[];
   experienceCandidates?: ExperienceCandidate[];
   memoryMode?: MemoryMode;
+  /** Recorded as `experience_decision.skip_reason` when `memoryMode` is `none` (e.g. why a memory policy turned memory off). */
+  memorySkipReason?: string;
   /** Minimum relevance threshold for selecting verified experience (default: 0.5). */
   minExperienceRelevance?: number;
   history?: StateSnapshotInput[];
@@ -206,6 +208,7 @@ export function assembleContextPacket(input: AssembleContextInput): ContextPacke
     memoryMode,
     allocatedExperienceTokens: initialBudgetPlan.layers.experience.allocated_tokens,
     minRelevance: input.minExperienceRelevance ?? DEFAULT_EXPERIENCE_RELEVANCE,
+    memorySkipReason: input.memorySkipReason,
   });
 
   const allCandidates: ContextItem[] = [
@@ -497,7 +500,7 @@ function standardToContextItem(standard: Standard, reasons: string[]): ContextIt
     trust: 'system_instruction',
     source_ref: `governance/standards/${standard.id}.yaml`,
     version: standard.version,
-    digest: digestOf({ ...standard }),
+    digest: standardContextDigest(standard),
     disclosure_level: 'full',
     token_count: estimateTokens(rendered),
     measurement: 'estimated',
@@ -525,6 +528,24 @@ function skillToContextItem(skill: Skill, reasons: string[]): ContextItem {
 
 // ------------------------------------------------------------------ work order, code, knowledge, history
 
+/** Digest pinned by the `work_order` item; recomputed when the content is supplied to a model (supply.ts). */
+export function workOrderContextDigest(workOrder: WorkOrderContextInput): string {
+  return digestOf({
+    id: workOrder.id,
+    version: workOrder.version ?? null,
+    title: workOrder.title,
+    objective: workOrder.objective,
+    requirements: workOrder.requirements ?? [],
+    acceptance_criteria: workOrder.acceptanceCriteria ?? [],
+    constraints: workOrder.constraints ?? [],
+  });
+}
+
+/** Digest pinned by a `policy`/`rule` item for a registry standard. */
+export function standardContextDigest(standard: Standard): string {
+  return digestOf({ ...standard });
+}
+
 function buildWorkOrderItem(workOrder: WorkOrderContextInput): ContextItem {
   const lines = [`Work Order ${workOrder.id}: ${workOrder.title}`, workOrder.objective];
   if (workOrder.requirements && workOrder.requirements.length > 0) {
@@ -541,15 +562,7 @@ function buildWorkOrderItem(workOrder: WorkOrderContextInput): ContextItem {
   }
 
   const rendered = lines.join('\n');
-  const digest = digestOf({
-    id: workOrder.id,
-    version: workOrder.version ?? null,
-    title: workOrder.title,
-    objective: workOrder.objective,
-    requirements: workOrder.requirements ?? [],
-    acceptance_criteria: workOrder.acceptanceCriteria ?? [],
-    constraints: workOrder.constraints ?? [],
-  });
+  const digest = workOrderContextDigest(workOrder);
 
   return {
     id: `ctx-wo-${sanitizeIdentifier(workOrder.id)}`,
@@ -666,14 +679,16 @@ function evaluateExperienceCandidates(params: {
   memoryMode: MemoryMode;
   allocatedExperienceTokens: number;
   minRelevance: number;
+  memorySkipReason?: string;
 }): ExperienceEvaluation {
   const { candidates, scope, taskProfile, memoryMode, allocatedExperienceTokens, minRelevance } = params;
 
   if (memoryMode === 'none') {
+    const reason = params.memorySkipReason?.trim();
     return {
       memoryMode,
       candidatesEvaluated: 0,
-      initialSkipReason: 'Experience retrieval disabled because memory_mode is none.',
+      initialSkipReason: reason && reason.length > 0 ? reason : 'Experience retrieval disabled because memory_mode is none.',
       items: [],
       refByItemId: new Map(),
     };

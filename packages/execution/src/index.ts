@@ -187,11 +187,16 @@ export {
 export type {
   ClaudeStructuredCallOptions,
   ClaudeStructuredResult,
+  PlanningAgentOptions,
   StructuredCaller,
   StructuredCallMetadataInput,
   StructuredCallResult,
   WorkOrderBrief,
 } from './claudeAgents.ts';
+export { assertModelContextForRequest, assertModelContextIntegrity, harnessContextFields, ModelContextError } from './modelContext.ts';
+export type { SuppliedModelContext } from './modelContext.ts';
+export { distillCandidateLessons } from './distill.ts';
+export type { CandidateLesson, DistillationInput, DistillComparison } from './distill.ts';
 export type {
   AgentSessionAdapter,
   AgentSessionContext,
