@@ -1,6 +1,11 @@
 module Experience
+  # Who may act on a lesson at all. Whether an act is allowed for this
+  # principal (independence, person-only decisions) is decided by
+  # Aeos::LessonGates in Experience::LessonManager, with stable problem codes.
   class LessonPolicy < ApplicationPolicy
     def index? = principal.any_access?
+
+    def show? = principal.any_access? && same_enterprise?
 
     def create?
       return can_manage_any_company? if record.is_a?(Class)
@@ -15,6 +20,11 @@ module Experience
 
       can_manage_company?(record.company_id)
     end
+
+    alias revise? transition?
+    alias rollback? transition?
+    alias record_outcome? transition?
+    alias resolve_contradiction? transition?
 
     class Scope < ApplicationPolicy::Scope
       def resolve

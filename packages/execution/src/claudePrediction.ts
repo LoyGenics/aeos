@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { runClaudeStructured, type ClaudeStructuredCallOptions, type ClaudeStructuredResult } from './claudeAgents.ts';
+import { runClaudeStructured, type ClaudeStructuredCallOptions, type ClaudeStructuredResult, type StructuredCaller } from './claudeAgents.ts';
 import { assertModelContextForRequest, type SuppliedModelContext } from './modelContext.ts';
 import { sealImpactPrediction } from './runner.ts';
 import { toUtcSecondTimestamp, type AgentRunRequest, type ImpactPrediction, type RiskLevel } from './types.ts';
@@ -145,9 +145,21 @@ export async function predictImpactWithClaude(
   callOptions: Omit<ClaudeStructuredCallOptions, 'cwd' | 'signal'>,
   clock: () => Date = () => new Date(),
 ): Promise<ClaudePredictionResult> {
+  return predictImpact(input, (prompt, schema, options) => runClaudeStructured(prompt, schema, { ...callOptions, ...options }), clock);
+}
+
+/**
+ * Same as {@link predictImpactWithClaude} on any routed backend: `caller` runs
+ * the read-only structured call in the worktree (ADR-0022). The seal, scope and
+ * risk fields still come from the request and the runner, never the model.
+ */
+export async function predictImpact(
+  input: { request: AgentRunRequest; workspaceDir: string; baseRevision: string; signal: AbortSignal; modelContext?: SuppliedModelContext },
+  caller: StructuredCaller,
+  clock: () => Date = () => new Date(),
+): Promise<ClaudePredictionResult> {
   const { request } = input;
-  const call = await runClaudeStructured<PredictionAnalysis>(predictionPrompt(request, input.baseRevision, input.modelContext), ANALYSIS_SCHEMA, {
-    ...callOptions,
+  const call = await caller<PredictionAnalysis>(predictionPrompt(request, input.baseRevision, input.modelContext), ANALYSIS_SCHEMA, {
     cwd: input.workspaceDir,
     signal: input.signal,
   });

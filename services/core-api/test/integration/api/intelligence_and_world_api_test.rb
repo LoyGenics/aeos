@@ -90,10 +90,11 @@ module Api
         company_key: "software",
         source_episode_id: episode_db_id,
         key: "shared-scope-parity",
-        distillation_level: "L2",
+        distillation_level: "L1",
         evidence_level: "supported",
         title: "Add parity tests before editing shared scopes",
-        mechanism: "Paired runs isolated the regression to a shared date scope."
+        mechanism: "Paired runs isolated the regression to a shared date scope.",
+        recommendation: { action: "require", subject: "parity tests before editing shared scopes" }
       }
       post "/api/v1/experience/lessons", params: lesson_params, headers: @anon_post_headers, as: :json
       assert_response :unauthorized
@@ -102,10 +103,15 @@ module Api
       post "/api/v1/experience/lessons", params: { company_key: "software", key: "bad" }, headers: @manager_headers, as: :json
       assert_response :unprocessable_content
 
+      post "/api/v1/experience/lessons", params: lesson_params.merge(distillation_level: "L2"), headers: @manager_headers, as: :json
+      assert_response :unprocessable_content
+
       post "/api/v1/experience/lessons", params: lesson_params, headers: @manager_headers, as: :json
       assert_response :created
       lesson_id = json.dig("data", "id")
       assert_equal "candidate", json.dig("data", "status")
+      assert_equal 1, json.dig("data", "version")
+      assert_match(/\Asha256:[0-9a-f]{64}\z/, json.dig("data", "digest"))
 
       get "/api/v1/experience/lessons", params: { status: "candidate" }, headers: @viewer_headers
       assert_response :ok
@@ -120,16 +126,25 @@ module Api
       post "/api/v1/experience/lessons/#{lesson_id}/transition", params: { to_status: "verified" }, headers: @manager_headers, as: :json
       assert_response :unprocessable_content
 
-      post "/api/v1/experience/lessons/#{lesson_id}/transition", params: { to_status: "evaluated" }, headers: @manager_headers, as: :json
-      assert_response :ok
-      assert_equal "evaluated", json.dig("data", "status")
-
+      # Claimed metadata is not evidence (ADR-0020): the former digest-shaped
+      # held-out claim no longer verifies anything.
       post "/api/v1/experience/lessons/#{lesson_id}/transition", params: {
         to_status: "verified",
         evaluation_evidence: { held_out_cases: 4, passed: true, regressions: 0, report_digest: SAMPLE_LOCK_DIGEST }
       }, headers: @manager_headers, as: :json
-      assert_response :ok
-      assert_equal "verified", json.dig("data", "status")
+      assert_response :unprocessable_content
+
+      post "/api/v1/experience/lessons/#{lesson_id}/transition", params: { to_status: "evaluated" }, headers: @manager_headers, as: :json
+      assert_response :unprocessable_content
+
+      # The source episode is not held out, and the author cannot evaluate.
+      post "/api/v1/experience/lessons/#{lesson_id}/transition", params: { to_status: "evaluated", held_out_episode_ids: [ episode_db_id ] }, headers: @manager_headers, as: :json
+      assert_response :unprocessable_content
+      assert_includes json.dig("errors", "problems"), "evaluation.same_work_order"
+      assert_includes json.dig("errors", "problems"), "evaluator.is_author"
+
+      get "/api/v1/experience/lessons", params: { status: "candidate" }, headers: @viewer_headers
+      assert_equal [ lesson_id ], json["data"].map { _1["id"] }
     end
 
     test "evolution proposals and research experiments API enforce approvals and canonical seals" do

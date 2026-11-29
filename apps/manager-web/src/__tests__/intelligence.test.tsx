@@ -94,7 +94,8 @@ const initialLessonsFixture: ExperienceLesson[] = [
     source_episode_id: episodesFixture[0]!.id,
     key: 'LES-001',
     version: 1,
-    distillation_level: 'L2',
+    digest: EPISODE_DIGEST_2,
+    distillation_level: 'L1',
     status: 'candidate',
     evidence_level: 'supported',
     title: 'Validate composite tenant foreign keys before migration rollout',
@@ -103,6 +104,14 @@ const initialLessonsFixture: ExperienceLesson[] = [
     limitations: ['Verified only for PostgreSQL 16 migrations.'],
     evaluation_evidence: {},
     promoted_registry_item_key: null,
+    data_origin: 'production',
+    recommendation: null,
+    evaluation: null,
+    registry_ref: null,
+    author_principal_id: null,
+    verified_by_principal_id: null,
+    verified_at: null,
+    open_contradiction_count: 0,
     created_at: '2026-11-24T15:00:00Z',
     updated_at: '2026-11-24T15:00:00Z',
   },
@@ -112,7 +121,8 @@ const initialLessonsFixture: ExperienceLesson[] = [
     source_episode_id: null,
     key: 'LES-002',
     version: 1,
-    distillation_level: 'L3',
+    digest: EPISODE_DIGEST_2,
+    distillation_level: 'L1',
     status: 'evaluated',
     evidence_level: 'supported',
     title: 'Deterministic schema fixture verification check',
@@ -121,6 +131,14 @@ const initialLessonsFixture: ExperienceLesson[] = [
     limitations: [],
     evaluation_evidence: {},
     promoted_registry_item_key: null,
+    data_origin: 'production',
+    recommendation: null,
+    evaluation: null,
+    registry_ref: null,
+    author_principal_id: null,
+    verified_by_principal_id: null,
+    verified_at: null,
+    open_contradiction_count: 0,
     created_at: '2026-11-25T10:00:00Z',
     updated_at: '2026-11-25T10:00:00Z',
   },
@@ -155,6 +173,7 @@ describe('ExperiencePage', () => {
           source_episode_id: null,
           key: req.key,
           version: 1,
+          digest: EPISODE_DIGEST_2,
           distillation_level: req.distillation_level,
           status: 'candidate',
           evidence_level: req.evidence_level,
@@ -164,6 +183,14 @@ describe('ExperiencePage', () => {
           limitations: req.limitations ?? [],
           evaluation_evidence: {},
           promoted_registry_item_key: null,
+          data_origin: 'production',
+          recommendation: req.recommendation ?? null,
+          evaluation: null,
+          registry_ref: null,
+          author_principal_id: null,
+          verified_by_principal_id: null,
+          verified_at: null,
+          open_contradiction_count: 0,
           created_at: '2026-11-26T05:00:00Z',
           updated_at: '2026-11-26T05:00:00Z',
         };
@@ -177,8 +204,8 @@ describe('ExperiencePage', () => {
           const payload = body as { to_status: LessonStatus };
           if (params.id === '50000000-0000-4000-8000-000000000002' && payload.to_status === 'verified') {
             return problem(422, 'Experience lesson operation rejected', {
-              detail:
-                'held-out evaluation evidence (held_out_cases >= 1, passed: true, regressions: 0, valid report_digest) is required before verifying a lesson',
+              detail: 'verification rejected: no held-out evaluation is recorded for the current lesson version',
+              errors: { problems: ['verification.no_evaluation'] },
             });
           }
           const updated = lessonsStore.find((item) => item.id === params.id);
@@ -209,8 +236,8 @@ describe('ExperiencePage', () => {
     expect(screen.queryByText('v1 · Production')).not.toBeInTheDocument();
     expect(screen.getByText('v2 · Research')).toBeInTheDocument();
 
-    // Switch to Distilled Lessons (VED L1–L3) tab
-    await user.click(screen.getByRole('tab', { name: 'Distilled Lessons (VED L1–L3)' }));
+    // Switch to Distilled Lessons (VED L0–L3) tab
+    await user.click(screen.getByRole('tab', { name: 'Distilled Lessons (VED L0–L3)' }));
     const notes = await screen.findAllByRole('note');
     expect(notes.some((el) => /verified\+.*eligible for retrieval/i.test(el.textContent ?? ''))).toBe(true);
     expect(notes.some((el) => /Standards Registry/i.test(el.textContent ?? ''))).toBe(true);
@@ -222,6 +249,9 @@ describe('ExperiencePage', () => {
     await user.selectOptions(screen.getByRole('combobox', { name: 'Distillation level' }), 'L1');
     await user.selectOptions(screen.getByRole('combobox', { name: 'Evidence level' }), 'hypothesis');
     await user.type(screen.getByLabelText('Mechanism'), 'Prevents unattributed drift between harness runs.');
+    await user.type(screen.getByLabelText(/Source episode IDs/), episodesFixture[0]!.id);
+    await user.selectOptions(screen.getByRole('combobox', { name: 'Recommendation' }), 'require');
+    await user.type(screen.getByLabelText('Recommendation subject'), 'toolchain pins before benchmark lock');
     await user.click(screen.getByRole('button', { name: 'Record candidate lesson' }));
 
     await waitFor(() => expect(api.calls('/api/v1/experience/lessons', 'POST')).toHaveLength(1));
@@ -231,24 +261,34 @@ describe('ExperiencePage', () => {
       distillation_level: 'L1',
       evidence_level: 'hypothesis',
       mechanism: 'Prevents unattributed drift between harness runs.',
+      source_episode_ids: [episodesFixture[0]!.id],
+      recommendation: { action: 'require', subject: 'toolchain pins before benchmark lock' },
     });
+    // Only L0/L1 can be created; L2/L3 arrive through a released registry version
+    expect(
+      within(screen.getByRole('combobox', { name: 'Distillation level' }))
+        .getAllByRole('option')
+        .map((option) => option.getAttribute('value')),
+    ).toEqual(['L0', 'L1']);
     expect(await screen.findByRole('article', { name: 'Pin toolchain versions before benchmark lock' })).toBeInTheDocument();
 
-    // Trigger lifecycle transition candidate -> evaluated
+    // Record a held-out evaluation: candidate -> evaluated with recorded episode ids (never claimed counts)
     const les1 = screen.getByRole('article', { name: 'Validate composite tenant foreign keys before migration rollout' });
-    await user.click(within(les1).getByRole('button', { name: 'Mark evaluated' }));
+    await user.type(within(les1).getByLabelText('Held-out episode IDs'), `${episodesFixture[1]!.id}`);
+    await user.click(within(les1).getByRole('button', { name: 'Record held-out evaluation' }));
     await waitFor(() => expect(api.calls('/api/v1/experience/lessons/{id}/transition', 'POST')).toHaveLength(1));
-    expect(api.calls('/api/v1/experience/lessons/{id}/transition', 'POST')[0]?.body).toMatchObject({
-      to_status: 'evaluated',
-    });
+    const evaluationBody = api.calls('/api/v1/experience/lessons/{id}/transition', 'POST')[0]?.body as Record<string, unknown>;
+    expect(evaluationBody).toMatchObject({ to_status: 'evaluated', held_out_episode_ids: [episodesFixture[1]!.id] });
+    expect(evaluationBody).not.toHaveProperty('evaluation_evidence');
     await waitFor(() => expect(within(les1).getByText('Evaluated')).toBeInTheDocument());
 
-    // Verify RFC 9457 error is surfaced when verifying without held-out evidence
+    // Verify RFC 9457 error and gate problem codes are surfaced when verifying without a recorded evaluation
     const les2 = screen.getByRole('article', { name: 'Deterministic schema fixture verification check' });
-    await user.click(within(les2).getByRole('button', { name: 'Verify with held-out evidence' }));
+    await user.click(within(les2).getByRole('button', { name: 'Verify' }));
     const alert = await within(les2).findByRole('alert');
     expect(alert).toHaveTextContent('Experience lesson operation rejected (HTTP 422)');
-    expect(alert).toHaveTextContent(/held-out evaluation evidence/i);
+    expect(alert).toHaveTextContent(/no held-out evaluation/i);
+    expect(alert).toHaveTextContent('verification.no_evaluation');
   });
 
   it('renders an honest empty state when no episodes have been captured yet', async () => {

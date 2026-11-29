@@ -1,0 +1,26 @@
+{
+  "summary": "Keep the clarified requirements; replace the failed verification with a new attempt.",
+  "revision_reason": "WO-0003 failed: the benchmark environment was unavailable.",
+  "trigger_work_order_key": "WO-0003",
+  "items": [
+    {
+      "ref": "requirements",
+      "title": "Clarify export requirements",
+      "required_capabilities": ["software.product"],
+      "acceptance_criteria": [
+        { "id": "AC-1", "statement": "Latency target and row limit are written down", "verification": { "method": "manual_review", "evidence": "Requirements analysis document" } }
+      ],
+      "work_order_key": "WO-0002"
+    },
+    {
+      "ref": "verification-2",
+      "title": "Verify the export against the agreed limits (second attempt)",
+      "required_capabilities": ["software.qa"],
+      "acceptance_criteria": [
+        { "id": "AC-1", "statement": "Export of 100k rows completes within the target", "verification": { "method": "measurement", "evidence": "Timed export run log" } }
+      ],
+      "depends_on": ["requirements"],
+      "work_order_key": null
+    }
+  ]
+}

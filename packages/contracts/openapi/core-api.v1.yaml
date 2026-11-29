@@ -9,7 +9,9 @@ info:
     registry, standards & skills registry, work orders, approvals, execution
     backends, agent runs, sealed pre-action impact predictions, FinOps,
     experience episodes & lessons, organizational evolution proposals, locked
-    research experiments, and the Living World visual projection.
+    research experiments, the Living World visual projection, and the enterprise
+    operations lifecycle (customer requests, plans, Work Order dependencies,
+    allocation suggestions and delivery; ADR-0025).
 
     Conventions:
     - All responses are JSON. Errors use RFC 9457 `application/problem+json`.
@@ -31,12 +33,15 @@ tags:
   - name: Governance
   - name: Standards
   - name: WorkManagement
+  - name: CustomerIntake
   - name: Execution
   - name: FinOps
   - name: Experience
   - name: Evolution
   - name: Research
   - name: World
+  - name: Scheduling
+  - name: TechnologyRadar
 security:
   - sessionCookie: []
   - bearerToken: []
@@ -806,6 +811,353 @@ paths:
         "403": { $ref: "#/components/responses/Forbidden" }
         "404": { $ref: "#/components/responses/NotFound" }
         "422": { $ref: "#/components/responses/UnprocessableContent" }
+  /api/v1/work_orders/{key}/dependencies:
+    get:
+      tags: [WorkManagement]
+      summary: Dependency edges of a Work Order (ADR-0025); edges to Work Orders the principal cannot see are omitted
+      parameters:
+        - { name: key, in: path, required: true, schema: { type: string } }
+      responses:
+        "200":
+          description: Edges this Work Order depends on and edges that depend on it, including retired ones
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data:
+                    type: object
+                    required: [depends_on, dependents]
+                    properties:
+                      depends_on: { type: array, items: { $ref: "#/components/schemas/WorkOrderDependency" } }
+                      dependents: { type: array, items: { $ref: "#/components/schemas/WorkOrderDependency" } }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "404": { $ref: "#/components/responses/NotFound" }
+    post:
+      tags: [WorkManagement]
+      summary: Add a dependency edge; rejected when it would close a cycle (ADR-0025)
+      description: A `blocks` edge keeps this Work Order from being queued or started until the dependency is accepted or delivered.
+      parameters:
+        - $ref: "#/components/parameters/CsrfHeader"
+        - { name: key, in: path, required: true, schema: { type: string } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [depends_on_key]
+              properties:
+                depends_on_key: { type: string }
+                kind: { type: string, enum: [blocks, informs], default: blocks }
+      responses:
+        "200":
+          description: The same active edge already existed
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data: { $ref: "#/components/schemas/WorkOrderDependency" }
+        "201":
+          description: Edge added
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data: { $ref: "#/components/schemas/WorkOrderDependency" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "422": { $ref: "#/components/responses/UnprocessableContent" }
+  /api/v1/work_orders/{key}/assignment:
+    post:
+      tags: [WorkManagement]
+      summary: Set the responsible org unit and/or agent of a Work Order that is not executing or closed (ADR-0025)
+      parameters:
+        - $ref: "#/components/parameters/CsrfHeader"
+        - { name: key, in: path, required: true, schema: { type: string } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                responsible_org_unit_key: { type: [string, "null"] }
+                responsible_agent_handle: { type: [string, "null"] }
+      responses:
+        "200":
+          description: Updated Work Order
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data: { $ref: "#/components/schemas/WorkOrderSummary" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "422": { $ref: "#/components/responses/UnprocessableContent" }
+  /api/v1/allocation/suggestions:
+    get:
+      tags: [WorkManagement]
+      summary: Suggest responsible org units and agents for capabilities, ranked by in-house fit and current workload (ADR-0025)
+      description: |
+        Candidates come from capability ownership and current staffing within the principal's visible companies.
+        Workload counts open Work Orders the agent is responsible for and the agent's active runs, read from
+        persisted records. `company` marks candidates of other subsidiaries as cross-company. Nothing is assigned.
+      parameters:
+        - { name: capabilities, in: query, required: true, schema: { type: string }, description: Comma-separated capability keys }
+        - { name: company, in: query, schema: { type: string }, description: Company that needs the work (the request's company) }
+      responses:
+        "200":
+          description: Ranked suggestions per capability
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data: { $ref: "#/components/schemas/AllocationSuggestions" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "422": { $ref: "#/components/responses/UnprocessableContent" }
+  /api/v1/customer_requests:
+    get:
+      tags: [CustomerIntake]
+      summary: List visible customer requests (ADR-0025)
+      parameters:
+        - { name: state, in: query, schema: { $ref: "#/components/schemas/CustomerRequestState" } }
+        - { name: company, in: query, schema: { type: string } }
+        - { name: page, in: query, schema: { type: integer, minimum: 1, default: 1 } }
+        - { name: per_page, in: query, schema: { type: integer, minimum: 1, maximum: 200, default: 50 } }
+      responses:
+        "200":
+          description: Customer requests page (newest first)
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data, meta]
+                properties:
+                  data: { type: array, items: { $ref: "#/components/schemas/CustomerRequestSummary" } }
+                  meta: { $ref: "#/components/schemas/PageMeta" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+    post:
+      tags: [CustomerIntake]
+      summary: Take in a customer request (supports idempotency_key)
+      parameters:
+        - $ref: "#/components/parameters/CsrfHeader"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/CustomerRequestCreateRequest" }
+      responses:
+        "200":
+          description: Existing request returned for idempotent replay
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data: { $ref: "#/components/schemas/CustomerRequestSummary" }
+        "201":
+          description: Request received
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data: { $ref: "#/components/schemas/CustomerRequestSummary" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "422": { $ref: "#/components/responses/UnprocessableContent" }
+  /api/v1/customer_requests/{key}:
+    get:
+      tags: [CustomerIntake]
+      summary: Customer request with plan versions, Work Orders in dependency order, roll-up, blockers and ledger
+      parameters:
+        - { name: key, in: path, required: true, schema: { type: string }, example: CR-0001 }
+        - { name: stale_run_minutes, in: query, schema: { type: integer, minimum: 1, maximum: 1440, default: 15 }, description: Active runs without evidence for longer are reported as stale }
+        - { name: approval_pending_hours, in: query, schema: { type: integer, minimum: 1, maximum: 720, default: 24 }, description: Pending approvals and plan decisions older than this are reported }
+      responses:
+        "200":
+          description: Customer request detail
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data: { $ref: "#/components/schemas/CustomerRequestDetail" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "404": { $ref: "#/components/responses/NotFound" }
+  /api/v1/customer_requests/{key}/transitions:
+    post:
+      tags: [CustomerIntake]
+      summary: Start analysis, decline (people only, with a reason) or start delivery (people only)
+      parameters:
+        - $ref: "#/components/parameters/CsrfHeader"
+        - { name: key, in: path, required: true, schema: { type: string } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [event]
+              properties:
+                event: { type: string, enum: [start_analysis, decline, start_delivery] }
+                reason: { type: [string, "null"], maxLength: 2000 }
+      responses:
+        "200":
+          description: Updated request
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data: { $ref: "#/components/schemas/CustomerRequestSummary" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "422": { $ref: "#/components/responses/UnprocessableContent" }
+  /api/v1/customer_requests/{key}/plans:
+    post:
+      tags: [CustomerIntake]
+      summary: Submit a draft plan version (people, services or analysis agents); it never approves itself
+      description: The body conforms to `schemas/work/customer-request-plan.v1.schema.json`, validated by the server.
+      parameters:
+        - $ref: "#/components/parameters/CsrfHeader"
+        - { name: key, in: path, required: true, schema: { type: string } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/CustomerRequestPlanSubmission" }
+      responses:
+        "201":
+          description: Draft plan version recorded
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data: { $ref: "#/components/schemas/CustomerRequestPlan" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "422": { $ref: "#/components/responses/UnprocessableContent" }
+  /api/v1/customer_requests/{key}/plans/{version}/decision:
+    post:
+      tags: [CustomerIntake]
+      summary: Approve or reject a draft plan version (a person other than its author)
+      description: |
+        Approval creates the parent Work Order (first time) and a draft child Work Order per new item, carries
+        listed children over, cancels dropped children that have not started (refused for queued, running or
+        in-review children), retires dependency edges of the superseded version, adds the plan's edges with cycle
+        prevention, and supersedes the previous version. Needs manage rights on every company the plan touches.
+      parameters:
+        - $ref: "#/components/parameters/CsrfHeader"
+        - { name: key, in: path, required: true, schema: { type: string } }
+        - { name: version, in: path, required: true, schema: { type: integer, minimum: 1 } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [decision]
+              properties:
+                decision: { type: string, enum: [approved, rejected] }
+                note: { type: [string, "null"], maxLength: 2000 }
+      responses:
+        "200":
+          description: Decided plan version
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data: { $ref: "#/components/schemas/CustomerRequestPlan" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "422": { $ref: "#/components/responses/UnprocessableContent" }
+  /api/v1/customer_requests/{key}/delivery:
+    post:
+      tags: [CustomerIntake]
+      summary: Deliver the request once every required Work Order is accepted (people only); accepted Work Orders become delivered
+      parameters:
+        - $ref: "#/components/parameters/CsrfHeader"
+        - { name: key, in: path, required: true, schema: { type: string } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                note: { type: [string, "null"], maxLength: 2000 }
+      responses:
+        "200":
+          description: Delivered request
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data: { $ref: "#/components/schemas/CustomerRequestSummary" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "422": { $ref: "#/components/responses/UnprocessableContent" }
+  /api/v1/customer_requests/{key}/customer_acceptance:
+    post:
+      tags: [CustomerIntake]
+      summary: Record the customer's answer to a delivery (a person records it on the customer's behalf)
+      description: "`accepted` closes the delivery; `revision_requested` (note required) reopens the request for replanning."
+      parameters:
+        - $ref: "#/components/parameters/CsrfHeader"
+        - { name: key, in: path, required: true, schema: { type: string } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [decision]
+              properties:
+                decision: { type: string, enum: [accepted, revision_requested] }
+                note: { type: [string, "null"], maxLength: 2000 }
+      responses:
+        "200":
+          description: Updated request
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data: { $ref: "#/components/schemas/CustomerRequestSummary" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "422": { $ref: "#/components/responses/UnprocessableContent" }
   /api/v1/execution_backends:
     get:
       tags: [Execution]
@@ -850,6 +1202,157 @@ paths:
                   data: { $ref: "#/components/schemas/ExecutionBackend" }
         "401": { $ref: "#/components/responses/Unauthorized" }
         "403": { $ref: "#/components/responses/Forbidden" }
+        "422": { $ref: "#/components/responses/UnprocessableContent" }
+  /api/v1/ai_connections:
+    get:
+      tags: [Execution]
+      summary: List AI connections attributed to visible companies (ADR-0022; credential references only, never secrets)
+      parameters:
+        - { name: status, in: query, required: false, schema: { type: string, enum: [active, retired] } }
+      responses:
+        "200":
+          description: AI connections ordered by provider and key (at most 500)
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data:
+                    type: array
+                    items: { $ref: "#/components/schemas/AiConnection" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+    post:
+      tags: [Execution]
+      summary: Create an AI connection (people who manage the cost company, or enterprise admins)
+      parameters:
+        - $ref: "#/components/parameters/CsrfHeader"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/AiConnectionCreateRequest" }
+      responses:
+        "201":
+          description: Created AI connection
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data: { $ref: "#/components/schemas/AiConnection" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "422": { $ref: "#/components/responses/UnprocessableContent" }
+  /api/v1/ai_connections/{key}:
+    get:
+      tags: [Execution]
+      summary: Show one AI connection (404 when not visible)
+      parameters:
+        - { name: key, in: path, required: true, schema: { type: string } }
+      responses:
+        "200":
+          description: AI connection
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data: { $ref: "#/components/schemas/AiConnection" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "404": { $ref: "#/components/responses/NotFound" }
+    patch:
+      tags: [Execution]
+      summary: Change an active connection's settings (people only; key, provider and auth method are fixed — create a new connection instead)
+      parameters:
+        - $ref: "#/components/parameters/CsrfHeader"
+        - { name: key, in: path, required: true, schema: { type: string } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/AiConnectionUpdateRequest" }
+      responses:
+        "200":
+          description: Updated AI connection
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data: { $ref: "#/components/schemas/AiConnection" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "422": { $ref: "#/components/responses/UnprocessableContent" }
+  /api/v1/ai_connections/{key}/health:
+    post:
+      tags: [Execution]
+      summary: Report a connection's health and quota (people or the workflow worker's probes; status changes are audited)
+      parameters:
+        - $ref: "#/components/parameters/CsrfHeader"
+        - { name: key, in: path, required: true, schema: { type: string } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [health_status]
+              additionalProperties: false
+              properties:
+                health_status: { $ref: "#/components/schemas/AiConnectionHealth" }
+                detail: { type: [string, "null"], maxLength: 500 }
+                quota_status: { $ref: "#/components/schemas/AiConnectionQuota" }
+                quota_detail: { type: [string, "null"], maxLength: 500 }
+                quota_resets_at: { type: [string, "null"], format: date-time }
+      responses:
+        "200":
+          description: AI connection with the reported health
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data: { $ref: "#/components/schemas/AiConnection" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "422": { $ref: "#/components/responses/UnprocessableContent" }
+  /api/v1/ai_connections/{key}/retire:
+    post:
+      tags: [Execution]
+      summary: Retire a connection (people only; the record and its history are kept)
+      parameters:
+        - $ref: "#/components/parameters/CsrfHeader"
+        - { name: key, in: path, required: true, schema: { type: string } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [reason]
+              properties:
+                reason: { type: string, minLength: 1, maxLength: 500 }
+      responses:
+        "200":
+          description: Retired AI connection
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data: { $ref: "#/components/schemas/AiConnection" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
         "422": { $ref: "#/components/responses/UnprocessableContent" }
   /api/v1/agent_runs:
     get:
@@ -1006,6 +1509,460 @@ paths:
         "403": { $ref: "#/components/responses/Forbidden" }
         "404": { $ref: "#/components/responses/NotFound" }
         "422": { $ref: "#/components/responses/UnprocessableContent" }
+  /api/v1/schedules:
+    get:
+      tags: [Scheduling]
+      summary: List visible scheduled operations (ADR-0023)
+      parameters:
+        - { name: company, in: query, schema: { type: string } }
+        - { name: status, in: query, schema: { type: string, enum: [active, paused, cancelled, completed] } }
+      responses:
+        "200":
+          description: Schedules (newest first, at most 200)
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data:
+                    type: array
+                    items: { $ref: "#/components/schemas/Schedule" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+    post:
+      tags: [Scheduling]
+      summary: Create a one-time, recurring (cron + IANA timezone) or event-triggered schedule (people with manage rights on the company)
+      parameters:
+        - $ref: "#/components/parameters/CsrfHeader"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/ScheduleCreateRequest" }
+      responses:
+        "201":
+          description: Active schedule
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data: { $ref: "#/components/schemas/ScheduleDetail" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "422": { $ref: "#/components/responses/UnprocessableContent" }
+  /api/v1/schedules/{id}:
+    get:
+      tags: [Scheduling]
+      summary: Schedule detail with upcoming run times and occurrence counts
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+      responses:
+        "200":
+          description: Schedule
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data: { $ref: "#/components/schemas/ScheduleDetail" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "404": { $ref: "#/components/responses/NotFound" }
+  /api/v1/schedules/{id}/pause:
+    post:
+      tags: [Scheduling]
+      summary: Pause an active schedule (no new occurrences; pending ones wait)
+      parameters:
+        - $ref: "#/components/parameters/CsrfHeader"
+        - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+      responses:
+        "200":
+          description: Paused schedule
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data: { $ref: "#/components/schemas/ScheduleDetail" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "422": { $ref: "#/components/responses/UnprocessableContent" }
+  /api/v1/schedules/{id}/resume:
+    post:
+      tags: [Scheduling]
+      summary: Resume a paused schedule (run times missed while paused are not backfilled)
+      parameters:
+        - $ref: "#/components/parameters/CsrfHeader"
+        - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+      responses:
+        "200":
+          description: Active schedule
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data: { $ref: "#/components/schemas/ScheduleDetail" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "422": { $ref: "#/components/responses/UnprocessableContent" }
+  /api/v1/schedules/{id}/cancel:
+    post:
+      tags: [Scheduling]
+      summary: Cancel a schedule for good; pending occurrences are cancelled, leased ones finish
+      parameters:
+        - $ref: "#/components/parameters/CsrfHeader"
+        - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                reason: { type: [string, "null"], maxLength: 500 }
+      responses:
+        "200":
+          description: Cancelled schedule
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data: { $ref: "#/components/schemas/ScheduleDetail" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "422": { $ref: "#/components/responses/UnprocessableContent" }
+  /api/v1/schedules/{id}/run_now:
+    post:
+      tags: [Scheduling]
+      summary: Queue a manual occurrence of an active schedule (overlap, budget and retry rules still apply)
+      parameters:
+        - $ref: "#/components/parameters/CsrfHeader"
+        - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+      responses:
+        "201":
+          description: Pending occurrence
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data: { $ref: "#/components/schemas/ScheduleOccurrence" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "422": { $ref: "#/components/responses/UnprocessableContent" }
+  /api/v1/schedules/{id}/occurrences:
+    get:
+      tags: [Scheduling]
+      summary: Run history of a schedule (newest first)
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+        - { name: page, in: query, schema: { type: integer, minimum: 1 } }
+        - { name: per_page, in: query, schema: { type: integer, minimum: 1, maximum: 200 } }
+      responses:
+        "200":
+          description: Occurrences
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data, meta]
+                properties:
+                  data:
+                    type: array
+                    items: { $ref: "#/components/schemas/ScheduleOccurrence" }
+                  meta: { $ref: "#/components/schemas/PageMeta" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "404": { $ref: "#/components/responses/NotFound" }
+  /api/v1/schedule_occurrences/claim:
+    post:
+      tags: [Scheduling]
+      summary: Materialize due occurrences and lease the claimable ones (workflow worker service principals only)
+      description: >-
+        Due run times and matching domain events become occurrences with idempotent
+        keys (unique per schedule), so each fires at most once. Overlap, budget and
+        owner-authorization rules are applied here; expired leases are retried with
+        backoff or failed when attempts are exhausted.
+      parameters:
+        - $ref: "#/components/parameters/CsrfHeader"
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                limit: { type: integer, minimum: 1, maximum: 20 }
+                lease_seconds: { type: integer, minimum: 60, maximum: 3600 }
+      responses:
+        "200":
+          description: Occurrences leased to the caller
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data:
+                    type: array
+                    items: { $ref: "#/components/schemas/ScheduleOccurrence" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "422": { $ref: "#/components/responses/UnprocessableContent" }
+  /api/v1/schedule_occurrences/{id}/work_order:
+    post:
+      tags: [Scheduling]
+      summary: Fire a work_order_template occurrence — creates the Work Order exactly once and completes the occurrence (claiming worker only)
+      description: >-
+        The Work Order is requested by the schedule's owner and, when the template asks for it,
+        marked ready, which requests its before-execution approval. Only a person or a standing
+        approval policy can approve it (ADR-0018).
+      parameters:
+        - $ref: "#/components/parameters/CsrfHeader"
+        - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [attempt]
+              properties:
+                attempt: { type: integer, minimum: 1 }
+      responses:
+        "200":
+          description: Succeeded occurrence
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data: { $ref: "#/components/schemas/ScheduleOccurrence" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "422": { $ref: "#/components/responses/UnprocessableContent" }
+  /api/v1/schedule_occurrences/{id}/fail:
+    post:
+      tags: [Scheduling]
+      summary: Report a failed attempt (claiming worker only); retried with exponential backoff until max_attempts
+      parameters:
+        - $ref: "#/components/parameters/CsrfHeader"
+        - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [attempt, error]
+              properties:
+                attempt: { type: integer, minimum: 1 }
+                error: { type: string, minLength: 1, maxLength: 2000 }
+      responses:
+        "200":
+          description: Occurrence pending a retry, or failed
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data: { $ref: "#/components/schemas/ScheduleOccurrence" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "422": { $ref: "#/components/responses/UnprocessableContent" }
+  /api/v1/technology_radar/sources:
+    get:
+      tags: [TechnologyRadar]
+      summary: Authorized radar sources (the only endpoints a radar scan may fetch)
+      parameters:
+        - { name: company, in: query, schema: { type: string } }
+      responses:
+        "200":
+          description: Sources (active first)
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data:
+                    type: array
+                    items: { $ref: "#/components/schemas/RadarSource" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+    post:
+      tags: [TechnologyRadar]
+      summary: Authorize a public source for a company (people with manage rights; HTTPS on the kind's canonical host only)
+      parameters:
+        - $ref: "#/components/parameters/CsrfHeader"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [company_key, key, name, kind, base_url]
+              properties:
+                company_key: { type: string }
+                key: { type: string, pattern: "^[a-z0-9][a-z0-9-]{0,62}$" }
+                name: { type: string, minLength: 3, maxLength: 120 }
+                kind: { $ref: "#/components/schemas/RadarSourceKind" }
+                base_url: { type: string }
+                note: { type: [string, "null"], maxLength: 500 }
+      responses:
+        "201":
+          description: Authorized source
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data: { $ref: "#/components/schemas/RadarSource" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "422": { $ref: "#/components/responses/UnprocessableContent" }
+  /api/v1/technology_radar/sources/{id}/retire:
+    post:
+      tags: [TechnologyRadar]
+      summary: Withdraw a source's authorization (history is kept)
+      parameters:
+        - $ref: "#/components/parameters/CsrfHeader"
+        - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+      responses:
+        "200":
+          description: Retired source
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data: { $ref: "#/components/schemas/RadarSource" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "422": { $ref: "#/components/responses/UnprocessableContent" }
+  /api/v1/technology_radar/entries:
+    get:
+      tags: [TechnologyRadar]
+      summary: Radar entries with evidence, ring and freshness (current entries unless include_retired)
+      parameters:
+        - { name: company, in: query, schema: { type: string } }
+        - { name: repository_key, in: query, schema: { type: string } }
+        - { name: ring, in: query, schema: { $ref: "#/components/schemas/RadarRing" } }
+        - { name: include_retired, in: query, schema: { type: boolean } }
+      responses:
+        "200":
+          description: Entries (at most 500)
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data:
+                    type: array
+                    items: { $ref: "#/components/schemas/RadarEntry" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+  /api/v1/technology_radar/scans:
+    get:
+      tags: [TechnologyRadar]
+      summary: Recorded radar scans (newest first)
+      parameters:
+        - { name: company, in: query, schema: { type: string } }
+      responses:
+        "200":
+          description: Scans (at most 100)
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data:
+                    type: array
+                    items: { $ref: "#/components/schemas/RadarScan" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+    post:
+      tags: [TechnologyRadar]
+      summary: Record a scan of fetched observations (workflow worker service principals only; idempotent per schedule occurrence)
+      description: >-
+        `scan` is an `aeos.technology-radar-scan/v1` document
+        (`packages/contracts/schemas/radar/technology-radar-scan.v1.schema.json`). core-api
+        derives rings and rationale from the observations, supersedes previous entries,
+        retires entries of removed dependencies, stores the report and, when the scan names
+        a leased schedule occurrence, completes that occurrence in the same transaction.
+      parameters:
+        - $ref: "#/components/parameters/CsrfHeader"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [company_key, scan]
+              properties:
+                company_key: { type: string }
+                scan: { type: object, additionalProperties: true }
+      responses:
+        "200":
+          description: Scan already recorded for this occurrence (idempotent replay)
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data: { $ref: "#/components/schemas/RadarScanDetail" }
+        "201":
+          description: Recorded scan
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data: { $ref: "#/components/schemas/RadarScanDetail" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "422": { $ref: "#/components/responses/UnprocessableContent" }
+  /api/v1/technology_radar/scans/{id}:
+    get:
+      tags: [TechnologyRadar]
+      summary: Scan with its stored report
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+      responses:
+        "200":
+          description: Scan
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data: { $ref: "#/components/schemas/RadarScanDetail" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "404": { $ref: "#/components/responses/NotFound" }
   /api/v1/finops/summary:
     get:
       tags: [FinOps]
@@ -1077,10 +2034,10 @@ paths:
   /api/v1/experience/lessons:
     get:
       tags: [Experience]
-      summary: List distilled experience lessons
+      summary: List distilled experience lessons (each with its current version and digest)
       parameters:
         - { name: status, in: query, schema: { $ref: "#/components/schemas/LessonStatus" } }
-        - { name: distillation_level, in: query, schema: { type: string, enum: [L1, L2, L3] } }
+        - { name: distillation_level, in: query, schema: { $ref: "#/components/schemas/DistillationLevel" } }
       responses:
         "200":
           description: Experience lessons
@@ -1097,7 +2054,12 @@ paths:
         "403": { $ref: "#/components/responses/Forbidden" }
     post:
       tags: [Experience]
-      summary: Create a candidate experience lesson
+      summary: Create a candidate lesson (L0 or L1) distilled from recorded episodes
+      description: >-
+        The lesson starts as `candidate` at version 1. Source episodes must be recorded
+        episodes of the same enterprise (and the lesson's company), all production or all
+        research. Submitted evaluation evidence is rejected: evaluation is recorded only by
+        a held-out evaluation of recorded episodes (ADR-0020).
       parameters:
         - $ref: "#/components/parameters/CsrfHeader"
       requestBody:
@@ -1118,10 +2080,39 @@ paths:
         "401": { $ref: "#/components/responses/Unauthorized" }
         "403": { $ref: "#/components/responses/Forbidden" }
         "422": { $ref: "#/components/responses/UnprocessableContent" }
+  /api/v1/experience/lessons/{id}:
+    get:
+      tags: [Experience]
+      summary: A lesson with its full append-only history (versions, evaluations, events, contradictions, outcomes)
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+      responses:
+        "200":
+          description: Lesson detail
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data: { $ref: "#/components/schemas/ExperienceLessonDetail" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "404": { $ref: "#/components/responses/NotFound" }
   /api/v1/experience/lessons/{id}/transition:
     post:
       tags: [Experience]
-      summary: Transition a lesson through the evidence-gated promotion pipeline
+      summary: Move a lesson through the evidence-gated lifecycle
+      description: >-
+        `evaluated` records an independent held-out evaluation of recorded episodes from
+        other Work Orders (`held_out_episode_ids`); integrity problems are rejected, real
+        negative results are kept as a failed evaluation. `verified` needs a passed
+        evaluation of the current version, a structured recommendation, no open
+        contradiction and an independent person. `promoted` (L2/L3) needs `registry_ref`
+        resolving to a released Standards registry version with the same digest; it
+        appends a version. `monitored`, `deprecated`, `retired` and `rejected` follow the
+        transition table. Claimed metadata (`evaluation_evidence`) and a bare
+        `promoted_registry_item_key` are refused. Rejections list problem codes in
+        `errors.problems` (ADR-0020).
       parameters:
         - $ref: "#/components/parameters/CsrfHeader"
         - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
@@ -1134,8 +2125,12 @@ paths:
               required: [to_status]
               properties:
                 to_status: { $ref: "#/components/schemas/LessonStatus" }
-                evaluation_evidence: { type: [object, "null"], additionalProperties: true }
-                promoted_registry_item_key: { type: [string, "null"] }
+                held_out_episode_ids: { type: array, items: { type: string } }
+                registry_ref: { $ref: "#/components/schemas/LessonRegistryRefRequest" }
+                target_level: { type: string, enum: [L2, L3] }
+                reason: { type: [string, "null"] }
+                evaluation_evidence: { type: [object, "null"], additionalProperties: true, deprecated: true }
+                promoted_registry_item_key: { type: [string, "null"], deprecated: true }
       responses:
         "200":
           description: Transitioned lesson
@@ -1146,6 +2141,148 @@ paths:
                 required: [data]
                 properties:
                   data: { $ref: "#/components/schemas/ExperienceLesson" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "422": { $ref: "#/components/responses/UnprocessableContent" }
+  /api/v1/experience/lessons/{id}/revise:
+    post:
+      tags: [Experience]
+      summary: Append an L0/L1 content version (back to candidate)
+      description: >-
+        Merges the given fields over the current content, appends a version with a new
+        digest and returns the lesson to `candidate` (an evaluation of earlier content never
+        verifies new content). L2/L3 lessons change only by promotion or rollback.
+      parameters:
+        - $ref: "#/components/parameters/CsrfHeader"
+        - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/LessonReviseRequest" }
+      responses:
+        "200":
+          description: Revised lesson
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data: { $ref: "#/components/schemas/ExperienceLesson" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "422": { $ref: "#/components/responses/UnprocessableContent" }
+  /api/v1/experience/lessons/{id}/rollback:
+    post:
+      tags: [Experience]
+      summary: Restore an earlier verified or promoted version as a new version (people only)
+      parameters:
+        - $ref: "#/components/parameters/CsrfHeader"
+        - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [to_version, reason]
+              properties:
+                to_version: { type: integer, minimum: 1 }
+                reason: { type: string, minLength: 1 }
+      responses:
+        "200":
+          description: Rolled-back lesson
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data: { $ref: "#/components/schemas/ExperienceLesson" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "422": { $ref: "#/components/responses/UnprocessableContent" }
+  /api/v1/experience/lessons/{id}/outcomes:
+    post:
+      tags: [Experience]
+      summary: Record the outcome of a completed run that pinned this lesson
+      description: >-
+        The run's finalized execution metadata must pin this lesson (id, version, digest) and
+        the episode must include the run. Whether the outcome regressed is read from the
+        recorded episode. Two consecutive regressions, or more than 1 in 4 over at least 3
+        outcomes, deprecate a verified, promoted or monitored lesson.
+      parameters:
+        - $ref: "#/components/parameters/CsrfHeader"
+        - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [agent_run_id, episode_id]
+              properties:
+                agent_run_id: { type: string }
+                episode_id: { type: string }
+      responses:
+        "201":
+          description: Recorded outcome and the monitoring decision
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data:
+                    type: object
+                    required: [outcome, decision, lesson]
+                    properties:
+                      outcome: { $ref: "#/components/schemas/LessonOutcome" }
+                      decision:
+                        type: object
+                        required: [flagged, reason, total, regressions, consecutive]
+                        properties:
+                          flagged: { type: boolean }
+                          reason: { type: [string, "null"], enum: [consecutive_regressions, regression_rate, null] }
+                          total: { type: integer }
+                          regressions: { type: integer }
+                          consecutive: { type: integer }
+                      lesson: { $ref: "#/components/schemas/ExperienceLesson" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "422": { $ref: "#/components/responses/UnprocessableContent" }
+  /api/v1/experience/lessons/{id}/contradictions/{contradiction_id}/resolve:
+    post:
+      tags: [Experience]
+      summary: A person records that two flagged lessons do not conflict (note required)
+      parameters:
+        - $ref: "#/components/parameters/CsrfHeader"
+        - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+        - { name: contradiction_id, in: path, required: true, schema: { type: string, format: uuid } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [note]
+              properties:
+                note: { type: string }
+      responses:
+        "200":
+          description: Resolved contradiction
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data: { $ref: "#/components/schemas/LessonContradiction" }
         "401": { $ref: "#/components/responses/Unauthorized" }
         "403": { $ref: "#/components/responses/Forbidden" }
         "404": { $ref: "#/components/responses/NotFound" }
@@ -1511,6 +2648,179 @@ paths:
         "401": { $ref: "#/components/responses/Unauthorized" }
         "403": { $ref: "#/components/responses/Forbidden" }
         "422": { $ref: "#/components/responses/UnprocessableContent" }
+  /api/v1/operations/work_graph:
+    get:
+      tags: [World]
+      summary: Work Dependency Graph projection (ADR-0026)
+      description: >-
+        Visible Work Orders as nodes; edges only from persisted fields: `parent_of`
+        (parent_work_order_id), `blocks` / `informs` (declared dependencies) and
+        `requested` (requesting company differs from the lead company). Without
+        `root`, the `limit` most recently updated Work Orders (optionally filtered by
+        `company` and `state`); with `root`, a breadth-first traversal up to `depth`
+        hops (filters ignored). `truncated` is true when nodes were left out.
+      parameters:
+        - { name: root, in: query, schema: { type: string }, description: Work Order key to traverse from }
+        - { name: depth, in: query, schema: { type: integer, minimum: 1, maximum: 5, default: 2 } }
+        - { name: limit, in: query, schema: { type: integer, minimum: 1, maximum: 500, default: 200 } }
+        - { name: company, in: query, schema: { type: string } }
+        - { name: state, in: query, schema: { type: string }, description: Comma-separated Work Order states }
+      responses:
+        "200":
+          description: Work dependency graph
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data: { $ref: "#/components/schemas/OperationsGraph" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "422": { $ref: "#/components/responses/UnprocessableContent" }
+  /api/v1/operations/interaction_graph:
+    get:
+      tags: [World]
+      summary: Agent Interaction Graph projection (ADR-0026)
+      description: >-
+        Agents (and companies for cross-company work) as nodes. Edges: recorded agent
+        interactions (`handoff`, `review`, `consultation`, `escalation`), `ran_after`
+        (consecutive runs by different agents on the same Work Order — an ordering
+        observation, not a recorded message), `verified` (independent reviewer named
+        by a production experience episode) and `cross_company_request`. Repeated
+        observations are merged with a `count`. Keeps the `limit` most recent edges.
+      parameters:
+        - { name: work_order, in: query, schema: { type: string }, description: Focus on one Work Order key }
+        - { name: company, in: query, schema: { type: string } }
+        - { name: since, in: query, schema: { type: string }, description: ISO 8601 date or timestamp }
+        - { name: until, in: query, schema: { type: string }, description: ISO 8601 date or timestamp }
+        - { name: limit, in: query, schema: { type: integer, minimum: 1, maximum: 1000, default: 300 } }
+      responses:
+        "200":
+          description: Agent interaction graph
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data: { $ref: "#/components/schemas/OperationsGraph" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "422": { $ref: "#/components/responses/UnprocessableContent" }
+  /api/v1/operations/experience_graph:
+    get:
+      tags: [World]
+      summary: Experience Graph projection (ADR-0026)
+      description: >-
+        Experience episodes, lessons, Work Orders and sealed impact predictions. Edges:
+        `episode_of`, `distilled_into` (lesson source episode), `retrieved_for` (listed in a
+        run's context packet `experience_decision.selected_refs` — retrieval, not proof of
+        use), `supplied_to` (pinned in an episode's `applied_experience`, ADR-0019 — shown
+        next to the episode outcome as a count, not a cause), `predicted_for`, `supersedes`
+        and `assessed_in` (prediction assessment counts as recorded). Lesson status and
+        evidence levels are copied as recorded.
+      parameters:
+        - { name: work_order, in: query, schema: { type: string }, description: Focus on one Work Order key }
+        - { name: company, in: query, schema: { type: string } }
+        - { name: limit, in: query, schema: { type: integer, minimum: 1, maximum: 500, default: 200 } }
+      responses:
+        "200":
+          description: Experience graph
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data: { $ref: "#/components/schemas/OperationsGraph" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "422": { $ref: "#/components/responses/UnprocessableContent" }
+  /api/v1/operations/organization_changes:
+    get:
+      tags: [World]
+      summary: Organization change history for replay over a date range (ADR-0026)
+      description: >-
+        Immutable organization change events, oldest first, limited to subjects in the
+        principal's visible companies (enterprise-level changes need enterprise-wide
+        visibility). `from` / `to` accept a date (whole day, UTC) or a timestamp.
+      parameters:
+        - { name: from, in: query, schema: { type: string } }
+        - { name: to, in: query, schema: { type: string } }
+        - { name: company, in: query, schema: { type: string } }
+        - { name: page, in: query, schema: { type: integer, minimum: 1, default: 1 } }
+        - { name: per_page, in: query, schema: { type: integer, minimum: 1, maximum: 500, default: 100 } }
+      responses:
+        "200":
+          description: Organization change events
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data, meta]
+                properties:
+                  data:
+                    type: array
+                    items: { $ref: "#/components/schemas/OrganizationChangeEvent" }
+                  meta: { $ref: "#/components/schemas/OrganizationChangePageMeta" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "422": { $ref: "#/components/responses/UnprocessableContent" }
+  /api/v1/operations/work_orders/{key}/trace:
+    get:
+      tags: [World]
+      summary: Ordered execution trace of a Work Order (ADR-0026)
+      description: >-
+        Transitions, run evidence events (start, prediction receipt, completion,
+        failure), run cancellations, approvals and episode recordings in order. Each
+        entry carries the Work Order state after that step for historical replay.
+        `liveness.state` is `stale` when an active run's latest evidence is older than
+        `staleness_threshold_seconds`. `qa_verdict` is the latest experience episode's
+        recorded outcome, or null.
+      parameters:
+        - { name: key, in: path, required: true, schema: { type: string } }
+        - { name: staleness_threshold_seconds, in: query, schema: { type: integer, minimum: 5, maximum: 86400, default: 120 } }
+      responses:
+        "200":
+          description: Work Order trace
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data: { $ref: "#/components/schemas/WorkOrderTrace" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "422": { $ref: "#/components/responses/UnprocessableContent" }
+  /api/v1/operations/work_orders/{key}/investigation:
+    get:
+      tags: [World]
+      summary: Root-cause investigation material for a Work Order (ADR-0026)
+      description: >-
+        Outcome, unsuccessful runs, sealed predictions and, per experience episode, QA
+        verification, prediction assessments, regressions, evidence and relations with
+        evidence levels exactly as recorded. `causal_support_recorded` is true only when
+        an episode recorded a `supported_cause_of` relation at level `supported`; the
+        API never derives causes.
+      parameters:
+        - { name: key, in: path, required: true, schema: { type: string } }
+      responses:
+        "200":
+          description: Investigation material
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data: { $ref: "#/components/schemas/WorkOrderInvestigation" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "404": { $ref: "#/components/responses/NotFound" }
 components:
   securitySchemes:
     sessionCookie:
@@ -2118,7 +3428,11 @@ components:
       enum: [queued, running, completed, failed, cancelled, timed_out, blocked]
     LessonStatus:
       type: string
-      enum: [candidate, evaluated, verified, promoted, monitored, deprecated, retired]
+      enum: [candidate, evaluated, verified, promoted, monitored, deprecated, retired, rejected]
+    DistillationLevel:
+      type: string
+      description: L0 raw episode pointer, L1 verified insight, L2 procedure, L3 executable capability (L2/L3 carried by a released registry version).
+      enum: [L0, L1, L2, L3]
     CapabilityMatchResult:
       type: object
       required: [requested, matches, unmatched]
@@ -2308,6 +3622,278 @@ components:
         revoked_by_principal_id: { type: [string, "null"], format: uuid }
         active: { type: boolean }
         created_at: { type: string, format: date-time }
+    WorkOrderBrief:
+      type: object
+      required: [key, title, state, company_key]
+      properties:
+        key: { type: string }
+        title: { type: string }
+        state: { $ref: "#/components/schemas/WorkOrderState" }
+        company_key: { type: string }
+    WorkOrderDependency:
+      type: object
+      required: [id, kind, origin, work_order, depends_on, satisfied, created_by_display, created_at, retired_at, retired_by_display, retired_reason]
+      properties:
+        id: { type: string, format: uuid }
+        kind: { type: string, enum: [blocks, informs] }
+        origin: { type: string, description: "`api` or the customer request plan version that created the edge" }
+        work_order: { $ref: "#/components/schemas/WorkOrderBrief" }
+        depends_on: { $ref: "#/components/schemas/WorkOrderBrief" }
+        satisfied: { type: boolean, description: The dependency is accepted or delivered }
+        created_by_display: { type: string }
+        created_at: { type: string, format: date-time }
+        retired_at: { type: [string, "null"], format: date-time }
+        retired_by_display: { type: [string, "null"] }
+        retired_reason: { type: [string, "null"] }
+    AllocationCandidate:
+      type: object
+      required: [accountability, company, org_unit, agent, cross_company, workload]
+      properties:
+        accountability: { type: string, enum: [owner, contributor] }
+        company:
+          type: object
+          required: [key, name]
+          properties:
+            key: { type: string }
+            name: { type: string }
+        org_unit:
+          type: object
+          required: [key, name]
+          properties:
+            key: { type: string }
+            name: { type: string }
+        agent:
+          type: object
+          required: [id, handle, display_name, role_key]
+          properties:
+            id: { type: string, format: uuid }
+            handle: { type: string }
+            display_name: { type: string }
+            role_key: { type: string }
+        cross_company: { type: boolean, description: The candidate belongs to another subsidiary than the requesting company }
+        workload:
+          type: object
+          required: [open_work_orders, active_runs, org_unit_open_work_orders]
+          properties:
+            open_work_orders: { type: integer, minimum: 0 }
+            active_runs: { type: integer, minimum: 0 }
+            org_unit_open_work_orders: { type: integer, minimum: 0 }
+    AllocationSuggestions:
+      type: object
+      required: [requested, unmatched, company_key, suggestions]
+      properties:
+        requested: { type: array, items: { type: string } }
+        unmatched: { type: array, items: { type: string } }
+        company_key: { type: [string, "null"] }
+        suggestions:
+          type: array
+          items:
+            type: object
+            required: [capability, recommended, candidates]
+            properties:
+              capability:
+                type: object
+                required: [key, name, taxonomy_status]
+                properties:
+                  key: { type: string }
+                  name: { type: string }
+                  taxonomy_status: { type: string, enum: [provisional, reviewed] }
+              recommended:
+                oneOf:
+                  - $ref: "#/components/schemas/AllocationCandidate"
+                  - type: "null"
+              candidates: { type: array, items: { $ref: "#/components/schemas/AllocationCandidate" } }
+    CustomerRequestState:
+      type: string
+      enum: [received, analyzing, planned, in_delivery, delivered, declined]
+    CustomerRequestPriority:
+      type: string
+      enum: [low, normal, high, urgent]
+    CustomerRequestAttachment:
+      type: object
+      required: [label, reference]
+      additionalProperties: false
+      properties:
+        label: { type: string, minLength: 1, maxLength: 200 }
+        reference: { type: string, minLength: 1, maxLength: 2000, description: An http(s) URL or a document reference; never uploaded content }
+    CustomerRequestCreateRequest:
+      type: object
+      required: [company_key, title, requester_name, problem_statement, desired_outcome]
+      properties:
+        company_key: { type: string, description: Company receiving the request }
+        requesting_company_key: { type: [string, "null"], description: Set when the customer is another subsidiary }
+        title: { type: string, minLength: 3, maxLength: 200 }
+        requester_name: { type: string, maxLength: 200 }
+        requester_contact: { type: [string, "null"], maxLength: 200 }
+        requester_organization: { type: [string, "null"], maxLength: 200 }
+        problem_statement: { type: string, maxLength: 10000 }
+        desired_outcome: { type: string, maxLength: 10000 }
+        constraints: { type: array, maxItems: 20, items: { type: string, maxLength: 500 } }
+        attachments: { type: array, maxItems: 20, items: { $ref: "#/components/schemas/CustomerRequestAttachment" } }
+        priority: { $ref: "#/components/schemas/CustomerRequestPriority" }
+        idempotency_key: { type: [string, "null"] }
+    CustomerRequestSummary:
+      type: object
+      required: [id, key, title, company, requesting_company, requester_name, requester_organization, priority, state, submitted_by_principal_id, parent_work_order_key, current_plan_version, draft_plan_version, created_at, updated_at]
+      properties:
+        id: { type: string, format: uuid }
+        key: { type: string }
+        title: { type: string }
+        company: { $ref: "#/components/schemas/CompanyRef" }
+        requesting_company:
+          oneOf:
+            - $ref: "#/components/schemas/CompanyRef"
+            - type: "null"
+        requester_name: { type: string }
+        requester_organization: { type: [string, "null"] }
+        priority: { $ref: "#/components/schemas/CustomerRequestPriority" }
+        state: { $ref: "#/components/schemas/CustomerRequestState" }
+        submitted_by_principal_id: { type: string, format: uuid }
+        parent_work_order_key: { type: [string, "null"] }
+        current_plan_version: { type: [integer, "null"] }
+        draft_plan_version: { type: [integer, "null"] }
+        created_at: { type: string, format: date-time }
+        updated_at: { type: string, format: date-time }
+    CustomerRequestPlanItem:
+      type: object
+      required: [ref, title, required_capabilities, acceptance_criteria]
+      properties:
+        ref: { type: string }
+        title: { type: string }
+        description: { type: [string, "null"] }
+        company_key: { type: [string, "null"] }
+        required_capabilities: { type: array, items: { type: string } }
+        acceptance_criteria: { type: array, items: { type: object, additionalProperties: true } }
+        depends_on: { type: array, items: { type: string } }
+        required: { type: boolean }
+        risk: { type: object, additionalProperties: true }
+        responsible_org_unit_key: { type: [string, "null"] }
+        responsible_agent_handle: { type: [string, "null"] }
+        work_order_key: { type: [string, "null"] }
+    CustomerRequestPlanSubmission:
+      type: object
+      required: [summary, items]
+      properties:
+        summary: { type: string }
+        revision_reason: { type: [string, "null"] }
+        trigger_work_order_key: { type: [string, "null"] }
+        items: { type: array, items: { $ref: "#/components/schemas/CustomerRequestPlanItem" } }
+    CustomerRequestPlan:
+      type: object
+      required: [id, version, status, summary, items, digest, revision_reason, supersedes_version, trigger_work_order_key, authored_by_principal_id, author_display, author_kind, decided_by_principal_id, decided_by_display, decided_at, decision_note, work_order_keys, created_at]
+      properties:
+        id: { type: string, format: uuid }
+        version: { type: integer, minimum: 1 }
+        status: { type: string, enum: [draft, approved, rejected, superseded] }
+        summary: { type: string }
+        items: { type: array, items: { $ref: "#/components/schemas/CustomerRequestPlanItem" } }
+        digest: { type: string }
+        revision_reason: { type: [string, "null"] }
+        supersedes_version: { type: [integer, "null"] }
+        trigger_work_order_key: { type: [string, "null"] }
+        authored_by_principal_id: { type: string, format: uuid }
+        author_display: { type: string }
+        author_kind: { type: string, enum: [human, ai, service] }
+        decided_by_principal_id: { type: [string, "null"], format: uuid }
+        decided_by_display: { type: [string, "null"] }
+        decided_at: { type: [string, "null"], format: date-time }
+        decision_note: { type: [string, "null"] }
+        work_order_keys:
+          type: object
+          description: Item ref → Work Order key, recorded when the version was approved
+          additionalProperties: { type: string }
+        created_at: { type: string, format: date-time }
+    CustomerRequestWorkItem:
+      type: object
+      required: [ref, position, level, required, depends_on_refs, work_order, dependencies]
+      properties:
+        ref: { type: string }
+        position: { type: integer, minimum: 1, description: Position in dependency order (dependencies first) }
+        level: { type: integer, minimum: 0, description: Longest chain of plan dependencies before this item }
+        required: { type: boolean }
+        depends_on_refs: { type: array, items: { type: string } }
+        work_order: { $ref: "#/components/schemas/WorkOrderSummary" }
+        dependencies:
+          type: array
+          items:
+            type: object
+            required: [id, kind, work_order_key, state, satisfied]
+            properties:
+              id: { type: string, format: uuid }
+              kind: { type: string, enum: [blocks, informs] }
+              work_order_key: { type: string }
+              state: { $ref: "#/components/schemas/WorkOrderState" }
+              satisfied: { type: boolean }
+    CustomerRequestRollup:
+      type: object
+      required: [total, required, accepted_required, delivered, by_state, progress_percent, ready_for_delivery, derived_status]
+      properties:
+        total: { type: integer, minimum: 0 }
+        required: { type: integer, minimum: 0 }
+        accepted_required: { type: integer, minimum: 0 }
+        delivered: { type: integer, minimum: 0 }
+        by_state:
+          type: object
+          description: Child Work Order count per state
+          additionalProperties: { type: integer, minimum: 0 }
+        progress_percent: { type: [integer, "null"], minimum: 0, maximum: 100, description: Accepted share of required items; null without an approved plan }
+        ready_for_delivery: { type: boolean }
+        derived_status: { type: string, enum: [no_plan, not_started, in_progress, attention_needed, ready_for_delivery, delivered] }
+    CustomerRequestBlocker:
+      type: object
+      required: [kind, severity, work_order_key, detail, since]
+      properties:
+        kind: { type: string, enum: [dependency_not_delivered, work_order_blocked, work_order_failed, work_order_rejected, work_order_cancelled, run_stale, approval_pending_too_long, plan_decision_pending] }
+        severity: { type: string, enum: [warning, critical] }
+        work_order_key: { type: [string, "null"] }
+        detail: { type: string }
+        since: { type: [string, "null"], format: date-time }
+    CustomerRequestEvent:
+      type: object
+      required: [id, event, from_state, to_state, reason, data, actor_principal_id, actor_display, occurred_at]
+      properties:
+        id: { type: string, format: uuid }
+        event: { type: string }
+        from_state: { $ref: "#/components/schemas/CustomerRequestState" }
+        to_state: { $ref: "#/components/schemas/CustomerRequestState" }
+        reason: { type: [string, "null"] }
+        data: { type: object, additionalProperties: true }
+        actor_principal_id: { type: [string, "null"], format: uuid }
+        actor_display: { type: string }
+        occurred_at: { type: string, format: date-time }
+    CustomerRequestDetail:
+      allOf:
+        - $ref: "#/components/schemas/CustomerRequestSummary"
+        - type: object
+          required: [requester_contact, problem_statement, desired_outcome, constraints, attachments, decline_reason, delivered_at, delivered_by_principal_id, delivery_note, customer_acceptance, customer_acceptance_note, customer_acceptance_recorded_at, parent_work_order, plans, work_items, rollup, blockers, thresholds, events]
+          properties:
+            requester_contact: { type: [string, "null"] }
+            problem_statement: { type: string }
+            desired_outcome: { type: string }
+            constraints: { type: array, items: { type: string } }
+            attachments: { type: array, items: { $ref: "#/components/schemas/CustomerRequestAttachment" } }
+            decline_reason: { type: [string, "null"] }
+            delivered_at: { type: [string, "null"], format: date-time }
+            delivered_by_principal_id: { type: [string, "null"], format: uuid }
+            delivery_note: { type: [string, "null"] }
+            customer_acceptance: { type: [string, "null"], enum: [accepted, revision_requested, null] }
+            customer_acceptance_note: { type: [string, "null"] }
+            customer_acceptance_recorded_at: { type: [string, "null"], format: date-time }
+            parent_work_order:
+              oneOf:
+                - $ref: "#/components/schemas/WorkOrderSummary"
+                - type: "null"
+            plans: { type: array, items: { $ref: "#/components/schemas/CustomerRequestPlan" } }
+            work_items: { type: array, items: { $ref: "#/components/schemas/CustomerRequestWorkItem" } }
+            rollup: { $ref: "#/components/schemas/CustomerRequestRollup" }
+            blockers: { type: array, items: { $ref: "#/components/schemas/CustomerRequestBlocker" } }
+            thresholds:
+              type: object
+              required: [stale_run_minutes, approval_pending_hours]
+              properties:
+                stale_run_minutes: { type: integer }
+                approval_pending_hours: { type: integer }
+            events: { type: array, items: { $ref: "#/components/schemas/CustomerRequestEvent" } }
     ExecutionBackend:
       type: object
       required: [id, key, contract, provider, integration, availability_status, unattended_use, credential_boundary, descriptor, created_at, updated_at]
@@ -2321,6 +3907,112 @@ components:
         unattended_use: { type: string, enum: [permitted, not_permitted, unverified] }
         credential_boundary: { type: string }
         descriptor: { type: object, additionalProperties: true }
+        created_at: { type: string, format: date-time }
+        updated_at: { type: string, format: date-time }
+    AiConnectionAuthMethod:
+      type: string
+      enum: [api_key_env, official_cli_login, oauth_via_official_tool, byor, local_model]
+    AiConnectionCapability:
+      type: string
+      enum: [coding_agent_session, structured_text, vision, image_generation, speech_synthesis, video_generation, embedding, research]
+    AiConnectionHealth:
+      type: string
+      enum: [unknown, healthy, degraded, unhealthy]
+    AiConnectionQuota:
+      type: string
+      enum: [unknown, available, limited, exhausted]
+    AiConnectionCredentialRef:
+      type: [string, "null"]
+      description: |
+        Where the credential lives, never the credential: `env:VARIABLE_NAME` (an environment
+        variable on the runner), `keychain:label`, or `cli:binary` (the official CLI holding the login).
+        `api_key_env` requires `env:`; `official_cli_login` requires `cli:`; `local_model` takes none.
+      pattern: "^(env:[A-Z_][A-Z0-9_]{0,127}|keychain:[A-Za-z0-9][A-Za-z0-9 ._@/-]{0,127}|cli:[a-z0-9][a-z0-9._-]{0,63})$"
+    AiConnectionPricing:
+      type: object
+      additionalProperties: false
+      properties:
+        input_per_mtok_usd: { type: [string, "null"], description: "USD per million input tokens (decimal string)" }
+        output_per_mtok_usd: { type: [string, "null"], description: "USD per million output tokens (decimal string)" }
+    AiConnectionSettings:
+      type: object
+      properties:
+        display_name: { type: string, minLength: 1, maxLength: 120 }
+        credential_ref: { $ref: "#/components/schemas/AiConnectionCredentialRef" }
+        execution_backend_key: { type: [string, "null"] }
+        capabilities:
+          type: array
+          minItems: 1
+          uniqueItems: true
+          items: { $ref: "#/components/schemas/AiConnectionCapability" }
+        model_defaults:
+          type: object
+          description: Default model per capability.
+          additionalProperties: { type: string }
+        data_residency: { type: [string, "null"], description: "Where the provider processes data, e.g. us, eu, local" }
+        max_data_classification: { type: string, enum: [internal, confidential, restricted] }
+        max_risk: { type: string, enum: [low, medium, high] }
+        billing_mode: { type: string, enum: [metered_api, subscription, local_compute, free_tier, unknown] }
+        pricing: { $ref: "#/components/schemas/AiConnectionPricing" }
+        cost_company_key: { type: string, description: Company the connection's cost is attributed to }
+    AiConnectionCreateRequest:
+      allOf:
+        - $ref: "#/components/schemas/AiConnectionSettings"
+        - type: object
+          required: [key, display_name, provider, auth_method, capabilities, cost_company_key]
+          properties:
+            key: { type: string, pattern: "^[a-z0-9]+([.-][a-z0-9]+)*$", maxLength: 80 }
+            provider: { type: string, pattern: "^[a-z0-9][a-z0-9._-]{0,62}$" }
+            auth_method: { $ref: "#/components/schemas/AiConnectionAuthMethod" }
+    AiConnectionUpdateRequest:
+      $ref: "#/components/schemas/AiConnectionSettings"
+    AiConnection:
+      type: object
+      required: [id, key, display_name, provider, auth_method, credential_ref, execution_backend_key, capabilities, model_defaults, data_residency, max_data_classification, max_risk, billing_mode, pricing, cost_company, health_status, health_detail, health_checked_at, quota_status, quota_detail, quota_resets_at, status, retired_at, retired_by_principal_id, retirement_reason, created_by_principal_id, backend_performance, created_at, updated_at]
+      properties:
+        id: { type: string, format: uuid }
+        key: { type: string }
+        display_name: { type: string }
+        provider: { type: string }
+        auth_method: { $ref: "#/components/schemas/AiConnectionAuthMethod" }
+        credential_ref: { $ref: "#/components/schemas/AiConnectionCredentialRef" }
+        execution_backend_key: { type: [string, "null"] }
+        capabilities:
+          type: array
+          items: { $ref: "#/components/schemas/AiConnectionCapability" }
+        model_defaults:
+          type: object
+          additionalProperties: { type: string }
+        data_residency: { type: [string, "null"] }
+        max_data_classification: { type: string, enum: [internal, confidential, restricted] }
+        max_risk: { type: string, enum: [low, medium, high] }
+        billing_mode: { type: string, enum: [metered_api, subscription, local_compute, free_tier, unknown] }
+        pricing:
+          type: object
+          required: [input_per_mtok_usd, output_per_mtok_usd]
+          properties:
+            input_per_mtok_usd: { type: [string, "null"] }
+            output_per_mtok_usd: { type: [string, "null"] }
+        cost_company: { $ref: "#/components/schemas/CompanyRef" }
+        health_status: { $ref: "#/components/schemas/AiConnectionHealth" }
+        health_detail: { type: [string, "null"] }
+        health_checked_at: { type: [string, "null"], format: date-time }
+        quota_status: { $ref: "#/components/schemas/AiConnectionQuota" }
+        quota_detail: { type: [string, "null"] }
+        quota_resets_at: { type: [string, "null"], format: date-time }
+        status: { type: string, enum: [active, retired] }
+        retired_at: { type: [string, "null"], format: date-time }
+        retired_by_principal_id: { type: [string, "null"], format: uuid }
+        retirement_reason: { type: [string, "null"] }
+        created_by_principal_id: { type: string, format: uuid }
+        backend_performance:
+          description: Recorded agent runs on the connection's execution backend in the window (completed vs failed or timed out); null without a backend.
+          type: [object, "null"]
+          required: [window_days, completed, unsuccessful]
+          properties:
+            window_days: { type: integer }
+            completed: { type: integer, minimum: 0 }
+            unsuccessful: { type: integer, minimum: 0 }
         created_at: { type: string, format: date-time }
         updated_at: { type: string, format: date-time }
     AgentRunCreateRequest:
@@ -2406,6 +4098,244 @@ components:
             agent_runs:
               type: array
               items: { $ref: "#/components/schemas/AgentRunSummary" }
+    ScheduleStatus:
+      type: string
+      enum: [active, paused, cancelled, completed]
+    ScheduleTriggerKind:
+      type: string
+      enum: [once, cron, event]
+    ScheduleTargetKind:
+      type: string
+      enum: [work_order_template, technology_radar_scan]
+    ScheduleOverlapPolicy:
+      type: string
+      enum: [skip, queue, allow]
+    ScheduleBudgetPeriod:
+      type: string
+      enum: [day, week, month]
+    ScheduleNotifyOn:
+      type: string
+      enum: [succeeded, failed, skipped]
+    ScheduleOccurrenceStatus:
+      type: string
+      enum: [pending, claimed, succeeded, failed, skipped, cancelled]
+    ScheduleEventFilter:
+      type: object
+      description: Equality match on top-level fields of the event's data payload (at most 5 keys).
+      maxProperties: 5
+      additionalProperties: { type: [string, boolean, "null"] }
+    ScheduleCreateRequest:
+      type: object
+      required: [company_key, name, trigger_kind, target_kind, target, budget_limit_usd]
+      properties:
+        company_key: { type: string }
+        name: { type: string, minLength: 3, maxLength: 120 }
+        description: { type: [string, "null"], maxLength: 2000 }
+        trigger_kind: { $ref: "#/components/schemas/ScheduleTriggerKind" }
+        run_at: { type: [string, "null"], format: date-time, description: "once: the single run time" }
+        cron_expression:
+          type: [string, "null"]
+          description: "cron: five fields (minute hour day-of-month month day-of-week) or @hourly/@daily/@weekly/@monthly/@yearly; at most every 5 minutes"
+        timezone: { type: string, description: IANA time zone the cron expression and budget periods are evaluated in (default UTC) }
+        event_type:
+          type: [string, "null"]
+          description: "event: work_order.state_changed, approval.resolved, agent_run.completed, agent_run.failed, experience.episode_recorded or technology_radar.scan_recorded"
+        event_filter: { $ref: "#/components/schemas/ScheduleEventFilter" }
+        target_kind: { $ref: "#/components/schemas/ScheduleTargetKind" }
+        target:
+          type: object
+          additionalProperties: true
+          description: >-
+            work_order_template: { title (may contain {{date}}), description?, risk?: { classification, domains },
+            budget?: { limit, currency }, requirements?, acceptance_criteria?, required_capabilities?,
+            submit_for_approval? }. technology_radar_scan: { repository_key }.
+        overlap_policy: { $ref: "#/components/schemas/ScheduleOverlapPolicy" }
+        max_attempts: { type: integer, minimum: 1, maximum: 10 }
+        retry_backoff_seconds: { type: integer, minimum: 10, maximum: 3600 }
+        budget_limit_usd: { type: string, pattern: "^[0-9]{1,10}(\\.[0-9]{1,2})?$" }
+        budget_period: { $ref: "#/components/schemas/ScheduleBudgetPeriod" }
+        notify_on:
+          type: array
+          items: { $ref: "#/components/schemas/ScheduleNotifyOn" }
+    Schedule:
+      type: object
+      required: [id, company, name, description, status, trigger_kind, run_at, cron_expression, timezone, event_type, event_filter, target_kind, target, overlap_policy, max_attempts, retry_backoff_seconds, budget_limit_usd, budget_period, budget_committed_usd, notify_on, next_run_at, last_occurrence_at, created_by_principal_id, created_by_display, paused_at, cancelled_at, status_reason, created_at, updated_at]
+      properties:
+        id: { type: string, format: uuid }
+        company: { $ref: "#/components/schemas/CompanyRef" }
+        name: { type: string }
+        description: { type: [string, "null"] }
+        status: { $ref: "#/components/schemas/ScheduleStatus" }
+        trigger_kind: { $ref: "#/components/schemas/ScheduleTriggerKind" }
+        run_at: { type: [string, "null"], format: date-time }
+        cron_expression: { type: [string, "null"] }
+        timezone: { type: string }
+        event_type: { type: [string, "null"] }
+        event_filter: { $ref: "#/components/schemas/ScheduleEventFilter" }
+        target_kind: { $ref: "#/components/schemas/ScheduleTargetKind" }
+        target: { type: object, additionalProperties: true }
+        overlap_policy: { $ref: "#/components/schemas/ScheduleOverlapPolicy" }
+        max_attempts: { type: integer }
+        retry_backoff_seconds: { type: integer }
+        budget_limit_usd: { type: string }
+        budget_period: { $ref: "#/components/schemas/ScheduleBudgetPeriod" }
+        budget_committed_usd:
+          type: string
+          description: Committed in the current budget period (each Work Order occurrence commits its template budget limit; deterministic operations make no paid calls and commit 0).
+        notify_on:
+          type: array
+          items: { $ref: "#/components/schemas/ScheduleNotifyOn" }
+        next_run_at: { type: [string, "null"], format: date-time }
+        last_occurrence_at: { type: [string, "null"], format: date-time }
+        created_by_principal_id: { type: string, format: uuid }
+        created_by_display: { type: string }
+        paused_at: { type: [string, "null"], format: date-time }
+        cancelled_at: { type: [string, "null"], format: date-time }
+        status_reason: { type: [string, "null"] }
+        created_at: { type: string, format: date-time }
+        updated_at: { type: string, format: date-time }
+    ScheduleDetail:
+      allOf:
+        - $ref: "#/components/schemas/Schedule"
+        - type: object
+          required: [upcoming_runs, occurrence_counts]
+          properties:
+            upcoming_runs:
+              type: array
+              description: Next run times (cron and pending one-time schedules; empty for event triggers)
+              items: { type: string, format: date-time }
+            occurrence_counts:
+              type: object
+              required: [pending, claimed, succeeded, failed, skipped, cancelled]
+              properties:
+                pending: { type: integer }
+                claimed: { type: integer }
+                succeeded: { type: integer }
+                failed: { type: integer }
+                skipped: { type: integer }
+                cancelled: { type: integer }
+    ScheduleOccurrence:
+      type: object
+      required: [id, schedule_id, schedule_name, company, occurrence_key, trigger, scheduled_for, trigger_event_id, status, attempts, max_attempts, next_attempt_at, claimed_by_principal_id, claimed_at, lease_expires_at, finished_at, committed_cost_usd, work_order_key, radar_scan_id, result, last_error, skip_reason, target_kind, target, created_at, updated_at]
+      properties:
+        id: { type: string, format: uuid }
+        schedule_id: { type: string, format: uuid }
+        schedule_name: { type: string }
+        company: { $ref: "#/components/schemas/CompanyRef" }
+        occurrence_key: { type: string, description: "Idempotency key unique per schedule: at:<UTC time>, event:<event id> or manual:<uuid>" }
+        trigger: { type: string, enum: [schedule, event, manual] }
+        scheduled_for: { type: string, format: date-time }
+        trigger_event_id: { type: [string, "null"], format: uuid }
+        status: { $ref: "#/components/schemas/ScheduleOccurrenceStatus" }
+        attempts: { type: integer }
+        max_attempts: { type: integer }
+        next_attempt_at: { type: [string, "null"], format: date-time }
+        claimed_by_principal_id: { type: [string, "null"], format: uuid }
+        claimed_at: { type: [string, "null"], format: date-time }
+        lease_expires_at: { type: [string, "null"], format: date-time }
+        finished_at: { type: [string, "null"], format: date-time }
+        committed_cost_usd: { type: string }
+        work_order_key: { type: [string, "null"] }
+        radar_scan_id: { type: [string, "null"], format: uuid }
+        result: { type: object, additionalProperties: true }
+        last_error: { type: [string, "null"] }
+        skip_reason: { type: [string, "null"] }
+        target_kind: { $ref: "#/components/schemas/ScheduleTargetKind" }
+        target: { type: object, additionalProperties: true }
+        created_at: { type: string, format: date-time }
+        updated_at: { type: string, format: date-time }
+    RadarSourceKind:
+      type: string
+      enum: [npm_registry, rubygems_api, github_releases]
+    RadarRing:
+      type: string
+      enum: [adopt, trial, assess, hold]
+    RadarSource:
+      type: object
+      required: [id, company, key, name, kind, base_url, status, note, authorized_by_principal_id, authorized_by_display, authorized_at, retired_at, created_at]
+      properties:
+        id: { type: string, format: uuid }
+        company: { $ref: "#/components/schemas/CompanyRef" }
+        key: { type: string }
+        name: { type: string }
+        kind: { $ref: "#/components/schemas/RadarSourceKind" }
+        base_url: { type: string }
+        status: { type: string, enum: [active, retired] }
+        note: { type: [string, "null"] }
+        authorized_by_principal_id: { type: string, format: uuid }
+        authorized_by_display: { type: string }
+        authorized_at: { type: string, format: date-time }
+        retired_at: { type: [string, "null"], format: date-time }
+        created_at: { type: string, format: date-time }
+    RadarEntry:
+      type: object
+      required: [id, company, scan_id, repository_key, ecosystem, package_name, current_version, latest_version, current_released_at, latest_released_at, version_gap, ring, rationale, deprecated_message, used_in, source_key, source_url, retrieved_at, content_sha256, freshness, age_days, retired_at, retired_reason, created_at]
+      properties:
+        id: { type: string, format: uuid }
+        company: { $ref: "#/components/schemas/CompanyRef" }
+        scan_id: { type: string, format: uuid }
+        repository_key: { type: string }
+        ecosystem: { type: string, enum: [npm, rubygems, github] }
+        package_name: { type: string }
+        current_version: { type: string }
+        latest_version: { type: string }
+        current_released_at: { type: [string, "null"], format: date-time }
+        latest_released_at: { type: [string, "null"], format: date-time }
+        version_gap: { type: string, enum: [none, patch, minor, major, ahead, unknown] }
+        ring: { $ref: "#/components/schemas/RadarRing" }
+        rationale: { type: string }
+        deprecated_message: { type: [string, "null"] }
+        used_in:
+          type: array
+          items:
+            type: object
+            required: [manifest, declared, scope]
+            properties:
+              manifest: { type: string }
+              declared: { type: string }
+              scope: { type: string }
+        source_key: { type: string }
+        source_url: { type: string }
+        retrieved_at: { type: string, format: date-time }
+        content_sha256: { type: string }
+        freshness: { type: string, enum: [fresh, stale, retired], description: "fresh: retrieved within 7 days; stale: older; retired: superseded, removed from the repository or past the 30-day retention" }
+        age_days: { type: integer }
+        retired_at: { type: [string, "null"], format: date-time }
+        retired_reason: { type: [string, "null"], enum: [superseded, dependency_removed, stale, null] }
+        created_at: { type: string, format: date-time }
+    RadarRingCounts:
+      type: object
+      required: [adopt, trial, assess, hold]
+      properties:
+        adopt: { type: integer }
+        trial: { type: integer }
+        assess: { type: integer }
+        hold: { type: integer }
+    RadarScan:
+      type: object
+      required: [id, company, repository_key, status, schedule_occurrence_id, started_at, finished_at, dependencies_found, entries_recorded, errors_count, ring_counts, recorded_by_principal_id, created_at]
+      properties:
+        id: { type: string, format: uuid }
+        company: { $ref: "#/components/schemas/CompanyRef" }
+        repository_key: { type: string }
+        status: { type: string, enum: [completed, partial, failed] }
+        schedule_occurrence_id: { type: [string, "null"], format: uuid }
+        started_at: { type: string, format: date-time }
+        finished_at: { type: string, format: date-time }
+        dependencies_found: { type: integer }
+        entries_recorded: { type: integer }
+        errors_count: { type: integer }
+        ring_counts: { $ref: "#/components/schemas/RadarRingCounts" }
+        recorded_by_principal_id: { type: string, format: uuid }
+        created_at: { type: string, format: date-time }
+    RadarScanDetail:
+      allOf:
+        - $ref: "#/components/schemas/RadarScan"
+        - type: object
+          required: [report, report_markdown]
+          properties:
+            report: { type: object, additionalProperties: true }
+            report_markdown: { type: string }
     FinopsBucket:
       type: object
       required: [kind, unit, currency, event_count, total]
@@ -2459,35 +4389,206 @@ components:
       properties:
         company_key: { type: [string, "null"] }
         source_episode_id: { type: [string, "null"], format: uuid }
+        source_episode_ids: { type: array, items: { type: string, format: uuid } }
         key: { type: string }
-        version: { type: integer, minimum: 1 }
-        distillation_level: { type: string, enum: [L1, L2, L3] }
+        version: { type: integer, minimum: 1, maximum: 1, description: "Always 1; later versions are appended by revise, promotion or rollback." }
+        distillation_level: { type: string, enum: [L0, L1], description: "L2/L3 are reached only by promotion through a released registry version." }
         evidence_level: { type: string, enum: [hypothesis, supported] }
+        data_origin: { type: string, enum: [production, research], description: "Must match the source episodes." }
         title: { type: string }
         mechanism: { type: string }
+        applicability: { type: object, additionalProperties: true, description: "aeos.experience-lesson-version/v1 applicability (technologies, conditions, not_applicable_when, retrieval axes)." }
+        limitations: { type: array, items: { type: string } }
+        recommendation: { $ref: "#/components/schemas/LessonRecommendation" }
+        evaluation_evidence: { type: object, additionalProperties: true, deprecated: true, description: "Rejected when non-empty: claimed metadata is not evidence." }
+    LessonReviseRequest:
+      type: object
+      properties:
+        title: { type: string }
+        mechanism: { type: string }
+        evidence_level: { type: string, enum: [hypothesis, supported] }
+        distillation_level: { type: string, enum: [L0, L1] }
         applicability: { type: object, additionalProperties: true }
         limitations: { type: array, items: { type: string } }
-        evaluation_evidence: { type: object, additionalProperties: true }
+        recommendation: { $ref: "#/components/schemas/LessonRecommendation" }
+        reason: { type: [string, "null"] }
+    LessonRecommendation:
+      description: What the lesson recommends, as data (never an instruction). Required before verification; used for contradiction detection.
+      type: [object, "null"]
+      required: [action, subject]
+      properties:
+        action: { type: string, enum: [prefer, require, avoid, forbid] }
+        subject: { type: string }
+    LessonRegistryRefRequest:
+      type: [object, "null"]
+      properties:
+        item_type: { type: string, enum: [standard, skill, golden_path] }
+        key: { type: string }
+        version: { type: string }
+        digest: { type: string }
+    LessonRegistryRef:
+      type: object
+      required: [registry_item_version_id, item_type, key, version, digest]
+      properties:
+        registry_item_version_id: { type: string, format: uuid }
+        item_type: { type: string, enum: [standard, skill, golden_path] }
+        key: { type: string }
+        version: { type: string }
+        digest: { type: string }
+    UsageTotal:
+      type: object
+      required: [kind, unit, measurement, amount, entries]
+      properties:
+        kind: { type: string }
+        unit: { type: string }
+        measurement: { type: string, enum: [actual, estimated, allocated_subscription, unknown] }
+        amount: { type: [string, "null"], description: "Normalized decimal; null when unknown (never a fake zero)." }
+        entries: { type: integer }
+    LessonEvaluationSummary:
+      type: object
+      required: [id, lesson_version, lesson_digest, evaluator_principal_id, passed, case_count, passed_case_count, regression_count, applied_case_count, outcome_problems, learning_cost, digest, evaluated_at]
+      properties:
+        id: { type: string, format: uuid }
+        lesson_version: { type: integer }
+        lesson_digest: { type: string }
+        evaluator_principal_id: { type: string, format: uuid }
+        passed: { type: boolean }
+        case_count: { type: integer }
+        passed_case_count: { type: integer }
+        regression_count: { type: integer }
+        applied_case_count: { type: integer, description: "Held-out cases whose runs pinned this lesson version." }
+        outcome_problems: { type: array, items: { type: string } }
+        learning_cost: { type: array, items: { $ref: "#/components/schemas/UsageTotal" } }
+        digest: { type: string }
+        evaluated_at: { type: string, format: date-time }
     ExperienceLesson:
       type: object
-      required: [id, company_id, source_episode_id, key, version, distillation_level, status, evidence_level, title, mechanism, applicability, limitations, evaluation_evidence, promoted_registry_item_key, created_at, updated_at]
+      required: [id, company_id, source_episode_id, key, version, digest, distillation_level, status, evidence_level, data_origin, title, mechanism, applicability, limitations, recommendation, evaluation_evidence, evaluation, promoted_registry_item_key, registry_ref, author_principal_id, verified_by_principal_id, verified_at, open_contradiction_count, created_at, updated_at]
       properties:
         id: { type: string, format: uuid }
         company_id: { type: [string, "null"], format: uuid }
         source_episode_id: { type: [string, "null"], format: uuid }
         key: { type: string }
-        version: { type: integer }
-        distillation_level: { type: string, enum: [L1, L2, L3] }
+        version: { type: integer, description: "Current immutable content version; pin it with `digest`." }
+        digest: { type: string, description: "sha256 of the canonical aeos.experience-lesson-version/v1 document of `version`." }
+        distillation_level: { $ref: "#/components/schemas/DistillationLevel" }
         status: { $ref: "#/components/schemas/LessonStatus" }
         evidence_level: { type: string, enum: [hypothesis, supported] }
+        data_origin: { type: string, enum: [production, research] }
         title: { type: string }
         mechanism: { type: string }
         applicability: { type: object, additionalProperties: true }
         limitations: { type: array, items: { type: string } }
-        evaluation_evidence: { type: object, additionalProperties: true }
+        recommendation: { $ref: "#/components/schemas/LessonRecommendation" }
+        evaluation_evidence: { type: object, additionalProperties: true, deprecated: true }
+        evaluation:
+          anyOf:
+            - { type: "null" }
+            - { $ref: "#/components/schemas/LessonEvaluationSummary" }
         promoted_registry_item_key: { type: [string, "null"] }
+        registry_ref:
+          anyOf:
+            - { type: "null" }
+            - { $ref: "#/components/schemas/LessonRegistryRef" }
+        author_principal_id: { type: [string, "null"], format: uuid }
+        verified_by_principal_id: { type: [string, "null"], format: uuid }
+        verified_at: { type: [string, "null"], format: date-time }
+        open_contradiction_count: { type: integer }
         created_at: { type: string, format: date-time }
         updated_at: { type: string, format: date-time }
+    ExperienceLessonDetail:
+      allOf:
+        - { $ref: "#/components/schemas/ExperienceLesson" }
+        - type: object
+          required: [source_episode_ids, versions, evaluations, events, contradictions, outcomes]
+          properties:
+            source_episode_ids: { type: array, items: { type: string, format: uuid } }
+            versions:
+              type: array
+              items:
+                type: object
+                required: [version, distillation_level, change_kind, rolled_back_to_version, registry_item_version_id, created_by_principal_id, digest, document, created_at]
+                properties:
+                  version: { type: integer }
+                  distillation_level: { $ref: "#/components/schemas/DistillationLevel" }
+                  change_kind: { type: string, enum: [created, revised, promoted, rolled_back] }
+                  rolled_back_to_version: { type: [integer, "null"] }
+                  registry_item_version_id: { type: [string, "null"], format: uuid }
+                  created_by_principal_id: { type: [string, "null"], format: uuid }
+                  digest: { type: string }
+                  document: { type: object, additionalProperties: true, description: "aeos.experience-lesson-version/v1, stored verbatim." }
+                  created_at: { type: string, format: date-time }
+            evaluations:
+              type: array
+              items:
+                allOf:
+                  - { $ref: "#/components/schemas/LessonEvaluationSummary" }
+                  - type: object
+                    required: [cases]
+                    properties:
+                      cases:
+                        type: array
+                        items:
+                          type: object
+                          required: [episode_id, work_order_id, result, failure_codes, regression_count, lesson_applied]
+                          properties:
+                            episode_id: { type: string, format: uuid }
+                            work_order_id: { type: string, format: uuid }
+                            result: { type: string, enum: [pass, fail] }
+                            failure_codes: { type: array, items: { type: string } }
+                            regression_count: { type: integer }
+                            lesson_applied: { type: boolean }
+            events:
+              type: array
+              items:
+                type: object
+                required: [id, event_type, from_status, to_status, lesson_version, actor_type, actor_principal_id, reason, data, occurred_at]
+                properties:
+                  id: { type: string, format: uuid }
+                  event_type: { type: string, enum: [created, transitioned, evaluated, revised, promoted, rolled_back, contradiction_flagged, contradiction_resolved, outcome_recorded] }
+                  from_status:
+                    anyOf:
+                      - { type: "null" }
+                      - { $ref: "#/components/schemas/LessonStatus" }
+                  to_status:
+                    anyOf:
+                      - { type: "null" }
+                      - { $ref: "#/components/schemas/LessonStatus" }
+                  lesson_version: { type: integer }
+                  actor_type: { type: string, enum: [human, ai, service, system] }
+                  actor_principal_id: { type: [string, "null"], format: uuid }
+                  reason: { type: [string, "null"] }
+                  data: { type: object, additionalProperties: true }
+                  occurred_at: { type: string, format: date-time }
+            contradictions: { type: array, items: { $ref: "#/components/schemas/LessonContradiction" } }
+            outcomes: { type: array, items: { $ref: "#/components/schemas/LessonOutcome" } }
+    LessonContradiction:
+      type: object
+      required: [id, lesson_id, conflicting_lesson_id, lesson_version, status, resolution, note, resolved_by_principal_id, detected_at, resolved_at]
+      properties:
+        id: { type: string, format: uuid }
+        lesson_id: { type: string, format: uuid }
+        conflicting_lesson_id: { type: string, format: uuid }
+        lesson_version: { type: integer }
+        status: { type: string, enum: [open, resolved] }
+        resolution: { type: [string, "null"], enum: [not_conflicting, superseded_by_revision, counterpart_inactive, null] }
+        note: { type: [string, "null"] }
+        resolved_by_principal_id: { type: [string, "null"], format: uuid }
+        detected_at: { type: string, format: date-time }
+        resolved_at: { type: [string, "null"], format: date-time }
+    LessonOutcome:
+      type: object
+      required: [id, pinned_version, agent_run_id, episode_id, regressed, regression_count, action, recorded_by_principal_id, observed_at]
+      properties:
+        id: { type: string, format: uuid }
+        pinned_version: { type: integer }
+        agent_run_id: { type: string, format: uuid }
+        episode_id: { type: string, format: uuid }
+        regressed: { type: boolean }
+        regression_count: { type: integer }
+        action: { type: string, enum: [none, deprecated] }
+        recorded_by_principal_id: { type: [string, "null"], format: uuid }
+        observed_at: { type: string, format: date-time }
     OrganizationChangeProposalRecord:
       type: object
       required: [id, company_id, key, version, proposal_type, state, title, capability_gap, human_authorization_required, approval_id, approval_status, proposed_by_principal_id, payload, application, created_at, updated_at]
@@ -3147,3 +5248,400 @@ components:
               event_type: { type: string }
               target_visual_state: { type: string }
               requires_evidence: { type: boolean }
+    ScalarAttributes:
+      description: Flat record facts copied from persisted columns or sealed payloads (no nested objects).
+      type: object
+      additionalProperties: { type: [string, number, boolean, "null"] }
+    OperationsEvidenceRef:
+      description: A persisted record an edge was derived from.
+      type: object
+      required: [record_type, record_id, occurred_at]
+      properties:
+        record_type:
+          type: string
+          enum: [work_order, work_order_transition, agent_run, agent_interaction, experience_episode, experience_lesson, impact_prediction, outbox_event]
+        record_id: { type: string, format: uuid }
+        occurred_at: { type: [string, "null"], format: date-time }
+    OperationsGraphNode:
+      type: object
+      required: [id, type, record_id, key, label, company_key, state, attributes]
+      properties:
+        id: { type: string, description: "`<type>:<record id>`" }
+        type: { type: string, enum: [work_order, agent, company, episode, lesson, impact_prediction] }
+        record_id: { type: string, format: uuid }
+        key: { type: string, description: "Work Order key, agent handle, company key, lesson key, episode id or prediction id" }
+        label: { type: string }
+        company_key: { type: [string, "null"] }
+        state: { type: [string, "null"], description: "Recorded state: Work Order state, agent status, lesson status, episode outcome" }
+        attributes: { $ref: "#/components/schemas/ScalarAttributes" }
+    OperationsGraphEdge:
+      type: object
+      required: [id, type, source, target, label, count, occurred_at, evidence_level, active, evidence, evidence_truncated, attributes]
+      properties:
+        id: { type: string }
+        type:
+          type: string
+          enum:
+            - parent_of
+            - blocks
+            - informs
+            - requested
+            - handoff
+            - review
+            - consultation
+            - escalation
+            - ran_after
+            - verified
+            - cross_company_request
+            - episode_of
+            - distilled_into
+            - retrieved_for
+            - predicted_for
+            - supersedes
+            - assessed_in
+            - supplied_to
+        source: { type: string, description: Node id }
+        target: { type: string, description: Node id }
+        label: { type: string }
+        count: { type: integer, minimum: 1, description: Number of persisted observations merged into this edge }
+        occurred_at: { type: [string, "null"], format: date-time, description: Latest observation }
+        evidence_level:
+          type: [string, "null"]
+          enum: [observation, hypothesis, supported, refuted, inconclusive, null]
+          description: As recorded (lesson evidence level on distilled_into); never computed
+        active: { type: [boolean, "null"], description: "Recorded agent interactions: true while no end is recorded" }
+        evidence:
+          type: array
+          items: { $ref: "#/components/schemas/OperationsEvidenceRef" }
+        evidence_truncated: { type: boolean }
+        attributes: { $ref: "#/components/schemas/ScalarAttributes" }
+    OperationsGraph:
+      type: object
+      required: [graph, generated_at, nodes, edges, limits, truncated]
+      properties:
+        graph: { type: string, enum: [work, interaction, experience] }
+        generated_at: { type: string, format: date-time }
+        nodes:
+          type: array
+          items: { $ref: "#/components/schemas/OperationsGraphNode" }
+        edges:
+          type: array
+          items: { $ref: "#/components/schemas/OperationsGraphEdge" }
+        limits: { $ref: "#/components/schemas/ScalarAttributes" }
+        truncated: { type: boolean, description: True when the size limits left records out }
+    WorkOrderTraceEntry:
+      type: object
+      required: [id, sequence, occurred_at, kind, source, actor_display, summary, work_order_state, agent_run_id, agent, attributes]
+      properties:
+        id: { type: string }
+        sequence: { type: integer, minimum: 1 }
+        occurred_at: { type: string, format: date-time }
+        kind:
+          type: string
+          enum:
+            - transition
+            - work_order_created
+            - work_order_assigned
+            - work_order_blocked
+            - approval_requested
+            - approval_resolved
+            - run_started
+            - impact_prediction_received
+            - run_completed
+            - run_failed
+            - run_cancelled
+            - episode_recorded
+            - event
+        source:
+          type: object
+          required: [record_type, record_id]
+          properties:
+            record_type: { type: string, enum: [work_order_transition, outbox_event, agent_run] }
+            record_id: { type: string, format: uuid }
+        actor_display: { type: [string, "null"] }
+        summary: { type: string }
+        work_order_state: { $ref: "#/components/schemas/WorkOrderState", description: Work Order state after this step }
+        agent_run_id: { type: [string, "null"], format: uuid }
+        agent:
+          oneOf:
+            - { type: "null" }
+            - { $ref: "#/components/schemas/AgentRef" }
+        attributes: { $ref: "#/components/schemas/ScalarAttributes" }
+    WorkOrderQaVerdict:
+      description: The latest experience episode's recorded outcome for the Work Order.
+      type: object
+      required: [source, episode_record_id, episode_id, data_origin, outcome_status, verified_by, recorded_at, criteria]
+      properties:
+        source: { type: string, enum: [experience_episode] }
+        episode_record_id: { type: string, format: uuid }
+        episode_id: { type: string, format: uuid }
+        data_origin: { type: string, enum: [production, research] }
+        outcome_status: { type: string, enum: [accepted, rejected, abandoned, partially_resolved] }
+        verified_by: { type: [string, "null"] }
+        recorded_at: { type: string, format: date-time }
+        criteria:
+          type: array
+          items:
+            type: object
+            required: [criterion_ref, result, evidence_refs]
+            properties:
+              criterion_ref: { type: string }
+              result: { type: string, enum: [pass, fail, not_verified] }
+              evidence_refs: { type: array, items: { type: string } }
+    WorkOrderTrace:
+      type: object
+      required: [work_order, runs, generated_at, liveness, qa_verdict, entries, truncated, stream_cursor]
+      properties:
+        work_order: { $ref: "#/components/schemas/WorkOrderSummary" }
+        runs:
+          type: array
+          items: { $ref: "#/components/schemas/AgentRunSummary" }
+        generated_at: { type: string, format: date-time }
+        liveness:
+          type: object
+          required: [state, active_run_ids, last_evidence_at, last_evidence_event_id, staleness_threshold_seconds, evaluated_at]
+          properties:
+            state: { type: string, enum: [live, stale, idle, terminal, no_activity_recorded] }
+            active_run_ids: { type: array, items: { type: string, format: uuid } }
+            last_evidence_at: { type: [string, "null"], format: date-time }
+            last_evidence_event_id: { type: [string, "null"], format: uuid }
+            staleness_threshold_seconds: { type: integer }
+            evaluated_at: { type: string, format: date-time }
+        qa_verdict:
+          oneOf:
+            - { type: "null" }
+            - { $ref: "#/components/schemas/WorkOrderQaVerdict" }
+        entries:
+          type: array
+          items: { $ref: "#/components/schemas/WorkOrderTraceEntry" }
+        truncated: { type: boolean }
+        stream_cursor: { type: [string, "null"], format: uuid, description: Latest outbox event id in the trace }
+    InvestigationRelation:
+      type: object
+      required: [id, type, from, to, evidence_level, evidence_refs, rationale, asserted_by_type, asserted_by_id]
+      properties:
+        id: { type: [string, "null"] }
+        type: { type: [string, "null"] }
+        from:
+          type: object
+          required: [kind, ref]
+          properties:
+            kind: { type: [string, "null"] }
+            ref: { type: [string, "null"] }
+        to:
+          type: object
+          required: [kind, ref]
+          properties:
+            kind: { type: [string, "null"] }
+            ref: { type: [string, "null"] }
+        evidence_level: { type: [string, "null"], description: Exactly as recorded in the episode }
+        evidence_refs: { type: array, items: { type: string } }
+        rationale: { type: [string, "null"] }
+        asserted_by_type: { type: [string, "null"] }
+        asserted_by_id: { type: [string, "null"] }
+    InvestigationEpisode:
+      type: object
+      required: [id, episode_id, data_origin, recorded_at, outcome_status, verified_by, verification, prediction_assessments, regressions, relations, evidence, known_limitations]
+      properties:
+        id: { type: string, format: uuid }
+        episode_id: { type: string, format: uuid }
+        data_origin: { type: string }
+        recorded_at: { type: string, format: date-time }
+        outcome_status: { type: string }
+        verified_by: { type: [string, "null"] }
+        verification:
+          type: array
+          items:
+            type: object
+            required: [criterion_ref, result, evidence_refs]
+            properties:
+              criterion_ref: { type: [string, "null"] }
+              result: { type: [string, "null"] }
+              evidence_refs: { type: array, items: { type: string } }
+        prediction_assessments:
+          type: array
+          items:
+            type: object
+            required: [id, ref, result, regression_refs, evidence_refs]
+            properties:
+              id: { type: [string, "null"] }
+              ref: { type: [string, "null"] }
+              result: { type: [string, "null"] }
+              regression_refs: { type: array, items: { type: string } }
+              evidence_refs: { type: array, items: { type: string } }
+        regressions:
+          type: array
+          items:
+            type: object
+            required: [id, description, detected_by, status, related_relations]
+            properties:
+              id: { type: [string, "null"] }
+              description: { type: [string, "null"] }
+              detected_by: { type: [string, "null"] }
+              status: { type: [string, "null"] }
+              related_relations: { type: array, items: { type: string } }
+        relations:
+          type: array
+          items: { $ref: "#/components/schemas/InvestigationRelation" }
+        evidence:
+          type: array
+          items:
+            type: object
+            required: [id, kind, ref, command, exit_code, summary, captured_at, produced_by_type, produced_by_tool]
+            properties:
+              id: { type: [string, "null"] }
+              kind: { type: [string, "null"] }
+              ref: { type: [string, "null"] }
+              command: { type: [string, "null"] }
+              exit_code: { type: [integer, "null"] }
+              summary: { type: [string, "null"] }
+              captured_at: { type: [string, "null"] }
+              produced_by_type: { type: [string, "null"], description: "tool, agent, human or external (only tool output can support a cause)" }
+              produced_by_tool: { type: [string, "null"] }
+        known_limitations: { type: array, items: { type: string } }
+    InvestigationPrediction:
+      type: object
+      required: [prediction_id, agent_run_id, agent_handle, risk_level, depth, digest, recorded_at, received_at, supersedes_prediction_id, superseded_by_prediction_id, change_summary, uncertainty, predicted_effects, invariants_at_risk, missing_tests]
+      properties:
+        prediction_id: { type: string, format: uuid }
+        agent_run_id: { type: string, format: uuid }
+        agent_handle: { type: [string, "null"] }
+        risk_level: { $ref: "#/components/schemas/RiskLevel" }
+        depth: { type: string, enum: [light, standard, deep] }
+        digest: { type: string }
+        recorded_at: { type: string, format: date-time }
+        received_at: { type: string, format: date-time }
+        supersedes_prediction_id: { type: [string, "null"], format: uuid }
+        superseded_by_prediction_id: { type: [string, "null"], format: uuid }
+        change_summary: { type: [string, "null"] }
+        uncertainty: { type: [string, "null"] }
+        predicted_effects:
+          type: array
+          items:
+            type: object
+            required: [id, effect, category, likelihood, confidence, target]
+            properties:
+              id: { type: [string, "null"] }
+              effect: { type: [string, "null"] }
+              category: { type: [string, "null"] }
+              likelihood: { type: [string, "null"] }
+              confidence: { type: [string, "null"] }
+              target: { type: [string, "null"] }
+        invariants_at_risk:
+          type: array
+          items:
+            type: object
+            required: [id, statement, source]
+            properties:
+              id: { type: [string, "null"] }
+              statement: { type: [string, "null"] }
+              source: { type: [string, "null"] }
+        missing_tests:
+          type: array
+          items:
+            type: object
+            required: [description, would_detect]
+            properties:
+              description: { type: [string, "null"] }
+              would_detect: { type: array, items: { type: string } }
+    WorkOrderInvestigation:
+      type: object
+      required: [work_order, outcome, predictions, episodes, lessons, evidence_level_counts, causal_support_recorded]
+      properties:
+        work_order: { $ref: "#/components/schemas/WorkOrderSummary" }
+        outcome:
+          type: object
+          required: [state, investigable, outcome_transition, unsuccessful_runs]
+          properties:
+            state: { $ref: "#/components/schemas/WorkOrderState" }
+            investigable: { type: boolean, description: "The Work Order is or was failed, rejected, sent to rework, blocked or cancelled" }
+            outcome_transition:
+              oneOf:
+                - { type: "null" }
+                - type: object
+                  required: [id, from_state, to_state, event, reason, actor_display, occurred_at]
+                  properties:
+                    id: { type: string, format: uuid }
+                    from_state: { $ref: "#/components/schemas/WorkOrderState" }
+                    to_state: { $ref: "#/components/schemas/WorkOrderState" }
+                    event: { type: string }
+                    reason: { type: [string, "null"] }
+                    actor_display: { type: string }
+                    occurred_at: { type: string, format: date-time }
+            unsuccessful_runs:
+              type: array
+              items:
+                type: object
+                required: [agent_run_id, agent, status, ended_at, failure, cancellation_reason]
+                properties:
+                  agent_run_id: { type: string, format: uuid }
+                  agent: { $ref: "#/components/schemas/AgentRef" }
+                  status: { $ref: "#/components/schemas/AgentRunStatus" }
+                  ended_at: { type: [string, "null"], format: date-time }
+                  failure:
+                    oneOf:
+                      - { type: "null" }
+                      - type: object
+                        required: [code, message, retryable]
+                        properties:
+                          code: { type: [string, "null"] }
+                          message: { type: [string, "null"] }
+                          retryable: { type: [boolean, "null"] }
+                  cancellation_reason: { type: [string, "null"] }
+        predictions:
+          type: array
+          items: { $ref: "#/components/schemas/InvestigationPrediction" }
+        episodes:
+          type: array
+          items: { $ref: "#/components/schemas/InvestigationEpisode" }
+        lessons:
+          type: array
+          items:
+            type: object
+            required: [id, key, version, title, status, evidence_level, source_episode_id]
+            properties:
+              id: { type: string, format: uuid }
+              key: { type: string }
+              version: { type: integer }
+              title: { type: string }
+              status: { $ref: "#/components/schemas/LessonStatus" }
+              evidence_level: { type: string, enum: [hypothesis, supported] }
+              source_episode_id: { type: [string, "null"], format: uuid }
+        evidence_level_counts:
+          type: object
+          required: [observation, hypothesis, supported, refuted, inconclusive]
+          properties:
+            observation: { type: integer }
+            hypothesis: { type: integer }
+            supported: { type: integer }
+            refuted: { type: integer }
+            inconclusive: { type: integer }
+        causal_support_recorded: { type: boolean }
+    OrganizationChangeEvent:
+      type: object
+      required: [id, change_type, subject_type, subject_id, subject_key, before, after, blueprint_import_id, organization_change_proposal_id, organization_change_application_id, correlation_id, occurred_at]
+      properties:
+        id: { type: string, format: uuid }
+        change_type: { type: string }
+        subject_type: { type: string }
+        subject_id: { type: string, format: uuid }
+        subject_key: { type: string }
+        before: { type: [object, "null"], additionalProperties: true }
+        after: { type: [object, "null"], additionalProperties: true }
+        blueprint_import_id: { type: [string, "null"], format: uuid }
+        organization_change_proposal_id: { type: [string, "null"], format: uuid }
+        organization_change_application_id: { type: [string, "null"], format: uuid, description: Applied or reverted change application (ADR-0024) that recorded this event }
+        correlation_id: { type: [string, "null"] }
+        occurred_at: { type: string, format: date-time }
+    OrganizationChangePageMeta:
+      type: object
+      required: [page, per_page, total, from, to, counts_by_change_type]
+      properties:
+        page: { type: integer }
+        per_page: { type: integer }
+        total: { type: integer }
+        from: { type: [string, "null"], format: date-time }
+        to: { type: [string, "null"], format: date-time }
+        counts_by_change_type:
+          type: object
+          additionalProperties: { type: integer }

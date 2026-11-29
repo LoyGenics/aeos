@@ -2,7 +2,8 @@ module WorkManagement
   # Authoritative Work Order state machine backed by
   # packages/contracts/schemas/work/work-order-lifecycle.v1.json.
   # Enforces allowed transitions, runaway caps (max_retries, max_rework_cycles,
-  # max_delegation_depth), approval gates, independent reviewer checks, audit
+  # max_delegation_depth), blocking dependencies (ADR-0025), approval gates,
+  # independent reviewer checks, audit
   # records, and transactional outbox event publication.
   module Lifecycle
     class TransitionError < StandardError; end
@@ -123,6 +124,7 @@ module WorkManagement
         target_state = spec.fetch("to")
 
         enforce_runaway_limits!(work_order, spec)
+        enforce_dependencies!(work_order, event_name)
         enforce_approval_gate!(work_order, spec, approval_id:)
         enforce_independent_reviewer!(work_order, spec, actor:, reviewer_principal:)
 
@@ -250,6 +252,18 @@ module WorkManagement
       end
     end
     private_class_method :enforce_runaway_limits!
+
+    # A Work Order is not queued or started while a `blocks` dependency is not
+    # accepted yet (ADR-0025).
+    def enforce_dependencies!(work_order, event_name)
+      return unless Dependencies::GATED_EVENTS.include?(event_name)
+
+      unmet = Dependencies.unmet_blocking(work_order)
+      return if unmet.empty?
+
+      raise TransitionError, "#{work_order.key} waits for dependencies that are not accepted yet: #{unmet.map { "#{_1.key} (#{_1.state})" }.join(', ')}"
+    end
+    private_class_method :enforce_dependencies!
 
     def enforce_approval_gate!(work_order, spec, approval_id:)
       return unless spec["requires_approval"]

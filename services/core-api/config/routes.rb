@@ -31,6 +31,8 @@ Rails.application.routes.draw do
       resources :work_orders, only: %i[index show create], param: :key, format: false, constraints: { key: %r{[^/]+} } do
         post :transitions, on: :member
         resources :execution_requests, only: :create
+        resources :dependencies, only: %i[index create], controller: "work_order_dependencies"
+        resource :assignment, only: :create, controller: "work_order_assignments"
       end
       resources :execution_requests, only: :index do
         member do
@@ -46,8 +48,29 @@ Rails.application.routes.draw do
         post :revoke, on: :member
       end
 
+      # Enterprise operations lifecycle: customer requests, plans, delivery (ADR-0025)
+      resources :customer_requests, only: %i[index show create], param: :key, format: false, constraints: { key: %r{[^/]+} } do
+        member do
+          post :transitions
+          post :delivery
+          post :customer_acceptance
+        end
+        resources :plans, only: :create, controller: "customer_request_plans", param: :version do
+          post :decision, on: :member
+        end
+      end
+      get "allocation/suggestions", to: "allocation_suggestions#index"
+
       # Execution Backends & Agent Runs (Milestones 3–4)
       resources :execution_backends, only: %i[index create]
+      # AI connections (ADR-0022): references to credentials, never secrets; retired, never deleted.
+      resources :ai_connections, only: %i[index show create], param: :key, format: false, constraints: { key: %r{[^/]+} } do
+        member do
+          patch "", action: :update
+          post :health
+          post :retire
+        end
+      end
       resources :agent_runs, only: %i[index show create] do
         member do
           post :impact_predictions
@@ -56,14 +79,45 @@ Rails.application.routes.draw do
         end
       end
 
+      # Scheduled operations and Technology Radar (ADR-0023)
+      resources :schedules, only: %i[index show create] do
+        member do
+          post :pause
+          post :resume
+          post :cancel
+          post :run_now
+          get :occurrences
+        end
+      end
+      resources :schedule_occurrences, only: [] do
+        post :claim, on: :collection
+        member do
+          post :work_order
+          post :fail, action: :report_failure
+        end
+      end
+      namespace :technology_radar do
+        resources :sources, only: %i[index create] do
+          post :retire, on: :member
+        end
+        resources :entries, only: :index
+        resources :scans, only: %i[index show create]
+      end
+
       # FinOps (Milestone 6)
       get "finops/summary", to: "finops#summary"
 
       # Experience & Continuous Improvement (Milestone 7)
       namespace :experience do
         resources :episodes, only: %i[index create]
-        resources :lessons, only: %i[index create] do
-          post :transition, on: :member
+        resources :lessons, only: %i[index show create] do
+          member do
+            post :transition
+            post :revise
+            post :rollback
+            post :outcomes, action: :record_outcome
+            post "contradictions/:contradiction_id/resolve", action: :resolve_contradiction, as: :resolve_contradiction
+          end
         end
       end
 
@@ -91,6 +145,14 @@ Rails.application.routes.draw do
       get "world/scene", to: "world#scene"
       get "world/projection", to: "world#projection"
       get "world/stream", to: "world_streams#show"
+
+      # Operations Network graphs, traces, investigations and history (ADR-0026)
+      get "operations/work_graph", to: "operations_network#work_graph"
+      get "operations/interaction_graph", to: "operations_network#interaction_graph"
+      get "operations/experience_graph", to: "operations_network#experience_graph"
+      get "operations/organization_changes", to: "operations_network#organization_changes"
+      get "operations/work_orders/:key/trace", to: "operations_network#trace", format: false, constraints: { key: %r{[^/]+} }
+      get "operations/work_orders/:key/investigation", to: "operations_network#investigation", format: false, constraints: { key: %r{[^/]+} }
     end
   end
 end

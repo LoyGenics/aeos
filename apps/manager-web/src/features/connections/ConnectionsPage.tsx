@@ -26,6 +26,7 @@ import { EmptyState, ErrorState, LoadingState } from '../../components/States';
 import tableStyles from '../../components/Table.module.css';
 import { paths } from '../../lib/routes';
 import { useDocumentTitle } from '../../lib/useDocumentTitle';
+import { AiConnectionsPanel } from './AiConnectionsPanel';
 import styles from './ConnectionsPage.module.css';
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -138,7 +139,7 @@ export function ConnectionsPage() {
       <PageHeader
         eyebrow="Work & Workforce"
         title="AI Connections & Runners"
-        description="Registered execution backends separated by contract category (Model Execution vs Agent Session), credential boundary, verified availability and unattended-use terms."
+        description="AI connections (credential references, health, quota, cost attribution) and the registered execution backends they bind to, separated by contract category (Model Execution vs Agent Session), credential boundary, verified availability and unattended-use terms."
         actions={
           <Button
             variant={showRegister ? 'secondary' : 'primary'}
@@ -164,6 +165,8 @@ export function ConnectionsPage() {
         {showRegister ? (
           <RegisterBackendPanel onRegistered={() => setShowRegister(false)} onCancel={() => setShowRegister(false)} />
         ) : null}
+
+        <AiConnectionsPanel />
 
         <Panel
           title="Execution Backends"
