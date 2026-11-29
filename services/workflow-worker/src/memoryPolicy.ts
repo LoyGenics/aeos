@@ -1,22 +1,32 @@
 import type { ExperienceCandidate, MemoryMode, RiskLevel } from '@aeos/context-intelligence';
 import { digestOf } from '@aeos/contracts';
-import type { LessonRecord } from './coreApi.ts';
+import type { LessonRecord, LessonVersionDocument } from './coreApi.ts';
 
 /**
  * Risk- and task-aware memory policy (ADR-0012 §9, ADR-0013 §7, ADR-0019).
  *
- * Decides whether a run receives prior experience and which verified lessons
- * are candidates for its context packet. Memory is off (`none`) when the
- * request sets `skip_experience`, for a controlled research baseline arm, or
- * when no applicable verified lesson exists for the Work Order's company.
- * Otherwise verified (L1–L3, status `verified`) same-company lessons are
- * ranked by applicability (repository, capabilities, risk, tags) and evidence
- * strength, and handed to the context assembler, which applies the
- * risk-dependent relevance floor and the experience token budget.
+ * Decides whether a run receives prior experience and which lessons are
+ * candidates for its context packet. Memory is off (`none`) when the request
+ * sets `skip_experience`, for a controlled research baseline arm, or when no
+ * applicable lesson exists for the Work Order's company. Otherwise L1 lessons
+ * that an independent person verified (status `verified`, or `monitored` after
+ * their first recorded outcome, ADR-0020) and that are not carried by the
+ * standards registry are ranked by applicability (repository, capabilities,
+ * risk, tags) and evidence strength (a passed held-out evaluation), and handed
+ * to the context assembler, which applies the risk-dependent relevance floor
+ * and the experience token budget.
  *
- * Candidate, evaluated, deprecated and retired lessons are never retrieved;
- * promoted and monitored lessons reach agents through the standards registry,
- * not as experience. Lessons marked `synthetic_fixture` anywhere are excluded.
+ * Candidate, evaluated, rejected, deprecated and retired lessons are never
+ * retrieved; lessons promoted into the registry (`registry_ref`) reach agents as
+ * standards or skills, not as experience. Lessons of another data origin
+ * (production vs research) or marked `synthetic_fixture` are excluded.
+ *
+ * Pins (integration amendment to ADR-0019): a lesson is pinned by the `version`
+ * and `digest` core-api serves, never by a digest computed here. The content
+ * supplied to models is the verbatim `aeos.experience-lesson-version/v1`
+ * document of that version (GET /experience/lessons/{id}); a lesson is excluded
+ * when its served digest is missing or malformed, or when the document does not
+ * hash to the served digest.
  */
 
 export type ExperienceArm = 'baseline' | 'with_experience';
@@ -39,11 +49,14 @@ export interface MemoryPolicyInput {
   };
   /** Lessons visible to the worker; `null` when retrieval was not attempted. */
   lessons: ReadonlyArray<LessonRecord> | null;
+  /** Served version documents of the screened lessons, by lesson id (`screenLessons` says which to fetch). */
+  documents?: ReadonlyMap<string, LessonVersionDocument> | null;
 }
 
 export interface LessonContent {
   id: string;
   version: number;
+  /** The verbatim version document whose canonical digest is the served digest. */
   content: Record<string, unknown>;
 }
 
@@ -55,6 +68,10 @@ export interface MemoryDecision {
   contents: LessonContent[];
   excluded: Array<{ id: string; key: string; reason: string }>;
 }
+
+/** Statuses whose lessons reach agents as experience (verified content, not carried by the registry). */
+export const EXPERIENCE_STATUSES: ReadonlyArray<LessonRecord['status']> = ['verified', 'monitored'];
+const SERVED_DIGEST = /^sha256:[0-9a-f]{64}$/;
 
 const STOPWORDS = new Set([
   'the', 'and', 'for', 'with', 'from', 'that', 'this', 'into', 'must', 'should', 'when', 'then', 'than', 'are', 'was', 'were',
@@ -76,23 +93,14 @@ export function significantTokens(...texts: ReadonlyArray<string | null | undefi
 
 const strings = (value: unknown): string[] => (Array.isArray(value) ? value.filter((v): v is string => typeof v === 'string') : []);
 
-/** The exact lesson content supplied to a model and pinned by digest in the context packet. */
-export function lessonContent(lesson: LessonRecord): Record<string, unknown> {
-  return {
-    key: lesson.key,
-    version: lesson.version,
-    distillation_level: lesson.distillation_level,
-    evidence_level: lesson.evidence_level,
-    title: lesson.title,
-    mechanism: lesson.mechanism,
-    applicability: lesson.applicability,
-    limitations: lesson.limitations,
-  };
+function isSynthetic(lesson: LessonRecord): boolean {
+  const origin = (lesson as { data_origin: string }).data_origin;
+  return [origin, lesson.applicability?.['data_origin'], lesson.evaluation_evidence?.['data_origin']].includes('synthetic_fixture');
 }
 
-function isSynthetic(lesson: LessonRecord): boolean {
-  const record = lesson as unknown as Record<string, unknown>;
-  return [record['data_origin'], lesson.applicability?.['data_origin'], lesson.evaluation_evidence?.['data_origin']].includes('synthetic_fixture');
+/** Held-out cases of a passed evaluation recorded in core-api (never a claimed count). */
+function passedHeldOutCases(lesson: LessonRecord): number {
+  return lesson.evaluation?.passed ? lesson.evaluation.passed_case_count : 0;
 }
 
 interface Score {
@@ -137,12 +145,62 @@ function scoreLesson(lesson: LessonRecord, task: MemoryPolicyInput['task'], task
 
   const totalWeight = axes.reduce((sum, axis) => sum + axis.weight, 0);
   const applicabilityScore = totalWeight === 0 ? 0 : axes.reduce((sum, axis) => sum + axis.weight * axis.score, 0) / totalWeight;
-  const heldOut = Number(lesson.evaluation_evidence?.['held_out_cases']);
-  const strength = 0.6 * (lesson.evidence_level === 'supported' ? 1 : 0.5) + 0.4 * (Number.isInteger(heldOut) && heldOut > 0 ? Math.min(1, heldOut / 5) : 0);
+  const heldOut = passedHeldOutCases(lesson);
+  const strength = 0.6 * (lesson.evidence_level === 'supported' ? 1 : 0.5) + 0.4 * (heldOut > 0 ? Math.min(1, heldOut / 5) : 0);
   // Only applicable lessons get a score: evidence strength ranks, it never makes an unrelated lesson relevant.
   const relevance = applicabilityScore === 0 ? 0 : Math.round((0.85 * applicabilityScore + 0.15 * strength) * 10_000) / 10_000;
-  reasons.push(`evidence ${lesson.evidence_level}${Number.isInteger(heldOut) && heldOut > 0 ? `, ${heldOut} held-out case(s)` : ''}`);
+  reasons.push(`evidence ${lesson.evidence_level}${heldOut > 0 ? `, ${heldOut} passed held-out case(s)` : ''}`);
   return { relevance, mechanismMatch: (repositoryMatch || capabilityScore > 0) && shared.length > 0, reasons };
+}
+
+export interface ScreenedLesson {
+  lesson: LessonRecord;
+  score: Score;
+}
+
+/**
+ * Lessons that may be supplied to this run, ranked, before their version
+ * documents are checked: the worker fetches the documents of exactly these.
+ */
+export function screenLessons(input: MemoryPolicyInput): { eligible: ScreenedLesson[]; excluded: MemoryDecision['excluded'] } {
+  const excluded: MemoryDecision['excluded'] = [];
+  const eligible: ScreenedLesson[] = [];
+  const taskTokens = new Set(
+    significantTokens(input.task.title, input.task.description, ...input.task.requirements, ...input.task.acceptanceCriteria),
+  );
+  for (const lesson of input.lessons ?? []) {
+    const reject = (reason: string) => excluded.push({ id: lesson.id, key: lesson.key, reason });
+    if (!EXPERIENCE_STATUSES.includes(lesson.status)) reject(`status ${lesson.status}`);
+    else if (lesson.registry_ref) reject('carried by the standards registry (reaches agents as a standard or skill)');
+    else if (lesson.distillation_level !== 'L1') reject(`distillation level ${lesson.distillation_level}`);
+    else if (lesson.company_id !== input.companyId) reject('another company');
+    else if (isSynthetic(lesson)) reject('synthetic_fixture');
+    else if (lesson.data_origin !== input.dataOrigin) reject(`${String(lesson.data_origin)} lesson for a ${input.dataOrigin} run`);
+    else if (typeof lesson.digest !== 'string' || !SERVED_DIGEST.test(lesson.digest) || !Number.isSafeInteger(lesson.version) || lesson.version < 1) {
+      reject('served digest or version missing or malformed');
+    } else {
+      const score = scoreLesson(lesson, input.task, taskTokens);
+      if (score.relevance === 0) reject('not applicable to this task');
+      else eligible.push({ lesson, score });
+    }
+  }
+  eligible.sort((a, b) => b.score.relevance - a.score.relevance || (a.lesson.id < b.lesson.id ? -1 : 1));
+  return { eligible, excluded };
+}
+
+/** Why a served version document cannot be supplied for the lesson's served pin; null when it can. */
+export function versionDocumentProblem(lesson: Pick<LessonRecord, 'id' | 'version' | 'digest'>, document: LessonVersionDocument | undefined | null): string | null {
+  if (!document) return 'served version document unavailable';
+  if (document.schema !== 'aeos.experience-lesson-version/v1' || document.lesson_id !== lesson.id || document.version !== lesson.version) {
+    return 'served version document is not this lesson version';
+  }
+  let digest: string;
+  try {
+    digest = digestOf(document);
+  } catch {
+    return 'served version document is not canonical JSON';
+  }
+  return digest === lesson.digest ? null : 'served version document does not match the served digest';
 }
 
 export function decideMemory(input: MemoryPolicyInput): MemoryDecision {
@@ -154,60 +212,40 @@ export function decideMemory(input: MemoryPolicyInput): MemoryDecision {
   }
   if (input.lessons === null) return off('Lessons were not retrieved.');
 
-  const excluded: MemoryDecision['excluded'] = [];
-  const eligible: LessonRecord[] = [];
-  for (const lesson of input.lessons) {
-    const reject = (reason: string) => excluded.push({ id: lesson.id, key: lesson.key, reason });
-    if (lesson.status !== 'verified') reject(`status ${lesson.status}`);
-    else if (!['L1', 'L2', 'L3'].includes(lesson.distillation_level)) reject(`distillation level ${lesson.distillation_level}`);
-    else if (lesson.company_id !== input.companyId) reject('another company');
-    else if (isSynthetic(lesson)) reject('synthetic_fixture');
-    else eligible.push(lesson);
-  }
-
-  const taskTokens = new Set(
-    significantTokens(input.task.title, input.task.description, ...input.task.requirements, ...input.task.acceptanceCriteria),
-  );
+  const { eligible, excluded } = screenLessons(input);
   const candidates: ExperienceCandidate[] = [];
   const contents: LessonContent[] = [];
-  for (const lesson of eligible) {
-    const content = lessonContent(lesson);
-    let digest: string;
-    try {
-      digest = digestOf(content);
-    } catch {
-      excluded.push({ id: lesson.id, key: lesson.key, reason: 'content cannot be pinned by canonical digest' });
-      continue;
-    }
-    const score = scoreLesson(lesson, input.task, taskTokens);
-    if (score.relevance === 0) {
-      excluded.push({ id: lesson.id, key: lesson.key, reason: 'not applicable to this task' });
+  for (const { lesson, score } of eligible) {
+    const document = input.documents?.get(lesson.id);
+    const problem = versionDocumentProblem(lesson, document);
+    if (problem || !document) {
+      excluded.push({ id: lesson.id, key: lesson.key, reason: problem ?? 'served version document unavailable' });
       continue;
     }
     candidates.push({
       kind: 'lesson',
       id: lesson.id,
       version: lesson.version,
-      digest,
-      dataOrigin: (lesson as unknown as Record<string, unknown>)['data_origin'] === 'research' ? 'research' : 'production',
+      // The digest core-api serves for this version; outcomes are checked against it (ADR-0020 §6).
+      digest: lesson.digest,
+      dataOrigin: lesson.data_origin,
       verified: true,
       enterpriseId: input.enterpriseId,
       companyId: lesson.company_id,
       companyKey: input.companyKey,
       disclosureLevel: 'insight',
-      summary: JSON.stringify(content),
+      summary: JSON.stringify(document),
       relevanceScore: score.relevance,
       mechanismMatch: score.mechanismMatch,
       sourceRef: `core-api:experience/lessons/${lesson.id}`,
-      selectionReason: `Verified lesson ${lesson.key} v${lesson.version} (relevance ${score.relevance.toFixed(2)}: ${score.reasons.join('; ')}); framed data_only.`,
+      selectionReason: `Verified lesson ${lesson.key} v${lesson.version} (${lesson.status}; relevance ${score.relevance.toFixed(2)}: ${score.reasons.join('; ')}); framed data_only.`,
     });
-    contents.push({ id: lesson.id, version: lesson.version, content });
+    contents.push({ id: lesson.id, version: lesson.version, content: document });
   }
 
   if (candidates.length === 0) {
     return off(`No applicable verified lesson for company ${input.companyKey} (${input.lessons.length} considered, ${excluded.length} excluded).`, excluded);
   }
-  candidates.sort((a, b) => b.relevanceScore - a.relevanceScore || (a.id < b.id ? -1 : 1));
   return {
     memoryMode: 'consequence_aware',
     reason: `${candidates.length} applicable verified lesson(s) of ${input.lessons.length} considered.`,

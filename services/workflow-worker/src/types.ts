@@ -1,5 +1,6 @@
 import type { ContextSupply } from '@aeos/context-intelligence';
 import type { AgentRunRequest, AgentRunResult, ExecutionMetadata, ExperienceEpisode, RunFailure, RunStatus, SuppliedModelContext, UsageItem } from '@aeos/execution';
+import type { CandidateRecordResult, LessonOutcomeReport } from './lessonRecorder.ts';
 import type { ExperienceArm } from './memoryPolicy.ts';
 
 /** Workflow input. Run ids are allocated by the starter so retries and replays stay idempotent. */
@@ -156,6 +157,10 @@ export type SliceOutcome =
       message: string;
       planningCalls: PlanningCallRecord[];
       suppliedContext: SuppliedModelContext;
+      /** The sealed `abandoned` episode of the unsuccessful run, when the contract allowed one. */
+      episode: ExperienceEpisode | null;
+      /** Why no episode could be sealed (schema or invariant problems); empty when one was. */
+      episodeProblems: string[];
     };
 
 export interface SoftwareWorkOrderResult {
@@ -174,4 +179,10 @@ export interface SoftwareWorkOrderResult {
   appliedExperience: ExecutionMetadata['harness']['experience_refs'];
   /** Candidate lessons recorded in core-api for this episode (never verified by the worker). */
   candidateLessons: Array<{ id: string; key: string; status: string }>;
+  /** Candidates core-api refused, kept as evidence (the workflow continues). */
+  refusedCandidateLessons: CandidateRecordResult['refused'];
+  /** One report per lesson pinned in the engineer run: recorded, already recorded, refused (with problem codes) or error. */
+  lessonOutcomes: LessonOutcomeReport[];
+  /** Why no episode was recorded for an unsuccessful engineer run (contract problems or a core-api refusal); null otherwise. */
+  episodeNotRecordedReason: string | null;
 }

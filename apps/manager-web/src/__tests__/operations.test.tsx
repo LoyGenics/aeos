@@ -665,6 +665,7 @@ describe('AI execution requests on the Work Order detail', () => {
           repository_key: 'invoice-utils',
           agents: posted?.agents,
           model: 'sonnet',
+          skip_experience: false,
           requested_by_principal_id: '22222222-2222-4222-8222-222222222222',
           claimed_by_principal_id: null,
           claimed_at: null,
@@ -691,6 +692,7 @@ describe('AI execution requests on the Work Order detail', () => {
     expect(posted).toEqual({
       repository_key: 'invoice-utils',
       model: 'sonnet',
+      skip_experience: false,
       agents: {
         business_analyst: handlesByRole['business-analyst'],
         architect: handlesByRole['solution-architect'],
@@ -699,6 +701,57 @@ describe('AI execution requests on the Work Order detail', () => {
       },
     });
     expect(screen.queryByRole('form', { name: 'Request AI execution' })).not.toBeInTheDocument();
+  });
+
+  it('lets a person ask for a run without prior experience and shows that choice on the request', async () => {
+    const api = installMockApi();
+    let requests: ExecutionRequest[] = [];
+    let posted: { skip_experience?: boolean } | null = null;
+    api
+      .on('get', '/api/v1/csrf', { csrf_token: 'csrf-exec' })
+      .on('get', '/api/v1/work_orders/{key}', () => ({ data: approvedDetail('approved') }))
+      .on('get', '/api/v1/execution_backends', { data: [] })
+      .on('get', '/api/v1/agents', ({ query }) =>
+        fx.agentsPage([{ ...(fx.agentSummaries[0] as AgentSummary), handle: handlesByRole[query.get('role') ?? ''] ?? 'unknown' }]),
+      )
+      .on('get', '/api/v1/execution_requests', () => ({ data: requests }))
+      .on('post', '/api/v1/work_orders/{key}/execution_requests', ({ body }) => {
+        posted = body as typeof posted;
+        const created = {
+          id: '77777777-7777-4777-8777-777777777702',
+          company: fx.companyRefs.software,
+          work_order_id: '11111111-1111-4111-8111-111111111111',
+          work_order_key: 'WO-0003',
+          status: 'queued',
+          repository_key: 'invoice-utils',
+          agents: (body as { agents: ExecutionRequest['agents'] }).agents,
+          model: 'sonnet',
+          skip_experience: true,
+          requested_by_principal_id: '22222222-2222-4222-8222-222222222222',
+          claimed_by_principal_id: null,
+          claimed_at: null,
+          workflow_id: null,
+          started_at: null,
+          status_reason: null,
+          created_at: T2,
+        } as ExecutionRequest;
+        requests = [created];
+        return { data: created };
+      });
+
+    const { user } = renderOperations('/work-orders/WO-0003');
+    const form = await screen.findByRole('form', { name: 'Request AI execution' });
+    await waitFor(() => expect(within(form).getByLabelText('Independent QA')).toHaveValue(handlesByRole['qa-engineer']));
+    const skip = within(form).getByRole('checkbox', { name: 'Run without prior experience' });
+    expect(skip).not.toBeChecked();
+    expect(skip).toHaveAccessibleDescription(/receive no verified lessons from earlier work/);
+    await user.click(skip);
+    await user.type(within(form).getByLabelText('Repository key'), 'invoice-utils');
+    await user.click(within(form).getByRole('button', { name: /Request AI execution/ }));
+
+    expect(await screen.findByText('Waiting for a workflow worker')).toBeInTheDocument();
+    expect(posted).toMatchObject({ skip_experience: true });
+    expect(screen.getByRole('list', { name: 'Execution requests' })).toHaveTextContent('without prior experience');
   });
 
   it('explains that execution needs a human approval first', async () => {

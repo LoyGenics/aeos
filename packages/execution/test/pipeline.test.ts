@@ -8,6 +8,7 @@ import {
   DETERMINISTIC_LOCAL_RUNNER_DESCRIPTOR,
   HostCommandSandbox,
   IndependentVerificationError,
+  PipelineStageError,
   runSoftwareCompanyVerticalSlice,
   sealImpactPrediction,
   SyntheticFixtureCaptureError,
@@ -472,7 +473,89 @@ describe('Software Company Vertical Slice Coordinator (M5)', () => {
     const relation = slice.episode.relations.find((r) => r.id === lesson?.supporting_relations[0]);
     expect(relation).toMatchObject({ type: 'observed_after', evidence_level: 'observation' });
     expect(lesson?.uncertainty).toMatch(/no patch reversal/);
+    // Paired runs discriminate the check, so the candidate recommends it as data, labelled a hypothesis.
+    expect(lesson?.recommendation).toEqual({ action: 'require', subject: expect.stringContaining('before/after runs of') });
+    expect(lesson?.recommendation?.subject.length).toBeLessThanOrEqual(200);
+    expect(lesson?.limitations).toContain('The recommendation is a hypothesis from this episode, recorded as data; a person decides in the lesson lifecycle whether it holds.');
+    // A prediction miss rests on granularity-sensitive comparisons: no recommendation.
+    for (const candidate of slice.episode.candidate_lessons.filter((l) => l.statement.startsWith('The sealed impact prediction'))) {
+      expect(candidate.recommendation).toBeUndefined();
+    }
+    expect(validateExperienceEpisode(slice.episode)).toEqual([]);
     expect(checkEpisode(slice.episode, slice.episodeContext)).toEqual([]);
+  });
+
+  it('seals an abandoned episode with one candidate when the engineer run ends unsuccessfully', async () => {
+    const repo = makeVerticalSliceRepo();
+    repos.push(repo);
+    const clock = createAdvancingClock('2026-11-26T16:30:00Z', 3);
+    const participants = makeAgents(clock, 'fix_cleanly');
+    const failing: AgentSessionAdapter = {
+      ...participants.engineer.adapter,
+      async execute({ workspaceDir }) {
+        writeFileSync(join(workspaceDir, 'src/reports.mjs'), 'export const unfinished = true;\n', 'utf8');
+        return {
+          status: 'failed',
+          verifiedSummary: 'Stopped before the change was complete.',
+          decisions: [],
+          unresolvedQuestions: [],
+          failure: { code: 'budget.max_tool_calls_exceeded', message: 'Session stopped after 40 tool calls.', retryable: false },
+          model: { provider: 'aeos', requested: 'deterministic-local', resolved: 'deterministic-local@0.1.0', pinned: true },
+          toolCalls: 40,
+        };
+      },
+    };
+    const error = await runSoftwareCompanyVerticalSlice({
+      scope: { enterpriseId: randomUUID(), companyId: randomUUID(), companyKey: 'software', projectKey: 'member-reports', workOrderId: randomUUID(), repositoryRef: 'github.com/aeos-test/member-reports', repoDir: repo.dir },
+      dataOrigin: 'production',
+      governingRisk: 'medium',
+      problemStatement: 'Include enterprise_id in CSV export rows without breaking monthly totals.',
+      standardsLockDigest: 'sha256:4444444444444444444444444444444444444444444444444444444444444444',
+      ...participants,
+      engineer: { identity: participants.engineer.identity, adapter: failing },
+      clock,
+    }).catch((caught: unknown) => caught);
+
+    expect(error).toBeInstanceOf(PipelineStageError);
+    const stageError = error as PipelineStageError;
+    expect(stageError.stage).toBe('engineer');
+    expect(stageError.engineerRun?.result.status).toBe('failed');
+    const recorded = stageError.unsuccessfulEpisode;
+    expect(recorded?.problems).toEqual([]);
+    const episode = recorded?.episode;
+    if (!episode || !recorded?.episodeContext) throw new Error('no abandoned episode');
+    expect(validateExperienceEpisode(episode)).toEqual([]);
+    expect(checkEpisode(episode, recorded.episodeContext)).toEqual([]);
+    expect(scanSecrets(episode, 'episode')).toEqual([]);
+
+    // Only what exists: the engineer's execution and diff, the runner's result, the sealed prediction; no QA.
+    expect(episode.outcome).toEqual({
+      status: 'abandoned',
+      verification: [
+        { criterion_ref: 'AC-1', result: 'not_verified', evidence_refs: [] },
+        { criterion_ref: 'AC-2', result: 'not_verified', evidence_refs: [] },
+      ],
+      verified_by: null,
+    });
+    expect(episode.executions.map((e) => e.execution_id)).toEqual([stageError.engineerRun?.result.execution_id]);
+    expect(episode.executions[0]?.metadata_digest).toBe(digestOf(stageError.engineerRun?.metadata));
+    expect(episode.agents.find((a) => a.participation === 'reviewer')).toBeUndefined();
+    expect(episode.timeline.map((s) => s.kind)).toEqual(['action', 'observation']);
+    expect(episode.evidence.map((e) => e.kind)).toEqual(['diff', 'log_excerpt']);
+    expect(episode.evidence[1]?.digest).toBe(digestOf(stageError.engineerRun?.result));
+    expect(episode.predictions).toHaveLength(1);
+    expect(episode.scope.repository.final_revision).toBeNull();
+
+    // One candidate, a hypothesis grounded in that evidence, without a recommendation.
+    expect(episode.candidate_lessons).toHaveLength(1);
+    const lesson = episode.candidate_lessons[0];
+    expect(lesson).toMatchObject({ id: 'L-1', status: 'candidate', evidence_level: 'hypothesis', supporting_relations: [] });
+    expect(lesson?.statement).toContain('ended failed (budget.max_tool_calls_exceeded)');
+    expect(lesson?.statement).toContain('src/reports.mjs');
+    expect(lesson?.uncertainty).toMatch(/says how the session ended, not why/);
+    expect(lesson?.evidence_refs).toEqual(['EV-2', 'EV-1']);
+    expect(lesson?.recommendation).toBeUndefined();
+    expect(activeWorktreeExecutionIds()).toEqual([]);
   });
 
   it('detects before/after regressions across distinct revisions and records observed_after without auto-asserting supported_cause_of', async () => {

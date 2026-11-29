@@ -69,6 +69,7 @@ export function ExecutionRequestPanel({ workOrder }: { workOrder: WorkOrderDetai
   const [agents, setAgents] = useState<ExecutionRequestAgents>(defaults);
   const [repositoryKey, setRepositoryKey] = useState('');
   const [model, setModel] = useState('sonnet');
+  const [skipExperience, setSkipExperience] = useState(false);
   const [validation, setValidation] = useState<string | null>(null);
   const companyKey = workOrder.company.key;
 
@@ -106,7 +107,7 @@ export function ExecutionRequestPanel({ workOrder }: { workOrder: WorkOrderDetai
       return;
     }
     setValidation(null);
-    create.mutate({ repository_key: repositoryKey.trim(), agents: effectiveAgents, model: model || null });
+    create.mutate({ repository_key: repositoryKey.trim(), agents: effectiveAgents, model: model || null, skip_experience: skipExperience });
   };
 
   return (
@@ -120,7 +121,8 @@ export function ExecutionRequestPanel({ workOrder }: { workOrder: WorkOrderDetai
             <li key={r.id} className={styles.itemCard}>
               <div>
                 <Badge tone={STATUS_TONE[r.status]}>{STATUS_LABEL[r.status]}</Badge>{' '}
-                <KeyText>{r.repository_key}</KeyText> · {r.model ?? 'CLI default'} · requested {formatDateTime(r.created_at)}
+                <KeyText>{r.repository_key}</KeyText> · {r.model ?? 'CLI default'}
+                {r.skip_experience ? ' · without prior experience' : ''} · requested {formatDateTime(r.created_at)}
               </div>
               {r.workflow_id ? <div className={styles.muted}>Workflow {r.workflow_id}</div> : null}
               {r.status_reason ? <div className={styles.muted}>{r.status_reason}</div> : null}
@@ -164,6 +166,20 @@ export function ExecutionRequestPanel({ workOrder }: { workOrder: WorkOrderDetai
               </option>
             ))}
           </SelectField>
+          <div className={fieldStyles.field}>
+            <label className={fieldStyles.checkbox}>
+              <input
+                type="checkbox"
+                checked={skipExperience}
+                onChange={(e) => setSkipExperience(e.target.checked)}
+                aria-describedby="execution-skip-experience-help"
+              />
+              Run without prior experience
+            </label>
+            <span id="execution-skip-experience-help" className={styles.muted}>
+              The agents receive no verified lessons from earlier work (memory off), for example as a baseline to compare against.
+            </span>
+          </div>
           {validation || create.isError ? (
             <div className={styles.alert} role="alert">
               <CircleAlert aria-hidden size={16} />

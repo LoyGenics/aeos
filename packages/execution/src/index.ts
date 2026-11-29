@@ -29,6 +29,7 @@ export type {
   ExecutionBackend,
   ExecutionMetadata,
   ExperienceEpisode,
+  LessonRecommendation,
   ImpactPrediction,
   PredictionTarget,
   PredictionTargetKind,
@@ -247,8 +248,8 @@ export type {
 } from './claudeAgents.ts';
 export { assertModelContextForRequest, assertModelContextIntegrity, harnessContextFields, ModelContextError } from './modelContext.ts';
 export type { SuppliedModelContext } from './modelContext.ts';
-export { distillCandidateLessons } from './distill.ts';
-export type { CandidateLesson, DistillationInput, DistillComparison } from './distill.ts';
+export { distillCandidateLessons, distillUnsuccessfulRunLessons } from './distill.ts';
+export type { CandidateLesson, DistillationInput, DistillComparison, UnsuccessfulRunInput } from './distill.ts';
 export type {
   AgentSessionAdapter,
   AgentSessionContext,
@@ -325,6 +326,7 @@ export type {
   QaStageParticipant,
   SolutionArchitectAgent,
   SolutionArchitectInput,
+  UnsuccessfulEngineerEpisode,
   VerticalSliceInput,
   VerticalSliceResult,
   VerticalSliceScope,

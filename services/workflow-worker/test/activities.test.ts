@@ -181,20 +181,72 @@ describe('workflow-worker activities', () => {
     expect(api.episodes).toHaveLength(1);
   });
 
-  it('records a crashed engineer session as failed and cancels QA without an episode', async () => {
+  it('records a crashed engineer session as failed, cancels QA and learns from it through an abandoned episode', async () => {
     const { repo, api, activities, env } = setup({}, 'crash');
     const input = startInput(repo.dir);
     const prepared = await env.run(activities.prepareSoftwareWorkOrder, input);
     const outcome = await env.run(activities.executeVerticalSlice, input, prepared);
     expect(outcome.kind).toBe('engineer_unsuccessful');
+    if (outcome.kind !== 'engineer_unsuccessful') return;
+    expect(outcome.episodeProblems).toEqual([]);
 
     const result = await env.run(activities.recordSliceOutcome, prepared, outcome);
     expect(api.problems).toEqual([]);
-    expect(result).toMatchObject({ engineerStatus: 'failed', qaStatus: 'cancelled', episode: null, verdict: null });
+    expect(result).toMatchObject({ engineerStatus: 'failed', qaStatus: 'cancelled', verdict: null, episodeNotRecordedReason: null, lessonOutcomes: [] });
     expect(result.failure?.code).toBe('backend.process_failed');
     expect(api.runs.get(input.qaRunId)?.cancel_reason).toMatch(/not executed/);
-    expect(api.episodes).toHaveLength(0);
     expect(api.workOrder.state).toBe('failed');
+
+    // The episode records only what exists: the failed engineer execution and the runner's result; no QA, no verifier.
+    expect(api.episodes).toHaveLength(1);
+    const episode = api.episodes[0]?.payload;
+    expect(result.episode?.episodeId).toBe(episode?.id);
+    expect(episode?.outcome).toMatchObject({ status: 'abandoned', verified_by: null, verification: [{ criterion_ref: 'AC-1', result: 'not_verified', evidence_refs: [] }] });
+    expect(episode?.executions.map((e) => e.execution_id)).toEqual([input.engineerRunId]);
+    expect(api.transitions.at(-1)?.reason).toContain(`experience episode ${episode?.id}`);
+
+    // One candidate distilled from the failure, created through the real LessonCreateRequest shape.
+    expect(result.candidateLessons).toHaveLength(1);
+    const lesson = api.lessons[0];
+    expect(lesson).toMatchObject({ status: 'candidate', distillation_level: 'L1', data_origin: 'production', recommendation: null, source_episode_id: api.episodes[0]?.id });
+    expect(lesson?.title).toContain('ended failed (backend.process_failed)');
+    expect(lesson?.applicability).toMatchObject({ source: { outcome: 'abandoned', execution_id: input.engineerRunId } });
+
+    // Recording again (activity retry) reuses the episode and the lesson.
+    await env.run(activities.recordSliceOutcome, prepared, outcome);
+    expect(api.episodes).toHaveLength(1);
+    expect(api.lessons).toHaveLength(1);
+  });
+
+  it('reports a refused lesson outcome as evidence and never fails the workflow', async () => {
+    const { repo, api, activities, env } = setup({ risk: 'medium' }, 'crash');
+    // A verified lesson the engineer run will pin (as a person would have verified it).
+    const seeded = api.addLesson({
+      key: 'math-add-lesson', title: 'add() in the math module must sum its arguments', mechanism: 'The add export subtracted instead of adding.',
+      applicability: { technologies: [], conditions: [], not_applicable_when: [], repository_refs: ['github.com/aeos-test/math'], tags: ['add', 'math', 'sum'] },
+      recommendation: { action: 'prefer', subject: 'unit tests for add() in the math module' },
+    });
+    api.fixtureVerifyLesson(seeded.id);
+    const input = startInput(repo.dir);
+    const prepared = await env.run(activities.prepareSoftwareWorkOrder, input);
+    expect(prepared.memory.mode).toBe('consequence_aware');
+    const outcome = await env.run(activities.executeVerticalSlice, input, prepared);
+    expect(outcome.kind).toBe('engineer_unsuccessful');
+    expect(outcome.engineer.metadata.harness.experience_refs).toEqual([
+      { kind: 'lesson', id: seeded.id, version: 1, digest: seeded.digest, disclosure_level: 'insight' },
+    ]);
+
+    const result = await env.run(activities.recordSliceOutcome, prepared, outcome);
+    // core-api decides: a failed run is not a monitoring observation. The refusal is kept with its problem code.
+    expect(result.lessonOutcomes).toEqual([
+      expect.objectContaining({ lessonId: seeded.id, pinnedVersion: 1, pinnedDigest: seeded.digest, status: 'refused', problems: ['outcome.run_not_completed'] }),
+    ]);
+    expect(result.episode).not.toBeNull();
+    expect(api.workOrder.state).toBe('failed');
+    expect(api.lessons.find((l) => l.id === seeded.id)?.status).toBe('verified');
+    expect(api.lessonHistory.get(seeded.id)?.outcomes).toEqual([]);
+    // The abandoned episode says which lesson the failed run had received.
+    expect(api.episodes[0]?.payload.applied_experience?.[0]?.refs.map((r) => r.id)).toEqual([seeded.id]);
   });
 
   it('refuses work orders a person has not approved', async () => {

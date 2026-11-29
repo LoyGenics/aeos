@@ -510,7 +510,7 @@ export function useExecutionRequests(workOrderKey: string) {
 export function useCreateExecutionRequest(workOrderKey: string) {
   const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: (body: { repository_key: string; agents: ExecutionRequestAgents; model: string | null }) =>
+    mutationFn: (body: { repository_key: string; agents: ExecutionRequestAgents; model: string | null; skip_experience: boolean }) =>
       api.post('/api/v1/work_orders/{key}/execution_requests', { path: { key: workOrderKey }, body }).then((r) => r.data),
     onSuccess: () => {
       void queryClient.invalidateQueries({ queryKey: ['execution-requests', workOrderKey] });

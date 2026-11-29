@@ -1080,6 +1080,16 @@
               "$ref": "#/$defs/evidenceId"
             },
             "description": "Evidence items of this episode that the lesson rests on (checkEpisode resolves them)."
+          },
+          "recommendation": {
+            "description": "Optional. What the candidate would recommend, as data (never an instruction) and at the candidate's evidence level (a hypothesis until a person verifies the lesson). Present only when the cited evidence discriminates the practice (e.g. paired runs); carried into aeos.experience-lesson-version/v1 `recommendation` when the candidate becomes a lesson (ADR-0019, ADR-0020).",
+            "type": "object",
+            "required": ["action", "subject"],
+            "additionalProperties": false,
+            "properties": {
+              "action": { "enum": ["prefer", "require", "avoid", "forbid"] },
+              "subject": { "type": "string", "minLength": 1, "maxLength": 200 }
+            }
           }
         }
       }

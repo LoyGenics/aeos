@@ -10,7 +10,7 @@
 #
 # It's strongly recommended that you check this file into your version control system.
 
-ActiveRecord::Schema[8.1].define(version: 2026_11_29_120201) do
+ActiveRecord::Schema[8.1].define(version: 2026_11_29_140101) do
   # These are extensions that must be enabled in order to support this database
   enable_extension "pg_catalog.plpgsql"
 
@@ -415,6 +415,7 @@ ActiveRecord::Schema[8.1].define(version: 2026_11_29_120201) do
     t.text "status_reason"
     t.datetime "created_at", null: false
     t.datetime "updated_at", null: false
+    t.boolean "skip_experience", default: false, null: false
     t.index ["enterprise_id", "status"], name: "index_execution_requests_on_enterprise_id_and_status"
     t.index ["id", "enterprise_id"], name: "index_execution_requests_on_id_and_enterprise_id", unique: true
     t.index ["work_order_id"], name: "index_execution_requests_one_active_per_work_order", unique: true, where: "((status)::text = ANY ((ARRAY['queued'::character varying, 'claimed'::character varying])::text[]))"
