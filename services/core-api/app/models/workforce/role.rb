@@ -4,7 +4,7 @@ module Workforce
   class Role < ApplicationRecord
     include EnterpriseScoped
 
-    enum :source, { blueprint: "blueprint", role_catalog: "role_catalog" }, prefix: true, validate: true
+    enum :source, { blueprint: "blueprint", role_catalog: "role_catalog", org_change: "org_change" }, prefix: true, validate: true
 
     has_many :positions, class_name: "Workforce::Position", inverse_of: :role
 
@@ -12,6 +12,7 @@ module Workforce
     validates :title, presence: true
 
     scope :critical, -> { where(critical: true) }
+    scope :current, -> { where(retired_at: nil) }
 
     # Role keys whose positions count as coverage for this role (the role itself
     # plus catalog-declared equivalents).

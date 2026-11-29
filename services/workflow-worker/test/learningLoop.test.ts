@@ -6,7 +6,7 @@ import type { ExecutionMetadata, ExperienceEpisode } from '@aeos/execution';
 import { createActivities } from '../src/activities.ts';
 import { CoreApiClient, type LessonRecord } from '../src/coreApi.ts';
 import { decideMemory, lessonContent } from '../src/memoryPolicy.ts';
-import { createRepo, fakeClaude, fakeCoreApi, startInput, type CapturedInvocation } from './helpers.ts';
+import { createRepo, fakeClaude, fakeCoreApi, startInput, SUPERVISED_HOST_ISOLATION, type CapturedInvocation } from './helpers.ts';
 
 /**
  * Execute → Capture → Distill → Retrieve → Apply → Measure, through the real
@@ -46,6 +46,7 @@ describe('learning loop through the workflow activities', () => {
       coreApi: new CoreApiClient({ baseUrl: 'http://core-api.test', token: 'aeos_test', fetchFn: api.fetchFn }),
       claude: { binary: 'claude', env: {}, bare: false },
       registryRoot: new URL('../../..', import.meta.url).pathname,
+      isolation: SUPERVISED_HOST_ISOLATION,
       spawnFn: claude.spawnFn,
     });
     const env = new MockActivityEnvironment();
@@ -205,6 +206,7 @@ describe('learning loop through the workflow activities', () => {
       coreApi: new CoreApiClient({ baseUrl: 'http://core-api.test', token: 'aeos_test', fetchFn: api.fetchFn }),
       claude: { binary: 'claude', env: {}, bare: false },
       registryRoot: new URL('../../..', import.meta.url).pathname,
+      isolation: SUPERVISED_HOST_ISOLATION,
       spawnFn: claude.spawnFn,
     });
     const env = new MockActivityEnvironment();

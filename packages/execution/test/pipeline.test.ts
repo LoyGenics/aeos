@@ -6,6 +6,7 @@ import { checkEpisode, digestOf, scanSecrets, sha256Hex } from '@aeos/contracts'
 import {
   activeWorktreeExecutionIds,
   DETERMINISTIC_LOCAL_RUNNER_DESCRIPTOR,
+  HostCommandSandbox,
   IndependentVerificationError,
   runSoftwareCompanyVerticalSlice,
   sealImpactPrediction,
@@ -277,6 +278,9 @@ describe('Software Company Vertical Slice Coordinator (M5)', () => {
       solutionArchitect,
       engineer: { identity: engineerIdentity, adapter: engineerAdapter },
       qa: { identity: qaIdentity },
+      // The fixture commands invoke the host node binary (process.execPath), so they run on the host;
+      // test/sandbox.docker.test.ts runs the same slice inside containers.
+      commandSandbox: new HostCommandSandbox({ reason: 'Unit test: verification commands use the host node binary.' }),
     };
   };
 
@@ -328,6 +332,59 @@ describe('Software Company Vertical Slice Coordinator (M5)', () => {
     expect(slice.episode.predictions[0]?.received_at).not.toBeNull();
     expect(slice.episode.executions).toHaveLength(2);
     expect(activeWorktreeExecutionIds()).toEqual([]);
+
+    // Enforcement is recorded honestly: host commands are never presented as isolated (ADR-0021).
+    expect(slice.engineerRun.metadata.enforcement?.commands).toMatchObject({ isolation: 'host', network: 'host', image: null, resources: null });
+    expect(slice.qaMetadata.enforcement?.commands).toMatchObject({ isolation: 'host', host_execution_reason: expect.stringContaining('host node binary') });
+    expect(slice.qaMetadata.enforcement?.agent_session).toBeNull();
+    expect(slice.engineerRun.metadata.enforcement?.limits).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ name: 'max_wall_clock_minutes', enforcement: 'runtime' }),
+        // The deterministic adapter enforces no cost limit, so it stays advisory.
+        { name: 'cost_limit', value: '5', enforcement: 'advisory', mechanism: null },
+      ]),
+    );
+  });
+
+  it('passes Work Order budgets to the engineer run request and records them', async () => {
+    const repo = makeVerticalSliceRepo();
+    repos.push(repo);
+    const clock = createAdvancingClock('2026-11-26T14:30:00Z', 3);
+    const participants = makeAgents(clock, 'fix_cleanly');
+    let seenBudgets: unknown = null;
+    const engineer = {
+      ...participants.engineer,
+      adapter: {
+        ...participants.engineer.adapter,
+        preparePrediction: participants.engineer.adapter.preparePrediction,
+        execute: (context: Parameters<AgentSessionAdapter['execute']>[0]) => {
+          seenBudgets = context.request.budgets;
+          return participants.engineer.adapter.execute(context);
+        },
+      } satisfies AgentSessionAdapter,
+    };
+    const slice = await runSoftwareCompanyVerticalSlice({
+      scope: {
+        enterpriseId: randomUUID(),
+        companyId: randomUUID(),
+        companyKey: 'software',
+        projectKey: 'member-reports',
+        workOrderId: randomUUID(),
+        repositoryRef: 'github.com/aeos-test/member-reports',
+        repoDir: repo.dir,
+      },
+      dataOrigin: 'production',
+      governingRisk: 'medium',
+      problemStatement: 'Include enterprise_id in CSV export rows.',
+      standardsLockDigest: 'sha256:1111111111111111111111111111111111111111111111111111111111111111',
+      ...participants,
+      engineer,
+      budgets: { cost_limit: '12.5', max_wall_clock_minutes: 45, max_tool_calls: 40 },
+      clock,
+    });
+    expect(seenBudgets).toEqual({ cost_limit: '12.5', currency: 'USD', token_limit: null, max_wall_clock_minutes: 45, max_retries: 1, max_tool_calls: 40 });
+    expect(slice.engineerRun.metadata.budgets).toMatchObject({ cost_limit: '12.5', max_wall_clock_minutes: 45 });
+    expect(slice.qaMetadata.budgets).toMatchObject({ max_wall_clock_minutes: 45 });
   });
 
   it('records the supplied context as applied experience and distils candidate lessons from the real outcome', async () => {
@@ -500,6 +557,7 @@ describe('Software Company Vertical Slice Coordinator (M5)', () => {
         solutionArchitect: participants.solutionArchitect,
         engineer: participants.engineer,
         qa: { identity: { ...participants.engineer.identity } },
+        commandSandbox: participants.commandSandbox,
         clock,
       }),
     ).rejects.toThrow(IndependentVerificationError);

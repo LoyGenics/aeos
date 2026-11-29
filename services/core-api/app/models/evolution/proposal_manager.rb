@@ -24,6 +24,16 @@ module Evolution
         raise Error, "subsidiary_create proposals require human_authorization_required = true"
       end
 
+      interventions = Interventions.list(normalized)
+      begin
+        Interventions.validate_for_type!(normalized["proposal_type"], interventions)
+      rescue Interventions::Invalid => error
+        raise Error, error.message
+      end
+      if Interventions.impact(interventions) == "high" && normalized["human_authorization_required"] != true
+        raise Error, "proposals with high-impact interventions require human_authorization_required = true"
+      end
+
       now = Time.current
       OrganizationChangeProposal.transaction do
         proposal = OrganizationChangeProposal.create!(
