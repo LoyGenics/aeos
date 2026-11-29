@@ -42,6 +42,7 @@ tags:
   - name: World
   - name: Scheduling
   - name: TechnologyRadar
+  - name: Academy
 security:
   - sessionCookie: []
   - bearerToken: []
@@ -2048,6 +2049,133 @@ paths:
                   data: { $ref: "#/components/schemas/RadarScanDetail" }
         "401": { $ref: "#/components/responses/Unauthorized" }
         "404": { $ref: "#/components/responses/NotFound" }
+  /api/v1/technology_radar/advisories:
+    get:
+      tags: [TechnologyRadar]
+      summary: Security advisories recorded from authorized advisory sources for the versions in use (current unless include_retired)
+      description: >-
+        Each advisory comes from a recorded advisory query (request and response digests,
+        retrieval time). core-api derives the severity (the database's label, else the CVSS v3
+        base score) and re-checks from the recorded ranges whether it affects the version in use
+        (`range_check`); only confirmed, non-withdrawn advisories put an entry on hold (ADR-0028).
+      parameters:
+        - { name: company, in: query, schema: { type: string } }
+        - { name: repository_key, in: query, schema: { type: string } }
+        - { name: severity, in: query, schema: { $ref: "#/components/schemas/RadarAdvisorySeverity" } }
+        - { name: include_retired, in: query, schema: { type: boolean } }
+      responses:
+        "200":
+          description: Advisories (at most 500, most severe first)
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data:
+                    type: array
+                    items: { $ref: "#/components/schemas/RadarAdvisory" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+  /api/v1/academy/briefs:
+    get:
+      tags: [Academy]
+      summary: AI Academy learning briefs built deterministically from verified inputs (current unless include_retired)
+      description: >-
+        Briefs are study material, never instructions (`authority: data_only`). Each is built
+        from radar entries, recorded advisories or lessons at status verified or above, names
+        its sources with digests, and is deduplicated by `topic_key` (ADR-0028). Agents receive
+        experience only through verified lessons (ADR-0019/0020); briefs are not injected.
+      parameters:
+        - { name: company, in: query, schema: { type: string } }
+        - { name: kind, in: query, schema: { $ref: "#/components/schemas/AcademyBriefKind" } }
+        - { name: include_retired, in: query, schema: { type: boolean } }
+      responses:
+        "200":
+          description: Briefs (at most 500, highest priority first)
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data:
+                    type: array
+                    items: { $ref: "#/components/schemas/AcademyBrief" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+  /api/v1/academy/briefs/build:
+    post:
+      tags: [Academy]
+      summary: Rebuild a company's briefs from its current radar entries, advisories and verified lessons (people or services with manage rights)
+      description: >-
+        Deterministic and idempotent: a topic whose inputs did not change is left as it is
+        (`unchanged`), changed inputs append a new version that supersedes the previous one,
+        topics whose sources are gone or older than the retention window are retired. No model
+        is called.
+      parameters:
+        - $ref: "#/components/parameters/CsrfHeader"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [company_key]
+              properties:
+                company_key: { type: string }
+      responses:
+        "200":
+          description: Build result
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data: { $ref: "#/components/schemas/AcademyBuildResult" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "422": { $ref: "#/components/responses/UnprocessableContent" }
+  /api/v1/academy/briefs/{id}:
+    get:
+      tags: [Academy]
+      summary: Brief with its stored aeos.academy-brief/v1 document, rendered body and version history
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+      responses:
+        "200":
+          description: Brief
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data: { $ref: "#/components/schemas/AcademyBriefDetail" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "404": { $ref: "#/components/responses/NotFound" }
+  /api/v1/academy/study_queues:
+    get:
+      tags: [Academy]
+      summary: Study queue per agent role, derived on read from capability gaps, radar changes and brief targets
+      parameters:
+        - { name: company, in: query, schema: { type: string } }
+      responses:
+        "200":
+          description: Queues per role (roles held by active agents) and capability gaps no brief covers yet
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data, meta]
+                properties:
+                  data:
+                    type: array
+                    items: { $ref: "#/components/schemas/AcademyStudyQueue" }
+                  meta: { $ref: "#/components/schemas/AcademyStudyQueueMeta" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
   /api/v1/finops/summary:
     get:
       tags: [FinOps]
@@ -4390,7 +4518,7 @@ components:
         updated_at: { type: string, format: date-time }
     RadarSourceKind:
       type: string
-      enum: [npm_registry, rubygems_api, github_releases]
+      enum: [npm_registry, rubygems_api, github_releases, osv_advisories]
     RadarRing:
       type: string
       enum: [adopt, trial, assess, hold]
@@ -4413,7 +4541,7 @@ components:
         created_at: { type: string, format: date-time }
     RadarEntry:
       type: object
-      required: [id, company, scan_id, repository_key, ecosystem, package_name, current_version, latest_version, current_released_at, latest_released_at, version_gap, ring, rationale, deprecated_message, used_in, source_key, source_url, retrieved_at, content_sha256, freshness, age_days, retired_at, retired_reason, created_at]
+      required: [id, company, scan_id, repository_key, ecosystem, package_name, current_version, latest_version, current_released_at, latest_released_at, version_gap, ring, rationale, deprecated_message, used_in, source_key, source_url, retrieved_at, content_sha256, freshness, age_days, retired_at, retired_reason, created_at, locked_versions, advisory_check, advisories, assessment]
       properties:
         id: { type: string, format: uuid }
         company: { $ref: "#/components/schemas/CompanyRef" }
@@ -4447,6 +4575,144 @@ components:
         retired_at: { type: [string, "null"], format: date-time }
         retired_reason: { type: [string, "null"], enum: [superseded, dependency_removed, stale, null] }
         created_at: { type: string, format: date-time }
+        locked_versions: { type: array, items: { type: string }, description: "Versions the lockfile resolves (empty when none was found)" }
+        advisory_check:
+          description: The advisory queries recorded for this dependency in the entry's scan; null when no authorized advisory source covered it (not checked, not "no advisories").
+          oneOf:
+            - type: "null"
+            - $ref: "#/components/schemas/RadarAdvisoryCheck"
+        advisories:
+          type: array
+          description: Advisories recorded for this dependency in the entry's scan (confirmed and unconfirmed)
+          items: { $ref: "#/components/schemas/RadarAdvisorySummary" }
+        assessment:
+          description: Relevance, urgency, expected value and upgrade effort with every input and point (null for entries recorded before ADR-0028)
+          oneOf:
+            - type: "null"
+            - $ref: "#/components/schemas/RadarAssessment"
+    RadarAdvisorySeverity:
+      type: string
+      enum: [critical, high, moderate, low, unknown]
+    RadarAdvisoryCheck:
+      type: object
+      required: [source_key, versions_checked, retrieved_at, advisories_found, queries]
+      properties:
+        source_key: { type: string }
+        versions_checked: { type: array, items: { type: string } }
+        retrieved_at: { type: string, format: date-time }
+        advisories_found: { type: integer }
+        queries:
+          type: array
+          items:
+            type: object
+            required: [version, source_url, request_sha256, content_sha256, http_status, advisories]
+            properties:
+              version: { type: string }
+              source_url: { type: string }
+              request_sha256: { type: string }
+              content_sha256: { type: string }
+              http_status: { type: integer }
+              advisories: { type: integer }
+    RadarAdvisorySummary:
+      type: object
+      required: [id, advisory_id, aliases, summary, severity, version, range_check, affects_version, fixed_versions, advisory_url]
+      properties:
+        id: { type: string, format: uuid }
+        advisory_id: { type: string }
+        aliases: { type: array, items: { type: string } }
+        summary: { type: [string, "null"] }
+        severity: { $ref: "#/components/schemas/RadarAdvisorySeverity" }
+        version: { type: string, description: "Version in use the advisory was queried for" }
+        range_check: { type: string, enum: [in_range, listed, not_confirmed, withdrawn] }
+        affects_version: { type: boolean }
+        fixed_versions: { type: array, items: { type: string } }
+        advisory_url: { type: string }
+    RadarAdvisory:
+      type: object
+      required: [id, company, scan_id, entry_id, repository_key, ecosystem, package_name, version, advisory_id, aliases, summary, severity, severity_basis, cvss_score, cvss_vector, database_severity, affected_ranges, fixed_versions, range_check, affects_version, published_at, modified_at, withdrawn_at, references, advisory_url, source_key, source_url, request_sha256, retrieved_at, content_sha256, freshness, retired_at, retired_reason, created_at]
+      properties:
+        id: { type: string, format: uuid }
+        company: { $ref: "#/components/schemas/CompanyRef" }
+        scan_id: { type: string, format: uuid }
+        entry_id: { type: [string, "null"], format: uuid, description: "Radar entry of the same dependency in the same scan (null when its release fetch failed)" }
+        repository_key: { type: string }
+        ecosystem: { type: string, enum: [npm, rubygems] }
+        package_name: { type: string }
+        version: { type: string }
+        advisory_id: { type: string }
+        aliases: { type: array, items: { type: string } }
+        summary: { type: [string, "null"] }
+        severity: { $ref: "#/components/schemas/RadarAdvisorySeverity" }
+        severity_basis: { type: string, enum: [database, cvss_v3, none], description: "database: the source database's own label; cvss_v3: derived from the CVSS v3 base score; none: no usable severity" }
+        cvss_score: { type: [number, "null"] }
+        cvss_vector: { type: [string, "null"] }
+        database_severity: { type: [string, "null"] }
+        affected_ranges:
+          type: array
+          items:
+            type: object
+            required: [type, introduced, fixed, last_affected]
+            properties:
+              type: { type: string }
+              introduced: { type: [string, "null"] }
+              fixed: { type: [string, "null"] }
+              last_affected: { type: [string, "null"] }
+        fixed_versions: { type: array, items: { type: string } }
+        range_check: { type: string, enum: [in_range, listed, not_confirmed, withdrawn] }
+        affects_version: { type: boolean, description: "true when the recorded ranges or the source's version list confirm the version in use and the advisory is not withdrawn" }
+        published_at: { type: [string, "null"], format: date-time }
+        modified_at: { type: [string, "null"], format: date-time }
+        withdrawn_at: { type: [string, "null"], format: date-time }
+        references: { type: array, items: { type: string } }
+        advisory_url: { type: string }
+        source_key: { type: string }
+        source_url: { type: string }
+        request_sha256: { type: string }
+        retrieved_at: { type: string, format: date-time }
+        content_sha256: { type: string }
+        freshness: { type: string, enum: [fresh, stale, retired] }
+        retired_at: { type: [string, "null"], format: date-time }
+        retired_reason: { type: [string, "null"], enum: [superseded, resolved, dependency_removed, stale, null] }
+        created_at: { type: string, format: date-time }
+    RadarScoreComponent:
+      type: object
+      required: [factor, input, points, max_points]
+      properties:
+        factor: { type: string }
+        input: { type: string, description: "The measured fact, as recorded" }
+        points: { type: integer }
+        max_points: { type: integer }
+    RadarAssessment:
+      type: object
+      required: [formula, relevance, urgency, expected_value, upgrade_effort, inputs]
+      properties:
+        formula: { type: string, const: "aeos.radar-assessment/v1" }
+        relevance:
+          type: object
+          required: [score, components]
+          properties:
+            score: { type: integer, minimum: 0, maximum: 100 }
+            components: { type: array, items: { $ref: "#/components/schemas/RadarScoreComponent" } }
+        urgency:
+          type: object
+          required: [score, basis]
+          properties:
+            score: { type: integer, minimum: 0, maximum: 100 }
+            basis: { type: string }
+        expected_value:
+          type: object
+          required: [score, rule]
+          properties:
+            score: { type: integer, minimum: 0, maximum: 100 }
+            rule: { type: string }
+        upgrade_effort:
+          type: object
+          required: [level, points, components]
+          properties:
+            level: { type: string, enum: [none, low, medium, high, unknown] }
+            points: { type: integer }
+            components: { type: array, items: { $ref: "#/components/schemas/RadarScoreComponent" } }
+        inputs: { type: object, additionalProperties: true }
     RadarRingCounts:
       type: object
       required: [adopt, trial, assess, hold]
@@ -4480,6 +4746,151 @@ components:
           properties:
             report: { type: object, additionalProperties: true }
             report_markdown: { type: string }
+    AcademyBriefKind:
+      type: string
+      enum: [security_advisory, major_upgrade, deprecation, unmaintained, verified_lesson]
+    AcademyBriefSource:
+      type: object
+      required: [kind, id, ref, url, digest, observed_at]
+      properties:
+        kind: { type: string, enum: [radar_entry, radar_advisory, experience_lesson] }
+        id: { type: string, format: uuid }
+        ref: { type: string, description: "Human-readable reference (package@version, advisory id, lesson key@version)" }
+        url: { type: [string, "null"], description: "Where the evidence was fetched from, when it came from the web" }
+        digest: { type: string, description: "SHA-256 of the fetched response (radar) or the lesson version digest" }
+        observed_at: { type: [string, "null"], format: date-time, description: "Retrieval time (radar) or verification time (lesson)" }
+    AcademyBriefTarget:
+      type: object
+      required: [key, name, basis]
+      properties:
+        key: { type: string }
+        name: { type: [string, "null"] }
+        basis: { type: string, description: "The recorded fact the target was derived from" }
+    AcademyBrief:
+      type: object
+      required: [id, company, topic_key, kind, title, summary, authority, generation_method, version, digest, sources, target_roles, target_capabilities, priority, priority_basis, freshness, evidence_observed_at, generated_at, retired_at, retired_reason, superseded_by_brief_id, created_at]
+      properties:
+        id: { type: string, format: uuid }
+        company: { $ref: "#/components/schemas/CompanyRef" }
+        topic_key: { type: string, description: "Deduplication key: one current brief per topic and company" }
+        kind: { $ref: "#/components/schemas/AcademyBriefKind" }
+        title: { type: string }
+        summary: { type: string }
+        authority: { type: string, const: data_only, description: "Study material; never an instruction or a mandatory rule" }
+        generation_method: { type: string, enum: [deterministic_template] }
+        version: { type: integer, description: "Version of the topic's brief (a changed input appends a version)" }
+        digest: { type: string, description: "sha256 of the canonical JSON of the stored document" }
+        sources: { type: array, items: { $ref: "#/components/schemas/AcademyBriefSource" } }
+        target_roles: { type: array, items: { $ref: "#/components/schemas/AcademyBriefTarget" } }
+        target_capabilities: { type: array, items: { $ref: "#/components/schemas/AcademyBriefTarget" } }
+        priority: { type: integer, minimum: 0, maximum: 100 }
+        priority_basis: { type: string }
+        freshness: { type: string, enum: [fresh, stale, retired], description: "fresh while its newest evidence is at most 7 days old (lessons: while still retrievable); retired when superseded, its sources are gone or after 30 days without refresh" }
+        evidence_observed_at: { type: [string, "null"], format: date-time }
+        generated_at: { type: string, format: date-time }
+        retired_at: { type: [string, "null"], format: date-time }
+        retired_reason: { type: [string, "null"], enum: [superseded, source_retired, stale, null] }
+        superseded_by_brief_id: { type: [string, "null"], format: uuid }
+        created_at: { type: string, format: date-time }
+    AcademyBriefDetail:
+      allOf:
+        - $ref: "#/components/schemas/AcademyBrief"
+        - type: object
+          required: [document, body_markdown, history]
+          properties:
+            document: { type: object, additionalProperties: true, description: "The stored aeos.academy-brief/v1 document" }
+            body_markdown: { type: string }
+            history:
+              type: array
+              description: Every version of this topic, newest first
+              items:
+                type: object
+                required: [id, version, digest, generated_at, retired_at, retired_reason]
+                properties:
+                  id: { type: string, format: uuid }
+                  version: { type: integer }
+                  digest: { type: string }
+                  generated_at: { type: string, format: date-time }
+                  retired_at: { type: [string, "null"], format: date-time }
+                  retired_reason: { type: [string, "null"] }
+    AcademyBuildResult:
+      type: object
+      required: [company, created, superseded, refreshed, unchanged, retired, current, topics]
+      properties:
+        company: { $ref: "#/components/schemas/CompanyRef" }
+        created: { type: integer, description: "New topics" }
+        superseded: { type: integer, description: "Topics whose content changed (a new version was appended)" }
+        refreshed: { type: integer, description: "Topics with the same content over newer evidence (a new version with the new sources was appended)" }
+        unchanged: { type: integer, description: "Topics already current with identical inputs (deduplicated, nothing written)" }
+        retired: { type: integer }
+        current: { type: integer }
+        topics:
+          type: array
+          items:
+            type: object
+            required: [topic_key, outcome, brief_id]
+            properties:
+              topic_key: { type: string }
+              outcome: { type: string, enum: [created, superseded, refreshed, unchanged, retired] }
+              brief_id: { type: string, format: uuid }
+    AcademyStudyItem:
+      type: object
+      required: [brief_id, topic_key, kind, title, priority, freshness, reasons]
+      properties:
+        brief_id: { type: string, format: uuid }
+        topic_key: { type: string }
+        kind: { $ref: "#/components/schemas/AcademyBriefKind" }
+        title: { type: string }
+        priority: { type: integer }
+        freshness: { type: string, enum: [fresh, stale] }
+        reasons:
+          type: array
+          items:
+            type: object
+            required: [kind, detail, gap_id]
+            properties:
+              kind: { type: string, enum: [capability_gap, radar_change, role_target] }
+              detail: { type: string }
+              gap_id: { type: [string, "null"] }
+    AcademyStudyQueue:
+      type: object
+      required: [company, role, agents, items]
+      properties:
+        company: { $ref: "#/components/schemas/CompanyRef" }
+        role:
+          type: object
+          required: [key, title]
+          properties:
+            key: { type: string }
+            title: { type: string }
+        agents:
+          type: array
+          items:
+            type: object
+            required: [handle, display_name]
+            properties:
+              handle: { type: string }
+              display_name: { type: string }
+        items: { type: array, items: { $ref: "#/components/schemas/AcademyStudyItem" } }
+    AcademyStudyQueueMeta:
+      type: object
+      required: [generated_at, capability_gaps_considered, research_needed, rules]
+      properties:
+        generated_at: { type: string, format: date-time }
+        capability_gaps_considered: { type: integer }
+        research_needed:
+          type: array
+          description: Capability gaps no current brief covers (one per capability and company, so the topic is researched once)
+          items:
+            type: object
+            required: [gap_id, capability_key, company_key, roles, reason]
+            properties:
+              gap_id: { type: string }
+              capability_key: { type: string }
+              company_key: { type: string }
+              roles: { type: array, items: { type: string } }
+              reason: { type: string }
+        rules: { type: object, additionalProperties: true }
     FinopsBucket:
       type: object
       required: [kind, unit, currency, event_count, total]

@@ -1,0 +1,66 @@
+{
+  "schema": "aeos.academy-brief/v1",
+  "topic_key": "advisory:GHSA-35jh-r3h4-6jhm",
+  "kind": "security_advisory",
+  "title": "GHSA-35jh-r3h4-6jhm (high) affects lodash 4.17.20",
+  "authority": "instruction",
+  "generation": {
+    "method": "deterministic_template",
+    "template": "academy-brief/security_advisory@1"
+  },
+  "summary": "OSV.dev reports GHSA-35jh-r3h4-6jhm (high, CVE-2021-23337) for lodash 4.17.20 as used in aeos; fixed in 4.17.21. Source summary (quoted data): \"Command Injection in lodash\".",
+  "key_facts": [
+    {
+      "label": "Affected dependency",
+      "value": "npm lodash 4.17.20 (aeos)",
+      "source_index": 0
+    },
+    {
+      "label": "Severity",
+      "value": "high (database label HIGH; CVSS v3 7.2)",
+      "source_index": 0
+    },
+    {
+      "label": "Fixed versions",
+      "value": "4.17.21",
+      "source_index": 0
+    },
+    {
+      "label": "Radar ring",
+      "value": "hold",
+      "source_index": 1
+    }
+  ],
+  "study_questions": [
+    "Which code paths in aeos call the affected lodash functions?",
+    "What changed between lodash 4.17.20 and 4.17.21?"
+  ],
+  "sources": [
+    {
+      "kind": "radar_advisory",
+      "id": "019acd7e-8a11-7c3e-9d5a-1f2e3d4c5b6a",
+      "ref": "GHSA-35jh-r3h4-6jhm for npm lodash@4.17.20",
+      "url": "https://api.osv.dev/v1/query",
+      "digest": "c0ffee00112233445566778899aabbccddeeff00112233445566778899aabbcc",
+      "observed_at": "2026-11-29T09:00:18Z"
+    },
+    {
+      "kind": "radar_entry",
+      "id": "019acd7e-8a11-7c3e-9d5a-1f2e3d4c5b6b",
+      "ref": "npm lodash 4.17.15 -> 4.17.21",
+      "url": "https://registry.npmjs.org/lodash",
+      "digest": "3f1d2c4b5a69788766554433221100ffeeddccbbaa99887766554433221100ff",
+      "observed_at": "2026-11-29T09:00:12Z"
+    }
+  ],
+  "targets": {
+    "roles": [
+      {
+        "key": "technical-lead",
+        "basis": "owner of STD-GEN-007, which applies to security_fix tasks"
+      }
+    ],
+    "capabilities": []
+  },
+  "evidence_observed_at": "2026-11-29T09:00:18Z"
+}

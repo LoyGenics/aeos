@@ -6,6 +6,7 @@
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { api, type QueryParams } from './client';
 import type {
+  RadarAdvisory,
   RadarEntry,
   RadarScan,
   RadarScanDetail,
@@ -22,6 +23,7 @@ export type ScheduleOccurrencesParams = QueryParams<'/api/v1/schedules/{id}/occu
 export type RadarEntriesParams = QueryParams<'/api/v1/technology_radar/entries'>;
 export type RadarSourcesParams = QueryParams<'/api/v1/technology_radar/sources'>;
 export type RadarScansParams = QueryParams<'/api/v1/technology_radar/scans'>;
+export type RadarAdvisoriesParams = QueryParams<'/api/v1/technology_radar/advisories'>;
 
 export const schedulingKeys = {
   schedules: (params: SchedulesParams) => ['schedules', 'list', params] as const,
@@ -31,6 +33,7 @@ export const schedulingKeys = {
   radarEntries: (params: RadarEntriesParams) => ['technology-radar', 'entries', params] as const,
   radarScans: (params: RadarScansParams) => ['technology-radar', 'scans', params] as const,
   radarScan: (id: string) => ['technology-radar', 'scan', id] as const,
+  radarAdvisories: (params: RadarAdvisoriesParams) => ['technology-radar', 'advisories', params] as const,
 };
 
 // ---------------------------------------------------------------------------
@@ -134,6 +137,16 @@ export function useRadarScans(params: RadarScansParams = {}) {
     queryKey: schedulingKeys.radarScans(params),
     queryFn: ({ signal }): Promise<RadarScan[]> =>
       api.get('/api/v1/technology_radar/scans', { query: params, signal }).then((r) => r.data),
+    placeholderData: keepPreviousData,
+  });
+}
+
+/** Security advisories recorded for the versions in use (ADR-0028), most severe first. */
+export function useRadarAdvisories(params: RadarAdvisoriesParams = {}) {
+  return useQuery({
+    queryKey: schedulingKeys.radarAdvisories(params),
+    queryFn: ({ signal }): Promise<RadarAdvisory[]> =>
+      api.get('/api/v1/technology_radar/advisories', { query: params, signal }).then((r) => r.data),
     placeholderData: keepPreviousData,
   });
 }

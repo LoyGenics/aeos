@@ -32,6 +32,7 @@ export const paths = {
   research: () => '/research',
   schedules: () => '/schedules',
   technologyRadar: () => '/technology-radar',
+  academy: () => '/academy',
 };
 
 /** DOM id of a standard's card on the Standards tab (also its URL fragment). */

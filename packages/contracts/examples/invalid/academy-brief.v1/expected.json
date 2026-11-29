@@ -1,0 +1,7 @@
+{
+  "instruction-authority.json": "/authority",
+  "model-generated.json": "/generation/method",
+  "imperative-study-item.json": "/study_questions/0",
+  "brief-without-sources.json": "/sources",
+  "source-without-digest.json": "/sources/0/digest"
+}

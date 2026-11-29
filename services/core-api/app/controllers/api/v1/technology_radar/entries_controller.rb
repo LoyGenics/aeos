@@ -5,7 +5,7 @@ module Api
       class EntriesController < BaseController
         def index
           authorize ::TechnologyRadar::Entry
-          scope = policy_scope(::TechnologyRadar::Entry).includes(:company, :source)
+          scope = policy_scope(::TechnologyRadar::Entry).includes(:company, :source, :advisories)
           scope = scope.current unless ActiveModel::Type::Boolean.new.cast(params[:include_retired])
           if params[:company].present?
             scope = scope.where(company_id: Organizations::Company.where(enterprise: current_principal.enterprise, key: params[:company]).select(:id))

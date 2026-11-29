@@ -1,0 +1,30 @@
+{
+  "schema": "aeos.academy-brief/v1",
+  "topic_key": "lesson:rails-migration-backfill",
+  "kind": "verified_lesson",
+  "title": "Verified lesson: backfill before adding NOT NULL",
+  "authority": "data_only",
+  "generation": { "method": "deterministic_template", "template": "academy-brief/verified_lesson@1" },
+  "summary": "Lesson rails-migration-backfill v2 (L1, verified) passed held-out evaluation 5/5 with 0 regressions. Mechanism (quoted data): \"Adding NOT NULL to a populated column fails unless existing rows are backfilled first.\"",
+  "key_facts": [
+    { "label": "Status", "value": "verified (L1), version 2", "source_index": 0 },
+    { "label": "Recommendation", "value": "prefer: backfill-before-not-null", "source_index": 0 },
+    { "label": "Held-out evaluation", "value": "5/5 passing cases, 0 regressions", "source_index": 0 }
+  ],
+  "study_questions": ["Which migrations in your area add NOT NULL constraints to populated tables?"],
+  "sources": [
+    {
+      "kind": "experience_lesson",
+      "id": "019acd7e-8a11-7c3e-9d5a-1f2e3d4c5b6c",
+      "ref": "rails-migration-backfill@2",
+      "url": null,
+      "digest": "9a8b7c6d5e4f30211203f4e5d6c7b8a99a8b7c6d5e4f30211203f4e5d6c7b8a9",
+      "observed_at": "2026-11-28T15:00:00Z"
+    }
+  ],
+  "targets": {
+    "roles": [],
+    "capabilities": [{ "key": "software.engineering", "basis": "lesson applicability lists capability software.engineering" }]
+  },
+  "evidence_observed_at": null
+}

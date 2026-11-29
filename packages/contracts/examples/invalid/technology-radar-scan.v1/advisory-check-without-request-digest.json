@@ -1,0 +1,153 @@
+{
+  "schema": "aeos.technology-radar-scan/v1",
+  "repository_key": "aeos",
+  "schedule_occurrence_id": null,
+  "occurrence_attempt": null,
+  "started_at": "2026-11-29T09:00:00Z",
+  "finished_at": "2026-11-29T09:00:52Z",
+  "dependencies": [
+    {
+      "ecosystem": "npm",
+      "name": "lodash",
+      "current_version": "4.17.15",
+      "used_in": [
+        {
+          "manifest": "apps/web/package.json",
+          "declared": "^4.17.15",
+          "scope": "dependencies"
+        }
+      ],
+      "locked_versions": [
+        "4.17.20"
+      ],
+      "usage": {
+        "importing_files": 3,
+        "importing_files_sample": [
+          "apps/web/src/a.ts",
+          "apps/web/src/b.ts",
+          "apps/web/src/c.tsx"
+        ],
+        "groups": []
+      }
+    },
+    {
+      "ecosystem": "rubygems",
+      "name": "rack",
+      "current_version": "3.1.8",
+      "used_in": [
+        {
+          "manifest": "services/api/Gemfile.lock",
+          "declared": ">= 0",
+          "scope": "DEPENDENCIES"
+        }
+      ],
+      "usage": {
+        "importing_files": null,
+        "importing_files_sample": [],
+        "groups": [
+          "default"
+        ]
+      }
+    }
+  ],
+  "observations": [
+    {
+      "ecosystem": "npm",
+      "name": "lodash",
+      "source_key": "npm-registry",
+      "source_url": "https://registry.npmjs.org/lodash",
+      "retrieved_at": "2026-11-29T09:00:12Z",
+      "http_status": 200,
+      "content_sha256": "3f1d2c4b5a69788766554433221100ffeeddccbbaa99887766554433221100ff",
+      "latest_version": "4.17.21",
+      "latest_released_at": "2021-02-20T15:42:16Z",
+      "latest_major_released_at": "2016-01-12T23:13:20Z",
+      "current_released_at": "2019-07-19T02:28:46Z",
+      "current_version_published": true,
+      "deprecated": null,
+      "upgrade_markers": []
+    },
+    {
+      "ecosystem": "rubygems",
+      "name": "rack",
+      "source_key": "rubygems",
+      "source_url": "https://rubygems.org/api/v1/versions/rack.json",
+      "retrieved_at": "2026-11-29T09:00:14Z",
+      "http_status": 200,
+      "content_sha256": "aa11bb22cc33dd44ee55ff66778899aabbccddeeff00112233445566778899aa",
+      "latest_version": "3.2.4",
+      "latest_released_at": "2026-10-01T10:00:00Z",
+      "latest_major_released_at": "2022-09-06T00:00:00Z",
+      "current_released_at": "2024-10-14T00:00:00Z",
+      "current_version_published": true,
+      "deprecated": null,
+      "upgrade_markers": [
+        {
+          "kind": "runtime_requirement_changed",
+          "version": "3.2.4",
+          "detail": "required ruby >= 2.4.0 -> >= 2.6.0",
+          "url": null
+        }
+      ]
+    }
+  ],
+  "errors": [
+    {
+      "ecosystem": "rubygems",
+      "name": "rack",
+      "source_key": "osv",
+      "source_url": "https://api.osv.dev/v1/query",
+      "retrieved_at": "2026-11-29T09:00:20Z",
+      "http_status": 503,
+      "message": "HTTP 503",
+      "check": "advisory"
+    }
+  ],
+  "advisory_checks": [
+    {
+      "ecosystem": "npm",
+      "name": "lodash",
+      "version": "4.17.20",
+      "source_key": "osv",
+      "source_url": "https://api.osv.dev/v1/query",
+      "retrieved_at": "2026-11-29T09:00:18Z",
+      "http_status": 200,
+      "content_sha256": "c0ffee00112233445566778899aabbccddeeff00112233445566778899aabbcc",
+      "advisories": [
+        {
+          "id": "GHSA-35jh-r3h4-6jhm",
+          "aliases": [
+            "CVE-2021-23337"
+          ],
+          "summary": "Command Injection in lodash",
+          "published_at": "2021-05-06T16:05:51Z",
+          "modified_at": "2025-09-29T21:12:31Z",
+          "withdrawn_at": null,
+          "database_severity": "HIGH",
+          "cvss": [
+            {
+              "type": "CVSS_V3",
+              "vector": "CVSS:3.1/AV:N/AC:L/PR:H/UI:N/S:U/C:H/I:H/A:H"
+            }
+          ],
+          "ranges": [
+            {
+              "type": "SEMVER",
+              "introduced": "0",
+              "fixed": "4.17.21",
+              "last_affected": null
+            }
+          ],
+          "fixed_versions": [
+            "4.17.21"
+          ],
+          "version_listed": null,
+          "references": [
+            "https://nvd.nist.gov/vuln/detail/CVE-2021-23337"
+          ],
+          "url": "https://osv.dev/vulnerability/GHSA-35jh-r3h4-6jhm"
+        }
+      ]
+    }
+  ]
+}

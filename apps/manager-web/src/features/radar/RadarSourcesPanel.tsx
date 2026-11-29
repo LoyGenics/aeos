@@ -24,6 +24,12 @@ export const SOURCE_PRESETS: Record<RadarSourceKind, { key: string; name: string
     baseUrl: 'https://api.github.com',
     label: 'GitHub releases (unauthenticated)',
   },
+  osv_advisories: {
+    key: 'osv',
+    name: 'OSV.dev vulnerability API',
+    baseUrl: 'https://api.osv.dev',
+    label: 'OSV.dev security advisories (npm, RubyGems)',
+  },
 };
 
 const KINDS = Object.keys(SOURCE_PRESETS) as RadarSourceKind[];
