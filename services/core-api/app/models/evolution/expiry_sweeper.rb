@@ -3,18 +3,22 @@ module Evolution
   # expiry has passed: assignments end, temporary positions and teams are
   # retired, temporary agents created for them are retired, and open Work
   # Orders of an expired team go back to its parent unit. Rows are retired,
-  # never deleted, and each change is recorded. Idempotent.
+  # never deleted, and each change is recorded. Idempotent. Runs from
+  # `bin/rails aeos:evolution:expire_temporary` or a schedule targeting
+  # `evolution_expire_temporary` (ADR-0024 amendment); `context` (e.g. the
+  # schedule occurrence) is added to the audit record.
   class ExpirySweeper
     Result = Data.define(:assignments_ended, :positions_retired, :units_retired, :agents_retired)
 
-    def self.call(enterprise:, actor:, now: Time.current)
-      new(enterprise:, actor:, now:).call
+    def self.call(enterprise:, actor:, now: Time.current, context: {})
+      new(enterprise:, actor:, now:, context:).call
     end
 
-    def initialize(enterprise:, actor:, now:)
+    def initialize(enterprise:, actor:, now:, context: {})
       @enterprise = enterprise
       @actor = actor
       @now = now
+      @context = context.to_h.stringify_keys
       @counts = Hash.new(0)
       @changes = []
     end
@@ -31,7 +35,7 @@ module Evolution
         if @changes.any?
           Organizations::ChangeEvent.insert_all!(@changes)
           Governance::AuditEvent.record!(enterprise: @enterprise, action: "organization.temporary_structure_expired", actor: @actor,
-                                         subject_key: @enterprise.key, data: @counts.merge("change_events" => @changes.size), occurred_at: @now)
+                                         subject_key: @enterprise.key, data: @counts.merge("change_events" => @changes.size).merge(@context), occurred_at: @now)
         end
       end
       Result.new(assignments_ended: @counts["assignments_ended"], positions_retired: @counts["positions_retired"],

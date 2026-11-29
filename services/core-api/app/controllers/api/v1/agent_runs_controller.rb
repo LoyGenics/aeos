@@ -118,6 +118,13 @@ module Api
         render json: { data: OperationsSerializer.agent_run_detail(completed, predictions:) }
       end
 
+      def heartbeat
+        run = policy_scope(Execution::AgentRun).includes(SUMMARY_INCLUDES).find(params[:id])
+        authorize run, :heartbeat?
+
+        render json: { data: OperationsSerializer.agent_run_summary(Execution::RunOrchestrator.heartbeat!(agent_run: run)) }
+      end
+
       def cancel
         run = policy_scope(Execution::AgentRun).includes(SUMMARY_INCLUDES).find(params[:id])
         authorize run, :mutate?

@@ -106,6 +106,8 @@ function buildRequest(state: FormState, companyKey: string): ScheduleCreateReque
       budget: { limit: state.workOrderBudget.trim(), currency: 'USD' },
       submit_for_approval: state.submitForApproval,
     };
+  } else if (state.targetKind === 'evolution_expire_temporary') {
+    target = {};
   } else {
     const repositoryKey = state.repositoryKey.trim();
     if (!/^[a-z0-9][a-z0-9._-]{0,62}$/.test(repositoryKey)) {
@@ -286,6 +288,7 @@ export function CreateScheduleForm({ onCreated, onCancel }: { onCreated: () => v
           >
             <option value="work_order_template">Create a Work Order</option>
             <option value="technology_radar_scan">Run a Technology Radar scan</option>
+            <option value="evolution_expire_temporary">Expire temporary teams, positions and agents (enterprise admins)</option>
           </SelectField>
           {state.targetKind === 'work_order_template' ? (
             <>
@@ -334,6 +337,11 @@ export function CreateScheduleForm({ onCreated, onCancel }: { onCreated: () => v
                 Mark ready and request approval
               </label>
             </>
+          ) : state.targetKind === 'evolution_expire_temporary' ? (
+            <p className={styles.hint}>
+              Retires temporary structure whose expiry has passed across the whole enterprise (ADR-0024). It makes no paid
+              calls; only enterprise admins can schedule it.
+            </p>
           ) : (
             <div className={fieldStyles.field}>
               <label htmlFor={field('repository')} className={fieldStyles.label}>

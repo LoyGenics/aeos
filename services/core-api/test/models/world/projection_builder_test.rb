@@ -84,5 +84,51 @@ module World
       assert_equal true, ba_stale["evidence_stale"]
       assert_equal "degraded", stale_proj["stream_health"]
     end
+
+    test "worker heartbeats keep a long run live and it turns stale only after they stop" do
+      visible_ids = [ @holding.id, @software.id ]
+      wo, = WorkManagement::Lifecycle.create!(enterprise: @enterprise, company: @software, requester_principal: @admin,
+                                              attributes: { title: "Long run" }, actor: @actor)
+      started = Time.utc(2026, 12, 1, 9, 0, 0)
+      run = travel_to(started) do
+        Execution::RunOrchestrator.start!(enterprise: @enterprise, work_order: wo, agent: @agent, execution_backend: @backend,
+                                          actor: @actor, standards_lock_digest: SAMPLE_LOCK_DIGEST)
+      end
+      state_at = lambda do |now|
+        ProjectionBuilder.build_projection(enterprise: @enterprise, visible_company_ids: visible_ids, now:)["agents"]
+                         .find { _1["agent_id"] == @agent.id }
+      end
+      start_event_id = run.last_evidence_event_id
+
+      # 20 minutes of 30-second heartbeats: never stale while the worker is alive.
+      (1..40).each do |beat|
+        now = started + (beat * 30).seconds
+        Execution::RunOrchestrator.heartbeat!(agent_run: run, now:)
+        state = state_at.call(now + 29.seconds)
+        assert_equal %w[running working], state.values_at("operational_state", "visual_state"), "beat #{beat}"
+        assert_equal false, state["evidence_stale"]
+      end
+      last_beat = started + 20.minutes
+      assert_equal last_beat, run.reload.heartbeat_at
+      state = state_at.call(last_beat + 1.second)
+      assert_equal last_beat.iso8601, state["last_evidence_at"]
+      assert_equal start_event_id, state["last_evidence_event_id"], "a heartbeat is liveness, not a new evidence event"
+
+      # Beats closer together than the minimum interval are coalesced.
+      Execution::RunOrchestrator.heartbeat!(agent_run: run, now: last_beat + 2.seconds)
+      assert_equal last_beat, run.reload.heartbeat_at
+
+      # The worker stops: still live within the threshold, stale once it has passed.
+      assert_equal "running", state_at.call(last_beat + 120.seconds)["operational_state"]
+      stale = state_at.call(last_beat + 121.seconds)
+      assert_equal %w[stale stale], stale.values_at("operational_state", "visual_state")
+      assert_equal true, stale["evidence_stale"]
+
+      # A terminal run refuses heartbeats and never looks alive again.
+      Execution::RunOrchestrator.cancel!(agent_run: run, actor: @actor, reason: "operator stopped it")
+      error = assert_raises(Execution::RunOrchestrator::Error) { Execution::RunOrchestrator.heartbeat!(agent_run: run.reload) }
+      assert_match(/already terminal \(cancelled\)/, error.message)
+      assert_equal "idle", state_at.call(Time.current)["operational_state"]
+    end
   end
 end

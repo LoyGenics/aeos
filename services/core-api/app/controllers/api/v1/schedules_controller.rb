@@ -35,7 +35,7 @@ module Api
         company = Organizations::Company.find_by(enterprise: current_principal.enterprise, key: body["company_key"].to_s)
         return render_problem(:unprocessable_content, "invalid-parameters", "Unknown company_key '#{body['company_key']}'") unless company
 
-        authorize Scheduling::Schedule.new(enterprise: current_principal.enterprise, company:), :create?
+        authorize Scheduling::Schedule.new(enterprise: current_principal.enterprise, company:, target_kind: body["target_kind"].to_s), :create?
         unless body["budget_limit_usd"].to_s.match?(BUDGET_FORMAT)
           return render_problem(:unprocessable_content, "invalid-parameters", "Invalid schedule", detail: "budget_limit_usd must be an amount in USD such as \"25.00\"")
         end

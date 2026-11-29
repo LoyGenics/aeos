@@ -123,3 +123,34 @@ in the proposal document.
 - Alternatives considered: refusing foreign entries at the transition (QA1's test and
   existing clients expect the transition itself to succeed); a new reviews table (the
   append-only audit log already records who did what; no migration needed).
+
+## Amendment (2026-11-29, W12): the expiry sweeper is scheduled
+
+Decision 4 left `Evolution::ExpirySweeper` unscheduled. It now runs as an ADR-0023
+schedule target, `evolution_expire_temporary` (see the ADR-0023 amendment of the same
+date for the endpoint and its checks):
+
+- **Who.** Only enterprise admins create, pause, resume, cancel or run such a schedule,
+  because the sweep covers the whole enterprise (`SchedulePolicy#manage?`); the target is
+  an empty object. The owner must still be an active enterprise admin when an occurrence
+  is claimed and again when it runs, otherwise it is skipped with the
+  `owner_unauthorized` notification and nothing is swept.
+- **How.** The worker's scheduler claims the occurrence and calls
+  `POST /api/v1/schedule_occurrences/:id/operation`; core-api runs the sweeper in the
+  transaction that completes the occurrence. A service principal can trigger the sweep
+  only this way. The sweep itself was already idempotent; a repeated request for the
+  same attempt returns the recorded occurrence.
+- **Audit.** `organization.temporary_structure_expired` (when anything changed) now
+  carries the schedule and occurrence ids; every run also records
+  `schedule.operation_executed` with the counts and the owner it ran for, and the usual
+  `schedule.occurrence_*` events.
+- **Nothing is seeded.** An enterprise admin creates the daily schedule once (manager UI
+  Scheduled Operations, operation "Expire temporary teams, positions and agents", cron
+  `0 3 * * *`, budget 0, on a company the workflow worker manages);
+  `docs/runbooks/LOCAL_DEVELOPMENT.md` lists the UI steps and the API request. The rake
+  task stays for manual runs.
+- Alternatives considered: a sweep per company (fits company-scoped grants, but needs one
+  schedule per company for structure the sweeper already treats enterprise-wide); a
+  Solid Queue recurring job in core-api (rejected in ADR-0023 for the same reasons);
+  letting the worker call the sweeper through a general admin endpoint (would give a
+  service principal an enterprise-wide write outside any lease).

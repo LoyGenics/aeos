@@ -1,5 +1,6 @@
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { DEFAULT_RUN_HEARTBEAT_MS, MAX_RUN_HEARTBEAT_MS, MIN_RUN_HEARTBEAT_MS } from './runHeartbeat.ts';
 
 /** Monorepo root (holds governance/ for standards resolution). */
 export const AEOS_REPO_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '../../..');
@@ -60,6 +61,15 @@ function positiveInt(value: string | undefined, fallback: number, name: string):
   return parsed;
 }
 
+/** Run heartbeat interval: an integer number of milliseconds within the bounded range. */
+export function runHeartbeatInterval(value: string | undefined): number {
+  const ms = positiveInt(value, DEFAULT_RUN_HEARTBEAT_MS, 'AEOS_RUN_HEARTBEAT_MS');
+  if (ms < MIN_RUN_HEARTBEAT_MS || ms > MAX_RUN_HEARTBEAT_MS) {
+    throw new ConfigError(`AEOS_RUN_HEARTBEAT_MS must be between ${MIN_RUN_HEARTBEAT_MS} and ${MAX_RUN_HEARTBEAT_MS}`);
+  }
+  return ms;
+}
+
 export function loadCommandIsolation(env: NodeJS.ProcessEnv = process.env): CommandIsolationConfig {
   return {
     dockerBinary: env['AEOS_DOCKER_BINARY'] || DEFAULT_COMMAND_ISOLATION.dockerBinary,
@@ -110,6 +120,8 @@ export interface WorkerConfig {
   schedulerIntervalMs: number;
   /** Lease asked for when claiming schedule occurrences. */
   schedulerLeaseSeconds: number;
+  /** Interval of run heartbeats to core-api during an activity (AEOS_RUN_HEARTBEAT_MS, 10–60 s). */
+  runHeartbeatMs: number;
 }
 
 export class ConfigError extends Error {
@@ -157,6 +169,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): WorkerConfig {
     dispatchIntervalMs: Number(env['AEOS_DISPATCH_INTERVAL_MS'] ?? '10000'),
     schedulerIntervalMs: Number(env['AEOS_SCHEDULER_INTERVAL_MS'] ?? '30000'),
     schedulerLeaseSeconds: Number(env['AEOS_SCHEDULER_LEASE_SECONDS'] ?? '900'),
+    runHeartbeatMs: runHeartbeatInterval(env['AEOS_RUN_HEARTBEAT_MS']),
     claude: {
       binary: env['AEOS_CLAUDE_BINARY'] ?? 'claude',
       env: anthropicKey ? { ANTHROPIC_API_KEY: anthropicKey } : {},

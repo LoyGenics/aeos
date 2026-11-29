@@ -23,6 +23,8 @@ import type {
   StandingApprovalPolicy,
   Capability,
   LessonCreateRequest,
+  LessonRegistryRefRequest,
+  LessonReviseRequest,
   LessonStatus,
   LifecycleState,
   RegistryGoldenPath,
@@ -69,6 +71,8 @@ export const queryKeys = {
   finops: (params: FinopsParams) => ['finops', params] as const,
   episodes: (params: EpisodesParams) => ['experience', 'episodes', params] as const,
   lessons: (params: LessonsParams) => ['experience', 'lessons', params] as const,
+  /** Under the lessons prefix, so every lesson mutation refreshes lists and details alike. */
+  lesson: (id: string) => ['experience', 'lessons', 'detail', id] as const,
   proposals: (params: ProposalsParams) => ['evolution', 'proposals', params] as const,
   capabilityGaps: (params: CapabilityGapsParams) => ['evolution', 'capability-gaps', params] as const,
   performance: (params: PerformanceParams) => ['evolution', 'performance', params] as const,
@@ -670,6 +674,52 @@ export function useExperienceLessons(params: LessonsParams = {}) {
   });
 }
 
+/** A lesson with its append-only history (versions, evaluations and cases, events, contradictions, outcomes). */
+export function useExperienceLesson(id: string | undefined) {
+  return useQuery({
+    queryKey: queryKeys.lesson(id ?? ''),
+    queryFn: ({ signal }) =>
+      api.get('/api/v1/experience/lessons/{id}', { path: { id: id ?? '' }, signal }).then((r) => r.data),
+    enabled: Boolean(id),
+  });
+}
+
+function useLessonMutation<TVariables, TData>(mutationFn: (variables: TVariables) => Promise<TData>) {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn,
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: ['experience', 'lessons'] });
+    },
+  });
+}
+
+/** Appends an L0/L1 content version; the lesson goes back to candidate (ADR-0020). */
+export function useReviseLesson() {
+  return useLessonMutation(({ id, ...body }: { id: string } & LessonReviseRequest) =>
+    api.post('/api/v1/experience/lessons/{id}/revise', { path: { id }, body }).then((r) => r.data),
+  );
+}
+
+/** Restores an earlier verified or promoted version as a new version (people only). */
+export function useRollbackLesson() {
+  return useLessonMutation(({ id, to_version, reason }: { id: string; to_version: number; reason: string }) =>
+    api.post('/api/v1/experience/lessons/{id}/rollback', { path: { id }, body: { to_version, reason } }).then((r) => r.data),
+  );
+}
+
+/** A person records that two flagged lessons do not conflict (note required). */
+export function useResolveLessonContradiction() {
+  return useLessonMutation(({ id, contradictionId, note }: { id: string; contradictionId: string; note: string }) =>
+    api
+      .post('/api/v1/experience/lessons/{id}/contradictions/{contradiction_id}/resolve', {
+        path: { id, contradiction_id: contradictionId },
+        body: { note },
+      })
+      .then((r) => r.data),
+  );
+}
+
 export function useCreateLesson() {
   const queryClient = useQueryClient();
   return useMutation({
@@ -688,6 +738,7 @@ export function useTransitionLesson() {
       to_status,
       held_out_episode_ids,
       registry_ref,
+      target_level,
       reason,
     }: {
       id: string;
@@ -695,13 +746,14 @@ export function useTransitionLesson() {
       /** Recorded episodes from other Work Orders (held-out evaluation, ADR-0020). */
       held_out_episode_ids?: string[];
       /** Released Standards registry version carrying an L2/L3 promotion. */
-      registry_ref?: { item_type: 'standard' | 'skill' | 'golden_path'; key: string; version: string; digest: string };
+      registry_ref?: LessonRegistryRefRequest;
+      target_level?: 'L2' | 'L3';
       reason?: string;
     }) =>
       api
         .post('/api/v1/experience/lessons/{id}/transition', {
           path: { id },
-          body: { to_status, held_out_episode_ids, registry_ref, reason },
+          body: { to_status, held_out_episode_ids, registry_ref, target_level, reason },
         })
         .then((r) => r.data),
     onSuccess: () => {
