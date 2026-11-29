@@ -1,0 +1,17 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:aeos:schema:events:work_order.dependency_added:v1",
+  "title": "work_order.dependency_added v1 — data payload",
+  "description": "work_order_id depends on depends_on_work_order_id. `blocks` edges keep the dependent from being queued or started until the dependency is accepted (ADR-0025).",
+  "type": "object",
+  "required": ["dependency_id", "work_order_id", "work_order_key", "depends_on_work_order_id", "depends_on_work_order_key", "kind"],
+  "additionalProperties": false,
+  "properties": {
+    "dependency_id": { "type": "string", "format": "uuid" },
+    "work_order_id": { "type": "string", "format": "uuid" },
+    "work_order_key": { "type": "string", "minLength": 1, "maxLength": 64 },
+    "depends_on_work_order_id": { "type": "string", "format": "uuid" },
+    "depends_on_work_order_key": { "type": "string", "minLength": 1, "maxLength": 64 },
+    "kind": { "enum": ["blocks", "informs"] }
+  }
+}

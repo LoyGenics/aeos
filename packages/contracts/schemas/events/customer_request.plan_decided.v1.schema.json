@@ -1,0 +1,18 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:aeos:schema:events:customer_request.plan_decided:v1",
+  "title": "customer_request.plan_decided v1 — data payload",
+  "description": "A person approved or rejected a draft plan version. Approval names the Work Orders the plan maps to and the plan version it superseded.",
+  "type": "object",
+  "required": ["customer_request_id", "customer_request_key", "plan_id", "version", "decision", "work_order_ids", "superseded_plan_id"],
+  "additionalProperties": false,
+  "properties": {
+    "customer_request_id": { "type": "string", "format": "uuid" },
+    "customer_request_key": { "type": "string", "pattern": "^CR-[0-9]{4,}$" },
+    "plan_id": { "type": "string", "format": "uuid" },
+    "version": { "type": "integer", "minimum": 1 },
+    "decision": { "enum": ["approved", "rejected"] },
+    "work_order_ids": { "type": "array", "items": { "type": "string", "format": "uuid" } },
+    "superseded_plan_id": { "type": ["string", "null"], "format": "uuid" }
+  }
+}

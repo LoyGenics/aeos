@@ -9,7 +9,9 @@ info:
     registry, standards & skills registry, work orders, approvals, execution
     backends, agent runs, sealed pre-action impact predictions, FinOps,
     experience episodes & lessons, organizational evolution proposals, locked
-    research experiments, and the Living World visual projection.
+    research experiments, the Living World visual projection, and the enterprise
+    operations lifecycle (customer requests, plans, Work Order dependencies,
+    allocation suggestions and delivery; ADR-0025).
 
     Conventions:
     - All responses are JSON. Errors use RFC 9457 `application/problem+json`.
@@ -31,6 +33,7 @@ tags:
   - name: Governance
   - name: Standards
   - name: WorkManagement
+  - name: CustomerIntake
   - name: Execution
   - name: FinOps
   - name: Experience
@@ -771,6 +774,353 @@ paths:
                 required: [data]
                 properties:
                   data: { $ref: "#/components/schemas/StandingApprovalPolicy" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "422": { $ref: "#/components/responses/UnprocessableContent" }
+  /api/v1/work_orders/{key}/dependencies:
+    get:
+      tags: [WorkManagement]
+      summary: Dependency edges of a Work Order (ADR-0025); edges to Work Orders the principal cannot see are omitted
+      parameters:
+        - { name: key, in: path, required: true, schema: { type: string } }
+      responses:
+        "200":
+          description: Edges this Work Order depends on and edges that depend on it, including retired ones
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data:
+                    type: object
+                    required: [depends_on, dependents]
+                    properties:
+                      depends_on: { type: array, items: { $ref: "#/components/schemas/WorkOrderDependency" } }
+                      dependents: { type: array, items: { $ref: "#/components/schemas/WorkOrderDependency" } }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "404": { $ref: "#/components/responses/NotFound" }
+    post:
+      tags: [WorkManagement]
+      summary: Add a dependency edge; rejected when it would close a cycle (ADR-0025)
+      description: A `blocks` edge keeps this Work Order from being queued or started until the dependency is accepted or delivered.
+      parameters:
+        - $ref: "#/components/parameters/CsrfHeader"
+        - { name: key, in: path, required: true, schema: { type: string } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [depends_on_key]
+              properties:
+                depends_on_key: { type: string }
+                kind: { type: string, enum: [blocks, informs], default: blocks }
+      responses:
+        "200":
+          description: The same active edge already existed
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data: { $ref: "#/components/schemas/WorkOrderDependency" }
+        "201":
+          description: Edge added
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data: { $ref: "#/components/schemas/WorkOrderDependency" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "422": { $ref: "#/components/responses/UnprocessableContent" }
+  /api/v1/work_orders/{key}/assignment:
+    post:
+      tags: [WorkManagement]
+      summary: Set the responsible org unit and/or agent of a Work Order that is not executing or closed (ADR-0025)
+      parameters:
+        - $ref: "#/components/parameters/CsrfHeader"
+        - { name: key, in: path, required: true, schema: { type: string } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                responsible_org_unit_key: { type: [string, "null"] }
+                responsible_agent_handle: { type: [string, "null"] }
+      responses:
+        "200":
+          description: Updated Work Order
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data: { $ref: "#/components/schemas/WorkOrderSummary" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "422": { $ref: "#/components/responses/UnprocessableContent" }
+  /api/v1/allocation/suggestions:
+    get:
+      tags: [WorkManagement]
+      summary: Suggest responsible org units and agents for capabilities, ranked by in-house fit and current workload (ADR-0025)
+      description: |
+        Candidates come from capability ownership and current staffing within the principal's visible companies.
+        Workload counts open Work Orders the agent is responsible for and the agent's active runs, read from
+        persisted records. `company` marks candidates of other subsidiaries as cross-company. Nothing is assigned.
+      parameters:
+        - { name: capabilities, in: query, required: true, schema: { type: string }, description: Comma-separated capability keys }
+        - { name: company, in: query, schema: { type: string }, description: Company that needs the work (the request's company) }
+      responses:
+        "200":
+          description: Ranked suggestions per capability
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data: { $ref: "#/components/schemas/AllocationSuggestions" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "422": { $ref: "#/components/responses/UnprocessableContent" }
+  /api/v1/customer_requests:
+    get:
+      tags: [CustomerIntake]
+      summary: List visible customer requests (ADR-0025)
+      parameters:
+        - { name: state, in: query, schema: { $ref: "#/components/schemas/CustomerRequestState" } }
+        - { name: company, in: query, schema: { type: string } }
+        - { name: page, in: query, schema: { type: integer, minimum: 1, default: 1 } }
+        - { name: per_page, in: query, schema: { type: integer, minimum: 1, maximum: 200, default: 50 } }
+      responses:
+        "200":
+          description: Customer requests page (newest first)
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data, meta]
+                properties:
+                  data: { type: array, items: { $ref: "#/components/schemas/CustomerRequestSummary" } }
+                  meta: { $ref: "#/components/schemas/PageMeta" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+    post:
+      tags: [CustomerIntake]
+      summary: Take in a customer request (supports idempotency_key)
+      parameters:
+        - $ref: "#/components/parameters/CsrfHeader"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/CustomerRequestCreateRequest" }
+      responses:
+        "200":
+          description: Existing request returned for idempotent replay
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data: { $ref: "#/components/schemas/CustomerRequestSummary" }
+        "201":
+          description: Request received
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data: { $ref: "#/components/schemas/CustomerRequestSummary" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "422": { $ref: "#/components/responses/UnprocessableContent" }
+  /api/v1/customer_requests/{key}:
+    get:
+      tags: [CustomerIntake]
+      summary: Customer request with plan versions, Work Orders in dependency order, roll-up, blockers and ledger
+      parameters:
+        - { name: key, in: path, required: true, schema: { type: string }, example: CR-0001 }
+        - { name: stale_run_minutes, in: query, schema: { type: integer, minimum: 1, maximum: 1440, default: 15 }, description: Active runs without evidence for longer are reported as stale }
+        - { name: approval_pending_hours, in: query, schema: { type: integer, minimum: 1, maximum: 720, default: 24 }, description: Pending approvals and plan decisions older than this are reported }
+      responses:
+        "200":
+          description: Customer request detail
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data: { $ref: "#/components/schemas/CustomerRequestDetail" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "404": { $ref: "#/components/responses/NotFound" }
+  /api/v1/customer_requests/{key}/transitions:
+    post:
+      tags: [CustomerIntake]
+      summary: Start analysis, decline (people only, with a reason) or start delivery (people only)
+      parameters:
+        - $ref: "#/components/parameters/CsrfHeader"
+        - { name: key, in: path, required: true, schema: { type: string } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [event]
+              properties:
+                event: { type: string, enum: [start_analysis, decline, start_delivery] }
+                reason: { type: [string, "null"], maxLength: 2000 }
+      responses:
+        "200":
+          description: Updated request
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data: { $ref: "#/components/schemas/CustomerRequestSummary" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "422": { $ref: "#/components/responses/UnprocessableContent" }
+  /api/v1/customer_requests/{key}/plans:
+    post:
+      tags: [CustomerIntake]
+      summary: Submit a draft plan version (people, services or analysis agents); it never approves itself
+      description: The body conforms to `schemas/work/customer-request-plan.v1.schema.json`, validated by the server.
+      parameters:
+        - $ref: "#/components/parameters/CsrfHeader"
+        - { name: key, in: path, required: true, schema: { type: string } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/CustomerRequestPlanSubmission" }
+      responses:
+        "201":
+          description: Draft plan version recorded
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data: { $ref: "#/components/schemas/CustomerRequestPlan" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "422": { $ref: "#/components/responses/UnprocessableContent" }
+  /api/v1/customer_requests/{key}/plans/{version}/decision:
+    post:
+      tags: [CustomerIntake]
+      summary: Approve or reject a draft plan version (a person other than its author)
+      description: |
+        Approval creates the parent Work Order (first time) and a draft child Work Order per new item, carries
+        listed children over, cancels dropped children that have not started (refused for queued, running or
+        in-review children), retires dependency edges of the superseded version, adds the plan's edges with cycle
+        prevention, and supersedes the previous version. Needs manage rights on every company the plan touches.
+      parameters:
+        - $ref: "#/components/parameters/CsrfHeader"
+        - { name: key, in: path, required: true, schema: { type: string } }
+        - { name: version, in: path, required: true, schema: { type: integer, minimum: 1 } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [decision]
+              properties:
+                decision: { type: string, enum: [approved, rejected] }
+                note: { type: [string, "null"], maxLength: 2000 }
+      responses:
+        "200":
+          description: Decided plan version
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data: { $ref: "#/components/schemas/CustomerRequestPlan" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "422": { $ref: "#/components/responses/UnprocessableContent" }
+  /api/v1/customer_requests/{key}/delivery:
+    post:
+      tags: [CustomerIntake]
+      summary: Deliver the request once every required Work Order is accepted (people only); accepted Work Orders become delivered
+      parameters:
+        - $ref: "#/components/parameters/CsrfHeader"
+        - { name: key, in: path, required: true, schema: { type: string } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                note: { type: [string, "null"], maxLength: 2000 }
+      responses:
+        "200":
+          description: Delivered request
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data: { $ref: "#/components/schemas/CustomerRequestSummary" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "422": { $ref: "#/components/responses/UnprocessableContent" }
+  /api/v1/customer_requests/{key}/customer_acceptance:
+    post:
+      tags: [CustomerIntake]
+      summary: Record the customer's answer to a delivery (a person records it on the customer's behalf)
+      description: "`accepted` closes the delivery; `revision_requested` (note required) reopens the request for replanning."
+      parameters:
+        - $ref: "#/components/parameters/CsrfHeader"
+        - { name: key, in: path, required: true, schema: { type: string } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [decision]
+              properties:
+                decision: { type: string, enum: [accepted, revision_requested] }
+                note: { type: [string, "null"], maxLength: 2000 }
+      responses:
+        "200":
+          description: Updated request
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data: { $ref: "#/components/schemas/CustomerRequestSummary" }
         "401": { $ref: "#/components/responses/Unauthorized" }
         "403": { $ref: "#/components/responses/Forbidden" }
         "404": { $ref: "#/components/responses/NotFound" }
@@ -2108,6 +2458,278 @@ components:
         revoked_by_principal_id: { type: [string, "null"], format: uuid }
         active: { type: boolean }
         created_at: { type: string, format: date-time }
+    WorkOrderBrief:
+      type: object
+      required: [key, title, state, company_key]
+      properties:
+        key: { type: string }
+        title: { type: string }
+        state: { $ref: "#/components/schemas/WorkOrderState" }
+        company_key: { type: string }
+    WorkOrderDependency:
+      type: object
+      required: [id, kind, origin, work_order, depends_on, satisfied, created_by_display, created_at, retired_at, retired_by_display, retired_reason]
+      properties:
+        id: { type: string, format: uuid }
+        kind: { type: string, enum: [blocks, informs] }
+        origin: { type: string, description: "`api` or the customer request plan version that created the edge" }
+        work_order: { $ref: "#/components/schemas/WorkOrderBrief" }
+        depends_on: { $ref: "#/components/schemas/WorkOrderBrief" }
+        satisfied: { type: boolean, description: The dependency is accepted or delivered }
+        created_by_display: { type: string }
+        created_at: { type: string, format: date-time }
+        retired_at: { type: [string, "null"], format: date-time }
+        retired_by_display: { type: [string, "null"] }
+        retired_reason: { type: [string, "null"] }
+    AllocationCandidate:
+      type: object
+      required: [accountability, company, org_unit, agent, cross_company, workload]
+      properties:
+        accountability: { type: string, enum: [owner, contributor] }
+        company:
+          type: object
+          required: [key, name]
+          properties:
+            key: { type: string }
+            name: { type: string }
+        org_unit:
+          type: object
+          required: [key, name]
+          properties:
+            key: { type: string }
+            name: { type: string }
+        agent:
+          type: object
+          required: [id, handle, display_name, role_key]
+          properties:
+            id: { type: string, format: uuid }
+            handle: { type: string }
+            display_name: { type: string }
+            role_key: { type: string }
+        cross_company: { type: boolean, description: The candidate belongs to another subsidiary than the requesting company }
+        workload:
+          type: object
+          required: [open_work_orders, active_runs, org_unit_open_work_orders]
+          properties:
+            open_work_orders: { type: integer, minimum: 0 }
+            active_runs: { type: integer, minimum: 0 }
+            org_unit_open_work_orders: { type: integer, minimum: 0 }
+    AllocationSuggestions:
+      type: object
+      required: [requested, unmatched, company_key, suggestions]
+      properties:
+        requested: { type: array, items: { type: string } }
+        unmatched: { type: array, items: { type: string } }
+        company_key: { type: [string, "null"] }
+        suggestions:
+          type: array
+          items:
+            type: object
+            required: [capability, recommended, candidates]
+            properties:
+              capability:
+                type: object
+                required: [key, name, taxonomy_status]
+                properties:
+                  key: { type: string }
+                  name: { type: string }
+                  taxonomy_status: { type: string, enum: [provisional, reviewed] }
+              recommended:
+                oneOf:
+                  - $ref: "#/components/schemas/AllocationCandidate"
+                  - type: "null"
+              candidates: { type: array, items: { $ref: "#/components/schemas/AllocationCandidate" } }
+    CustomerRequestState:
+      type: string
+      enum: [received, analyzing, planned, in_delivery, delivered, declined]
+    CustomerRequestPriority:
+      type: string
+      enum: [low, normal, high, urgent]
+    CustomerRequestAttachment:
+      type: object
+      required: [label, reference]
+      additionalProperties: false
+      properties:
+        label: { type: string, minLength: 1, maxLength: 200 }
+        reference: { type: string, minLength: 1, maxLength: 2000, description: An http(s) URL or a document reference; never uploaded content }
+    CustomerRequestCreateRequest:
+      type: object
+      required: [company_key, title, requester_name, problem_statement, desired_outcome]
+      properties:
+        company_key: { type: string, description: Company receiving the request }
+        requesting_company_key: { type: [string, "null"], description: Set when the customer is another subsidiary }
+        title: { type: string, minLength: 3, maxLength: 200 }
+        requester_name: { type: string, maxLength: 200 }
+        requester_contact: { type: [string, "null"], maxLength: 200 }
+        requester_organization: { type: [string, "null"], maxLength: 200 }
+        problem_statement: { type: string, maxLength: 10000 }
+        desired_outcome: { type: string, maxLength: 10000 }
+        constraints: { type: array, maxItems: 20, items: { type: string, maxLength: 500 } }
+        attachments: { type: array, maxItems: 20, items: { $ref: "#/components/schemas/CustomerRequestAttachment" } }
+        priority: { $ref: "#/components/schemas/CustomerRequestPriority" }
+        idempotency_key: { type: [string, "null"] }
+    CustomerRequestSummary:
+      type: object
+      required: [id, key, title, company, requesting_company, requester_name, requester_organization, priority, state, submitted_by_principal_id, parent_work_order_key, current_plan_version, draft_plan_version, created_at, updated_at]
+      properties:
+        id: { type: string, format: uuid }
+        key: { type: string }
+        title: { type: string }
+        company: { $ref: "#/components/schemas/CompanyRef" }
+        requesting_company:
+          oneOf:
+            - $ref: "#/components/schemas/CompanyRef"
+            - type: "null"
+        requester_name: { type: string }
+        requester_organization: { type: [string, "null"] }
+        priority: { $ref: "#/components/schemas/CustomerRequestPriority" }
+        state: { $ref: "#/components/schemas/CustomerRequestState" }
+        submitted_by_principal_id: { type: string, format: uuid }
+        parent_work_order_key: { type: [string, "null"] }
+        current_plan_version: { type: [integer, "null"] }
+        draft_plan_version: { type: [integer, "null"] }
+        created_at: { type: string, format: date-time }
+        updated_at: { type: string, format: date-time }
+    CustomerRequestPlanItem:
+      type: object
+      required: [ref, title, required_capabilities, acceptance_criteria]
+      properties:
+        ref: { type: string }
+        title: { type: string }
+        description: { type: [string, "null"] }
+        company_key: { type: [string, "null"] }
+        required_capabilities: { type: array, items: { type: string } }
+        acceptance_criteria: { type: array, items: { type: object, additionalProperties: true } }
+        depends_on: { type: array, items: { type: string } }
+        required: { type: boolean }
+        risk: { type: object, additionalProperties: true }
+        responsible_org_unit_key: { type: [string, "null"] }
+        responsible_agent_handle: { type: [string, "null"] }
+        work_order_key: { type: [string, "null"] }
+    CustomerRequestPlanSubmission:
+      type: object
+      required: [summary, items]
+      properties:
+        summary: { type: string }
+        revision_reason: { type: [string, "null"] }
+        trigger_work_order_key: { type: [string, "null"] }
+        items: { type: array, items: { $ref: "#/components/schemas/CustomerRequestPlanItem" } }
+    CustomerRequestPlan:
+      type: object
+      required: [id, version, status, summary, items, digest, revision_reason, supersedes_version, trigger_work_order_key, authored_by_principal_id, author_display, author_kind, decided_by_principal_id, decided_by_display, decided_at, decision_note, work_order_keys, created_at]
+      properties:
+        id: { type: string, format: uuid }
+        version: { type: integer, minimum: 1 }
+        status: { type: string, enum: [draft, approved, rejected, superseded] }
+        summary: { type: string }
+        items: { type: array, items: { $ref: "#/components/schemas/CustomerRequestPlanItem" } }
+        digest: { type: string }
+        revision_reason: { type: [string, "null"] }
+        supersedes_version: { type: [integer, "null"] }
+        trigger_work_order_key: { type: [string, "null"] }
+        authored_by_principal_id: { type: string, format: uuid }
+        author_display: { type: string }
+        author_kind: { type: string, enum: [human, ai, service] }
+        decided_by_principal_id: { type: [string, "null"], format: uuid }
+        decided_by_display: { type: [string, "null"] }
+        decided_at: { type: [string, "null"], format: date-time }
+        decision_note: { type: [string, "null"] }
+        work_order_keys:
+          type: object
+          description: Item ref → Work Order key, recorded when the version was approved
+          additionalProperties: { type: string }
+        created_at: { type: string, format: date-time }
+    CustomerRequestWorkItem:
+      type: object
+      required: [ref, position, level, required, depends_on_refs, work_order, dependencies]
+      properties:
+        ref: { type: string }
+        position: { type: integer, minimum: 1, description: Position in dependency order (dependencies first) }
+        level: { type: integer, minimum: 0, description: Longest chain of plan dependencies before this item }
+        required: { type: boolean }
+        depends_on_refs: { type: array, items: { type: string } }
+        work_order: { $ref: "#/components/schemas/WorkOrderSummary" }
+        dependencies:
+          type: array
+          items:
+            type: object
+            required: [id, kind, work_order_key, state, satisfied]
+            properties:
+              id: { type: string, format: uuid }
+              kind: { type: string, enum: [blocks, informs] }
+              work_order_key: { type: string }
+              state: { $ref: "#/components/schemas/WorkOrderState" }
+              satisfied: { type: boolean }
+    CustomerRequestRollup:
+      type: object
+      required: [total, required, accepted_required, delivered, by_state, progress_percent, ready_for_delivery, derived_status]
+      properties:
+        total: { type: integer, minimum: 0 }
+        required: { type: integer, minimum: 0 }
+        accepted_required: { type: integer, minimum: 0 }
+        delivered: { type: integer, minimum: 0 }
+        by_state:
+          type: object
+          description: Child Work Order count per state
+          additionalProperties: { type: integer, minimum: 0 }
+        progress_percent: { type: [integer, "null"], minimum: 0, maximum: 100, description: Accepted share of required items; null without an approved plan }
+        ready_for_delivery: { type: boolean }
+        derived_status: { type: string, enum: [no_plan, not_started, in_progress, attention_needed, ready_for_delivery, delivered] }
+    CustomerRequestBlocker:
+      type: object
+      required: [kind, severity, work_order_key, detail, since]
+      properties:
+        kind: { type: string, enum: [dependency_not_delivered, work_order_blocked, work_order_failed, work_order_rejected, work_order_cancelled, run_stale, approval_pending_too_long, plan_decision_pending] }
+        severity: { type: string, enum: [warning, critical] }
+        work_order_key: { type: [string, "null"] }
+        detail: { type: string }
+        since: { type: [string, "null"], format: date-time }
+    CustomerRequestEvent:
+      type: object
+      required: [id, event, from_state, to_state, reason, data, actor_principal_id, actor_display, occurred_at]
+      properties:
+        id: { type: string, format: uuid }
+        event: { type: string }
+        from_state: { $ref: "#/components/schemas/CustomerRequestState" }
+        to_state: { $ref: "#/components/schemas/CustomerRequestState" }
+        reason: { type: [string, "null"] }
+        data: { type: object, additionalProperties: true }
+        actor_principal_id: { type: [string, "null"], format: uuid }
+        actor_display: { type: string }
+        occurred_at: { type: string, format: date-time }
+    CustomerRequestDetail:
+      allOf:
+        - $ref: "#/components/schemas/CustomerRequestSummary"
+        - type: object
+          required: [requester_contact, problem_statement, desired_outcome, constraints, attachments, decline_reason, delivered_at, delivered_by_principal_id, delivery_note, customer_acceptance, customer_acceptance_note, customer_acceptance_recorded_at, parent_work_order, plans, work_items, rollup, blockers, thresholds, events]
+          properties:
+            requester_contact: { type: [string, "null"] }
+            problem_statement: { type: string }
+            desired_outcome: { type: string }
+            constraints: { type: array, items: { type: string } }
+            attachments: { type: array, items: { $ref: "#/components/schemas/CustomerRequestAttachment" } }
+            decline_reason: { type: [string, "null"] }
+            delivered_at: { type: [string, "null"], format: date-time }
+            delivered_by_principal_id: { type: [string, "null"], format: uuid }
+            delivery_note: { type: [string, "null"] }
+            customer_acceptance: { type: [string, "null"], enum: [accepted, revision_requested, null] }
+            customer_acceptance_note: { type: [string, "null"] }
+            customer_acceptance_recorded_at: { type: [string, "null"], format: date-time }
+            parent_work_order:
+              oneOf:
+                - $ref: "#/components/schemas/WorkOrderSummary"
+                - type: "null"
+            plans: { type: array, items: { $ref: "#/components/schemas/CustomerRequestPlan" } }
+            work_items: { type: array, items: { $ref: "#/components/schemas/CustomerRequestWorkItem" } }
+            rollup: { $ref: "#/components/schemas/CustomerRequestRollup" }
+            blockers: { type: array, items: { $ref: "#/components/schemas/CustomerRequestBlocker" } }
+            thresholds:
+              type: object
+              required: [stale_run_minutes, approval_pending_hours]
+              properties:
+                stale_run_minutes: { type: integer }
+                approval_pending_hours: { type: integer }
+            events: { type: array, items: { $ref: "#/components/schemas/CustomerRequestEvent" } }
     ExecutionBackend:
       type: object
       required: [id, key, contract, provider, integration, availability_status, unattended_use, credential_boundary, descriptor, created_at, updated_at]
