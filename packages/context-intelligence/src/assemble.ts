@@ -131,6 +131,8 @@ export interface AssembleContextInput {
   knowledge?: KnowledgeContextInput[];
   experienceCandidates?: ExperienceCandidate[];
   memoryMode?: MemoryMode;
+  /** Recorded as `experience_decision.skip_reason` when `memoryMode` is `none` (e.g. why a memory policy turned memory off). */
+  memorySkipReason?: string;
   /** Minimum relevance threshold for selecting verified experience (default: 0.5). */
   minExperienceRelevance?: number;
   history?: StateSnapshotInput[];
@@ -206,6 +208,7 @@ export function assembleContextPacket(input: AssembleContextInput): ContextPacke
     memoryMode,
     allocatedExperienceTokens: initialBudgetPlan.layers.experience.allocated_tokens,
     minRelevance: input.minExperienceRelevance ?? DEFAULT_EXPERIENCE_RELEVANCE,
+    memorySkipReason: input.memorySkipReason,
   });
 
   const allCandidates: ContextItem[] = [
@@ -676,14 +679,16 @@ function evaluateExperienceCandidates(params: {
   memoryMode: MemoryMode;
   allocatedExperienceTokens: number;
   minRelevance: number;
+  memorySkipReason?: string;
 }): ExperienceEvaluation {
   const { candidates, scope, taskProfile, memoryMode, allocatedExperienceTokens, minRelevance } = params;
 
   if (memoryMode === 'none') {
+    const reason = params.memorySkipReason?.trim();
     return {
       memoryMode,
       candidatesEvaluated: 0,
-      initialSkipReason: 'Experience retrieval disabled because memory_mode is none.',
+      initialSkipReason: reason && reason.length > 0 ? reason : 'Experience retrieval disabled because memory_mode is none.',
       items: [],
       refByItemId: new Map(),
     };

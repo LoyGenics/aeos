@@ -72,6 +72,18 @@ describe('context supply', () => {
     expect(rendered.skip_experience).toBe(true);
     expect(rendered.experience_refs).toEqual([]);
     expect(rendered.text).toContain('No prior experience was supplied: No experience candidates were available for evaluation.');
+
+    // A memory policy that turns memory off records its own reason in the packet.
+    const off = assembleContextPacket({
+      scope: packet.scope,
+      taskProfile: packet.task_profile,
+      standards: { registry },
+      workOrder,
+      memoryMode: 'none',
+      memorySkipReason: 'Experience skipped: the request set skip_experience.',
+      budget: { modelContextWindow: 200_000, outputReserveTokens: 16_000 },
+    });
+    expect(off.experience_decision).toMatchObject({ outcome: 'skipped', memory_mode: 'none', skip_reason: 'Experience skipped: the request set skip_experience.' });
   });
 
   it('rejects tampered content, a foreign scope, a dropped policy and missing experience', () => {

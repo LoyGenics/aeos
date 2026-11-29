@@ -172,3 +172,6 @@ export type {
   ResearchProtocolErrorCode,
   RunBenchmarkEvaluationInput,
 } from './researchLab.ts';
+
+export { summarizeExperienceUsefulness } from './usefulness.ts';
+export type { ExperienceUsefulnessReport, OutcomeCounts, UsefulnessEpisode } from './usefulness.ts';

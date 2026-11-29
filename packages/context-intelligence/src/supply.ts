@@ -1,5 +1,5 @@
 import { digestOf, sha256Hex } from '@aeos/contracts';
-import type { Standard } from '@aeos/standards';
+import { loadRegistry, type Standard } from '@aeos/standards';
 import { standardContextDigest, workOrderContextDigest, type WorkOrderContextInput } from './assemble.ts';
 import { assertValidContextPacket, ContextAssemblyError } from './schema.ts';
 import type { ContextItem, ContextPacket, ExperienceRef, MemoryMode } from './types.ts';
@@ -48,8 +48,10 @@ export interface ContextSupply {
 
 export interface BuildContextSupplyInput {
   packet: ContextPacket;
-  /** Registry standards the packet's policy and rule items were resolved from. */
-  standards: ReadonlyArray<Standard>;
+  /** Registry standards the packet's policy and rule items were resolved from (or `registryRoot`). */
+  standards?: ReadonlyArray<Standard>;
+  /** Root containing `governance/standards/registry.v1.yaml`, loaded when `standards` is not given. */
+  registryRoot?: string;
   workOrder: WorkOrderContextInput;
   /** Content of experience candidates by id; only the packet's selected refs are supplied. */
   experience: ReadonlyArray<{ id: string; version: number; content: Record<string, unknown> }>;
@@ -87,7 +89,8 @@ function experienceRefFor(packet: ContextPacket, item: ContextItem): ExperienceR
 export function buildContextSupply(input: BuildContextSupplyInput): ContextSupply {
   const { packet } = input;
   assertValidContextPacket(packet);
-  const standardsById = new Map(input.standards.map((standard) => [standardItemId(standard), standard]));
+  const standards = input.standards ?? loadRegistry(input.registryRoot).standards;
+  const standardsById = new Map(standards.map((standard) => [standardItemId(standard), standard]));
   const items: SuppliedItem[] = [];
 
   for (const item of packet.items) {
