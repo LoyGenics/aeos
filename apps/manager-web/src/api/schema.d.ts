@@ -1563,6 +1563,631 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/work_orders/{key}/dependencies": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Dependency edges of a Work Order (ADR-0025); edges to Work Orders the principal cannot see are omitted */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    key: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Edges this Work Order depends on and edges that depend on it, including retired ones */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            data: {
+                                depends_on: components["schemas"]["WorkOrderDependency"][];
+                                dependents: components["schemas"]["WorkOrderDependency"][];
+                            };
+                        };
+                    };
+                };
+                401: components["responses"]["Unauthorized"];
+                404: components["responses"]["NotFound"];
+            };
+        };
+        put?: never;
+        /**
+         * Add a dependency edge; rejected when it would close a cycle (ADR-0025)
+         * @description A `blocks` edge keeps this Work Order from being queued or started until the dependency is accepted or delivered.
+         */
+        post: {
+            parameters: {
+                query?: never;
+                header?: {
+                    /** @description Required for cookie-authenticated, state-changing requests. */
+                    "X-CSRF-Token"?: components["parameters"]["CsrfHeader"];
+                };
+                path: {
+                    key: string;
+                };
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": {
+                        depends_on_key: string;
+                        /**
+                         * @default blocks
+                         * @enum {string}
+                         */
+                        kind?: "blocks" | "informs";
+                    };
+                };
+            };
+            responses: {
+                /** @description The same active edge already existed */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            data: components["schemas"]["WorkOrderDependency"];
+                        };
+                    };
+                };
+                /** @description Edge added */
+                201: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            data: components["schemas"]["WorkOrderDependency"];
+                        };
+                    };
+                };
+                401: components["responses"]["Unauthorized"];
+                403: components["responses"]["Forbidden"];
+                404: components["responses"]["NotFound"];
+                422: components["responses"]["UnprocessableContent"];
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/work_orders/{key}/assignment": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Set the responsible org unit and/or agent of a Work Order that is not executing or closed (ADR-0025) */
+        post: {
+            parameters: {
+                query?: never;
+                header?: {
+                    /** @description Required for cookie-authenticated, state-changing requests. */
+                    "X-CSRF-Token"?: components["parameters"]["CsrfHeader"];
+                };
+                path: {
+                    key: string;
+                };
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": {
+                        responsible_org_unit_key?: string | null;
+                        responsible_agent_handle?: string | null;
+                    };
+                };
+            };
+            responses: {
+                /** @description Updated Work Order */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            data: components["schemas"]["WorkOrderSummary"];
+                        };
+                    };
+                };
+                401: components["responses"]["Unauthorized"];
+                403: components["responses"]["Forbidden"];
+                404: components["responses"]["NotFound"];
+                422: components["responses"]["UnprocessableContent"];
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/allocation/suggestions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Suggest responsible org units and agents for capabilities, ranked by in-house fit and current workload (ADR-0025)
+         * @description Candidates come from capability ownership and current staffing within the principal's visible companies.
+         *     Workload counts open Work Orders the agent is responsible for and the agent's active runs, read from
+         *     persisted records. `company` marks candidates of other subsidiaries as cross-company. Nothing is assigned.
+         */
+        get: {
+            parameters: {
+                query: {
+                    /** @description Comma-separated capability keys */
+                    capabilities: string;
+                    /** @description Company that needs the work (the request's company) */
+                    company?: string;
+                };
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Ranked suggestions per capability */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            data: components["schemas"]["AllocationSuggestions"];
+                        };
+                    };
+                };
+                401: components["responses"]["Unauthorized"];
+                403: components["responses"]["Forbidden"];
+                422: components["responses"]["UnprocessableContent"];
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/customer_requests": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List visible customer requests (ADR-0025) */
+        get: {
+            parameters: {
+                query?: {
+                    state?: components["schemas"]["CustomerRequestState"];
+                    company?: string;
+                    page?: number;
+                    per_page?: number;
+                };
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Customer requests page (newest first) */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            data: components["schemas"]["CustomerRequestSummary"][];
+                            meta: components["schemas"]["PageMeta"];
+                        };
+                    };
+                };
+                401: components["responses"]["Unauthorized"];
+                403: components["responses"]["Forbidden"];
+            };
+        };
+        put?: never;
+        /** Take in a customer request (supports idempotency_key) */
+        post: {
+            parameters: {
+                query?: never;
+                header?: {
+                    /** @description Required for cookie-authenticated, state-changing requests. */
+                    "X-CSRF-Token"?: components["parameters"]["CsrfHeader"];
+                };
+                path?: never;
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["CustomerRequestCreateRequest"];
+                };
+            };
+            responses: {
+                /** @description Existing request returned for idempotent replay */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            data: components["schemas"]["CustomerRequestSummary"];
+                        };
+                    };
+                };
+                /** @description Request received */
+                201: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            data: components["schemas"]["CustomerRequestSummary"];
+                        };
+                    };
+                };
+                401: components["responses"]["Unauthorized"];
+                403: components["responses"]["Forbidden"];
+                422: components["responses"]["UnprocessableContent"];
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/customer_requests/{key}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Customer request with plan versions, Work Orders in dependency order, roll-up, blockers and ledger */
+        get: {
+            parameters: {
+                query?: {
+                    /** @description Active runs without evidence for longer are reported as stale */
+                    stale_run_minutes?: number;
+                    /** @description Pending approvals and plan decisions older than this are reported */
+                    approval_pending_hours?: number;
+                };
+                header?: never;
+                path: {
+                    /** @example CR-0001 */
+                    key: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Customer request detail */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            data: components["schemas"]["CustomerRequestDetail"];
+                        };
+                    };
+                };
+                401: components["responses"]["Unauthorized"];
+                404: components["responses"]["NotFound"];
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/customer_requests/{key}/transitions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Start analysis, decline (people only, with a reason) or start delivery (people only) */
+        post: {
+            parameters: {
+                query?: never;
+                header?: {
+                    /** @description Required for cookie-authenticated, state-changing requests. */
+                    "X-CSRF-Token"?: components["parameters"]["CsrfHeader"];
+                };
+                path: {
+                    key: string;
+                };
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": {
+                        /** @enum {string} */
+                        event: "start_analysis" | "decline" | "start_delivery";
+                        reason?: string | null;
+                    };
+                };
+            };
+            responses: {
+                /** @description Updated request */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            data: components["schemas"]["CustomerRequestSummary"];
+                        };
+                    };
+                };
+                401: components["responses"]["Unauthorized"];
+                403: components["responses"]["Forbidden"];
+                404: components["responses"]["NotFound"];
+                422: components["responses"]["UnprocessableContent"];
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/customer_requests/{key}/plans": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Submit a draft plan version (people, services or analysis agents); it never approves itself
+         * @description The body conforms to `schemas/work/customer-request-plan.v1.schema.json`, validated by the server.
+         */
+        post: {
+            parameters: {
+                query?: never;
+                header?: {
+                    /** @description Required for cookie-authenticated, state-changing requests. */
+                    "X-CSRF-Token"?: components["parameters"]["CsrfHeader"];
+                };
+                path: {
+                    key: string;
+                };
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["CustomerRequestPlanSubmission"];
+                };
+            };
+            responses: {
+                /** @description Draft plan version recorded */
+                201: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            data: components["schemas"]["CustomerRequestPlan"];
+                        };
+                    };
+                };
+                401: components["responses"]["Unauthorized"];
+                403: components["responses"]["Forbidden"];
+                404: components["responses"]["NotFound"];
+                422: components["responses"]["UnprocessableContent"];
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/customer_requests/{key}/plans/{version}/decision": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Approve or reject a draft plan version (a person other than its author)
+         * @description Approval creates the parent Work Order (first time) and a draft child Work Order per new item, carries
+         *     listed children over, cancels dropped children that have not started (refused for queued, running or
+         *     in-review children), retires dependency edges of the superseded version, adds the plan's edges with cycle
+         *     prevention, and supersedes the previous version. Needs manage rights on every company the plan touches.
+         */
+        post: {
+            parameters: {
+                query?: never;
+                header?: {
+                    /** @description Required for cookie-authenticated, state-changing requests. */
+                    "X-CSRF-Token"?: components["parameters"]["CsrfHeader"];
+                };
+                path: {
+                    key: string;
+                    version: number;
+                };
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": {
+                        /** @enum {string} */
+                        decision: "approved" | "rejected";
+                        note?: string | null;
+                    };
+                };
+            };
+            responses: {
+                /** @description Decided plan version */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            data: components["schemas"]["CustomerRequestPlan"];
+                        };
+                    };
+                };
+                401: components["responses"]["Unauthorized"];
+                403: components["responses"]["Forbidden"];
+                404: components["responses"]["NotFound"];
+                422: components["responses"]["UnprocessableContent"];
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/customer_requests/{key}/delivery": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Deliver the request once every required Work Order is accepted (people only); accepted Work Orders become delivered */
+        post: {
+            parameters: {
+                query?: never;
+                header?: {
+                    /** @description Required for cookie-authenticated, state-changing requests. */
+                    "X-CSRF-Token"?: components["parameters"]["CsrfHeader"];
+                };
+                path: {
+                    key: string;
+                };
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": {
+                        note?: string | null;
+                    };
+                };
+            };
+            responses: {
+                /** @description Delivered request */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            data: components["schemas"]["CustomerRequestSummary"];
+                        };
+                    };
+                };
+                401: components["responses"]["Unauthorized"];
+                403: components["responses"]["Forbidden"];
+                404: components["responses"]["NotFound"];
+                422: components["responses"]["UnprocessableContent"];
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/customer_requests/{key}/customer_acceptance": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Record the customer's answer to a delivery (a person records it on the customer's behalf)
+         * @description `accepted` closes the delivery; `revision_requested` (note required) reopens the request for replanning.
+         */
+        post: {
+            parameters: {
+                query?: never;
+                header?: {
+                    /** @description Required for cookie-authenticated, state-changing requests. */
+                    "X-CSRF-Token"?: components["parameters"]["CsrfHeader"];
+                };
+                path: {
+                    key: string;
+                };
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": {
+                        /** @enum {string} */
+                        decision: "accepted" | "revision_requested";
+                        note?: string | null;
+                    };
+                };
+            };
+            responses: {
+                /** @description Updated request */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            data: components["schemas"]["CustomerRequestSummary"];
+                        };
+                    };
+                };
+                401: components["responses"]["Unauthorized"];
+                403: components["responses"]["Forbidden"];
+                404: components["responses"]["NotFound"];
+                422: components["responses"]["UnprocessableContent"];
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/execution_backends": {
         parameters: {
             query?: never;
@@ -3394,6 +4019,260 @@ export interface components {
             active: boolean;
             /** Format: date-time */
             created_at: string;
+        };
+        WorkOrderBrief: {
+            key: string;
+            title: string;
+            state: components["schemas"]["WorkOrderState"];
+            company_key: string;
+        };
+        WorkOrderDependency: {
+            /** Format: uuid */
+            id: string;
+            /** @enum {string} */
+            kind: "blocks" | "informs";
+            /** @description `api` or the customer request plan version that created the edge */
+            origin: string;
+            work_order: components["schemas"]["WorkOrderBrief"];
+            depends_on: components["schemas"]["WorkOrderBrief"];
+            /** @description The dependency is accepted or delivered */
+            satisfied: boolean;
+            created_by_display: string;
+            /** Format: date-time */
+            created_at: string;
+            /** Format: date-time */
+            retired_at: string | null;
+            retired_by_display: string | null;
+            retired_reason: string | null;
+        };
+        AllocationCandidate: {
+            /** @enum {string} */
+            accountability: "owner" | "contributor";
+            company: {
+                key: string;
+                name: string;
+            };
+            org_unit: {
+                key: string;
+                name: string;
+            };
+            agent: {
+                /** Format: uuid */
+                id: string;
+                handle: string;
+                display_name: string;
+                role_key: string;
+            };
+            /** @description The candidate belongs to another subsidiary than the requesting company */
+            cross_company: boolean;
+            workload: {
+                open_work_orders: number;
+                active_runs: number;
+                org_unit_open_work_orders: number;
+            };
+        };
+        AllocationSuggestions: {
+            requested: string[];
+            unmatched: string[];
+            company_key: string | null;
+            suggestions: {
+                capability: {
+                    key: string;
+                    name: string;
+                    /** @enum {string} */
+                    taxonomy_status: "provisional" | "reviewed";
+                };
+                recommended: components["schemas"]["AllocationCandidate"] | null;
+                candidates: components["schemas"]["AllocationCandidate"][];
+            }[];
+        };
+        /** @enum {string} */
+        CustomerRequestState: "received" | "analyzing" | "planned" | "in_delivery" | "delivered" | "declined";
+        /** @enum {string} */
+        CustomerRequestPriority: "low" | "normal" | "high" | "urgent";
+        CustomerRequestAttachment: {
+            label: string;
+            /** @description An http(s) URL or a document reference; never uploaded content */
+            reference: string;
+        };
+        CustomerRequestCreateRequest: {
+            /** @description Company receiving the request */
+            company_key: string;
+            /** @description Set when the customer is another subsidiary */
+            requesting_company_key?: string | null;
+            title: string;
+            requester_name: string;
+            requester_contact?: string | null;
+            requester_organization?: string | null;
+            problem_statement: string;
+            desired_outcome: string;
+            constraints?: string[];
+            attachments?: components["schemas"]["CustomerRequestAttachment"][];
+            priority?: components["schemas"]["CustomerRequestPriority"];
+            idempotency_key?: string | null;
+        };
+        CustomerRequestSummary: {
+            /** Format: uuid */
+            id: string;
+            key: string;
+            title: string;
+            company: components["schemas"]["CompanyRef"];
+            requesting_company: components["schemas"]["CompanyRef"] | null;
+            requester_name: string;
+            requester_organization: string | null;
+            priority: components["schemas"]["CustomerRequestPriority"];
+            state: components["schemas"]["CustomerRequestState"];
+            /** Format: uuid */
+            submitted_by_principal_id: string;
+            parent_work_order_key: string | null;
+            current_plan_version: number | null;
+            draft_plan_version: number | null;
+            /** Format: date-time */
+            created_at: string;
+            /** Format: date-time */
+            updated_at: string;
+        };
+        CustomerRequestPlanItem: {
+            ref: string;
+            title: string;
+            description?: string | null;
+            company_key?: string | null;
+            required_capabilities: string[];
+            acceptance_criteria: {
+                [key: string]: unknown;
+            }[];
+            depends_on?: string[];
+            required?: boolean;
+            risk?: {
+                [key: string]: unknown;
+            };
+            responsible_org_unit_key?: string | null;
+            responsible_agent_handle?: string | null;
+            work_order_key?: string | null;
+        };
+        CustomerRequestPlanSubmission: {
+            summary: string;
+            revision_reason?: string | null;
+            trigger_work_order_key?: string | null;
+            items: components["schemas"]["CustomerRequestPlanItem"][];
+        };
+        CustomerRequestPlan: {
+            /** Format: uuid */
+            id: string;
+            version: number;
+            /** @enum {string} */
+            status: "draft" | "approved" | "rejected" | "superseded";
+            summary: string;
+            items: components["schemas"]["CustomerRequestPlanItem"][];
+            digest: string;
+            revision_reason: string | null;
+            supersedes_version: number | null;
+            trigger_work_order_key: string | null;
+            /** Format: uuid */
+            authored_by_principal_id: string;
+            author_display: string;
+            /** @enum {string} */
+            author_kind: "human" | "ai" | "service";
+            /** Format: uuid */
+            decided_by_principal_id: string | null;
+            decided_by_display: string | null;
+            /** Format: date-time */
+            decided_at: string | null;
+            decision_note: string | null;
+            /** @description Item ref → Work Order key, recorded when the version was approved */
+            work_order_keys: {
+                [key: string]: string;
+            };
+            /** Format: date-time */
+            created_at: string;
+        };
+        CustomerRequestWorkItem: {
+            ref: string;
+            /** @description Position in dependency order (dependencies first) */
+            position: number;
+            /** @description Longest chain of plan dependencies before this item */
+            level: number;
+            required: boolean;
+            depends_on_refs: string[];
+            work_order: components["schemas"]["WorkOrderSummary"];
+            dependencies: {
+                /** Format: uuid */
+                id: string;
+                /** @enum {string} */
+                kind: "blocks" | "informs";
+                work_order_key: string;
+                state: components["schemas"]["WorkOrderState"];
+                satisfied: boolean;
+            }[];
+        };
+        CustomerRequestRollup: {
+            total: number;
+            required: number;
+            accepted_required: number;
+            delivered: number;
+            /** @description Child Work Order count per state */
+            by_state: {
+                [key: string]: number;
+            };
+            /** @description Accepted share of required items; null without an approved plan */
+            progress_percent: number | null;
+            ready_for_delivery: boolean;
+            /** @enum {string} */
+            derived_status: "no_plan" | "not_started" | "in_progress" | "attention_needed" | "ready_for_delivery" | "delivered";
+        };
+        CustomerRequestBlocker: {
+            /** @enum {string} */
+            kind: "dependency_not_delivered" | "work_order_blocked" | "work_order_failed" | "work_order_rejected" | "work_order_cancelled" | "run_stale" | "approval_pending_too_long" | "plan_decision_pending";
+            /** @enum {string} */
+            severity: "warning" | "critical";
+            work_order_key: string | null;
+            detail: string;
+            /** Format: date-time */
+            since: string | null;
+        };
+        CustomerRequestEvent: {
+            /** Format: uuid */
+            id: string;
+            event: string;
+            from_state: components["schemas"]["CustomerRequestState"];
+            to_state: components["schemas"]["CustomerRequestState"];
+            reason: string | null;
+            data: {
+                [key: string]: unknown;
+            };
+            /** Format: uuid */
+            actor_principal_id: string | null;
+            actor_display: string;
+            /** Format: date-time */
+            occurred_at: string;
+        };
+        CustomerRequestDetail: components["schemas"]["CustomerRequestSummary"] & {
+            requester_contact: string | null;
+            problem_statement: string;
+            desired_outcome: string;
+            constraints: string[];
+            attachments: components["schemas"]["CustomerRequestAttachment"][];
+            decline_reason: string | null;
+            /** Format: date-time */
+            delivered_at: string | null;
+            /** Format: uuid */
+            delivered_by_principal_id: string | null;
+            delivery_note: string | null;
+            /** @enum {string|null} */
+            customer_acceptance: "accepted" | "revision_requested" | null;
+            customer_acceptance_note: string | null;
+            /** Format: date-time */
+            customer_acceptance_recorded_at: string | null;
+            parent_work_order: components["schemas"]["WorkOrderSummary"] | null;
+            plans: components["schemas"]["CustomerRequestPlan"][];
+            work_items: components["schemas"]["CustomerRequestWorkItem"][];
+            rollup: components["schemas"]["CustomerRequestRollup"];
+            blockers: components["schemas"]["CustomerRequestBlocker"][];
+            thresholds: {
+                stale_run_minutes: number;
+                approval_pending_hours: number;
+            };
+            events: components["schemas"]["CustomerRequestEvent"][];
         };
         ExecutionBackend: {
             /** Format: uuid */

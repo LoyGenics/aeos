@@ -21,6 +21,8 @@ export const paths = {
   world: (view: 'world' | 'network' = 'world') => `/world?view=${view}`,
   workOrders: () => '/work-orders',
   workOrder: (key: string) => `/work-orders/${encodeURIComponent(key)}`,
+  customerRequests: () => '/customer-requests',
+  customerRequest: (key: string) => `/customer-requests/${encodeURIComponent(key)}`,
   approvals: () => '/approvals',
   connections: () => '/connections',
   experience: () => '/experience',

@@ -9,7 +9,8 @@
 | Capabilities | capabilities, capability_ownerships | `app/models/capabilities/`, `app/policies/capabilities/` | Organizations (org units) |
 | Identity & Access | principals, identity_sessions, api_tokens, access_grants | `app/models/identity/`, `app/policies/visibility.rb` | Organizations (enterprise, company scope), Workforce (AI principal → agent), Governance |
 | Standards | registry_imports, registry_items, registry_item_versions | `app/models/standards/`, `app/policies/standards/`, `lib/aeos/canonical_json.rb` | Governance |
-| Work Management | work_orders, work_order_transitions | `app/models/work_management/`, `app/policies/work_management/` | Organizations, Workforce, Governance |
+| Work Management | work_orders, work_order_transitions, work_order_dependencies | `app/models/work_management/`, `app/policies/work_management/` | Organizations, Workforce, Governance; reads Capabilities, Execution (allocation workload) |
+| Customer Intake | customer_requests, customer_request_plans, customer_request_events | `app/models/customer_intake/`, `app/policies/customer_intake/` | Organizations, Identity, Capabilities, Work Management (via `CustomerIntake::Planning` / `Delivery`), Governance; reads Execution for blockers ([ADR-0025](../adr/0025-enterprise-operations-lifecycle.md)) |
 | Execution | execution_backends, agent_runs, agent_interactions, execution_requests | `app/models/execution/`, `app/policies/execution/` | Work Management, Organizations, Workforce, Capabilities, Experience, Finance, Governance |
 | Finance | usage_events | `app/models/finance/`, `app/policies/finance/` | Organizations, Workforce, Work Management, Execution |
 | Experience | impact_predictions, experience_episodes, experience_lessons | `app/models/experience/`, `app/policies/experience/`, `lib/aeos/experience_invariants.rb` | Organizations, Work Management, Execution, Governance |
@@ -36,6 +37,11 @@ Rules
      Organization Change Proposal (ADR-0024): companies and org units, roles,
      positions, reporting lines, agents and assignments, capability ownership,
      and the responsible unit of open Work Orders. Never deletes rows.
+   - `CustomerIntake::Planning` / `CustomerIntake::Delivery` — create the parent
+     and child Work Orders of an approved plan, cancel dropped unstarted
+     children, add and retire their dependency edges, and deliver accepted Work
+     Orders, always through `WorkManagement::Lifecycle` and
+     `WorkManagement::Dependencies` with the deciding person as actor (ADR-0025).
    - `Evolution::ExpirySweeper` — retires expired temporary structure created
      by organization change (operator task).
    - `Workforce::PerformanceReport` is read-only over Execution, Experience,
@@ -57,8 +63,9 @@ inside a target project. core-api never re-implements resolution; it imports
 the snapshot.
 
 Planned contexts (not yet created): Work Management, Finance & Metering,
-Knowledge Registry, Federation, Delivery & Acceptance, Organizational Evolution,
-Customer Intake, **Experience** (CEE + VED, [ADR-0012](../adr/0012-continual-experiential-intelligence.md)).
+Knowledge Registry, Federation, Delivery & Acceptance (delivery and customer
+acceptance of requests currently live in Customer Intake, ADR-0025),
+Organizational Evolution, **Experience** (CEE + VED, [ADR-0012](../adr/0012-continual-experiential-intelligence.md)).
 They will follow the same layout.
 
 Experience is a logical bounded context, not a service: persistence,
