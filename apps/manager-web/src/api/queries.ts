@@ -7,11 +7,12 @@ import {
   useQuery,
   useQueryClient,
 } from '@tanstack/react-query';
-import { api, ApiError, type QueryParams } from './client';
+import { api, ApiError, type QueryParams, type SuccessData } from './client';
 import { fetchSession, signIn, signOut, type SignInCredentials } from './session';
 import { useWorldProjectionStream } from './worldStream';
 import type {
   AgentRunCreateRequest,
+  OperationsGraph,
   Approval,
   ExecutionRequest,
   ExecutionRequestAgents,
@@ -64,6 +65,12 @@ export const queryKeys = {
   experiments: (params: ExperimentsParams) => ['research', 'experiments', params] as const,
   worldScene: (params: WorldSceneParams) => ['world', 'scene', params] as const,
   worldProjection: (params: WorldProjectionParams) => ['world', 'projection', params] as const,
+  workGraph: (params: WorkGraphParams) => ['operations', 'work-graph', params] as const,
+  interactionGraph: (params: InteractionGraphParams) => ['operations', 'interaction-graph', params] as const,
+  experienceGraph: (params: ExperienceGraphParams) => ['operations', 'experience-graph', params] as const,
+  organizationChanges: (params: OrganizationChangesParams) => ['operations', 'organization-changes', params] as const,
+  workOrderTrace: (key: string) => ['operations', 'trace', key] as const,
+  workOrderInvestigation: (key: string) => ['operations', 'investigation', key] as const,
 };
 
 export type AgentsParams = QueryParams<'/api/v1/agents'>;
@@ -80,6 +87,11 @@ export type ProposalsParams = QueryParams<'/api/v1/evolution/proposals'>;
 export type ExperimentsParams = QueryParams<'/api/v1/research/experiments'>;
 export type WorldSceneParams = QueryParams<'/api/v1/world/scene'>;
 export type WorldProjectionParams = QueryParams<'/api/v1/world/projection'>;
+export type WorkGraphParams = QueryParams<'/api/v1/operations/work_graph'>;
+export type InteractionGraphParams = QueryParams<'/api/v1/operations/interaction_graph'>;
+export type ExperienceGraphParams = QueryParams<'/api/v1/operations/experience_graph'>;
+export type OrganizationChangesParams = QueryParams<'/api/v1/operations/organization_changes'>;
+export type OrganizationChangesPage = SuccessData<'/api/v1/operations/organization_changes', 'get'>;
 
 export const SEARCH_MIN_LENGTH = 2;
 export const AGENTS_PER_PAGE = 50;
@@ -603,5 +615,74 @@ export function useWorldProjection(params: WorldProjectionParams = {}) {
     queryFn: ({ signal }) => api.get('/api/v1/world/projection', { query: params, signal }).then((r) => r.data),
     staleTime: 10_000,
     refetchInterval: streamState === 'open' ? false : WORLD_PROJECTION_POLL_MS,
+  });
+}
+
+// ---------------------------------------------------------------------------
+// Operations Network graphs, traces, investigations and history (ADR-0026)
+// ---------------------------------------------------------------------------
+
+export function useWorkGraph(params: WorkGraphParams = {}) {
+  return useQuery({
+    queryKey: queryKeys.workGraph(params),
+    queryFn: ({ signal }): Promise<OperationsGraph> =>
+      api.get('/api/v1/operations/work_graph', { query: params, signal }).then((r) => r.data),
+    placeholderData: keepPreviousData,
+  });
+}
+
+export function useInteractionGraph(params: InteractionGraphParams = {}) {
+  return useQuery({
+    queryKey: queryKeys.interactionGraph(params),
+    queryFn: ({ signal }): Promise<OperationsGraph> =>
+      api.get('/api/v1/operations/interaction_graph', { query: params, signal }).then((r) => r.data),
+    placeholderData: keepPreviousData,
+  });
+}
+
+export function useExperienceGraph(params: ExperienceGraphParams = {}) {
+  return useQuery({
+    queryKey: queryKeys.experienceGraph(params),
+    queryFn: ({ signal }): Promise<OperationsGraph> =>
+      api.get('/api/v1/operations/experience_graph', { query: params, signal }).then((r) => r.data),
+    placeholderData: keepPreviousData,
+  });
+}
+
+export function useOrganizationChanges(params: OrganizationChangesParams, enabled = true) {
+  return useQuery({
+    queryKey: queryKeys.organizationChanges(params),
+    queryFn: ({ signal }): Promise<OrganizationChangesPage> =>
+      api.get('/api/v1/operations/organization_changes', { query: params, signal }),
+    placeholderData: keepPreviousData,
+    enabled,
+  });
+}
+
+/** Polling interval for a Work Order trace whose Work Order is not terminal, used when no stream push arrives. */
+export const WORK_ORDER_TRACE_POLL_MS = 15_000;
+
+/**
+ * Ordered execution trace of a Work Order. While the Work Order is not
+ * terminal the trace is re-fetched periodically; callers also invalidate it
+ * when the Living World stream cursor moves (ADR-0026).
+ */
+export function useWorkOrderTrace(key: string | null) {
+  return useQuery({
+    queryKey: queryKeys.workOrderTrace(key ?? ''),
+    queryFn: ({ signal }) =>
+      api.get('/api/v1/operations/work_orders/{key}/trace', { path: { key: key ?? '' }, signal }).then((r) => r.data),
+    enabled: Boolean(key),
+    refetchInterval: (query) =>
+      query.state.data && query.state.data.liveness.state !== 'terminal' ? WORK_ORDER_TRACE_POLL_MS : false,
+  });
+}
+
+export function useWorkOrderInvestigation(key: string | null, enabled = true) {
+  return useQuery({
+    queryKey: queryKeys.workOrderInvestigation(key ?? ''),
+    queryFn: ({ signal }) =>
+      api.get('/api/v1/operations/work_orders/{key}/investigation', { path: { key: key ?? '' }, signal }).then((r) => r.data),
+    enabled: Boolean(key) && enabled,
   });
 }
