@@ -106,3 +106,62 @@ Verified facts (repository, 2026-11-29, main `320dfcb`):
 - Lesson volume makes client-side filtering or the scoring weights inadequate (measure).
 - Controlled experiments show negative transfer: narrow retrieval or raise the floors.
 - Unsuccessful engineer runs get episodes (then distil failure candidates from them).
+
+## Integration amendment (W1b, 2026-11-29): the worker against the ADR-0020 lesson API
+
+Verified against core-api (`WorkflowWorkerLessonsApiTest`), not only the worker's fake.
+
+1. **Served pins (supersedes Decision 2).** Lessons are pinned by the `version` and `digest`
+   core-api serves. The supplied content is the verbatim `aeos.experience-lesson-version/v1`
+   document of that version (`GET /experience/lessons/{id}`, append-only, so a retried
+   `prepare` finds the version its stored packet pinned); the worker checks that the
+   document hashes to the served digest and excludes the lesson otherwise, or when the
+   served digest is missing or malformed. It never computes a pin. Trade-off: the document
+   carries ids (`lesson_id`, `source_episodes`, `change`) a model does not need — a few
+   hundred tokens per lesson, counted by the assembler — in exchange for a pin that names
+   exactly what the model saw.
+2. **Retrieval (amends Decision 1).** Experience = L1 lessons with status `verified` or
+   `monitored` (ADR-0020 moves a verified lesson to `monitored` on its first outcome), no
+   `registry_ref`, the Work Order's company and the run's data origin (production and
+   research never mix; core-api would refuse the outcome). Evidence strength reads the
+   recorded `evaluation` (passed held-out cases), never `evaluation_evidence` claims.
+3. **Outcomes.** After the run's completion and episode are recorded, the worker posts
+   `POST …/outcomes {agent_run_id, episode_id}` (episode = core-api record id) for each
+   lesson pinned in the engineer run's metadata. `outcome.duplicate` on an activity retry is
+   reported as `already_recorded`; any refusal (`outcome.run_not_completed`,
+   `outcome.pin_mismatch`, …) or transport error is kept in the workflow result
+   (`lessonOutcomes`) and the activity log and never fails the workflow. core-api alone
+   decides whether an observation counts.
+4. **Candidates (amends Decision 6).** Bodies follow `LessonCreateRequest`: version 1, L1,
+   `data_origin` of the episode, `source_episode_ids`, no evaluation evidence; titles and list
+   items are clipped to the version-document limits (the real API refused 1000-character
+   titles that the old fake accepted). Idempotency is by key (a person may have revised the
+   lesson since). A 4xx refusal is recorded (`refusedCandidateLessons`), not fatal.
+   `experience-episode.v1` candidates gain an optional structured `recommendation`
+   (`prefer|require|avoid|forbid` + subject), carried into the lesson, only where paired
+   before/after runs discriminate the practice (recovery, regression, persistent failure,
+   non-discriminating checks); never for prediction misses or failures. It stays a
+   hypothesis and says so in `limitations`; verification still needs a person.
+5. **Unsuccessful runs (closes the open consequence).** An engineer run that ends without a
+   verifiable change seals an `abandoned` episode: the engineer execution, its git diff when
+   it changed files, its own checks, the runner's recorded result (`log_excerpt`), the
+   receipted prediction, `applied_experience`, every criterion `not_verified`, no verifier.
+   One hypothesis candidate states how the run ended and that the runner's classification
+   is not a cause. Medium+ risk without a receipted prediction cannot be sealed under the
+   contract; the reason is recorded instead (`episodeNotRecordedReason`), as is a core-api
+   refusal, without masking the engineer failure.
+6. **`skip_experience` from the UI (closes the open consequence).** Execution requests carry
+   an optional `skip_experience` boolean (column, OpenAPI, audit); the dispatcher passes it
+   to the workflow input and the "Run with AI agents" panel offers it. Experiment arms stay
+   a CLI/research decision.
+7. **Proof.** `packages/contracts/test-vectors/workflow-worker-lesson-requests.json` is
+   generated from the worker's builders (`coreApiVectors.test.ts`) and replayed by core-api:
+   candidate bodies accepted, the served digest equals the canonical digest of the version
+   document, a run pinning it records an outcome (duplicate on retry), and the old
+   client-side digest is refused with `outcome.pin_mismatch`. The fake core-api mirrors the
+   serializer, `LessonManager.create!` (including version-document validation), the episode
+   recorder's invariant check and the outcome gate.
+
+Still open: failed runs are not monitoring observations under ADR-0020 (refused as
+`outcome.run_not_completed`, recorded); no end-to-end run of the worker process against a
+live core-api server was made here.
