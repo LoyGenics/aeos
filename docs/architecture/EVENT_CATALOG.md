@@ -8,7 +8,7 @@ Publishing an event without a payload schema raises (enforced by
 Consumers must be idempotent on `event_id`. Events never contain prompt
 content, credentials or secrets.
 
-Status at `3e8bdac` (2026-11-29): 25 payload schemas plus the envelope exist and
+Status at `a04906a` (2026-11-29): 25 payload schemas plus the envelope exist and
 every one has a producer in `services/core-api/app` (checked by searching each
 `event_type` string; producers below are the files that publish it). Events are
 written to the transactional outbox. Consumers today: the Living World SSE stream
@@ -61,13 +61,13 @@ interventions, temporary-structure expiry), `workforce.*`, `standards.registry_i
 action per content change such as revise, promote and rollback), `customer_request.*`,
 `schedule.*` (created, paused, resumed, cancelled, completed, `occurrence_*`,
 notification, `operation_executed`), `technology_radar.*` (source authorized/retired,
-scan recorded), `research.experiment_created`, `research.results_recorded`,
+scan recorded), `research.experiment_created`, `research.results_recorded`, `academy.briefs_built`,
 `ai_connection.*` (created, updated, health changed, retired).
 
 ## Not implemented (no schema, no producer)
 
 Each schema is added in the same change as its producer (enforced by
-`Aeos::Contracts.validate_event!`). None of these exist at `3e8bdac`:
+`Aeos::Contracts.validate_event!`). None of these exist at `a04906a`:
 
 | Event | Gap | Notes |
 |---|---|---|

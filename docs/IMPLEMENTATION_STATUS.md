@@ -1,7 +1,7 @@
 # Implementation status
 
-Last updated: 2026-11-29, against `main` at `3e8bdac` (after Implementation Directive v4.0
-workstreams W1–W10, W1b, W12 and the QA1 fixes; W11 had not landed when this was written).
+Last updated: 2026-11-29, against `main` at `a04906a` (after Implementation Directive v4.0
+workstreams W1–W12, W1b and the QA1 fixes).
 This file is the hand-off record for future sessions: update it in the same change as the
 code. Requirement-level status: [TRACEABILITY.md](TRACEABILITY.md) and
 [GAP_REGISTER.md](GAP_REGISTER.md). Provider status: [PROVIDER_VERIFICATION.md](PROVIDER_VERIFICATION.md).
@@ -25,11 +25,11 @@ These words are used in this order of strength and are never interchanged.
 
 ## Test and gate results
 
-Main `3e8bdac`: `bin/check` passed (recorded by the integration lead): core-api 430 runs,
-3185 assertions, 100% OpenAPI response coverage; contracts 149; standards 50; context-intelligence
-26; execution 84 (+12 opt-in); intelligence 148; research 31; workflow-worker 56 (+2 opt-in);
-manager-web 93. W13 re-ran these suites in its worktree at the same commit and got the same
-counts with 0 failures, plus `scan:secrets` (no credentials in 840 tracked text files), `check:snapshot`
+Main `a04906a`: `bin/check` passed (recorded by the integration lead): core-api 446 runs,
+3436 assertions, 100% OpenAPI response coverage; contracts 152; standards 50; context-intelligence
+26; execution 84 (+12 opt-in); intelligence 148; research 31; workflow-worker 63 (+2 opt-in);
+manager-web 97. W13 re-ran these suites in its worktree at the same commit and got the same
+counts with 0 failures, plus `scan:secrets` (no credentials in 867 tracked text files), `check:snapshot`
 (registry `0.3.1`) and `check:repo`. Not re-run by W13 and not in `bin/check` by default:
 the golden-path e2e (`AEOS_E2E=1`), the Temporal workflow e2e (`AEOS_TEMPORAL_E2E=1`), the Docker
 negative tests (`AEOS_DOCKER_E2E=1`) and the real Claude sandbox test (`AEOS_CLAUDE_SANDBOX_E2E=1`).
@@ -47,6 +47,7 @@ run `@aeos/research` (GAP_REGISTER E1).
 | W3 real Docker negative tests (`AEOS_DOCKER_E2E=1`) | 2026-11-29 | 11/11: no route or DNS, read-only root, writes only to workspace and tmpfs, no host variables, uid ≠ 0 with no capabilities, timeout and cancel remove the container, pids limit, QA mount read-only, `.git` read-only, full vertical slice with engineer checks rw and regression/QA ro in containers (ADR-0021) |
 | W3 real Claude sandbox session (`AEOS_CLAUDE_SANDBOX_E2E=1`, haiku) | 2026-11-29 | Sandboxed `curl https://example.com` failed (exit 56, not allow-listed) while the host reached it; a Bash write to `$HOME` was refused; writes inside the worktree were committed (ADR-0021) |
 | W5 live Technology Radar scan (worker code path, public registries, throwaway database `aeos_core_w5_live`) | 2026-11-29 | 50 dependencies, 50 entries, 0 errors (npm 35, RubyGems 12, GitHub 3); adopt 47, trial 2 (`typescript`, `ruby/ruby`), hold 1 (`ajv-formats`); a second run superseded all 50 entries; a second claim with nothing due fired nothing (ADR-0023) |
+| W11 live acceptance (worker CLI against registry.npmjs.org, rubygems.org, api.github.com and api.osv.dev; throwaway database `aeos_core_w11_live`) | 2026-11-29 | Repository `aeos`: 50 dependencies, 50 entries, 0 errors, 47 advisory checks (35 npm, 12 RubyGems; 3 GitHub toolchains not covered), 0 advisories. A labelled fixture repository pinning old versions (lodash 4.17.20, minimist 1.2.5, rack 2.2.3) returned 40 real OSV advisories (critical 2, high 17, moderate 15, low 6, all `in_range`) and put those three dependencies on hold. 44 Academy briefs built (40 security advisories, 3 major upgrades, 1 unmaintained); a manual rebuild wrote nothing and a rescan refreshed 3 briefs (ADR-0028) |
 | W4 provider probes on this host | 2026-11-29 | Claude Code logged in (`claude.ai` login); Codex install broken (empty platform binary directory); Gemini CLI exit 41 (not signed in); no API keys set, so every API provider is BLOCKED_EXTERNAL (ADR-0022, [PROVIDER_VERIFICATION.md](PROVIDER_VERIFICATION.md)) |
 | W8 pilot CEB-PILOT-001 — real Claude Code, commands in Docker, dataset `ceb-ledger@1.0.0` | 2026-11-29 | 2 held-out tasks × 2 conditions × 1 seed = 4 of 4 runs executed (n = 2 paired units). Consequence-aware: T2 and T4 pass. No-memory: T4 passes; T2 was blocked at the impact-prediction gate before any change, so its oracle failure reflects the gate, not an engineering outcome. Gain 0.5, bootstrap 95% CI [0, 1], exact sign test p = 1: **inconclusive**; the gain is driven by that one blocked run. Estimated cost $0.4537 ($0.1349 no-memory, $0.3188 consequence-aware; subscription CLI estimates, not invoices); no regressions. The model is not pinned. Bundle: `packages/research/experiments/ceb-pilot-001/` |
 
@@ -64,13 +65,13 @@ cross-company work; heartbeats during a real run; the Living World and Operation
 | CI workflow | integrated, live verified for #1 only | `.github/workflows/ci.yml` (core-api, TypeScript packages except research, golden-path e2e, workflow-worker e2e on a Temporal dev server); green for PR #1 on 2026-11-28 |
 | Production images and Coolify stack | implemented; not deployed | Built and smoke-tested locally 2026-11-28; decision: AEOS runs locally only (`docs/runbooks/COOLIFY.md` kept for later) |
 | Docker Compose (PostgreSQL 18, opt-in `temporal` profile) | implemented | `temporal` profile verified healthy locally 2026-11-28; native PostgreSQL used locally |
-| Docs, Constitution v3.0, ADRs 0001–0027, `AGENTS.md` / `CLAUDE.md` | designed | `docs/DECISIONS.md` (ADR-0023, 0024 and 0010 still `Proposed`) |
+| Docs, Constitution v3.0, ADRs 0001–0028, `AGENTS.md` / `CLAUDE.md` | designed | `docs/DECISIONS.md` (ADR-0010, 0023, 0024 and 0028 still `Proposed`) |
 
 ## Milestone 1 — Organization and governance foundation
 
 | Item | Level | Evidence |
 |---|---|---|
-| Rails 8.1 API, PostgreSQL 18, UUIDv7, composite tenant FKs, 53 tables | integrated, tested | `services/core-api/db/schema.rb`, `integrity_test.rb` |
+| Rails 8.1 API, PostgreSQL 18, UUIDv7, composite tenant FKs, 55 tables | integrated, tested | `services/core-api/db/schema.rb`, `integrity_test.rb` |
 | Holding, 12 subsidiaries, 7 executive domains, 23 offices, 109 departments, 347 positions and agents (blueprint still `derived`, ADR-0006) | integrated, tested | `blueprint_importer_test.rb`, `organization_test.rb` |
 | Authentication (cookie sessions, CSRF, Origin, bearer tokens, rate limit) and Pundit authorization (404 hiding) | integrated, tested | `sessions_test.rb`, `authorization_test.rb` |
 | Append-only audit log, transactional outbox (25 event schemas, each with a producer) | integrated, tested | `integrity_test.rb`, `approvals_and_outbox_test.rb`; `Governance::AppendOnlyGuard` covers 13 history tables |
@@ -113,7 +114,7 @@ cross-company work; heartbeats during a real run; the Living World and Operation
 |---|---|---|
 | Concept A (Premium Isometric 2.5D) selected by a human; assets with provenance manifest | designed | ADR-0014, `design/assets/concept-a/manifest.json` |
 | Server-owned projection and SSE stream, honest `stale` / `no_activity_recorded` | integrated, tested | `projection_builder_test.rb`, `world_stream_api_test.rb`, `worldStream.test.tsx` |
-| Manager web: 17 navigation pages (overview, Living World, Operations Network, organization, Work Orders, Customer Requests, agents, AI connections, Scheduled Operations, standards, experience, Technology Radar, evolution, FinOps, research, approvals, audit), light/dark/system | integrated, tested | 93 jsdom tests, lint, typecheck, `check:api`, build; no browser, accessibility or performance suite |
+| Manager web: 18 navigation pages (overview, Living World, Operations Network, organization, Work Orders, Customer Requests, agents, AI connections, Scheduled Operations, standards, experience, Technology Radar, AI Academy, evolution, FinOps, research, approvals, audit), light/dark/system | integrated, tested | 97 jsdom tests, lint, typecheck, `check:api`, build; no browser, accessibility or performance suite |
 | Operations Network: Organization, Work Dependency, Interaction and Experience graphs; Work Order trace with step-through replay; root-cause investigation; organization history | integrated, tested; independently verified (QA1, work graph edges) | ADR-0026; `operations_network_api_test.rb`, `projections_test.rb`, `qa1_work_graph_dependencies_test.rb`, `operationsNetwork.test.tsx`. Dependency-free SVG; React Flow and ELK.js not adopted. Interaction graph shows run order and verifications because nothing produces `agent_interactions` |
 | Living World levels | integrated | enterprise and company-interior scenes only; the department-workspace scene exists in the API and is never requested; no sprites or animation |
 | Route code splitting, 347-agent dev-build profile | tested; measured once | ADR-0015 (main chunk 644.40 kB → 62.33 kB; 0 long tasks; paint timings not measured) |
@@ -128,8 +129,9 @@ cross-company work; heartbeats during a real run; the Living World and Operation
 | Lesson management UI (versions, evaluations, outcomes, contradictions, revise, roll back, promote) | integrated, tested | `lessonManagement.test.tsx` |
 | Worker memory policy and context supply (policies, rules, skills, Work Order and verified lessons rendered into every model input, re-verified before the call; outcomes posted after each run) | integrated, tested; supply observed live in the CEB pilot | ADR-0019 and amendment; `memoryPolicy.test.ts`, `supply.test.ts`; pilot `supplied_context_digest` |
 | Capability gap detection, apply and revert of 12 intervention kinds, reviews recorded by reviewers, verified-contribution performance | integrated, tested; independently verified (QA1 review forgery fix) | ADR-0024; `capability_gap_detector_test.rb`, `intervention_applier_test.rb`, `performance_report_test.rb`, `evolution_api_test.rb`. No change applied to the real organization |
-| Technology Radar (authorized sources, scans, rings derived by core-api, freshness, report) and UI | integrated, tested; live verified (one scan) | ADR-0023; `ring_policy_test.rb`, `technology_radar_api_test.rb`, `radar.test.ts`. Version freshness, deprecation and maintenance only; no advisories or relevance evaluation |
-| AI Academy | **not started** | |
+| Technology Radar (authorized sources, scans, rings derived by core-api, freshness, report) and UI | integrated, tested; live verified (scans 2026-11-29) | ADR-0023; `ring_policy_test.rb`, `technology_radar_api_test.rb`, `radar.test.ts` |
+| Security advisories (OSV.dev, re-checked by core-api against recorded ranges; CVSS v3 scoring; advisories drive the `hold` ring) and a stored relevance / urgency / expected-value / upgrade-effort assessment | integrated, tested; live verified | ADR-0028; `advisory_evaluation_test.rb`, `radar_advisories_and_academy_api_test.rb`, `radar.test.ts`; live results above. npm and RubyGems only (GitHub toolchains not checked); CVSS v4 not scored; rule-based, no model |
+| AI Academy: deduplicated `data_only` briefs from verified inputs (confirmed advisories, radar entries, verified lessons), per-role study queues, research needs | integrated, tested; build run live (44 briefs) | ADR-0028; `radar_advisories_and_academy_api_test.rb`, `academy.test.tsx`, `academy-brief.v1` schema and invalid fixtures. No practice, capability evaluation, skill lifecycle or training workflow; briefs never reach agents directly. ADR-0028 is `Proposed` |
 
 ## Milestone 11 — Research platform
 
@@ -163,6 +165,6 @@ independent person verifies, promotes or rolls back a lesson). The batched list 
   authored dataset. Nothing is scientifically validated.
 - **Canonical `ai_enterprise_org_blueprint_v0_3.json`** not supplied; the blueprint remains `derived` (ADR-0006).
 - **Outbox** has no relay process; consumers read the table (SSE, trace, event schedules).
-- **No customer portal**, no Knowledge Registry, no OpenTelemetry, no artifact store, no producer of `agent_interactions`.
+- **No customer portal**, no Knowledge Registry, no OpenTelemetry, no practice or skill lifecycle behind the AI Academy, no artifact store, no producer of `agent_interactions`.
 - **Documentation hygiene.** Counts in this file were re-run on 2026-11-29; the live results above are cited as recorded
   and were not re-run.

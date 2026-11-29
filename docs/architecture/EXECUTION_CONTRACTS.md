@@ -2,7 +2,7 @@
 
 These contracts exist as validated JSON Schemas (Draft 2020-12, compatible with
 both strict Ajv and Ruby `json_schemer`) with examples and tests in
-`packages/contracts` (149 contract tests at `3e8bdac`). Since Milestones 3–7 and the
+`packages/contracts` (152 contract tests at `a04906a`). Since Milestones 3–7 and the
 v4.0 directive every contract below has a runtime producer or consumer; the status
 line under each heading says which, and what has and has not run against a real model.
 Contract additions after this file's first version (lesson versions, customer-request
@@ -198,7 +198,13 @@ manager UI. Human review selected Concept A from
   of one lesson version; its sha256 canonical digest is what runs pin (ADR-0020).
 - `customer-request-lifecycle.v1.json`, `customer-request-plan.v1` (ADR-0025).
 - `technology-radar-scan.v1` — a document of facts (URL fetched, retrieval time, HTTP
-  status, body digest, versions and dates); rings are derived by core-api (ADR-0023).
+  status, body digest, versions and dates, and since ADR-0028 `advisory_check` entries with
+  request and response digests and the advisories reduced to recorded facts); rings and
+  advisory matches are derived by core-api (ADR-0023, ADR-0028).
+- `academy-brief.v1` (`aeos.academy-brief/v1`) — a brief built from verified inputs with
+  fixed templates; `authority` is a schema constant `data_only`, every source carries a
+  digest, study items are questions, never directives; invalid fixtures cover imperative
+  items, instruction authority, model-generated text and sources without digests (ADR-0028).
 - `experiment-manifest.v1` (run plan, dataset digest, arms) and `experiment-result.v1`
   (one raw row per planned run, sealed; validated and made immutable by core-api;
   `evidence_class` `test_fixture` or `executed_live`) (ADR-0027).

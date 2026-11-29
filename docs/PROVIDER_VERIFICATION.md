@@ -1,6 +1,6 @@
 # Provider verification matrix
 
-Last updated 2026-11-29 against `main` at `3e8bdac`. Source of the probe facts: ADR-0022 (probes
+Last updated 2026-11-29 against `main` at `a04906a`. Source of the probe facts: ADR-0022 (probes
 made on this host on 2026-11-29), ADR-0021 (real Claude sessions), the pilot bundle and
 `docs/IMPLEMENTATION_STATUS.md`. W13 did not re-run any probe or live call; the unit-test counts below were re-run.
 
@@ -32,7 +32,9 @@ made on this host on 2026-11-29), ADR-0021 (real Claude sessions), the pilot bun
 | Vision, video, embedding, research | Routing labels only | — | Router tests | — | `IMPLEMENTED` (labels) | No adapter exists |
 | Local inference | `local_model` is only an AI connection auth method | — | — | — | not built | No adapter and no local model installed |
 
-All eight blocked rows are blocked on the owner: a reinstall, a login or a key. Nothing here can be unblocked by a code change
+**Public data sources (no credentials, not providers).** The Technology Radar and advisory checks read `registry.npmjs.org`, `rubygems.org`, `api.github.com` (60 requests per hour unauthenticated) and `api.osv.dev` (ADR-0023, ADR-0028). These were live verified on 2026-11-29 (repository `aeos`: 50 dependencies, 47 OSV advisory checks, 0 errors; a labelled fixture repository returned 40 real OSV advisories). No owner action is needed.
+
+All blocked rows are blocked on the owner: a reinstall, a login or a key. Nothing here can be unblocked by a code change
 alone, and no step below spends provider money or logs in on the owner's behalf.
 
 ## Exact unblock steps

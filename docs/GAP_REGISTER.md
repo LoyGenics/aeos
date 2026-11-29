@@ -1,10 +1,10 @@
 # Gap register
 
-Baseline: re-classified on 2026-11-29 against `main` at `3e8bdac`; the first version described `320dfcb`. Every requirement in [TRACEABILITY.md](TRACEABILITY.md) that is not `INTEGRATED`, `END_TO_END_VERIFIED` or `LIVE_VERIFIED` appears below (78 rows, down from 142). Rows that moved up are listed in "Closed since 320dfcb". Statuses and the terms used for strength (designed, implemented, integrated, tested, independently verified, live verified, scientifically validated) are defined in TRACEABILITY.md and IMPLEMENTATION_STATUS.md.
+Baseline: re-classified on 2026-11-29 against `main` at `a04906a`; the first version described `320dfcb`. Every requirement in [TRACEABILITY.md](TRACEABILITY.md) that is not `INTEGRATED`, `END_TO_END_VERIFIED` or `LIVE_VERIFIED` appears below (75 rows, down from 142). Rows that moved up are listed in "Closed since 320dfcb". Statuses and the terms used for strength (designed, implemented, integrated, tested, independently verified, live verified, scientifically validated) are defined in TRACEABILITY.md and IMPLEMENTATION_STATUS.md.
 
 "Why" uses four causes: **Missing code**, **Disconnected** (code exists but nothing in the operational path uses it, or the path bypasses it), **Blocked externally**, **Deferred by Constitution**. "Smallest next step" is the least change that moves the row to `INTEGRATED` or reveals that it should not.
 
-By status: `BLOCKED_EXTERNAL` 3, `CONTRACT_ONLY` 8, `DEFERRED_BY_CONSTITUTION` 8, `IMPLEMENTED` 18, `NOT_STARTED` 41.
+By status: `BLOCKED_EXTERNAL` 3, `CONTRACT_ONLY` 8, `DEFERRED_BY_CONSTITUTION` 8, `IMPLEMENTED` 18, `NOT_STARTED` 38.
 
 ## Ten most important gaps
 
@@ -19,7 +19,7 @@ By status: `BLOCKED_EXTERNAL` 3, `CONTRACT_ONLY` 8, `DEFERRED_BY_CONSTITUTION` 8
 | 7 | C-17.5-02, C-17.1-02, C-17.3-01, C-18.3-02 | Nothing produces agent interactions; the Living World's department level is never requested and has no animation; the inspector omits backend, model, usage and learning. |
 | 8 | C-5.2-11, C-20.4-02, engineering gap E1 | No OpenTelemetry, metrics or run-budget alerts; CI does not run `@aeos/research` and no GitHub CI run is recorded since `320dfcb`. |
 | 9 | C-8.5-02, C-8.8-03, C-9.3-01 | Standards are delivered as prompt text, not compiled into worktrees; skill evaluators never run on live outputs; retrieved code slices are not delivered to agents. |
-| 10 | C-4.1-02, C-2.1-01, C-13.1-01 | No per-agent skills or career records, and no AI Academy; agents do not develop capabilities beyond their initial stack. |
+| 10 | C-4.1-02, C-2.1-01, C-4.2-01 | No per-agent skills or career records and no training workflow; the AI Academy (ADR-0028) produces briefs and study queues only, so agents do not develop capabilities beyond their initial stack. |
 
 Known limits of rows already at `LIVE_VERIFIED` (not gaps in the table, but not closed either): containers share the host kernel and the engineer session runs on the host inside Claude Code's sandbox (no microVM); `--restricted` file-tool confinement, the `Edit(.git)` deny rules, Linux bubblewrap and a real `--max-budget-usd` stop were not exercised with a real session; Codex runs only with the operator's unconfined-reads opt-in.
 
@@ -31,7 +31,7 @@ Known limits of rows already at `LIVE_VERIFIED` (not gaps in the table, but not 
 | C-3.2-02 | `BLOCKED_EXTERNAL` | Canonical blueprint v0.3 JSON not supplied | Blocked externally (owner must supply the file) | When supplied, run the importer against it and diff against the derived YAML | Project owner |
 | C-3.3-02 | `NOT_STARTED` | Project assignments, partnerships, resource ownership and approval-authority relations are not modelled (temporary teams are: C-3.3-04) | Missing code | Model each only with the first feature that needs it | None |
 | C-4.1-02 | `NOT_STARTED` | Agents carry no skills, verified-experience or career records (verified performance is derived on request: C-4.3-01) | Missing code | Add an agent_capability_evidence table fed by verified episodes (read-only first); no promotion automation | C-2.1-01 |
-| C-4.2-01 | `NOT_STARTED` | No professional-development workflow | Missing code | Build on the performance report (C-4.3-01); promotions must cite its metrics | None |
+| C-4.2-01 | `NOT_STARTED` | No professional-development workflow (study queues from ADR-0028 only list what a role should study) | Missing code | Build on the performance report (C-4.3-01) and the study queues; promotions must cite verified metrics | None |
 | C-5.2-04 | `NOT_STARTED` | Sprite/Rive evaluation never done | Missing code | Time-boxed spike recorded as an ADR before any animation asset work | C-17.3-01 |
 | C-5.2-06 | `DEFERRED_BY_CONSTITUTION` | pgvector when justified | Deferred by Constitution | None until the gating evidence exists | Roadmap gate |
 | C-5.2-09 | `NOT_STARTED` | No Python or Rust workload exists | Missing code (no workload justifies it yet) | Wait for the first measured workload (e.g. benchmark statistics); do not scaffold | A measured Python workload (the AEOS-CEB analysis is TypeScript) |
@@ -62,7 +62,6 @@ Known limits of rows already at `LIVE_VERIFIED` (not gaps in the table, but not 
 | C-9.4-01 | `IMPLEMENTED` | Context window and output reserve are constants (200k / 16k), not per-model | Disconnected | Derive them from the routed backend descriptor | None |
 | C-9.5-02 | `IMPLEMENTED` | Cache hint is computed but unused | Disconnected | Only worthwhile once a ModelExecutionAdapter with explicit prompt caching exists | C-6.1-02 |
 | C-9.6-01 | `IMPLEMENTED` | Compaction never used | Disconnected | Use when the first multi-checkpoint (rework) run exists | Rework loop |
-| C-9.8-01 | `NOT_STARTED` | No shared-learning deduplication | Missing code | Defer until lessons exist in volume | Lessons exist in volume (C-12.3-02) |
 | C-10.2-02 | `DEFERRED_BY_CONSTITUTION` | Out of scope before system-level evidence | Deferred by Constitution | None | M12 |
 | C-11.4-02 | `NOT_STARTED` | No causal isolation beyond before/after | Missing code | Patch-reversal rerun of failing tests at the base plus reverted patch | None |
 | C-11.6-02 | `NOT_STARTED` | No relational graph structures | Missing code | Defer; ADR-0026 projects the graph from jsonb and foreign keys. Add edge tables only when query needs are measured | None |
@@ -70,8 +69,6 @@ Known limits of rows already at `LIVE_VERIFIED` (not gaps in the table, but not 
 | C-12.2-02 | `NOT_STARTED` | No L3 conversion (L3 only requires a registry skill or golden path version) | Missing code | Defer until a verified L2 procedure exists | A verified L2 procedure |
 | C-12.2-03 | `DEFERRED_BY_CONSTITUTION` | L4 model adaptation | Deferred by Constitution | None until the gating evidence exists | Roadmap gate |
 | C-12.5-01 | `NOT_STARTED` | No transfer mechanism | Missing code | Defer until verified lessons exist | Verified lessons (C-12.3-02) |
-| C-13.1-01 | `NOT_STARTED` | AI Academy absent | Missing code | Defer; build on lessons and registry skills after C-12.3-01 | C-12.3-01 |
-| C-13.2-02 | `NOT_STARTED` | Technology Radar has no security-advisory, research-feed, relevance or cost evaluation | Missing code | Authorize advisory feeds as new source kinds and add relevance inputs; keep rings derived server-side | None |
 | C-13.3-01 | `IMPLEMENTED` | Learning ROI over future performance is not computed from recorded data (learning cost is recorded per evaluation) | Disconnected | Compute ROI from evaluation cost and later outcomes once a lesson is verified | Verified lessons (C-12.3-02) |
 | C-14.5-01 | `IMPLEMENTED` | Sprawl report never produced | Disconnected | Expose detectSprawl results from a read endpoint over org tables | None |
 | C-14.6-03 | `NOT_STARTED` | No delegated-budget model for organization changes | Missing code | Decide in an ADR whether delegated budgets are needed before more low-impact intervention kinds are used | None |
@@ -106,22 +103,22 @@ Known limits of rows already at `LIVE_VERIFIED` (not gaps in the table, but not 
 | M-10.4-01 | `NOT_STARTED` | No agent or company budgets | Missing code | Add a company monthly budget and block execution requests over it | None |
 | M-12.1-01 | `NOT_STARTED` | Five listed entities have no table (AgentVersion, AgentSkill, Task, Runner, Artifact); TaskDependency, Evaluation and LearningExperiment have substitutes | Missing code (the master prompt says not every entity needs CRUD immediately) | Add each with its first consumer | Respective features |
 
-Total gap rows: 78.
+Total gap rows: 75.
 
 ## Closed since 320dfcb
 
-69 rows moved to `INTEGRATED`, `END_TO_END_VERIFIED` or `LIVE_VERIFIED` (the evidence is in TRACEABILITY.md): C-1.2-03, C-4.3-01, C-4.3-02, C-5.2-02, C-5.3-02, C-5.4-01, C-5.4-09, C-5.7-03, C-6.4-04, C-6.4-06, C-6.6-01, C-6.6-02, C-7.1-03, C-7.1-04, C-7.4-03, C-7.6-01, C-7.6-02, C-9.2-02, C-9.9-02, C-11.1-01, C-11.6-01, C-11.7-02, C-12.2-01, C-12.3-01, C-12.3-02, C-12.3-03, C-12.4-01, C-12.6-01, C-12.7-01, C-12.8-01, C-13.2-01, C-13.4-01, C-14.1-01, C-14.3-01, C-14.4-02, C-14.6-02, C-17.6-02, C-17.7-01, C-17.8-01, C-18.1-02, C-18.2-02, C-18.4-02, C-19.2-01, C-19.4-01, C-19.5-02, C-22.3-01, C-22.5-01, C-22.6-01, C-22.7-01, C-23.3-01, C-23.5-01, C-23.6-01, C-23.7-01, C-24-03, C-27.6-01, C-27.8-01, C-27.9-01, C-27.10-01, C-27.11-01, C-31-02, C-31-03, C-31-04, A-8-02, A-9-01, A-9-02, A-11-01, A-13-01, M-9.4-01, M-11.6-01.
+71 rows moved to `INTEGRATED`, `END_TO_END_VERIFIED` or `LIVE_VERIFIED` (the evidence is in TRACEABILITY.md): C-1.2-03, C-4.3-01, C-4.3-02, C-5.2-02, C-5.3-02, C-5.4-01, C-5.4-09, C-5.7-03, C-6.4-04, C-6.4-06, C-6.6-01, C-6.6-02, C-7.1-03, C-7.1-04, C-7.4-03, C-7.6-01, C-7.6-02, C-9.2-02, C-9.8-01, C-9.9-02, C-11.1-01, C-11.6-01, C-11.7-02, C-12.2-01, C-12.3-01, C-12.3-02, C-12.3-03, C-12.4-01, C-12.6-01, C-12.7-01, C-12.8-01, C-13.1-01, C-13.2-01, C-13.4-01, C-14.1-01, C-14.3-01, C-14.4-02, C-14.6-02, C-17.6-02, C-17.7-01, C-17.8-01, C-18.1-02, C-18.2-02, C-18.4-02, C-19.2-01, C-19.4-01, C-19.5-02, C-22.3-01, C-22.5-01, C-22.6-01, C-22.7-01, C-23.3-01, C-23.5-01, C-23.6-01, C-23.7-01, C-24-03, C-27.6-01, C-27.8-01, C-27.9-01, C-27.10-01, C-27.11-01, C-31-02, C-31-03, C-31-04, A-8-02, A-9-01, A-9-02, A-11-01, A-13-01, M-9.4-01, M-11.6-01.
 
 ## Documentation claims found to be inaccurate
 
-Checked against the code at `320dfcb`; the last column records the state at `3e8bdac`. These are statements in documentation or comments, not requirements.
+Checked against the code at `320dfcb`; the last column records the state at `a04906a`. These are statements in documentation or comments, not requirements.
 
-| Claim | File | What the code showed at 320dfcb | Status at 3e8bdac |
+| Claim | File | What the code showed at 320dfcb | Status at a04906a |
 |---|---|---|---|
-| "Current state: Milestones 0-2 + foundational contracts"; Work Orders, AI execution, runners, realtime activity network and the Living World renderer "are not built yet" | README.md | Milestones 3-11 were built (Work Order lifecycle, workflow worker, Claude Code adapter, SSE world stream, 14 manager pages) | **Resolved**: README rewritten against `3e8bdac` |
+| "Current state: Milestones 0-2 + foundational contracts"; Work Orders, AI execution, runners, realtime activity network and the Living World renderer "are not built yet" | README.md | Milestones 3-11 were built (Work Order lifecycle, workflow worker, Claude Code adapter, SSE world stream, 14 manager pages) | **Resolved**: README rewritten against `a04906a` |
 | Experience, context and Living World are "contract-level only"; runtime "start[s] in Milestones 3-7" | README.md | Episode recording, prediction receipts, context assembly and the world projection all ran | **Resolved** |
 | EVENT_CATALOG lists only 2 implemented events and says of the planned list "none implemented yet" | docs/architecture/EVENT_CATALOG.md | 15 event schemas existed and all were published | **Resolved**: now 25 schemas, each with its producer |
-| DOMAIN_MODEL: WorkOrder, AgentRun, AgentInteraction, ExecutionBackend, OrganizationChangeProposal, Approval, UsageEvent "planned: tables do not exist" | docs/architecture/DOMAIN_MODEL.md | All of those tables existed | **Resolved**: 53 tables described |
+| DOMAIN_MODEL: WorkOrder, AgentRun, AgentInteraction, ExecutionBackend, OrganizationChangeProposal, Approval, UsageEvent "planned: tables do not exist" | docs/architecture/DOMAIN_MODEL.md | All of those tables existed | **Resolved**: 55 tables described |
 | EXECUTION_CONTRACTS: agent run contracts "contract-only (no runtime runner yet)" | docs/architecture/EXECUTION_CONTRACTS.md | LocalRunner and ClaudeCodeSessionAdapter existed and ran real Work Orders | **Resolved** |
 | OVERVIEW: "Built today (Milestones 0-2)"; Work Management, Finance, Experience, Evolution "planned" | docs/architecture/OVERVIEW.md | Those namespaces existed | **Resolved** |
 | MODULE_BOUNDARIES: Work Management, Finance, Evolution, Experience "planned contexts (not yet created)" | docs/architecture/MODULE_BOUNDARIES.md | Same | **Resolved**: only Knowledge Registry and Federation remain uncreated |
@@ -132,7 +129,7 @@ Checked against the code at `320dfcb`; the last column records the state at `3e8
 | IMPLEMENTATION_STATUS: "Parent/child & cross-company Work Orders + FinOps" and "Multi-Company Attribution" done | docs/IMPLEMENTATION_STATUS.md | No test or UI path exercised `requesting_company`; chargebacks never produced | **Resolved** in the text: cross-company plans are tested through the API (ADR-0025); chargebacks are still never produced (C-7.5-02) |
 | IMPLEMENTATION_STATUS: Milestones 8-11 "engine + control plane + UI" done, only datasets await | docs/IMPLEMENTATION_STATUS.md | The TypeScript engines were invoked by no runtime | **Resolved**: rewritten per capability with evidence; core-api is now the lifecycle owner |
 | IMPLEMENTATION_STATUS: Living World "Level 2-3 Interior" | docs/IMPLEMENTATION_STATUS.md | The UI used only `enterprise_world` and `company_interior` | **Resolved** in the text; the department scene is still never requested (C-17.1-02) |
-| IMPLEMENTATION_STATUS: test counts (`pipeline.test.ts` "21/21", "9 activity tests", 166 runs) | docs/IMPLEMENTATION_STATUS.md | Counts were stale | **Resolved**: replaced with the counts re-run at `3e8bdac` |
+| IMPLEMENTATION_STATUS: test counts (`pipeline.test.ts` "21/21", "9 activity tests", 166 runs) | docs/IMPLEMENTATION_STATUS.md | Counts were stale | **Resolved**: replaced with the counts re-run at `a04906a` |
 | `network_egress: 'denied'` on the engineer run request | packages/execution/src/pipeline.ts | Only WebFetch and WebSearch were disallowed; Bash could reach the network | **Resolved in code** by ADR-0021: agent-written commands run with `--network none` and the engineer's Bash runs in Claude Code's native sandbox (real session: curl denied) |
 | Worker comment: "One agent session at a time per worker" | services/workflow-worker/src/worker.ts | `maxConcurrentActivityTaskExecutions` is 2 | **Still open**: the comment and the value still disagree (not edited here; this task changes documents only) |
 | DECISIONS/ADR-0013: Context Intelligence "Accepted (contract-level; runtime M3-M5)" | docs/DECISIONS.md | Runtime assembly existed but its output had no effect on agents | **Resolved**: DECISIONS row updated |
@@ -146,6 +143,6 @@ Checked against the code at `320dfcb`; the last column records the state at `3e8
 | E1 | `.github/workflows/ci.yml` does not run `@aeos/research` lint, typecheck or tests (`bin/check` does), and the last recorded green GitHub run is PR #1 on 2026-11-28, before the v4.0 work | `.github/workflows/ci.yml`, `bin/check` | Add a research step to ci.yml and push the branch so CI runs on the current tree |
 | E2 | The workflow worker, scheduler and dispatcher are not started by `bin/dev`; they run as a separate process (`pnpm --filter @aeos/workflow-worker worker`) | `bin/dev`, docs/runbooks/LOCAL_DEVELOPMENT.md | Document only (done in README); add to `bin/dev` if wanted |
 | E3 | The CEB pilot bundle is committed under `packages/research/experiments/ceb-pilot-001/`; I could not verify that it was imported into a core-api database (`aeos:research:import[bundle]`), so the Observatory may not show it | `packages/research/experiments/ceb-pilot-001/results` | Run the import against the development database if the Observatory should show it |
-| E4 | ADR-0023, ADR-0024 and ADR-0010 are still `Proposed` although their decisions are built and tested | docs/DECISIONS.md | Integration lead decides whether to accept them |
+| E4 | ADR-0023, ADR-0024, ADR-0028 and ADR-0010 are still `Proposed` although their decisions are built and tested | docs/DECISIONS.md | Integration lead decides whether to accept them |
 | E5 | `@aeos/intelligence` `cee.ts`, `ved.ts` and `orgEvolution.ts` have no importer in core-api, the worker or the UI, and core-api and the worker re-implement their rules; only the lesson gates are held to shared vectors | packages/intelligence, packages/contracts/test-vectors | Decide per module: delete, or add shared vectors like `lesson-gates.json` |
 | E6 | The worker's planning and prediction calls have no filesystem sandbox and no cost cap (turn-capped only) | docs/adr/0021 Consequences | Cap cost with `--max-budget-usd` on those calls; sandbox their reads |

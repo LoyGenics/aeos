@@ -1,4 +1,4 @@
-# Domain model (53 tables at `3e8bdac`)
+# Domain model (55 tables at `a04906a`)
 
 Source of truth: `services/core-api/db/schema.rb`. All tables use UUIDv7 keys and
 carry `enterprise_id`; cross-table references are composite FKs on
@@ -92,7 +92,9 @@ Lesson lifecycle: `candidate → evaluated → verified → promoted → monitor
 - `organization_change_proposals` — `organization-change-proposal.v1` documents and their state machine (ADR-0012/0024); reviews are recorded by the reviewers themselves.
 - `organization_change_applications` — append-only effect log of applied and reverted interventions (ADR-0024). `org_units`, `positions` and `position_assignments` gained `expires_at`; temporary teams must expire.
 - `schedules`, `schedule_occurrences` — triggers `once | cron | event`; targets `work_order_template`, `technology_radar_scan`, `evolution_expire_temporary`; per-period budget, overlap policy, leases and fencing attempts (ADR-0023).
-- `radar_sources`, `radar_scans`, `radar_entries` — authorized sources, scan documents of facts, and ring entries derived by `TechnologyRadar::RingPolicy` (never by the scanner); entries are superseded or retired, never deleted.
+- `radar_sources`, `radar_scans`, `radar_entries` — authorized sources (npm, RubyGems, GitHub releases, OSV advisories), scan documents of facts, and ring entries derived by `TechnologyRadar::RingPolicy` and `AdvisoryEvaluation` (never by the scanner); entries carry a stored `aeos.radar-assessment/v1` (relevance, urgency, expected value, upgrade effort with every input); entries are superseded or retired, never deleted.
+- `radar_advisories` — advisories re-checked by core-api against the version in use (`in_range`, `listed`, `not_confirmed`, `withdrawn`); retired as superseded, resolved, dependency removed or stale, never deleted (ADR-0028).
+- `academy_briefs` — `aeos.academy-brief/v1` documents, one current brief per topic and company (partial unique index), `authority` always `data_only` (schema const and a database check), versioned by refresh, supersede or retirement (ADR-0028).
 - `research_experiments` — locked `experiment-manifest.v1` and a write-once, validated `experiment-result.v1` (ADR-0027).
 
 ## Not modelled (no table)

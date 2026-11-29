@@ -1,100 +1,150 @@
 # AEOS — AI Enterprise Operating System
 
 AEOS models an AI holding company — subsidiaries, departments and persistent AI
-employees — that will execute real work under enforceable human governance. It
-is also a research platform for studying adaptive multi-agent organizations.
+employees — that executes real work under enforceable human governance. It is also a
+research platform for studying adaptive multi-agent organizations.
 
-**Current state: Milestones 0–2 + foundational contracts.** The control plane,
-organization and workforce model, governance foundations, the organization
-explorer UI, the shared contracts (Work Order, backend descriptor, Amendment
-v1.3 experience, and v3.0 context/run/world schemas), and the Standards &
-Skills OS are implemented and verified locally. Work Orders, AI execution,
-runners, realtime activity network, and the Living World renderer are **not
-built yet** — see [docs/IMPLEMENTATION_STATUS.md](docs/IMPLEMENTATION_STATUS.md)
-(verified built state) vs [docs/PROJECT_CONSTITUTION.md](docs/PROJECT_CONSTITUTION.md)
-(v3.0 long-term intent).
+**Current state (2026-11-29, `main` at `a04906a`).** Milestones 0–11 each have working
+code; Milestone 12 is only partly done. What is built, and how strongly each piece is
+evidenced, is in [docs/IMPLEMENTATION_STATUS.md](docs/IMPLEMENTATION_STATUS.md); the
+Constitution v3.0 in [docs/PROJECT_CONSTITUTION.md](docs/PROJECT_CONSTITUTION.md) is
+long-term intent, not built state. We use these words in this order of strength and never
+interchange them: **designed, implemented, integrated, tested, independently verified, live
+verified, scientifically validated.** Nothing here is scientifically validated. AEOS has run
+two real software Work Orders (WO-0001, WO-0002) on a sandbox repository with Claude Code,
+supervised and accepted by an independent reviewer; everything else is integrated and
+tested, with a few further live runs listed in the status file.
 
 ## What works today
-- **Organization blueprint v0.3** (derived; 7 executive domains, 23 holding
-  offices, 12 subsidiaries with CEOs, 109 departments, 347 positions) imported by
-  an idempotent, history-preserving importer.
-- **347 persistent AI employee identities** with temporal position assignments
-  and reporting lines up to the Group CEO. No agent consumes tokens: identities
-  are not runtimes.
-- **Role catalog** with critical-role coverage and explicit gaps.
-- **Identity & access**: cookie sessions with CSRF + Origin checks, bearer tokens,
-  scoped grants, company-level visibility, append-only audit log, transactional
-  outbox with schema-validated events.
-- **Organization & Registry APIs** (OpenAPI 3.1) with contract tests at 100%
-  response coverage.
-- **Standards & Skills OS**: canonical registry **`0.3.1`** with **27 standards**
-  (policies and rules with source provenance), **3 candidate skills**
-  (`requirements-analysis`, `independent-verification`, `impact-analysis`) with
-  deterministic evaluators, a Standards Resolver and Compiler that emit
-  `AGENTS.md`, `CLAUDE.md`, `.aeos/standards.lock.json` and agent skills for
-  Claude Code and Codex, and **1 candidate golden path** (`rails-api-postgresql`)
-  whose generated project passes RuboCop, Brakeman, bundler-audit and Minitest
-  end to end ([ADR-0011](docs/adr/0011-standards-and-skills-os.md)).
-- **Experiential, Context & Living World foundations (contract-level only):**
-  - Amendment v1.3 ([ADR-0012](docs/adr/0012-continual-experiential-intelligence.md)):
-    contracts for sealed pre-action impact predictions, research-grade execution
-    metadata and evidence-levelled experience episodes, with a shared
-    contract-level checker in `@aeos/contracts`. Nothing is learned yet;
-    experience is evidence, not instructions.
-  - Constitution v3.0 foundations ([ADR-0013](docs/adr/0013-context-intelligence-and-token-economics.md),
-    [ADR-0014](docs/adr/0014-living-world-and-dual-view-architecture.md)):
-    contracts for Context Intelligence (`context-packet.v1`), portable agent run
-    handoff (`agent-run-request.v1`, `agent-run-result.v1`), and the Dual-View
-    Living World (`world-scene.v1`, `visual-state-projection.v1`), plus 3 static
-    visual concept explorations in `design/concepts/`
-    ([LIVING_WORLD_CONCEPTS.md](docs/design/LIVING_WORLD_CONCEPTS.md)) awaiting
-    human review. Runtime enforcement and rendering start in Milestones 3–7
-    ([roadmap](docs/ROADMAP.md)).
-- **Manager web**: enterprise overview, organization explorer (holding →
-  company → department/office → agent), agent directory and detail, roles,
-  capabilities, standards/skills/golden paths, audit, global search,
-  light/dark/system themes.
+- **Organization.** Blueprint v0.3 (derived; 7 executive domains, 23 holding offices, 12
+  subsidiaries with CEOs, 109 departments, 347 positions) imported idempotently with history
+  preserved; 347 persistent AI employee identities with temporal assignments and reporting
+  lines (identities are not runtimes: an idle agent consumes no tokens); role catalog with
+  coverage gaps.
+- **Governance and security.** Cookie sessions with CSRF and Origin checks, bearer tokens,
+  company-scoped grants with 404 hiding, append-only audit log and history tables enforced by
+  database triggers, a transactional outbox with 25 schema-validated event types. Only people
+  approve and accept; only an independent person verifies a lesson.
+- **Work.** Work Orders with a 14-state lifecycle and runaway caps, approvals with enforced
+  independence, standing approval policies, dependency edges, customer requests with versioned
+  plans that a person other than the author approves, replanning, blockers, allocation
+  suggestions and recorded delivery (operator-side; there is no customer portal).
+- **AI execution.** A Temporal worker runs BA → Architect → Engineer → QA on a git worktree with
+  Claude Code (live verified, supervised), with sealed pre-action predictions for medium risk and
+  above, before/after regression evidence and sealed redacted episodes. A capability router and AI
+  connections can route to Codex, Gemini or HTTP APIs, but only Claude Code runs here (see
+  [provider matrix](docs/PROVIDER_VERIFICATION.md)). Agent-written commands run in Docker
+  containers (no network, read-only root); the engineer's Bash runs in Claude Code's native
+  sandbox; Work Order budgets are enforced for the engineer session; an `enforcement` record says
+  what was enforced and how.
+- **Learning loop (integrated, not yet live end to end).** The worker supplies verified policies,
+  rules and verified lessons to every model input, distils candidate lessons from recorded
+  facts, and records outcomes. Lessons move `candidate → evaluated → verified → promoted →
+  monitored` only on recorded held-out evidence and an independent person (versioned, append-only,
+  contradiction-aware).
+- **Scheduling, Technology Radar and AI Academy.** Cron, one-time and event schedules
+  (exactly-once, budgeted, never self-approving); a radar over npm, RubyGems, GitHub and OSV.dev
+  with advisories re-checked by core-api and a transparent relevance assessment (live scan: 50
+  dependencies, 0 errors); deduplicated `data_only` Academy briefs and per-role study queues.
+- **Organizational evolution.** Capability gaps from recorded work, apply and revert of
+  authorized interventions with independent reviews, a schedulable expiry sweep for temporary
+  structure, and verified-contribution performance per agent.
+- **Manager web (18 pages).** Overview, Living World (isometric, one server-owned projection with
+  SSE), Operations Network (organization, work dependency, interaction and experience graphs,
+  Work Order trace with replay, investigation), organization, Work Orders, Customer Requests,
+  agents, AI connections, Scheduled Operations, standards, experience and lessons, Technology
+  Radar, AI Academy, evolution, FinOps, research observatory, approvals, audit.
+- **Standards & Skills OS.** Registry `0.3.1` (27 standards, 3 candidate skills, 1 candidate golden
+  path) with resolver and compiler producing `AGENTS.md`, `CLAUDE.md`, skills and a lock.
+- **Research platform.** `@aeos/research` runs the AEOS-CEB harness (hidden-oracle dataset, locked
+  manifests, four memory arms, small-n analysis, sealed results). One pilot (CEB-PILOT-001, n = 2
+  paired units) was run; it is inconclusive. See [docs/research/READINESS.md](docs/research/READINESS.md).
 
 ## Quick start
 Requirements: Ruby 3.4.13, Node 26 LTS + pnpm 12, PostgreSQL 18+ (native or
-`docker compose up -d postgres`).
+`docker compose up -d postgres`). Docker is also needed to run Work Orders (command isolation).
 
 ```bash
 bin/setup   # gems, database, seeds, JS dependencies
 bin/dev     # core-api http://localhost:3000 · manager-web http://localhost:5173
-bin/check   # every quality gate CI runs
+bin/check   # every quality gate CI runs (plus @aeos/research); must pass before you finish
 ```
+
+`bin/dev` does **not** start the worker. To run Work Orders, schedules, radar scans or
+UI-initiated runs, start Temporal and the worker separately (full steps in
+[docs/runbooks/LOCAL_DEVELOPMENT.md](docs/runbooks/LOCAL_DEVELOPMENT.md)):
+
+```bash
+docker compose --profile temporal up -d temporal
+(cd services/core-api && bin/rails aeos:workflow_worker:provision COMPANIES=software)   # once
+pnpm --filter @aeos/workflow-worker cli probe-backends --out ../core-api/tmp/backends.json
+(cd services/core-api && bin/rails "aeos:execution_backends:register[tmp/backends.json]")
+pnpm --filter @aeos/workflow-worker worker        # Temporal worker, dispatcher and scheduler
+```
+
+Opt-in checks: `AEOS_E2E=1` (golden path), `AEOS_TEMPORAL_E2E=1` (workflow on Temporal),
+`AEOS_DOCKER_E2E=1` (container negative tests), `AEOS_CLAUDE_SANDBOX_E2E=1` (one real Claude
+session; re-run after every Claude Code upgrade).
 
 Sign in at http://localhost:5173 as `admin@aeos.localhost`; the password is
 `AEOS_DEV_ADMIN_PASSWORD` if set before seeding, otherwise it is generated into
-`services/core-api/tmp/dev-admin-credentials.txt` (git-ignored). Details:
-[docs/runbooks/LOCAL_DEVELOPMENT.md](docs/runbooks/LOCAL_DEVELOPMENT.md).
+`services/core-api/tmp/dev-admin-credentials.txt` (git-ignored).
+
+## What needs a person
+- Approving Work Orders and accepting results (agents and services cannot).
+- Verifying a candidate lesson as an independent person with held-out evidence — required before the
+  learning loop can run live.
+- Creating a standing approval policy or the daily expiry-sweep schedule (optional; nothing is
+  scheduled by default).
+- Credentials the owner has not set up: fixing the Codex install, signing in to Gemini, API keys
+  ([exact steps](docs/PROVIDER_VERIFICATION.md)).
+- Deciding on unattended use: Claude Code's unattended-use terms are unverified, so every run is
+  supervised.
+- The batched list: [docs/EXECUTION_LEDGER.md](docs/EXECUTION_LEDGER.md).
+
+## Known limits
+- One live provider (Claude Code). Codex, Gemini and all API providers are blocked on the owner.
+- Supervised runs only; critical-risk Work Orders are refused.
+- Containers share the host kernel and the engineer session runs on the host inside Claude Code's
+  sandbox: not a hostile-code boundary.
+- The learning loop has not run live through the worker; the research pilot is inconclusive.
+- No customer portal, no Knowledge Registry, no OpenTelemetry, no artifact store; nothing produces
+  agent interactions; the Living World has no sprites or animation.
+- CI (`.github/workflows/ci.yml`) was last recorded green on 2026-11-28 and does not run
+  `@aeos/research`.
+- The canonical `ai_enterprise_org_blueprint_v0_3.json` was never supplied; the blueprint is derived.
+- Full list: [docs/GAP_REGISTER.md](docs/GAP_REGISTER.md).
 
 ## Repository layout
 | Path | Contents |
 |---|---|
 | `services/core-api/` | Rails 8.1 control plane (modular monolith, API-only) |
+| `services/workflow-worker/` | Temporal worker, dispatcher, scheduler, radar scans, run heartbeat |
 | `apps/manager-web/` | React 19 + TypeScript 6 + Vite 8 Human Manager UI |
-| `packages/contracts/` | OpenAPI 3.1, JSON Schemas, Work Order lifecycle, examples, contract tests |
+| `packages/contracts/` | OpenAPI 3.1, JSON Schemas, lifecycles, shared test vectors, examples, contract tests |
 | `packages/standards/` | `@aeos/standards`: registry, resolver, compiler, golden paths, skill evaluators, CLI |
+| `packages/context-intelligence/` | Repository search, budget planner, context assembler and supply |
+| `packages/execution/` | Runners, provider adapters, capability router, Docker sandbox, redactor, pipeline, distiller |
+| `packages/intelligence/` | TypeScript experience engine, lesson gates, organizational evolution, research lab |
+| `packages/research/` | AEOS-CEB datasets, manifests, runner, analysis, pilot bundle |
 | `skills/` | Agent skills (`skill.yaml`, `SKILL.md`, evaluation cases) |
 | `organization/` | Versioned organization blueprints (+ extractor) and role catalog |
 | `governance/` | Standards registry, golden paths, generated registry snapshot |
-| `design/` | Living World visual concept explorations (`design/concepts/`) and asset manifest |
-| `docs/` | Constitution, architecture, gap analysis, ADRs, design reviews, security, research, status |
+| `design/` | Living World visual concept explorations and asset manifest |
+| `docs/` | Constitution, architecture, ADRs, status, traceability, gap register, security, research, runbooks |
 
 ## Documentation
-- [Architecture overview](docs/architecture/OVERVIEW.md) ·
-  [Constitution v3.0 gap analysis](docs/architecture/CONSTITUTION_V3_GAP_ANALYSIS.md) ·
-  [Domain model](docs/architecture/DOMAIN_MODEL.md) ·
-  [Module boundaries](docs/architecture/MODULE_BOUNDARIES.md) ·
-  [Event catalog](docs/architecture/EVENT_CATALOG.md) ·
-  [Execution contracts](docs/architecture/EXECUTION_CONTRACTS.md)
-- [Decisions (ADRs)](docs/DECISIONS.md) · [Threat model](docs/security/THREAT_MODEL.md) ·
-  [Living World concepts](docs/design/LIVING_WORLD_CONCEPTS.md) ·
-  [Research protocol (draft)](docs/research/EXPERIMENT_PROTOCOL.md)
+- Status and evidence: [Implementation status](docs/IMPLEMENTATION_STATUS.md) ·
+  [Traceability](docs/TRACEABILITY.md) · [Gap register](docs/GAP_REGISTER.md) ·
+  [Provider verification](docs/PROVIDER_VERIFICATION.md) · [Research readiness](docs/research/READINESS.md) ·
+  [Execution ledger](docs/EXECUTION_LEDGER.md) · [Roadmap](docs/ROADMAP.md)
+- Architecture: [Overview](docs/architecture/OVERVIEW.md) · [Domain model](docs/architecture/DOMAIN_MODEL.md) ·
+  [Module boundaries](docs/architecture/MODULE_BOUNDARIES.md) · [Event catalog](docs/architecture/EVENT_CATALOG.md) ·
+  [Execution contracts](docs/architecture/EXECUTION_CONTRACTS.md) ·
+  [Constitution v3.0 gap analysis (historical)](docs/architecture/CONSTITUTION_V3_GAP_ANALYSIS.md)
+- [Decisions (ADRs 0001–0028)](docs/DECISIONS.md) · [Threat model](docs/security/THREAT_MODEL.md) ·
+  [Living World concepts](docs/design/LIVING_WORLD_CONCEPTS.md) · [Research protocol (draft)](docs/research/EXPERIMENT_PROTOCOL.md)
 - Requirement texts (verbatim): [Project Constitution v3.0](docs/PROJECT_CONSTITUTION.md) ·
   [master prompt v1.0](docs/requirements/master-implementation-prompt.md) ·
   [Amendment v1.3](docs/requirements/architecture-amendment-v1.3.md)
-- [Implementation status & next work](docs/IMPLEMENTATION_STATUS.md) · [Roadmap](docs/ROADMAP.md)
 - Contributor and agent rules: [AGENTS.md](AGENTS.md)

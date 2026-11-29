@@ -9,7 +9,7 @@ Living World Dual-View architecture
 ([ADR-0014](adr/0014-living-world-and-dual-view-architecture.md)) in dependency
 order. Nothing below is implemented unless IMPLEMENTATION_STATUS says so.
 
-**Status at `3e8bdac` (2026-11-29):** Milestones 3–11 each have working code; the
+**Status at `a04906a` (2026-11-29):** Milestones 3–11 each have working code; the
 status line under each milestone heading says what is built and what is not, with the
 terms defined in IMPLEMENTATION_STATUS (designed, implemented, integrated, tested,
 independently verified, live verified, scientifically validated). The bullet lists
@@ -194,7 +194,7 @@ Acceptance:
 
 ## Milestone 9 — Verified Experience Distillation (L0–L4) & Learning Economics
 
-**Status: lifecycle integrated; AI Academy not started at this commit.** L0–L3 lessons with versions, evaluations, contradictions, outcomes, rollback and registry promotion are built (ADR-0020); the worker distils candidates (ADR-0019). Technology Radar version freshness is built and was scanned live once (ADR-0023); relevance, advisory and cost evaluation are not. Learning ROI is recorded as learning cost per evaluation only.
+**Status: integrated and tested; practice and skill lifecycle not built.** L0–L3 lessons with versions, evaluations, contradictions, outcomes, rollback and registry promotion are built (ADR-0020); the worker distils candidates (ADR-0019). The Technology Radar covers version freshness (ADR-0023) and, since ADR-0028, OSV security advisories re-checked by core-api plus a transparent relevance, urgency, expected-value and upgrade-effort assessment; both were run live. The AI Academy builds deduplicated, `data_only` briefs from verified inputs and per-role study queues (ADR-0028); there is no practice, capability evaluation or training workflow, and briefs never reach agents directly. Learning ROI is recorded as learning cost per evaluation only. ADR-0023 and ADR-0028 are still Proposed.
 Depends on: M7–M8.
 - **VED distillation pipeline (v3.0 §12):** candidate extraction → evidence
   assessment → mechanism analysis → applicability assessment → independent

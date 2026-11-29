@@ -19,16 +19,16 @@ as history in [CONSTITUTION_V3_GAP_ANALYSIS.md](CONSTITUTION_V3_GAP_ANALYSIS.md)
                             │  (browser, same-origin)
                  ┌──────────▼───────────┐
                  │ apps/manager-web     │  React 19 · TS 6 · Vite 8
-                 │ 17 navigation pages  │  Living World + Operations Network on one projection;
+                 │ 18 navigation pages  │  Living World + Operations Network on one projection;
                  │                      │  Work Orders · Customer Requests · Lessons · Schedules ·
-                 └──────────┬───────────┘  Technology Radar · Evolution · Research
+                 └──────────┬───────────┘  Technology Radar · AI Academy · Evolution · Research
                             │ /api/v1 (OpenAPI 3.1, cookie session + CSRF)
 ┌───────────────────────────▼────────────────────────────────────────┐
 │ CONTROL PLANE  services/core-api  (Rails 8.1 modular monolith)       │
 │  Identity · Organizations · Workforce · Capabilities · Standards ·   │
 │  Governance · Work Management · Customer Intake · Execution ·        │
 │  Finance · Experience · Evolution · Scheduling · Technology Radar ·  │
-│  Research · World (projection) · Operations Network (read-only)      │
+│  Research · Academy · World (projection) · Operations Network (ro)   │
 │  PostgreSQL 18 = source of truth · transactional outbox (25 events)  │
 └───────────────┬──────────────────────────────┬─────────────────────┘
                 │ SSE: world projection         │ HTTP + service principal token
@@ -46,11 +46,11 @@ as history in [CONSTITUTION_V3_GAP_ANALYSIS.md](CONSTITUTION_V3_GAP_ANALYSIS.md)
                                      └──────────────────────────────────────────┘
 ```
 
-Built and tested at `3e8bdac` (evidence and the terms used — designed, implemented,
+Built and tested at `a04906a` (evidence and the terms used — designed, implemented,
 integrated, tested, independently verified, live verified, scientifically validated —
 are in [IMPLEMENTATION_STATUS.md](../IMPLEMENTATION_STATUS.md)): everything in the diagram
 above. Not built: customer portal and customer principals, Knowledge Registry,
-Federation, an AI Academy, OpenTelemetry, object storage for artifacts, Python and Rust
+Federation, OpenTelemetry, object storage for artifacts, Python and Rust
 workers, and any producer of `agent_interactions`. The outbox has no relay process
 (`Governance::OutboxRelay` has no caller outside tests); consumers read the outbox table
 directly.
@@ -81,6 +81,20 @@ Architect, impact-predictor and engineer prompts; each run records the supplied 
 in `execution-metadata.v1` (`harness.context_supply`). Not delivered to agents: the code
 slices the packet pins, and ADR text. Context window and output reserve are constants
 (200k / 16k), not per-model; checkpoint compaction has no caller outside tests.
+
+## Technology Radar and AI Academy (Constitution v3.0 §13, ADR-0023, ADR-0028)
+
+Scheduled scans (worker) read the repository's manifests and lockfile and fetch facts from
+authorized public sources (npm, RubyGems, GitHub releases, OSV.dev advisories, HTTPS on
+four canonical hosts only). core-api verifies each scan document, derives the ring and the
+advisory match itself (SemVer or `Gem::Version` ranges, CVSS v3 base score), and stores a
+transparent relevance, urgency, expected-value and upgrade-effort assessment with every
+input; nothing is estimated by a model. The AI Academy (`Academy::BriefBuilder`) builds one
+current brief per topic and company from verified inputs only (confirmed advisories, radar
+entries, verified lessons) with fixed templates; every brief is `authority: data_only` and
+points to its sources by digest. Study queues per role are derived on read from recorded
+targets and capability gaps. Briefs never reach agents directly: only verified lessons do
+(ADR-0019/0020). There is no practice, capability evaluation or training workflow.
 
 ## Experiential intelligence (Amendment v1.3 & v3.0 §10–12, ADR-0012, ADR-0019, ADR-0020)
 
