@@ -44,5 +44,16 @@ module Api
       assert_includes [ 403, 422 ], response.status, "the plan routes work to a media agent; a software-only manager approved it"
       assert_not request.reload.plans.first.status_approved?
     end
+
+    test "qa1 a Work Order cannot be created under a parent Work Order of a company the manager cannot see" do
+      media_parent, = WorkManagement::Lifecycle.create!(enterprise: @enterprise, company: @media, requester_principal: @media_manager,
+                                                        attributes: { title: "Media campaign" }, actor: actor_for(@media_manager))
+
+      post "/api/v1/work_orders", params: { company_key: "software", title: "Child", parent_work_order_id: media_parent.id },
+                                  headers: @software_headers, as: :json
+
+      assert_includes [ 404, 422 ], response.status, "a software manager attached work to an invisible media parent"
+      assert_not WorkManagement::WorkOrder.exists?(parent_work_order_id: media_parent.id)
+    end
   end
 end
