@@ -820,6 +820,157 @@ paths:
         "401": { $ref: "#/components/responses/Unauthorized" }
         "403": { $ref: "#/components/responses/Forbidden" }
         "422": { $ref: "#/components/responses/UnprocessableContent" }
+  /api/v1/ai_connections:
+    get:
+      tags: [Execution]
+      summary: List AI connections attributed to visible companies (ADR-0022; credential references only, never secrets)
+      parameters:
+        - { name: status, in: query, required: false, schema: { type: string, enum: [active, retired] } }
+      responses:
+        "200":
+          description: AI connections ordered by provider and key (at most 500)
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data:
+                    type: array
+                    items: { $ref: "#/components/schemas/AiConnection" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+    post:
+      tags: [Execution]
+      summary: Create an AI connection (people who manage the cost company, or enterprise admins)
+      parameters:
+        - $ref: "#/components/parameters/CsrfHeader"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/AiConnectionCreateRequest" }
+      responses:
+        "201":
+          description: Created AI connection
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data: { $ref: "#/components/schemas/AiConnection" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "422": { $ref: "#/components/responses/UnprocessableContent" }
+  /api/v1/ai_connections/{key}:
+    get:
+      tags: [Execution]
+      summary: Show one AI connection (404 when not visible)
+      parameters:
+        - { name: key, in: path, required: true, schema: { type: string } }
+      responses:
+        "200":
+          description: AI connection
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data: { $ref: "#/components/schemas/AiConnection" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "404": { $ref: "#/components/responses/NotFound" }
+    patch:
+      tags: [Execution]
+      summary: Change an active connection's settings (people only; key, provider and auth method are fixed — create a new connection instead)
+      parameters:
+        - $ref: "#/components/parameters/CsrfHeader"
+        - { name: key, in: path, required: true, schema: { type: string } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/AiConnectionUpdateRequest" }
+      responses:
+        "200":
+          description: Updated AI connection
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data: { $ref: "#/components/schemas/AiConnection" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "422": { $ref: "#/components/responses/UnprocessableContent" }
+  /api/v1/ai_connections/{key}/health:
+    post:
+      tags: [Execution]
+      summary: Report a connection's health and quota (people or the workflow worker's probes; status changes are audited)
+      parameters:
+        - $ref: "#/components/parameters/CsrfHeader"
+        - { name: key, in: path, required: true, schema: { type: string } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [health_status]
+              additionalProperties: false
+              properties:
+                health_status: { $ref: "#/components/schemas/AiConnectionHealth" }
+                detail: { type: [string, "null"], maxLength: 500 }
+                quota_status: { $ref: "#/components/schemas/AiConnectionQuota" }
+                quota_detail: { type: [string, "null"], maxLength: 500 }
+                quota_resets_at: { type: [string, "null"], format: date-time }
+      responses:
+        "200":
+          description: AI connection with the reported health
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data: { $ref: "#/components/schemas/AiConnection" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "422": { $ref: "#/components/responses/UnprocessableContent" }
+  /api/v1/ai_connections/{key}/retire:
+    post:
+      tags: [Execution]
+      summary: Retire a connection (people only; the record and its history are kept)
+      parameters:
+        - $ref: "#/components/parameters/CsrfHeader"
+        - { name: key, in: path, required: true, schema: { type: string } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [reason]
+              properties:
+                reason: { type: string, minLength: 1, maxLength: 500 }
+      responses:
+        "200":
+          description: Retired AI connection
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data: { $ref: "#/components/schemas/AiConnection" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "422": { $ref: "#/components/responses/UnprocessableContent" }
   /api/v1/agent_runs:
     get:
       tags: [Execution]
@@ -2121,6 +2272,112 @@ components:
         unattended_use: { type: string, enum: [permitted, not_permitted, unverified] }
         credential_boundary: { type: string }
         descriptor: { type: object, additionalProperties: true }
+        created_at: { type: string, format: date-time }
+        updated_at: { type: string, format: date-time }
+    AiConnectionAuthMethod:
+      type: string
+      enum: [api_key_env, official_cli_login, oauth_via_official_tool, byor, local_model]
+    AiConnectionCapability:
+      type: string
+      enum: [coding_agent_session, structured_text, vision, image_generation, speech_synthesis, video_generation, embedding, research]
+    AiConnectionHealth:
+      type: string
+      enum: [unknown, healthy, degraded, unhealthy]
+    AiConnectionQuota:
+      type: string
+      enum: [unknown, available, limited, exhausted]
+    AiConnectionCredentialRef:
+      type: [string, "null"]
+      description: |
+        Where the credential lives, never the credential: `env:VARIABLE_NAME` (an environment
+        variable on the runner), `keychain:label`, or `cli:binary` (the official CLI holding the login).
+        `api_key_env` requires `env:`; `official_cli_login` requires `cli:`; `local_model` takes none.
+      pattern: "^(env:[A-Z_][A-Z0-9_]{0,127}|keychain:[A-Za-z0-9][A-Za-z0-9 ._@/-]{0,127}|cli:[a-z0-9][a-z0-9._-]{0,63})$"
+    AiConnectionPricing:
+      type: object
+      additionalProperties: false
+      properties:
+        input_per_mtok_usd: { type: [string, "null"], description: "USD per million input tokens (decimal string)" }
+        output_per_mtok_usd: { type: [string, "null"], description: "USD per million output tokens (decimal string)" }
+    AiConnectionSettings:
+      type: object
+      properties:
+        display_name: { type: string, minLength: 1, maxLength: 120 }
+        credential_ref: { $ref: "#/components/schemas/AiConnectionCredentialRef" }
+        execution_backend_key: { type: [string, "null"] }
+        capabilities:
+          type: array
+          minItems: 1
+          uniqueItems: true
+          items: { $ref: "#/components/schemas/AiConnectionCapability" }
+        model_defaults:
+          type: object
+          description: Default model per capability.
+          additionalProperties: { type: string }
+        data_residency: { type: [string, "null"], description: "Where the provider processes data, e.g. us, eu, local" }
+        max_data_classification: { type: string, enum: [internal, confidential, restricted] }
+        max_risk: { type: string, enum: [low, medium, high] }
+        billing_mode: { type: string, enum: [metered_api, subscription, local_compute, free_tier, unknown] }
+        pricing: { $ref: "#/components/schemas/AiConnectionPricing" }
+        cost_company_key: { type: string, description: Company the connection's cost is attributed to }
+    AiConnectionCreateRequest:
+      allOf:
+        - $ref: "#/components/schemas/AiConnectionSettings"
+        - type: object
+          required: [key, display_name, provider, auth_method, capabilities, cost_company_key]
+          properties:
+            key: { type: string, pattern: "^[a-z0-9]+([.-][a-z0-9]+)*$", maxLength: 80 }
+            provider: { type: string, pattern: "^[a-z0-9][a-z0-9._-]{0,62}$" }
+            auth_method: { $ref: "#/components/schemas/AiConnectionAuthMethod" }
+    AiConnectionUpdateRequest:
+      $ref: "#/components/schemas/AiConnectionSettings"
+    AiConnection:
+      type: object
+      required: [id, key, display_name, provider, auth_method, credential_ref, execution_backend_key, capabilities, model_defaults, data_residency, max_data_classification, max_risk, billing_mode, pricing, cost_company, health_status, health_detail, health_checked_at, quota_status, quota_detail, quota_resets_at, status, retired_at, retired_by_principal_id, retirement_reason, created_by_principal_id, backend_performance, created_at, updated_at]
+      properties:
+        id: { type: string, format: uuid }
+        key: { type: string }
+        display_name: { type: string }
+        provider: { type: string }
+        auth_method: { $ref: "#/components/schemas/AiConnectionAuthMethod" }
+        credential_ref: { $ref: "#/components/schemas/AiConnectionCredentialRef" }
+        execution_backend_key: { type: [string, "null"] }
+        capabilities:
+          type: array
+          items: { $ref: "#/components/schemas/AiConnectionCapability" }
+        model_defaults:
+          type: object
+          additionalProperties: { type: string }
+        data_residency: { type: [string, "null"] }
+        max_data_classification: { type: string, enum: [internal, confidential, restricted] }
+        max_risk: { type: string, enum: [low, medium, high] }
+        billing_mode: { type: string, enum: [metered_api, subscription, local_compute, free_tier, unknown] }
+        pricing:
+          type: object
+          required: [input_per_mtok_usd, output_per_mtok_usd]
+          properties:
+            input_per_mtok_usd: { type: [string, "null"] }
+            output_per_mtok_usd: { type: [string, "null"] }
+        cost_company: { $ref: "#/components/schemas/CompanyRef" }
+        health_status: { $ref: "#/components/schemas/AiConnectionHealth" }
+        health_detail: { type: [string, "null"] }
+        health_checked_at: { type: [string, "null"], format: date-time }
+        quota_status: { $ref: "#/components/schemas/AiConnectionQuota" }
+        quota_detail: { type: [string, "null"] }
+        quota_resets_at: { type: [string, "null"], format: date-time }
+        status: { type: string, enum: [active, retired] }
+        retired_at: { type: [string, "null"], format: date-time }
+        retired_by_principal_id: { type: [string, "null"], format: uuid }
+        retirement_reason: { type: [string, "null"] }
+        created_by_principal_id: { type: string, format: uuid }
+        backend_performance:
+          description: Recorded agent runs on the connection's execution backend in the window (completed vs failed or timed out); null without a backend.
+          type: [object, "null"]
+          required: [window_days, completed, unsuccessful]
+          properties:
+            window_days: { type: integer }
+            completed: { type: integer, minimum: 0 }
+            unsuccessful: { type: integer, minimum: 0 }
         created_at: { type: string, format: date-time }
         updated_at: { type: string, format: date-time }
     AgentRunCreateRequest:

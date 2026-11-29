@@ -46,6 +46,14 @@ Rails.application.routes.draw do
 
       # Execution Backends & Agent Runs (Milestones 3–4)
       resources :execution_backends, only: %i[index create]
+      # AI connections (ADR-0022): references to credentials, never secrets; retired, never deleted.
+      resources :ai_connections, only: %i[index show create], param: :key, format: false, constraints: { key: %r{[^/]+} } do
+        member do
+          patch "", action: :update
+          post :health
+          post :retire
+        end
+      end
       resources :agent_runs, only: %i[index show create] do
         member do
           post :impact_predictions
