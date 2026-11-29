@@ -113,6 +113,93 @@ export interface CompleteAgentRunBody {
   failure?: unknown;
 }
 
+/** `CompanyRef` as serialized by core-api in scheduling and radar records. */
+export interface CompanyRefRecord {
+  key: string;
+  name: string;
+  short_name: string;
+  kind: 'holding' | 'subsidiary';
+  color?: string | null;
+}
+
+export type ScheduleTargetKind = 'work_order_template' | 'technology_radar_scan';
+
+/** `ScheduleOccurrence` (ADR-0023): one firing of a schedule, leased to a worker by `claim`. */
+export interface ScheduleOccurrenceRecord {
+  id: string;
+  schedule_id: string;
+  schedule_name: string;
+  company: CompanyRefRecord;
+  occurrence_key: string;
+  trigger: 'schedule' | 'event' | 'manual';
+  scheduled_for: string;
+  trigger_event_id: string | null;
+  status: 'pending' | 'claimed' | 'succeeded' | 'failed' | 'skipped' | 'cancelled';
+  attempts: number;
+  max_attempts: number;
+  next_attempt_at: string | null;
+  claimed_by_principal_id: string | null;
+  claimed_at: string | null;
+  lease_expires_at: string | null;
+  finished_at: string | null;
+  committed_cost_usd: string;
+  work_order_key: string | null;
+  radar_scan_id: string | null;
+  result: Record<string, unknown>;
+  last_error: string | null;
+  skip_reason: string | null;
+  /** Typed as string: a newer core-api may know target kinds this worker does not. */
+  target_kind: string;
+  target: Record<string, unknown>;
+  created_at: string;
+  updated_at: string;
+}
+
+export type RadarSourceKind = 'npm_registry' | 'rubygems_api' | 'github_releases';
+
+/** `RadarSource`: a public endpoint a person authorized for a company's radar scans. */
+export interface RadarSourceRecord {
+  id: string;
+  company: CompanyRefRecord;
+  key: string;
+  name: string;
+  kind: string;
+  base_url: string;
+  status: 'active' | 'retired';
+  note: string | null;
+  authorized_by_principal_id: string;
+  authorized_by_display: string;
+  authorized_at: string;
+  retired_at: string | null;
+  created_at: string;
+}
+
+export interface RadarRingCountsRecord {
+  adopt: number;
+  trial: number;
+  assess: number;
+  hold: number;
+}
+
+/** `RadarScanDetail` returned after recording a scan. */
+export interface RadarScanRecord {
+  id: string;
+  company: CompanyRefRecord;
+  repository_key: string;
+  status: 'completed' | 'partial' | 'failed';
+  schedule_occurrence_id: string | null;
+  started_at: string;
+  finished_at: string;
+  dependencies_found: number;
+  entries_recorded: number;
+  errors_count: number;
+  ring_counts: RadarRingCountsRecord;
+  recorded_by_principal_id: string;
+  created_at: string;
+  report: Record<string, unknown>;
+  report_markdown: string;
+}
+
 export type FetchFn = (input: string, init: RequestInit) => Promise<Response>;
 
 export class CoreApiClient {
@@ -224,6 +311,30 @@ export class CoreApiClient {
 
   rejectExecutionRequest(id: string, reason: string): Promise<ExecutionRequestRecord> {
     return this.request('POST', `/api/v1/execution_requests/${encodeURIComponent(id)}/reject`, { reason });
+  }
+
+  /** Materializes due occurrences in core-api and leases the claimable ones to this worker (ADR-0023). */
+  claimScheduleOccurrences(options: { limit?: number; lease_seconds?: number } = {}): Promise<ScheduleOccurrenceRecord[]> {
+    return this.request('POST', '/api/v1/schedule_occurrences/claim', options);
+  }
+
+  /** Creates the Work Order of a leased work_order_template occurrence (exactly once) and completes it. */
+  fireScheduledWorkOrder(id: string, attempt: number): Promise<ScheduleOccurrenceRecord> {
+    return this.request('POST', `/api/v1/schedule_occurrences/${encodeURIComponent(id)}/work_order`, { attempt });
+  }
+
+  /** Reports a failed attempt; core-api retries with backoff or fails the occurrence. */
+  failScheduleOccurrence(id: string, attempt: number, error: string): Promise<ScheduleOccurrenceRecord> {
+    return this.request('POST', `/api/v1/schedule_occurrences/${encodeURIComponent(id)}/fail`, { attempt, error });
+  }
+
+  listRadarSources(companyKey: string): Promise<RadarSourceRecord[]> {
+    return this.request('GET', `/api/v1/technology_radar/sources?company=${encodeURIComponent(companyKey)}`);
+  }
+
+  /** Records a technology-radar-scan.v1 document (200 on an idempotent replay for the same occurrence, 201 when new). */
+  recordRadarScan(companyKey: string, scan: unknown): Promise<RadarScanRecord> {
+    return this.request('POST', '/api/v1/technology_radar/scans', { company_key: companyKey, scan });
   }
 
   listEpisodes(): Promise<Array<{ episode_id: string; version: number }>> {

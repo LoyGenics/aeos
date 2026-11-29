@@ -6,6 +6,8 @@ import { loadConfig } from './config.ts';
 import { CoreApiClient } from './coreApi.ts';
 import { createDispatcher, loadRepositoryRegistry } from './dispatcher.ts';
 import { SOFTWARE_WORK_ORDER_WORKFLOW } from './names.ts';
+import { createRadarScanner } from './radar/scan.ts';
+import { createScheduler } from './scheduler.ts';
 
 /** Starts the AEOS Software Work Order worker (`pnpm --filter @aeos/workflow-worker worker`). */
 export async function runWorker(): Promise<void> {
@@ -45,6 +47,27 @@ export async function runWorker(): Promise<void> {
             });
         }, config.dispatchIntervalMs)
       : null;
+  // Scheduled operations (ADR-0023): its own interval, never overlapping itself.
+  const scheduler = createScheduler({
+    coreApi,
+    scanRadar: createRadarScanner({ coreApi, selfRoot: config.registryRoot, repositoriesFile: config.repositoriesFile }),
+    leaseSeconds: config.schedulerLeaseSeconds,
+    log: (message) => console.log(`[workflow-worker] scheduler: ${message}`),
+  });
+  let scheduling = false;
+  const schedulerTimer =
+    config.schedulerIntervalMs > 0
+      ? setInterval(() => {
+          if (scheduling) return;
+          scheduling = true;
+          scheduler
+            .tick()
+            .then((r) => r.errors.forEach((e) => console.error(`[workflow-worker] scheduler: ${e}`)))
+            .finally(() => {
+              scheduling = false;
+            });
+        }, config.schedulerIntervalMs)
+      : null;
   try {
     const worker = await Worker.create({
       connection,
@@ -61,11 +84,12 @@ export async function runWorker(): Promise<void> {
       maxConcurrentActivityTaskExecutions: 2,
     });
     console.log(
-      `[workflow-worker] polling ${config.taskQueue} on ${config.temporalAddress}/${config.temporalNamespace}; core-api ${config.coreApiUrl}; claude auth ${config.claude.bare ? 'ANTHROPIC_API_KEY (--bare)' : 'local CLI login'}; repositories ${Object.keys(loadRepositoryRegistry(config.repositoriesFile)).join(', ') || 'none registered'}`,
+      `[workflow-worker] polling ${config.taskQueue} on ${config.temporalAddress}/${config.temporalNamespace}; core-api ${config.coreApiUrl}; claude auth ${config.claude.bare ? 'ANTHROPIC_API_KEY (--bare)' : 'local CLI login'}; repositories ${Object.keys(loadRepositoryRegistry(config.repositoriesFile)).join(', ') || 'none registered'}; scheduler ${config.schedulerIntervalMs > 0 ? `every ${config.schedulerIntervalMs} ms` : 'disabled'}`,
     );
     await worker.run();
   } finally {
     if (timer) clearInterval(timer);
+    if (schedulerTimer) clearInterval(schedulerTimer);
     await clientConnection.close();
     await connection.close();
   }

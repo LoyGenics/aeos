@@ -25,6 +25,10 @@ export interface WorkerConfig {
   repositoriesFile: string;
   /** How often queued execution requests are polled; 0 disables the dispatcher. */
   dispatchIntervalMs: number;
+  /** How often due schedule occurrences are claimed (ADR-0023); 0 disables the scheduler. */
+  schedulerIntervalMs: number;
+  /** Lease asked for when claiming schedule occurrences. */
+  schedulerLeaseSeconds: number;
 }
 
 export class ConfigError extends Error {
@@ -57,6 +61,8 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): WorkerConfig {
     worktreeParentDir: env['AEOS_WORKTREE_PARENT_DIR'] || undefined,
     repositoriesFile: env['AEOS_REPOSITORIES_FILE'] ?? resolve(AEOS_REPO_ROOT, 'services/workflow-worker/repositories.local.json'),
     dispatchIntervalMs: Number(env['AEOS_DISPATCH_INTERVAL_MS'] ?? '10000'),
+    schedulerIntervalMs: Number(env['AEOS_SCHEDULER_INTERVAL_MS'] ?? '30000'),
+    schedulerLeaseSeconds: Number(env['AEOS_SCHEDULER_LEASE_SECONDS'] ?? '900'),
     claude: {
       binary: env['AEOS_CLAUDE_BINARY'] ?? 'claude',
       env: anthropicKey ? { ANTHROPIC_API_KEY: anthropicKey } : {},
