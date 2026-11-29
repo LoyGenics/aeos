@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "urn:aeos:schema:organization:organization-change-proposal:v1",
   "title": "AEOS Organization Change Proposal (aeos.organization-change-proposal/v1)",
-  "description": "Evidence-backed proposal for structural organizational change (Project Constitution v3.0 §14.2–14.6). Enforces ordered 10-step capability-gap alternatives evaluation, duplication assessment, normalized decimal cost estimates, independent cross-functional review, history-preserving rollback and retirement plans, and mandatory explicit human authorization for subsidiary creation.",
+  "description": "Evidence-backed proposal for structural organizational change (Project Constitution v3.0 §14.2–14.6). Enforces ordered 10-step capability-gap alternatives evaluation, duplication assessment, normalized decimal cost estimates, independent cross-functional review, history-preserving rollback and retirement plans, and mandatory explicit human authorization for subsidiary creation. Optional ordered `interventions` describe the concrete structural changes applied to the real organization once the proposal is authorized (ADR-0024).",
   "type": "object",
   "required": [
     "schema",
@@ -453,6 +453,51 @@
         }
       }
     },
+    "interventions": {
+      "description": "Ordered structural changes carried out in one transaction when the authorized proposal is applied (ADR-0024). Applying records organization change events and an append-only application holding the effects needed to restore the prior structure; nothing is deleted.",
+      "type": "array",
+      "maxItems": 50,
+      "items": {
+        "oneOf": [
+          {
+            "$ref": "#/$defs/intervention_create_role"
+          },
+          {
+            "$ref": "#/$defs/intervention_create_position"
+          },
+          {
+            "$ref": "#/$defs/intervention_create_agent"
+          },
+          {
+            "$ref": "#/$defs/intervention_assign_agent"
+          },
+          {
+            "$ref": "#/$defs/intervention_transfer_agent"
+          },
+          {
+            "$ref": "#/$defs/intervention_create_temporary_team"
+          },
+          {
+            "$ref": "#/$defs/intervention_create_unit"
+          },
+          {
+            "$ref": "#/$defs/intervention_create_company"
+          },
+          {
+            "$ref": "#/$defs/intervention_merge_units"
+          },
+          {
+            "$ref": "#/$defs/intervention_retire_unit"
+          },
+          {
+            "$ref": "#/$defs/intervention_retire_position"
+          },
+          {
+            "$ref": "#/$defs/intervention_merge_positions"
+          }
+        ]
+      }
+    },
     "created_at": {
       "$ref": "#/$defs/timestamp"
     },
@@ -500,6 +545,547 @@
     }
   ],
   "$defs": {
+    "orgKey": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 200,
+      "pattern": "^[a-z0-9]+([.-][a-z0-9]+)*$"
+    },
+    "interventionId": {
+      "type": "string",
+      "pattern": "^IV-[0-9]+$"
+    },
+    "expiry": {
+      "type": "string",
+      "format": "date-time",
+      "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$",
+      "description": "Temporary structure ends at this instant; it must be in the future and at most 365 days after the change is applied."
+    },
+    "nullableExpiry": {
+      "anyOf": [
+        {
+          "type": "null"
+        },
+        {
+          "$ref": "#/$defs/expiry"
+        }
+      ]
+    },
+    "capabilityOwnership": {
+      "type": "object",
+      "required": [
+        "capability_key",
+        "name",
+        "accountability"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "capability_key": {
+          "$ref": "#/$defs/orgKey"
+        },
+        "name": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "minLength": 2,
+          "maxLength": 200,
+          "description": "Required only when the capability is not registered yet; it is then created with source org_change."
+        },
+        "accountability": {
+          "enum": [
+            "owner",
+            "contributor"
+          ]
+        }
+      }
+    },
+    "intervention_create_role": {
+      "type": "object",
+      "description": "Adds a role to the catalog (permanent; high impact).",
+      "required": [
+        "id",
+        "kind",
+        "role_key",
+        "title",
+        "family",
+        "description",
+        "responsibilities"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/interventionId"
+        },
+        "kind": {
+          "const": "create_role"
+        },
+        "role_key": {
+          "$ref": "#/$defs/orgKey"
+        },
+        "title": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 200
+        },
+        "family": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "maxLength": 100
+        },
+        "description": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "maxLength": 2000
+        },
+        "responsibilities": {
+          "type": "array",
+          "maxItems": 30,
+          "items": {
+            "type": "string",
+            "minLength": 2,
+            "maxLength": 500
+          }
+        }
+      }
+    },
+    "intervention_create_position": {
+      "type": "object",
+      "description": "Creates a seat in a unit with a solid reporting line. Without expires_at it is permanent (high impact).",
+      "required": [
+        "id",
+        "kind",
+        "position_key",
+        "title",
+        "org_unit_key",
+        "role_key",
+        "reports_to_position_key",
+        "heads_unit",
+        "expires_at"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/interventionId"
+        },
+        "kind": {
+          "const": "create_position"
+        },
+        "position_key": {
+          "$ref": "#/$defs/orgKey"
+        },
+        "title": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 200
+        },
+        "org_unit_key": {
+          "$ref": "#/$defs/orgKey"
+        },
+        "role_key": {
+          "$ref": "#/$defs/orgKey"
+        },
+        "reports_to_position_key": {
+          "$ref": "#/$defs/orgKey"
+        },
+        "heads_unit": {
+          "type": "boolean"
+        },
+        "expires_at": {
+          "$ref": "#/$defs/nullableExpiry"
+        }
+      }
+    },
+    "intervention_create_agent": {
+      "type": "object",
+      "description": "Creates a persistent AI employee identity assigned to a vacant position. Without expires_at it is permanent (high impact).",
+      "required": [
+        "id",
+        "kind",
+        "handle",
+        "display_name",
+        "position_key",
+        "expires_at"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/interventionId"
+        },
+        "kind": {
+          "const": "create_agent"
+        },
+        "handle": {
+          "$ref": "#/$defs/orgKey"
+        },
+        "display_name": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 200
+        },
+        "position_key": {
+          "$ref": "#/$defs/orgKey"
+        },
+        "expires_at": {
+          "$ref": "#/$defs/nullableExpiry"
+        }
+      }
+    },
+    "intervention_assign_agent": {
+      "type": "object",
+      "description": "Assigns an existing active agent to a vacant position (primary, or secondary when the agent is borrowed).",
+      "required": [
+        "id",
+        "kind",
+        "agent_handle",
+        "position_key",
+        "primary",
+        "expires_at"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/interventionId"
+        },
+        "kind": {
+          "const": "assign_agent"
+        },
+        "agent_handle": {
+          "$ref": "#/$defs/orgKey"
+        },
+        "position_key": {
+          "$ref": "#/$defs/orgKey"
+        },
+        "primary": {
+          "type": "boolean"
+        },
+        "expires_at": {
+          "$ref": "#/$defs/nullableExpiry"
+        }
+      }
+    },
+    "intervention_transfer_agent": {
+      "type": "object",
+      "description": "Ends an agent's current primary assignment and starts a primary assignment in a vacant position.",
+      "required": [
+        "id",
+        "kind",
+        "agent_handle",
+        "to_position_key"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/interventionId"
+        },
+        "kind": {
+          "const": "transfer_agent"
+        },
+        "agent_handle": {
+          "$ref": "#/$defs/orgKey"
+        },
+        "to_position_key": {
+          "$ref": "#/$defs/orgKey"
+        }
+      }
+    },
+    "intervention_create_temporary_team": {
+      "type": "object",
+      "description": "Creates a temporary team unit that ends at expires_at.",
+      "required": [
+        "id",
+        "kind",
+        "unit_key",
+        "name",
+        "parent_unit_key",
+        "mandate",
+        "expires_at",
+        "owns_capabilities"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/interventionId"
+        },
+        "kind": {
+          "const": "create_temporary_team"
+        },
+        "unit_key": {
+          "$ref": "#/$defs/orgKey"
+        },
+        "name": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 200
+        },
+        "parent_unit_key": {
+          "$ref": "#/$defs/orgKey"
+        },
+        "mandate": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "maxLength": 2000
+        },
+        "expires_at": {
+          "$ref": "#/$defs/expiry"
+        },
+        "owns_capabilities": {
+          "type": "array",
+          "maxItems": 20,
+          "items": {
+            "$ref": "#/$defs/capabilityOwnership"
+          }
+        }
+      }
+    },
+    "intervention_create_unit": {
+      "type": "object",
+      "description": "Creates a permanent department or team (high impact).",
+      "required": [
+        "id",
+        "kind",
+        "unit_key",
+        "name",
+        "unit_kind",
+        "parent_unit_key",
+        "mandate",
+        "owns_capabilities"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/interventionId"
+        },
+        "kind": {
+          "const": "create_unit"
+        },
+        "unit_key": {
+          "$ref": "#/$defs/orgKey"
+        },
+        "name": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 200
+        },
+        "unit_kind": {
+          "enum": [
+            "department",
+            "team"
+          ]
+        },
+        "parent_unit_key": {
+          "$ref": "#/$defs/orgKey"
+        },
+        "mandate": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "maxLength": 2000
+        },
+        "owns_capabilities": {
+          "type": "array",
+          "maxItems": 20,
+          "items": {
+            "$ref": "#/$defs/capabilityOwnership"
+          }
+        }
+      }
+    },
+    "intervention_create_company": {
+      "type": "object",
+      "description": "Creates a subsidiary under the holding with its root unit and CEO position (high impact; explicit human and Holding-level authorization). It is an organizational structure, not a legal entity.",
+      "required": [
+        "id",
+        "kind",
+        "company_key",
+        "name",
+        "short_name",
+        "category",
+        "color",
+        "ceo_position_key",
+        "ceo_title",
+        "ceo_role_key"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/interventionId"
+        },
+        "kind": {
+          "const": "create_company"
+        },
+        "company_key": {
+          "$ref": "#/$defs/orgKey"
+        },
+        "name": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 200
+        },
+        "short_name": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 60
+        },
+        "category": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "maxLength": 200
+        },
+        "color": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "pattern": "^#[0-9A-Fa-f]{6}$"
+        },
+        "ceo_position_key": {
+          "$ref": "#/$defs/orgKey"
+        },
+        "ceo_title": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 200
+        },
+        "ceo_role_key": {
+          "$ref": "#/$defs/orgKey"
+        }
+      }
+    },
+    "intervention_merge_units": {
+      "type": "object",
+      "description": "Merges a unit into another unit of the same company: positions, child units, capability ownership and open Work Order responsibility move to the target, and the source is marked merged (high impact).",
+      "required": [
+        "id",
+        "kind",
+        "source_unit_key",
+        "target_unit_key"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/interventionId"
+        },
+        "kind": {
+          "const": "merge_units"
+        },
+        "source_unit_key": {
+          "$ref": "#/$defs/orgKey"
+        },
+        "target_unit_key": {
+          "$ref": "#/$defs/orgKey"
+        }
+      }
+    },
+    "intervention_retire_unit": {
+      "type": "object",
+      "description": "Retires a unit; anything it still holds moves to transfer_to_unit_key (high impact).",
+      "required": [
+        "id",
+        "kind",
+        "unit_key",
+        "transfer_to_unit_key"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/interventionId"
+        },
+        "kind": {
+          "const": "retire_unit"
+        },
+        "unit_key": {
+          "$ref": "#/$defs/orgKey"
+        },
+        "transfer_to_unit_key": {
+          "anyOf": [
+            {
+              "type": "null"
+            },
+            {
+              "$ref": "#/$defs/orgKey"
+            }
+          ]
+        }
+      }
+    },
+    "intervention_retire_position": {
+      "type": "object",
+      "description": "Retires a position: its occupant moves to occupant_to_position_key, direct reports move to its manager, and a successor heads its unit if it was a head (high impact).",
+      "required": [
+        "id",
+        "kind",
+        "position_key",
+        "occupant_to_position_key",
+        "successor_head_position_key"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/interventionId"
+        },
+        "kind": {
+          "const": "retire_position"
+        },
+        "position_key": {
+          "$ref": "#/$defs/orgKey"
+        },
+        "occupant_to_position_key": {
+          "anyOf": [
+            {
+              "type": "null"
+            },
+            {
+              "$ref": "#/$defs/orgKey"
+            }
+          ]
+        },
+        "successor_head_position_key": {
+          "anyOf": [
+            {
+              "type": "null"
+            },
+            {
+              "$ref": "#/$defs/orgKey"
+            }
+          ]
+        }
+      }
+    },
+    "intervention_merge_positions": {
+      "type": "object",
+      "description": "Merges a position into another: the occupant (into a vacant target), direct reports and unit headship move to the target, and the source is marked merged (high impact).",
+      "required": [
+        "id",
+        "kind",
+        "source_position_key",
+        "target_position_key"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/interventionId"
+        },
+        "kind": {
+          "const": "merge_positions"
+        },
+        "source_position_key": {
+          "$ref": "#/$defs/orgKey"
+        },
+        "target_position_key": {
+          "$ref": "#/$defs/orgKey"
+        }
+      }
+    },
     "uuid": {
       "type": "string",
       "format": "uuid"

@@ -59,8 +59,31 @@ module Api
           approval_status: proposal.approval&.status,
           proposed_by_principal_id: proposal.proposed_by_principal_id,
           payload: proposal.payload,
+          application: proposal_application(proposal),
           created_at: proposal.created_at.utc.iso8601,
           updated_at: proposal.updated_at.utc.iso8601
+        }
+      end
+
+      # Reads proposal.applications (preload it for lists).
+      def proposal_application(proposal)
+        interventions = proposal.interventions
+        applied = proposal.apply_record
+        reverted = proposal.revert_record
+        {
+          status: if reverted then "reverted" elsif applied then "applied" else "not_applied" end,
+          intervention_count: interventions.size,
+          impact: interventions.any? ? ::Evolution::Interventions.impact(interventions) : nil,
+          applied_at: applied&.occurred_at&.utc&.iso8601,
+          applied_by: applied&.actor_display,
+          application_id: applied&.id,
+          change_event_count: applied&.change_event_count,
+          reverted_at: reverted&.occurred_at&.utc&.iso8601,
+          reverted_by: reverted&.actor_display,
+          revert_reason: reverted&.reason,
+          effects: Array(applied&.effects).first(100).map do |effect|
+            { op: effect["op"], subject_type: effect["type"], subject_key: effect["key"], intervention_id: effect["intervention_id"] }
+          end
         }
       end
 
