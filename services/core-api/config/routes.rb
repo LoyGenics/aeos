@@ -81,6 +81,14 @@ Rails.application.routes.draw do
       get "world/scene", to: "world#scene"
       get "world/projection", to: "world#projection"
       get "world/stream", to: "world_streams#show"
+
+      # Operations Network graphs, traces, investigations and history (ADR-0026)
+      get "operations/work_graph", to: "operations_network#work_graph"
+      get "operations/interaction_graph", to: "operations_network#interaction_graph"
+      get "operations/experience_graph", to: "operations_network#experience_graph"
+      get "operations/organization_changes", to: "operations_network#organization_changes"
+      get "operations/work_orders/:key/trace", to: "operations_network#trace", format: false, constraints: { key: %r{[^/]+} }
+      get "operations/work_orders/:key/investigation", to: "operations_network#investigation", format: false, constraints: { key: %r{[^/]+} }
     end
   end
 end
