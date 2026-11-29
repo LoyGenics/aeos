@@ -1,0 +1,439 @@
+import { randomUUID } from 'node:crypto';
+import { writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { afterEach, describe, expect, it } from 'vitest';
+import { checkEpisode, scanSecrets } from '@aeos/contracts';
+import {
+  activeWorktreeExecutionIds,
+  DETERMINISTIC_LOCAL_RUNNER_DESCRIPTOR,
+  IndependentVerificationError,
+  runSoftwareCompanyVerticalSlice,
+  sealImpactPrediction,
+  SyntheticFixtureCaptureError,
+  validateExperienceEpisode,
+  validateRequirementsAnalysis,
+  validateVerificationReport,
+  type AgentSessionAdapter,
+  type BusinessAnalystAgent,
+  type SolutionArchitectAgent,
+} from '../src/index.ts';
+import {
+  createAdvancingClock,
+  createTempGitRepo,
+  type TempGitRepo,
+} from './helpers.ts';
+
+function makeVerticalSliceRepo(): TempGitRepo {
+  return createTempGitRepo({
+    'package.json': JSON.stringify({ name: 'member-reports', type: 'module' }, null, 2),
+    'src/reports.mjs': [
+      'export function sumMonthTotals(rows) {',
+      '  return rows.reduce((sum, row) => sum + row.amount, 0);',
+      '}',
+      '',
+      'export function formatCsvRow(row) {',
+      '  // Bug: omits enterprise_id prefix required by REQ-1',
+      '  return `${row.id},${row.amount}`;',
+      '}',
+      '',
+    ].join('\n'),
+    'test/totals.test.mjs': [
+      "import test from 'node:test';",
+      "import assert from 'node:assert/strict';",
+      "import { sumMonthTotals } from '../src/reports.mjs';",
+      '',
+      "test('sumMonthTotals sums all activity rows accurately', () => {",
+      '  assert.equal(sumMonthTotals([{ amount: 10 }, { amount: 25 }, { amount: 5 }]), 40);',
+      '});',
+      '',
+    ].join('\n'),
+    'test/csv.test.mjs': [
+      "import test from 'node:test';",
+      "import assert from 'node:assert/strict';",
+      "import { formatCsvRow } from '../src/reports.mjs';",
+      '',
+      "test('formatCsvRow includes enterprise_id column', () => {",
+      "  assert.equal(formatCsvRow({ enterprise_id: 'ent-1', id: 'r1', amount: 10 }), 'ent-1,r1,10');",
+      '});',
+      '',
+    ].join('\n'),
+  });
+}
+
+describe('Software Company Vertical Slice Coordinator (M5)', () => {
+  const repos: TempGitRepo[] = [];
+
+  afterEach(() => {
+    while (repos.length > 0) {
+      repos.pop()?.cleanup();
+    }
+  });
+
+  const makeAgents = (clock: () => Date, mode: 'fix_cleanly' | 'introduce_regression') => {
+    const baIdentity = {
+      handle: 'software.product.business-analyst',
+      agentId: randomUUID(),
+      roleKey: 'business-analyst',
+    };
+    const architectIdentity = {
+      handle: 'software.architecture.solution-architect',
+      agentId: randomUUID(),
+      roleKey: 'solution-architect',
+    };
+    const engineerIdentity = {
+      handle: 'software.engineering.backend-engineer',
+      agentId: randomUUID(),
+      roleKey: 'backend-engineer',
+    };
+    const qaIdentity = {
+      handle: 'software.quality.qa-engineer',
+      agentId: randomUUID(),
+      roleKey: 'qa-engineer',
+    };
+
+    const businessAnalyst: BusinessAnalystAgent = {
+      identity: baIdentity,
+      analyze() {
+        return {
+          schema: 'aeos.requirements-analysis/v1',
+          request_summary: 'Include enterprise_id in CSV export rows without breaking monthly report totals.',
+          scope: 'Update CSV row formatting in src/reports.mjs while keeping sumMonthTotals unchanged.',
+          requirements: [
+            {
+              id: 'REQ-1',
+              statement: 'CSV export rows must include enterprise_id as the first column.',
+              priority: 'must',
+              source: 'requester',
+            },
+            {
+              id: 'REQ-2',
+              statement: 'Monthly totals calculation must remain accurate for all rows.',
+              priority: 'must',
+              source: 'policy',
+            },
+          ],
+          acceptance_criteria: [
+            {
+              id: 'AC-1',
+              statement: 'formatCsvRow outputs enterprise_id,id,amount for each row.',
+              requirement_ids: ['REQ-1'],
+              verification: {
+                method: 'automated_test',
+                evidence: 'node --test test/csv.test.mjs exits 0',
+              },
+            },
+            {
+              id: 'AC-2',
+              statement: 'sumMonthTotals preserves exact sum across all rows.',
+              requirement_ids: ['REQ-2'],
+              verification: {
+                method: 'automated_test',
+                evidence: 'node --test test/totals.test.mjs exits 0',
+              },
+            },
+          ],
+          assumptions: ['All rows passed to formatCsvRow carry a non-empty enterprise_id string.'],
+          constraints: ['No external dependencies added.'],
+          out_of_scope: ['Streaming multipart CSV downloads.'],
+          open_questions: [],
+        };
+      },
+    };
+
+    const solutionArchitect: SolutionArchitectAgent = {
+      identity: architectIdentity,
+      design() {
+        return {
+          summary: 'Update formatCsvRow in src/reports.mjs to prepend enterprise_id and verify both CSV and totals tests.',
+          targets: [{ kind: 'file', ref: 'src/reports.mjs' }],
+          constraints: ['Preserve sumMonthTotals behavior for dashboard callers.'],
+          invariantsAtRisk: [
+            {
+              id: 'INV-1',
+              statement: 'sumMonthTotals must sum every row amount without skipping entries.',
+              source: 'business_rule',
+            },
+          ],
+          engineerVerificationCommands: [[process.execPath, '--test', 'test/csv.test.mjs']],
+          qaVerificationCommands: [
+            {
+              acIds: ['AC-1'],
+              command: [process.execPath, '--test', 'test/csv.test.mjs'],
+              description: 'Verify CSV row formatting includes enterprise_id',
+            },
+            {
+              acIds: ['AC-2'],
+              command: [process.execPath, '--test', 'test/totals.test.mjs'],
+              description: 'Verify monthly totals calculation remains intact',
+            },
+          ],
+          regressionSuiteCommands: [[process.execPath, '--test', 'test/totals.test.mjs']],
+        };
+      },
+    };
+
+    const engineerAdapter: AgentSessionAdapter = {
+      contract: 'agent_session',
+      descriptor: DETERMINISTIC_LOCAL_RUNNER_DESCRIPTOR,
+      preparePrediction({ request, baseRevision }) {
+        return sealImpactPrediction({
+          schema: 'aeos.impact-prediction/v1',
+          id: randomUUID(),
+          scope: {
+            enterprise_id: request.scope.enterprise_id,
+            company_id: request.scope.company_id,
+            company_key: request.scope.company_key,
+            work_order_id: request.scope.work_order_id,
+            execution_id: request.execution_id,
+          },
+          recorded_at: clock().toISOString().replace(/\.\d{3}Z$/, 'Z'),
+          recorded_by: {
+            handle: request.scope.agent_handle,
+            agent_id: request.scope.agent_id,
+          },
+          risk_level: request.governing_risk,
+          depth: 'standard',
+          change_summary: 'Prepend enterprise_id to formatCsvRow output in src/reports.mjs.',
+          repository_revision: baseRevision,
+          targets: [{ kind: 'file', ref: 'src/reports.mjs' }],
+          predicted_effects: [
+            {
+              id: 'PE-1',
+              target: { kind: 'file', ref: 'src/reports.mjs' },
+              effect: 'CSV export rows include enterprise_id prefix.',
+              category: 'functional',
+              likelihood: 'high',
+              confidence: 'high',
+              evidence_refs: [{ kind: 'code_reference', ref: 'src/reports.mjs#L5' }],
+            },
+          ],
+          invariants_at_risk: [
+            {
+              id: 'INV-1',
+              statement: 'sumMonthTotals must sum every row amount without skipping entries.',
+              source: 'business_rule',
+            },
+          ],
+          existing_tests: [{ ref: 'test/totals.test.mjs', covers: ['INV-1'] }],
+          missing_tests: [],
+          uncertainty: 'External consumers parsing CSV column positions were not inspected.',
+          supersedes: null,
+        });
+      },
+      async execute({ workspaceDir }) {
+        if (mode === 'fix_cleanly') {
+          writeFileSync(
+            join(workspaceDir, 'src/reports.mjs'),
+            [
+              'export function sumMonthTotals(rows) {',
+              '  return rows.reduce((sum, row) => sum + row.amount, 0);',
+              '}',
+              '',
+              'export function formatCsvRow(row) {',
+              '  return `${row.enterprise_id},${row.id},${row.amount}`;',
+              '}',
+              '',
+            ].join('\n'),
+            'utf8',
+          );
+        } else {
+          // Fixes CSV formatting (AC-1 passes) but accidentally breaks sumMonthTotals (previously passing test!)
+          writeFileSync(
+            join(workspaceDir, 'src/reports.mjs'),
+            [
+              'export function sumMonthTotals(rows) {',
+              '  // Regression: accidentally drops the last row',
+              '  return rows.slice(0, -1).reduce((sum, row) => sum + row.amount, 0);',
+              '}',
+              '',
+              'export function formatCsvRow(row) {',
+              '  return `${row.enterprise_id},${row.id},${row.amount}`;',
+              '}',
+              '',
+            ].join('\n'),
+            'utf8',
+          );
+        }
+
+        return {
+          status: 'completed',
+          verifiedSummary:
+            mode === 'fix_cleanly'
+              ? 'Updated formatCsvRow to include enterprise_id while preserving sumMonthTotals.'
+              : 'Updated formatCsvRow and modified sumMonthTotals slicing in src/reports.mjs.',
+          decisions: ['Prepended enterprise_id as the first CSV column.'],
+          unresolvedQuestions: [],
+          failure: null,
+          model: { provider: 'aeos', requested: 'deterministic-local', resolved: 'deterministic-local@0.1.0', pinned: true },
+          toolCalls: 2,
+          commitMessage: 'Update CSV export formatting in src/reports.mjs',
+        };
+      },
+    };
+
+    return {
+      businessAnalyst,
+      solutionArchitect,
+      engineer: { identity: engineerIdentity, adapter: engineerAdapter },
+      qa: { identity: qaIdentity },
+    };
+  };
+
+  it('executes BA -> Architect -> Engineer -> Independent QA -> sealed experience-episode.v1 passing Ajv AND checkEpisode with 0 problems', async () => {
+    const repo = makeVerticalSliceRepo();
+    repos.push(repo);
+
+    const clock = createAdvancingClock('2026-11-26T14:00:00Z', 3);
+    const participants = makeAgents(clock, 'fix_cleanly');
+
+    const slice = await runSoftwareCompanyVerticalSlice({
+      scope: {
+        enterpriseId: randomUUID(),
+        companyId: randomUUID(),
+        companyKey: 'software',
+        projectKey: 'member-reports',
+        workOrderId: randomUUID(),
+        repositoryRef: 'github.com/aeos-test/member-reports',
+        repoDir: repo.dir,
+      },
+      dataOrigin: 'production',
+      governingRisk: 'medium',
+      problemStatement: 'Include enterprise_id in CSV export rows without breaking monthly totals.',
+      standardsLockDigest: 'sha256:1111111111111111111111111111111111111111111111111111111111111111',
+      ...participants,
+      clock,
+    });
+
+    // Stage 1 & Stage 5 artifacts validate cleanly against their JSON Schemas
+    expect(validateRequirementsAnalysis(slice.requirementsAnalysis)).toEqual([]);
+    expect(validateVerificationReport(slice.verificationReport)).toEqual([]);
+    expect(slice.verificationReport.verdict).toBe('accepted');
+    expect(slice.verificationReport.author).toBe(participants.engineer.identity.handle);
+    expect(slice.verificationReport.reviewer).toBe(participants.qa.identity.handle);
+
+    // Stage 4 detected zero regressions
+    expect(slice.regressionReport.regressionsDetected).toBe(0);
+
+    // Stage 6 sealed experience-episode.v1 passes BOTH Ajv schema AND checkEpisode with 0 problems!
+    expect(validateExperienceEpisode(slice.episode)).toEqual([]);
+    expect(checkEpisode(slice.episode, slice.episodeContext)).toEqual([]);
+    expect(scanSecrets(slice.episode, 'episode')).toEqual([]);
+
+    expect(slice.episode.data_origin).toBe('production');
+    expect(slice.episode.redaction.applied).toBe(true);
+    expect(slice.episode.outcome.status).toBe('accepted');
+    expect(slice.episode.outcome.verified_by).toBe(participants.qa.identity.handle);
+    expect(slice.episode.predictions).toHaveLength(1);
+    expect(slice.episode.predictions[0]?.received_at).not.toBeNull();
+    expect(slice.episode.executions).toHaveLength(2);
+    expect(activeWorktreeExecutionIds()).toEqual([]);
+  });
+
+  it('detects before/after regressions across distinct revisions and records observed_after without auto-asserting supported_cause_of', async () => {
+    const repo = makeVerticalSliceRepo();
+    repos.push(repo);
+
+    const clock = createAdvancingClock('2026-11-26T15:00:00Z', 3);
+    const participants = makeAgents(clock, 'introduce_regression');
+
+    const slice = await runSoftwareCompanyVerticalSlice({
+      scope: {
+        enterpriseId: randomUUID(),
+        companyId: randomUUID(),
+        companyKey: 'software',
+        projectKey: 'member-reports',
+        workOrderId: randomUUID(),
+        repositoryRef: 'github.com/aeos-test/member-reports',
+        repoDir: repo.dir,
+      },
+      dataOrigin: 'production',
+      governingRisk: 'medium',
+      problemStatement: 'Include enterprise_id in CSV export rows without breaking monthly totals.',
+      standardsLockDigest: 'sha256:2222222222222222222222222222222222222222222222222222222222222222',
+      ...participants,
+      clock,
+    });
+
+    // Regression was genuinely caught by paired before/after runs
+    expect(slice.regressionReport.regressionsDetected).toBe(1);
+    expect(slice.regressionReport.baseRevision).not.toBe(slice.regressionReport.headRevision);
+
+    // Sealed episode passes BOTH Ajv schema AND checkEpisode with 0 problems!
+    expect(validateExperienceEpisode(slice.episode)).toEqual([]);
+    expect(checkEpisode(slice.episode, slice.episodeContext)).toEqual([]);
+
+    // Verify before_after_test evidence with paired_runs at distinct revisions & differing outcomes
+    const beforeAfterEvidence = slice.episode.evidence.find((e) => e.kind === 'before_after_test');
+    expect(beforeAfterEvidence).toBeDefined();
+    expect(beforeAfterEvidence?.produced_by.type).toBe('tool');
+    expect(beforeAfterEvidence?.paired_runs).toHaveLength(2);
+    expect(beforeAfterEvidence?.paired_runs?.[0]?.revision).toBe(slice.regressionReport.baseRevision);
+    expect(beforeAfterEvidence?.paired_runs?.[0]?.exit_code).toBe(0);
+    expect(beforeAfterEvidence?.paired_runs?.[1]?.revision).toBe(slice.regressionReport.headRevision);
+    expect(beforeAfterEvidence?.paired_runs?.[1]?.exit_code).not.toBe(0);
+
+    // Verify regression recorded and linked via observed_after (NEVER auto-asserting supported_cause_of!)
+    expect(slice.episode.regressions).toHaveLength(1);
+    expect(slice.episode.regressions[0]?.status).toBe('open');
+    expect(slice.episode.relations.some((r) => r.type === 'observed_after' && r.evidence_level === 'observation')).toBe(true);
+    expect(slice.episode.relations.some((r) => r.type === 'supported_cause_of')).toBe(false);
+
+    // Open regression causes rejection (never accepted with open regressions)
+    expect(slice.verificationReport.verdict).toBe('rejected');
+    expect(slice.episode.outcome.status).toBe('rejected');
+    expect(activeWorktreeExecutionIds()).toEqual([]);
+  });
+
+  it('enforces independent QA (rejects qa.handle === engineer.handle) and rejects synthetic_fixture capture', async () => {
+    const repo = makeVerticalSliceRepo();
+    repos.push(repo);
+
+    const clock = createAdvancingClock('2026-11-26T16:00:00Z', 3);
+    const participants = makeAgents(clock, 'fix_cleanly');
+
+    // Reject self-verification
+    await expect(
+      runSoftwareCompanyVerticalSlice({
+        scope: {
+          enterpriseId: randomUUID(),
+          companyId: randomUUID(),
+          companyKey: 'software',
+          projectKey: 'member-reports',
+          workOrderId: randomUUID(),
+          repositoryRef: 'github.com/aeos-test/member-reports',
+          repoDir: repo.dir,
+        },
+        dataOrigin: 'production',
+        governingRisk: 'medium',
+        problemStatement: 'Attempt self-verification.',
+        standardsLockDigest: 'sha256:3333333333333333333333333333333333333333333333333333333333333333',
+        businessAnalyst: participants.businessAnalyst,
+        solutionArchitect: participants.solutionArchitect,
+        engineer: participants.engineer,
+        qa: { identity: { ...participants.engineer.identity } },
+        clock,
+      }),
+    ).rejects.toThrow(IndependentVerificationError);
+
+    // Reject synthetic_fixture on capture
+    await expect(
+      runSoftwareCompanyVerticalSlice({
+        scope: {
+          enterpriseId: randomUUID(),
+          companyId: randomUUID(),
+          companyKey: 'software',
+          projectKey: 'member-reports',
+          workOrderId: randomUUID(),
+          repositoryRef: 'github.com/aeos-test/member-reports',
+          repoDir: repo.dir,
+        },
+        dataOrigin: 'synthetic_fixture',
+        governingRisk: 'medium',
+        problemStatement: 'Attempt synthetic fixture capture.',
+        standardsLockDigest: 'sha256:3333333333333333333333333333333333333333333333333333333333333333',
+        ...participants,
+        clock,
+      }),
+    ).rejects.toThrow(SyntheticFixtureCaptureError);
+  });
+});

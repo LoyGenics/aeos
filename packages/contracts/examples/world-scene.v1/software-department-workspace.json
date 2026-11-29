@@ -1,0 +1,100 @@
+{
+  "schema": "aeos.world-scene/v1",
+  "scene_id": "0193f3a0-0000-7000-8000-000000000502",
+  "version": "1.0.0",
+  "level": "department_workspace",
+  "visual_direction": "illustrated_office",
+  "template_key": "engineering-pod-standard",
+  "scope": {
+    "enterprise_id": "0193f3a0-0000-7000-8000-0000000000aa",
+    "company_id": "0193f3a0-0000-7000-8000-0000000000c1",
+    "company_key": "software",
+    "org_unit_id": "0193f3a0-0000-7000-8000-0000000000d1",
+    "org_unit_key": "software.backend-api-engineering"
+  },
+  "asset_manifest": {
+    "version": "1.0.0",
+    "digest": "sha256:92a3b4c592a3b4c592a3b4c592a3b4c592a3b4c592a3b4c592a3b4c592a3b4c5",
+    "assets": [
+      {
+        "asset_key": "desk-dual-monitor",
+        "kind": "workstation",
+        "path": "assets/world/workstations/dual-monitor.svg",
+        "version": "1.0.0",
+        "license": "CC-BY-4.0",
+        "provenance": "aeos-design-system-v1",
+        "dimensions": {
+          "width": 128,
+          "height": 96
+        },
+        "lod_levels": [
+          "medium",
+          "detail"
+        ]
+      },
+      {
+        "asset_key": "char-engineer-01",
+        "kind": "character_sheet",
+        "path": "assets/world/characters/engineer-01-sheet.png",
+        "version": "1.0.0",
+        "license": "CC-BY-4.0",
+        "provenance": "aeos-design-system-v1",
+        "dimensions": {
+          "width": 512,
+          "height": 512
+        },
+        "lod_levels": [
+          "medium",
+          "detail"
+        ]
+      },
+      {
+        "asset_key": "portrait-engineer-01",
+        "kind": "portrait",
+        "path": "assets/world/portraits/engineer-01.png",
+        "version": "1.0.0",
+        "license": "CC-BY-4.0",
+        "provenance": "aeos-design-system-v1",
+        "dimensions": {
+          "width": 128,
+          "height": 128
+        },
+        "lod_levels": [
+          "detail"
+        ]
+      }
+    ]
+  },
+  "locations": [
+    {
+      "location_id": "ws-be-01",
+      "entity_type": "workstation",
+      "entity_id": "0193f3a0-0000-7000-8000-0000000000d1",
+      "entity_key": "software.backend-api-engineering.desk-1",
+      "label": "Backend Engineering Desk 1",
+      "template_key": "desk-dual-monitor",
+      "coords": {
+        "x": 160,
+        "y": 96,
+        "z": 1
+      },
+      "bounds": {
+        "width": 128,
+        "height": 96
+      }
+    }
+  ],
+  "characters": [
+    {
+      "agent_id": "0193f3a0-0000-7000-8000-000000000101",
+      "agent_handle": "software.backend-api-engineering.backend-engineer",
+      "display_name": "Backend Engineer",
+      "role_key": "backend-engineer",
+      "character_asset_key": "char-engineer-01",
+      "portrait_asset_key": "portrait-engineer-01",
+      "home_location_id": "ws-be-01",
+      "accessible_label": "Backend Engineer stationed at Backend Engineering Desk 1"
+    }
+  ],
+  "data_origin": "synthetic_fixture"
+}

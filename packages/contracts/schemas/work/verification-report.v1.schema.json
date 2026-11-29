@@ -1,0 +1,59 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:aeos:schema:work:verification-report:v1",
+  "title": "Independent verification report v1 (skill: independent-verification)",
+  "description": "QA's evidence-based verdict on delivered work. Every 'pass' must point at executed evidence; the reviewer must not be the author.",
+  "type": "object",
+  "required": ["schema", "work_order_ref", "author", "reviewer", "verdict", "criteria", "findings"],
+  "additionalProperties": false,
+  "properties": {
+    "schema": { "const": "aeos.verification-report/v1" },
+    "work_order_ref": { "type": "string", "minLength": 1 },
+    "author": { "type": "string", "minLength": 1, "description": "Agent handle (or principal id) that produced the work" },
+    "reviewer": { "type": "string", "minLength": 1, "description": "Agent handle (or principal id) that verified the work" },
+    "verdict": { "enum": ["accepted", "rework_required", "rejected"] },
+    "criteria": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "object",
+        "required": ["ac_id", "status", "evidence"],
+        "additionalProperties": false,
+        "properties": {
+          "ac_id": { "type": "string", "pattern": "^AC-[0-9]+$" },
+          "status": { "enum": ["pass", "fail", "not_verified"] },
+          "evidence": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": ["kind", "description"],
+              "additionalProperties": false,
+              "properties": {
+                "kind": { "enum": ["command", "artifact", "review"] },
+                "description": { "type": "string", "minLength": 5 },
+                "command": { "type": "string" },
+                "exit_code": { "type": "integer" },
+                "output_sha256": { "type": "string", "pattern": "^[0-9a-f]{64}$" },
+                "artifact_path": { "type": "string" }
+              }
+            }
+          }
+        }
+      }
+    },
+    "findings": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["ac_id", "severity", "description", "suggested_fix"],
+        "additionalProperties": false,
+        "properties": {
+          "ac_id": { "type": "string", "pattern": "^AC-[0-9]+$" },
+          "severity": { "enum": ["blocker", "major", "minor"] },
+          "description": { "type": "string", "minLength": 5 },
+          "suggested_fix": { "type": "string" }
+        }
+      }
+    }
+  }
+}

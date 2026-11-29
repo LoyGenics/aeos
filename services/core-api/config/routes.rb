@@ -12,10 +12,75 @@ Rails.application.routes.draw do
       resources :org_units, only: :show, param: :key, format: false, constraints: { key: %r{[^/]+} }
       resources :agents, only: %i[index show], param: :handle, format: false, constraints: { handle: %r{[^/]+} }
       resources :roles, only: :index
-      resources :capabilities, only: :index
+      resources :capabilities, only: :index do
+        collection { get :match }
+      end
       get "search", to: "search#index"
       resources :blueprint_imports, only: :index
       resources :audit_events, only: :index
+
+      # Standards & Skills registry (Milestone 2)
+      get "registry", to: "registry#show"
+      get "registry/standards", to: "registry#standards"
+      get "registry/skills", to: "registry#skills"
+      get "registry/golden_paths", to: "registry#golden_paths"
+
+      # Work Management & Governance Approvals (Milestone 3)
+      resources :work_orders, only: %i[index show create], param: :key, format: false, constraints: { key: %r{[^/]+} } do
+        post :transitions, on: :member
+        resources :execution_requests, only: :create
+      end
+      resources :execution_requests, only: :index do
+        member do
+          post :claim
+          post :start
+          post :reject
+        end
+      end
+      resources :approvals, only: :index do
+        post :resolve, on: :member
+      end
+      resources :standing_approval_policies, only: %i[index create] do
+        post :revoke, on: :member
+      end
+
+      # Execution Backends & Agent Runs (Milestones 3–4)
+      resources :execution_backends, only: %i[index create]
+      resources :agent_runs, only: %i[index show create] do
+        member do
+          post :impact_predictions
+          post :complete
+          post :cancel
+        end
+      end
+
+      # FinOps (Milestone 6)
+      get "finops/summary", to: "finops#summary"
+
+      # Experience & Continuous Improvement (Milestone 7)
+      namespace :experience do
+        resources :episodes, only: %i[index create]
+        resources :lessons, only: %i[index create] do
+          post :transition, on: :member
+        end
+      end
+
+      # Organizational Evolution (Milestone 8)
+      namespace :evolution do
+        resources :proposals, only: %i[index create] do
+          post :transition, on: :member
+        end
+      end
+
+      # Research Platform (Milestone 9)
+      namespace :research do
+        resources :experiments, only: %i[index create]
+      end
+
+      # Living World Visual Control Plane (Milestone 10–11, ADR-0014)
+      get "world/scene", to: "world#scene"
+      get "world/projection", to: "world#projection"
+      get "world/stream", to: "world_streams#show"
     end
   end
 end

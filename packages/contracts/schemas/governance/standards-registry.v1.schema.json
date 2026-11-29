@@ -2,70 +2,287 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "urn:aeos:schema:governance:standards-registry:v1",
   "title": "AEOS canonical standards registry (aeos.standards-registry/v1)",
-  "description": "Versioned registry of engineering standards (master prompt §5.3). A standard is 'enforced' only when an automated check exists and runs in CI.",
+  "description": "Versioned registry of policies (enforceable requirements) and rules (context-specific conventions) \u2014 master prompt \u00a75.1/\u00a75.3. A standard is 'enforced' only when an automated check runs in CI. `guidance` is the concise, agent-facing text the Standards Compiler emits; it never replaces enforcement.",
   "type": "object",
-  "required": ["schema", "version", "standards"],
+  "required": [
+    "schema",
+    "version",
+    "standards"
+  ],
   "additionalProperties": false,
   "properties": {
-    "schema": { "const": "aeos.standards-registry/v1" },
-    "version": { "type": "string" },
+    "schema": {
+      "const": "aeos.standards-registry/v1"
+    },
+    "version": {
+      "$ref": "#/$defs/semver"
+    },
     "standards": {
       "type": "array",
       "items": {
-        "type": "object",
-        "required": ["id", "name", "description", "domain", "technologies", "applies_when", "sources", "owner", "verification_status", "quality_checks", "version", "deprecated"],
-        "additionalProperties": false,
-        "properties": {
-          "id": { "type": "string", "pattern": "^STD-[A-Z]+-[0-9]{3}$" },
-          "name": { "type": "string" },
-          "description": { "type": "string" },
-          "domain": { "enum": ["engineering", "security", "data", "api", "quality", "operations"] },
-          "technologies": { "type": "array", "items": { "type": "string" } },
-          "framework_compatibility": { "type": "object", "additionalProperties": { "type": "string" } },
-          "applies_when": {
+        "$ref": "#/$defs/standard"
+      }
+    }
+  },
+  "$defs": {
+    "semver": {
+      "type": "string",
+      "pattern": "^[0-9]+\\.[0-9]+\\.[0-9]+(-[0-9A-Za-z.-]+)?$"
+    },
+    "slug": {
+      "type": "string",
+      "pattern": "^[a-z0-9]+(-[a-z0-9]+)*$"
+    },
+    "technologyCondition": {
+      "type": "object",
+      "required": [
+        "name"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "$ref": "#/$defs/slug"
+        },
+        "range": {
+          "type": "string",
+          "description": "node-semver range, e.g. \">=8.1 <9\". Omitted = any version (or version unknown)."
+        }
+      }
+    },
+    "standard": {
+      "type": "object",
+      "required": [
+        "id",
+        "kind",
+        "name",
+        "description",
+        "domain",
+        "applies_when",
+        "guidance",
+        "sources",
+        "owner",
+        "verification_status",
+        "quality_checks",
+        "version",
+        "deprecated"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "type": "string",
+          "pattern": "^STD-[A-Z]+-[0-9]{3}$"
+        },
+        "kind": {
+          "enum": [
+            "policy",
+            "rule"
+          ],
+          "description": "policy: mandatory whenever applicable, cannot be excluded by task constraints. rule: convention for a context; may be excluded with a recorded reason."
+        },
+        "name": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 120
+        },
+        "description": {
+          "type": "string",
+          "minLength": 10
+        },
+        "domain": {
+          "enum": [
+            "engineering",
+            "security",
+            "data",
+            "api",
+            "quality",
+            "operations",
+            "governance"
+          ]
+        },
+        "applies_when": {
+          "description": "AND across dimensions, OR within a dimension. An omitted dimension matches everything.",
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "technologies": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/technologyCondition"
+              }
+            },
+            "project_types": {
+              "type": "array",
+              "items": {
+                "enum": [
+                  "service",
+                  "web_app",
+                  "library",
+                  "cli",
+                  "monorepo"
+                ]
+              }
+            },
+            "task_types": {
+              "type": "array",
+              "items": {
+                "enum": [
+                  "requirements",
+                  "architecture",
+                  "feature",
+                  "bugfix",
+                  "refactor",
+                  "schema_change",
+                  "dependency_update",
+                  "security_fix",
+                  "review",
+                  "documentation"
+                ]
+              }
+            },
+            "roles": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/slug"
+              }
+            },
+            "risk_levels": {
+              "type": "array",
+              "items": {
+                "enum": [
+                  "low",
+                  "medium",
+                  "high",
+                  "critical"
+                ]
+              }
+            }
+          }
+        },
+        "guidance": {
+          "description": "Imperative, checkable instructions emitted into compiled agent files (keep short).",
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 8,
+          "items": {
+            "type": "string",
+            "minLength": 10,
+            "maxLength": 300
+          }
+        },
+        "sources": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
             "type": "object",
+            "required": [
+              "title",
+              "location",
+              "reviewed"
+            ],
             "additionalProperties": false,
             "properties": {
-              "repository_paths": { "type": "array", "items": { "type": "string" } },
-              "task_types": { "type": "array", "items": { "type": "string" } },
-              "risk_levels": { "type": "array", "items": { "enum": ["low", "medium", "high", "critical"] } }
+              "title": {
+                "type": "string"
+              },
+              "location": {
+                "type": "string",
+                "description": "URL or repository path"
+              },
+              "version": {
+                "type": "string"
+              },
+              "reviewed": {
+                "type": "boolean",
+                "description": "True only if the source was actually read when this entry was last verified."
+              },
+              "reviewed_at": {
+                "type": "string",
+                "format": "date"
+              }
             }
-          },
-          "sources": {
-            "type": "array",
-            "minItems": 1,
-            "items": {
-              "type": "object",
-              "required": ["title", "location", "reviewed"],
-              "additionalProperties": false,
-              "properties": {
-                "title": { "type": "string" },
-                "location": { "type": "string", "description": "URL or repository path" },
-                "version": { "type": "string" },
-                "reviewed": { "type": "boolean", "description": "True only if the source was actually read when this entry was last verified." },
-                "reviewed_at": { "type": "string", "format": "date" }
+          }
+        },
+        "owner": {
+          "$ref": "#/$defs/slug",
+          "description": "Role key accountable for the standard"
+        },
+        "verification_status": {
+          "enum": [
+            "enforced",
+            "documented",
+            "proposed"
+          ]
+        },
+        "dependencies": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "pattern": "^STD-[A-Z]+-[0-9]{3}$"
+          }
+        },
+        "quality_checks": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": [
+              "command",
+              "runs_in_ci"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "command": {
+                "type": "string"
+              },
+              "tool": {
+                "type": "string"
+              },
+              "runs_in_ci": {
+                "type": "boolean"
+              }
+            }
+          }
+        },
+        "version": {
+          "$ref": "#/$defs/semver"
+        },
+        "deprecated": {
+          "type": "boolean"
+        },
+        "superseded_by": {
+          "type": "string",
+          "pattern": "^STD-[A-Z]+-[0-9]{3}$"
+        },
+        "rollback": {
+          "type": "string"
+        }
+      },
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "verification_status": {
+                "const": "enforced"
               }
             }
           },
-          "owner": { "type": "string", "description": "Role key accountable for the standard" },
-          "verification_status": { "enum": ["enforced", "documented", "proposed"] },
-          "dependencies": { "type": "array", "items": { "type": "string" } },
-          "quality_checks": {
-            "type": "array",
-            "items": {
-              "type": "object",
-              "required": ["command", "runs_in_ci"],
-              "additionalProperties": false,
-              "properties": { "command": { "type": "string" }, "runs_in_ci": { "type": "boolean" } }
+          "then": {
+            "properties": {
+              "quality_checks": {
+                "type": "array",
+                "minItems": 1,
+                "contains": {
+                  "type": "object",
+                  "properties": {
+                    "runs_in_ci": {
+                      "const": true
+                    }
+                  }
+                }
+              }
             }
-          },
-          "version": { "type": "string" },
-          "deprecated": { "type": "boolean" },
-          "rollback": { "type": "string" }
-        },
-        "if": { "properties": { "verification_status": { "const": "enforced" } } },
-        "then": { "properties": { "quality_checks": { "type": "array", "minItems": 1, "contains": { "type": "object", "properties": { "runs_in_ci": { "const": true } } } } } }
-      }
+          }
+        }
+      ]
     }
   }
 }

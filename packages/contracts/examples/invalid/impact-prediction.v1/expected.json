@@ -1,0 +1,6 @@
+{
+  "medium-risk-light-depth.json": "/depth",
+  "timestamp-with-offset.json": "/recorded_at",
+  "fractional-seconds.json": "/recorded_at",
+  "high-risk-without-invariants.json": "/invariants_at_risk"
+}

@@ -1,0 +1,79 @@
+import { fileURLToPath } from 'node:url';
+import { Client, Connection, WorkflowExecutionAlreadyStartedError } from '@temporalio/client';
+import { NativeConnection, Worker } from '@temporalio/worker';
+import { createActivities } from './activities.ts';
+import { loadConfig } from './config.ts';
+import { CoreApiClient } from './coreApi.ts';
+import { createDispatcher, loadRepositoryRegistry } from './dispatcher.ts';
+import { SOFTWARE_WORK_ORDER_WORKFLOW } from './names.ts';
+
+/** Starts the AEOS Software Work Order worker (`pnpm --filter @aeos/workflow-worker worker`). */
+export async function runWorker(): Promise<void> {
+  const config = loadConfig();
+  // Verification commands run agent-written code with this process's environment:
+  // keep credentials only in the config object, never in process.env.
+  delete process.env['AEOS_API_TOKEN'];
+  delete process.env['ANTHROPIC_API_KEY'];
+  const connection = await NativeConnection.connect({ address: config.temporalAddress });
+  const clientConnection = await Connection.connect({ address: config.temporalAddress });
+  const coreApi = new CoreApiClient({ baseUrl: config.coreApiUrl, token: config.apiToken });
+  const client = new Client({ connection: clientConnection, namespace: config.temporalNamespace });
+  const dispatcher = createDispatcher({
+    coreApi,
+    repositories: () => loadRepositoryRegistry(config.repositoriesFile),
+    startWorkflow: async (workflowId, input) => {
+      try {
+        await client.workflow.start(SOFTWARE_WORK_ORDER_WORKFLOW, { taskQueue: config.taskQueue, workflowId, args: [input] });
+      } catch (error) {
+        if (!(error instanceof WorkflowExecutionAlreadyStartedError)) throw error;
+      }
+    },
+    log: (message) => console.log(`[workflow-worker] ${message}`),
+  });
+  let ticking = false;
+  const timer =
+    config.dispatchIntervalMs > 0
+      ? setInterval(() => {
+          if (ticking) return;
+          ticking = true;
+          dispatcher
+            .tick()
+            .then((r) => r.errors.forEach((e) => console.error(`[workflow-worker] dispatch: ${e}`)))
+            .catch((error: unknown) => console.error(`[workflow-worker] dispatch failed: ${error instanceof Error ? error.message : String(error)}`))
+            .finally(() => {
+              ticking = false;
+            });
+        }, config.dispatchIntervalMs)
+      : null;
+  try {
+    const worker = await Worker.create({
+      connection,
+      namespace: config.temporalNamespace,
+      taskQueue: config.taskQueue,
+      workflowsPath: fileURLToPath(new URL('./workflows.ts', import.meta.url)),
+      activities: createActivities({
+        coreApi,
+        claude: config.claude,
+        registryRoot: config.registryRoot,
+        ...(config.worktreeParentDir ? { worktreeParentDir: config.worktreeParentDir } : {}),
+      }),
+      // One agent session at a time per worker keeps subscription quota and the host predictable.
+      maxConcurrentActivityTaskExecutions: 2,
+    });
+    console.log(
+      `[workflow-worker] polling ${config.taskQueue} on ${config.temporalAddress}/${config.temporalNamespace}; core-api ${config.coreApiUrl}; claude auth ${config.claude.bare ? 'ANTHROPIC_API_KEY (--bare)' : 'local CLI login'}; repositories ${Object.keys(loadRepositoryRegistry(config.repositoriesFile)).join(', ') || 'none registered'}`,
+    );
+    await worker.run();
+  } finally {
+    if (timer) clearInterval(timer);
+    await clientConnection.close();
+    await connection.close();
+  }
+}
+
+if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
+  runWorker().catch((error: unknown) => {
+    console.error(`[workflow-worker] ${error instanceof Error ? error.message : String(error)}`);
+    process.exit(1);
+  });
+}

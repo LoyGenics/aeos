@@ -1,0 +1,1799 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:aeos:schema:experience:experience-episode:v1",
+  "title": "AEOS experience episode (aeos.experience-episode/v1)",
+  "description": "Structured record of one piece of work: governing risk, sealed predictions, actions, observed consequences, repairs, verification, provenance-tagged evidence, prediction assessments and candidate lessons (Amendment v1.3 \u00a75\u20136, ADR-0012). Not a conversation summary: every claim points at evidence, and every evidence item and relation states who or what produced it. Causal relations carry an explicit evidence level; stronger levels require tool-produced evidence. Identity is (id, version); each version is sealed and immutable, corrections are new versions that set `provenance.supersedes`. Cross-record invariants (prediction timing, independent verification, tenant consistency, reference resolution, secret scanning) are implemented in @aeos/contracts `checkEpisode`. Must not contain hidden reasoning, credentials, secrets or unredacted customer data. UTC second-precision timestamps, safe integers and normalized decimals only.",
+  "type": "object",
+  "required": [
+    "schema",
+    "id",
+    "recorded_at",
+    "data_origin",
+    "governing_risk",
+    "scope",
+    "agents",
+    "executions",
+    "problem",
+    "predictions",
+    "prediction_assessments",
+    "timeline",
+    "evidence",
+    "relations",
+    "regressions",
+    "outcome",
+    "candidate_lessons",
+    "known_limitations",
+    "usage",
+    "access",
+    "retention",
+    "redaction",
+    "provenance",
+    "seal"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "schema": {
+      "const": "aeos.experience-episode/v1"
+    },
+    "id": {
+      "$ref": "#/$defs/uuid"
+    },
+    "recorded_at": {
+      "$ref": "#/$defs/timestamp"
+    },
+    "data_origin": {
+      "enum": [
+        "production",
+        "research",
+        "synthetic_fixture"
+      ],
+      "description": "synthetic_fixture episodes exist only for contract tests and must never be retrieved, distilled or used as evaluation data."
+    },
+    "governing_risk": {
+      "enum": [
+        "low",
+        "medium",
+        "high",
+        "critical"
+      ],
+      "description": "Risk classification of the governing Work Order/task (aeos.work-order/v1 risk.classification). Medium and above require at least one sealed prediction."
+    },
+    "scope": {
+      "type": "object",
+      "required": [
+        "enterprise_id",
+        "company_id",
+        "company_key",
+        "project_key",
+        "work_order_id",
+        "repository"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "enterprise_id": {
+          "$ref": "#/$defs/uuid"
+        },
+        "company_id": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "format": "uuid"
+        },
+        "company_key": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "project_key": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "work_order_id": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "format": "uuid"
+        },
+        "repository": {
+          "type": "object",
+          "required": [
+            "ref",
+            "base_revision",
+            "final_revision"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "ref": {
+              "$ref": "#/$defs/repositoryRef"
+            },
+            "base_revision": {
+              "$ref": "#/$defs/revision"
+            },
+            "final_revision": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "pattern": "^[0-9a-f]{7,64}$"
+            }
+          }
+        }
+      }
+    },
+    "agents": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "object",
+        "required": [
+          "handle",
+          "agent_id",
+          "role_key",
+          "participation"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "handle": {
+            "type": "string",
+            "minLength": 1
+          },
+          "agent_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          },
+          "role_key": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "participation": {
+            "enum": [
+              "author",
+              "repairer",
+              "reviewer",
+              "advisor"
+            ]
+          }
+        }
+      }
+    },
+    "executions": {
+      "description": "Executions that produced this episode, each pinned to a final aeos.execution-metadata/v1 record by digest.",
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "object",
+        "required": [
+          "execution_id",
+          "agent_handle",
+          "backend_key",
+          "model_resolved",
+          "harness_version",
+          "metadata_digest"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "execution_id": {
+            "$ref": "#/$defs/uuid"
+          },
+          "agent_handle": {
+            "type": "string",
+            "minLength": 1
+          },
+          "backend_key": {
+            "type": "string"
+          },
+          "model_resolved": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "harness_version": {
+            "type": "string"
+          },
+          "metadata_digest": {
+            "$ref": "#/$defs/digest"
+          }
+        }
+      }
+    },
+    "problem": {
+      "type": "object",
+      "required": [
+        "statement",
+        "requirement_refs",
+        "constraints",
+        "environment"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "statement": {
+          "type": "string",
+          "minLength": 10
+        },
+        "requirement_refs": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "pattern": "^(REQ|AC)-[0-9]+$"
+          }
+        },
+        "constraints": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "environment": {
+          "description": "Technologies and versions in play (applicability of any lesson depends on them)",
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": [
+              "name",
+              "version"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "name": {
+                "type": "string"
+              },
+              "version": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              }
+            }
+          }
+        }
+      }
+    },
+    "predictions": {
+      "description": "References to sealed aeos.impact-prediction/v1 records. Research and scoring load predictions by execution id from the store, never only from this list.",
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "prediction_id",
+          "digest",
+          "recorded_at",
+          "received_at"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "prediction_id": {
+            "$ref": "#/$defs/uuid"
+          },
+          "digest": {
+            "$ref": "#/$defs/digest"
+          },
+          "recorded_at": {
+            "$ref": "#/$defs/timestamp",
+            "description": "Must equal the prediction's own recorded_at"
+          },
+          "received_at": {
+            "description": "Control-plane receipt time (the trust anchor from Milestone 3); null until a control plane receives predictions.",
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time",
+            "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$"
+          }
+        }
+      }
+    },
+    "prediction_assessments": {
+      "description": "How each predicted effect turned out, and which consequences were not predicted at all (prediction-accuracy scoring).",
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "id",
+          "ref",
+          "result",
+          "regression_refs",
+          "evidence_refs"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "type": "string",
+            "pattern": "^PA-[0-9]+$"
+          },
+          "ref": {
+            "type": "string",
+            "description": "Qualified predicted effect `<prediction_id>#PE-n`, or `RG-n` for an unpredicted consequence"
+          },
+          "result": {
+            "enum": [
+              "materialized",
+              "partially_materialized",
+              "not_materialized",
+              "unpredicted"
+            ]
+          },
+          "regression_refs": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "pattern": "^RG-[0-9]+$"
+            }
+          },
+          "evidence_refs": {
+            "type": "array",
+            "items": {
+              "$ref": "#/$defs/evidenceId"
+            }
+          }
+        },
+        "allOf": [
+          {
+            "if": {
+              "properties": {
+                "result": {
+                  "const": "unpredicted"
+                }
+              }
+            },
+            "then": {
+              "properties": {
+                "ref": {
+                  "pattern": "^RG-[0-9]+$",
+                  "type": "string"
+                }
+              }
+            },
+            "else": {
+              "properties": {
+                "ref": {
+                  "$ref": "#/$defs/qualifiedEffect"
+                }
+              }
+            }
+          }
+        ]
+      }
+    },
+    "timeline": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "object",
+        "required": [
+          "id",
+          "kind",
+          "at",
+          "actor",
+          "execution_id",
+          "summary",
+          "targets",
+          "patch_ref",
+          "evidence_refs"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "type": "string",
+            "pattern": "^S-[0-9]+$"
+          },
+          "kind": {
+            "enum": [
+              "action",
+              "observation",
+              "verification",
+              "repair",
+              "decision"
+            ]
+          },
+          "at": {
+            "$ref": "#/$defs/timestamp"
+          },
+          "actor": {
+            "type": "string",
+            "minLength": 1
+          },
+          "execution_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          },
+          "summary": {
+            "type": "string",
+            "minLength": 5,
+            "maxLength": 2000,
+            "description": "Stated description of what was done or seen \u2014 never hidden reasoning."
+          },
+          "targets": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "patch_ref": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Artifact reference of the diff applied by an action/repair"
+          },
+          "evidence_refs": {
+            "type": "array",
+            "items": {
+              "$ref": "#/$defs/evidenceId"
+            }
+          }
+        }
+      }
+    },
+    "evidence": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "id",
+          "kind",
+          "ref",
+          "digest",
+          "command",
+          "exit_code",
+          "summary",
+          "captured_at",
+          "produced_by"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "$ref": "#/$defs/evidenceId"
+          },
+          "kind": {
+            "enum": [
+              "test_run",
+              "build",
+              "static_analysis",
+              "diff",
+              "log_excerpt",
+              "reproduction",
+              "patch_reversal",
+              "baseline_comparison",
+              "before_after_test",
+              "dependency_analysis",
+              "review",
+              "measurement"
+            ]
+          },
+          "ref": {
+            "type": "string",
+            "minLength": 1,
+            "description": "Artifact URI or repository-relative path of the original evidence (retrievable)"
+          },
+          "digest": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "pattern": "^sha256:[0-9a-f]{64}$"
+          },
+          "command": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Stored with environment values redacted"
+          },
+          "exit_code": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
+          "summary": {
+            "type": "string",
+            "minLength": 5
+          },
+          "captured_at": {
+            "$ref": "#/$defs/timestamp"
+          },
+          "produced_by": {
+            "description": "tool: produced by executing a tool (test runner, git, diff); agent/human: a statement; external: text from web pages, repositories or logs written by others (never causal support).",
+            "type": "object",
+            "required": [
+              "type",
+              "execution_id",
+              "tool"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "type": {
+                "enum": [
+                  "tool",
+                  "agent",
+                  "human",
+                  "external"
+                ]
+              },
+              "execution_id": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "format": "uuid"
+              },
+              "tool": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              }
+            }
+          },
+          "paired_runs": {
+            "description": "Runs compared by patch_reversal / before_after_test evidence: distinct revisions with differing pass/fail outcomes.",
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": [
+                "revision",
+                "command",
+                "exit_code",
+                "output_digest"
+              ],
+              "additionalProperties": false,
+              "properties": {
+                "revision": {
+                  "$ref": "#/$defs/revision"
+                },
+                "command": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "exit_code": {
+                  "type": "integer",
+                  "minimum": -9007199254740991,
+                  "maximum": 9007199254740991
+                },
+                "output_digest": {
+                  "$ref": "#/$defs/digest"
+                }
+              }
+            }
+          }
+        },
+        "allOf": [
+          {
+            "description": "Strong causal evidence must be tool-produced and digest-pinned.",
+            "if": {
+              "properties": {
+                "kind": {
+                  "enum": [
+                    "reproduction",
+                    "patch_reversal",
+                    "baseline_comparison",
+                    "before_after_test"
+                  ]
+                }
+              }
+            },
+            "then": {
+              "properties": {
+                "digest": {
+                  "type": "string"
+                },
+                "produced_by": {
+                  "type": "object",
+                  "properties": {
+                    "type": {
+                      "const": "tool"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          {
+            "if": {
+              "properties": {
+                "kind": {
+                  "enum": [
+                    "patch_reversal",
+                    "before_after_test"
+                  ]
+                }
+              }
+            },
+            "then": {
+              "required": [
+                "paired_runs"
+              ],
+              "properties": {
+                "paired_runs": {
+                  "type": "array",
+                  "minItems": 2
+                }
+              }
+            }
+          }
+        ]
+      }
+    },
+    "relations": {
+      "description": "Edges of the experience graph. Agent speculation may create at most `hypothesis` edges; supported/refuted levels need tool-produced evidence (checked by checkEpisode).",
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "id",
+          "type",
+          "from",
+          "to",
+          "evidence_level",
+          "evidence_refs",
+          "rationale",
+          "asserted_by"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "type": "string",
+            "pattern": "^R-[0-9]+$"
+          },
+          "type": {
+            "enum": [
+              "depends_on",
+              "modified_by",
+              "potentially_affects",
+              "observed_after",
+              "hypothesized_cause_of",
+              "supported_cause_of",
+              "violates_invariant",
+              "detected_by_test",
+              "prevented_by_test",
+              "resolved_by",
+              "contradicts_experience",
+              "generalizes_to"
+            ]
+          },
+          "from": {
+            "$ref": "#/$defs/node"
+          },
+          "to": {
+            "$ref": "#/$defs/node"
+          },
+          "evidence_level": {
+            "enum": [
+              "observation",
+              "hypothesis",
+              "supported",
+              "refuted",
+              "inconclusive"
+            ]
+          },
+          "evidence_refs": {
+            "type": "array",
+            "items": {
+              "$ref": "#/$defs/evidenceId"
+            }
+          },
+          "rationale": {
+            "type": "string",
+            "minLength": 5
+          },
+          "asserted_by": {
+            "type": "object",
+            "required": [
+              "type",
+              "id"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "type": {
+                "enum": [
+                  "agent",
+                  "human",
+                  "tool",
+                  "system"
+                ]
+              },
+              "id": {
+                "type": "string",
+                "minLength": 1
+              }
+            }
+          }
+        },
+        "allOf": [
+          {
+            "description": "Temporal order is only ever an observation.",
+            "if": {
+              "properties": {
+                "type": {
+                  "const": "observed_after"
+                }
+              }
+            },
+            "then": {
+              "properties": {
+                "evidence_level": {
+                  "const": "observation"
+                }
+              }
+            }
+          },
+          {
+            "description": "A hypothesized cause stays a hypothesis until tested (then refuted or inconclusive, or replaced by supported_cause_of).",
+            "if": {
+              "properties": {
+                "type": {
+                  "const": "hypothesized_cause_of"
+                }
+              }
+            },
+            "then": {
+              "properties": {
+                "evidence_level": {
+                  "enum": [
+                    "hypothesis",
+                    "refuted",
+                    "inconclusive"
+                  ]
+                }
+              }
+            }
+          },
+          {
+            "description": "A supported cause requires evidence.",
+            "if": {
+              "properties": {
+                "type": {
+                  "const": "supported_cause_of"
+                }
+              }
+            },
+            "then": {
+              "properties": {
+                "evidence_level": {
+                  "const": "supported"
+                },
+                "evidence_refs": {
+                  "type": "array",
+                  "minItems": 1
+                }
+              }
+            }
+          },
+          {
+            "description": "Speculative relation types never reach supported/refuted.",
+            "if": {
+              "properties": {
+                "type": {
+                  "enum": [
+                    "potentially_affects",
+                    "generalizes_to",
+                    "contradicts_experience"
+                  ]
+                }
+              }
+            },
+            "then": {
+              "properties": {
+                "evidence_level": {
+                  "enum": [
+                    "observation",
+                    "hypothesis",
+                    "inconclusive"
+                  ]
+                }
+              }
+            }
+          },
+          {
+            "description": "supported/refuted levels always cite evidence.",
+            "if": {
+              "properties": {
+                "evidence_level": {
+                  "enum": [
+                    "supported",
+                    "refuted"
+                  ]
+                }
+              }
+            },
+            "then": {
+              "properties": {
+                "evidence_refs": {
+                  "type": "array",
+                  "minItems": 1
+                }
+              }
+            }
+          },
+          {
+            "if": {
+              "properties": {
+                "type": {
+                  "enum": [
+                    "resolved_by",
+                    "detected_by_test",
+                    "prevented_by_test",
+                    "violates_invariant"
+                  ]
+                }
+              }
+            },
+            "then": {
+              "properties": {
+                "evidence_refs": {
+                  "type": "array",
+                  "minItems": 1
+                }
+              }
+            }
+          }
+        ]
+      }
+    },
+    "regressions": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "id",
+          "description",
+          "detected_by",
+          "status",
+          "related_relations"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "type": "string",
+            "pattern": "^RG-[0-9]+$"
+          },
+          "description": {
+            "type": "string",
+            "minLength": 5
+          },
+          "detected_by": {
+            "type": "string",
+            "pattern": "^S-[0-9]+$"
+          },
+          "status": {
+            "enum": [
+              "open",
+              "resolved",
+              "accepted_risk"
+            ]
+          },
+          "related_relations": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "pattern": "^R-[0-9]+$"
+            }
+          }
+        }
+      }
+    },
+    "outcome": {
+      "type": "object",
+      "required": [
+        "status",
+        "verification",
+        "verified_by"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "status": {
+          "enum": [
+            "accepted",
+            "rejected",
+            "abandoned",
+            "partially_resolved"
+          ]
+        },
+        "verification": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": [
+              "criterion_ref",
+              "result",
+              "evidence_refs"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "criterion_ref": {
+                "type": "string",
+                "pattern": "^AC-[0-9]+$"
+              },
+              "result": {
+                "enum": [
+                  "pass",
+                  "fail",
+                  "not_verified"
+                ]
+              },
+              "evidence_refs": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/$defs/evidenceId"
+                }
+              }
+            },
+            "allOf": [
+              {
+                "if": {
+                  "properties": {
+                    "result": {
+                      "const": "pass"
+                    }
+                  }
+                },
+                "then": {
+                  "properties": {
+                    "evidence_refs": {
+                      "type": "array",
+                      "minItems": 1
+                    }
+                  }
+                }
+              }
+            ]
+          }
+        },
+        "verified_by": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "Independent reviewer handle: an agent listed with participation `reviewer` who authored none of the changes (checked by checkEpisode)."
+        }
+      }
+    },
+    "candidate_lessons": {
+      "description": "Lessons start as candidates. Evaluation, verification, promotion and monitoring happen in the lesson lifecycle, never inside an episode. A lesson may be `supported` only when a supporting relation is a supported cause or a test-backed prevention.",
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "id",
+          "status",
+          "statement",
+          "mechanism",
+          "evidence_level",
+          "supporting_relations",
+          "applicability",
+          "limitations"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "type": "string",
+            "pattern": "^L-[0-9]+$"
+          },
+          "status": {
+            "const": "candidate"
+          },
+          "statement": {
+            "type": "string",
+            "minLength": 10,
+            "maxLength": 1000
+          },
+          "mechanism": {
+            "type": "string",
+            "minLength": 10,
+            "description": "Why it happened (the causal mechanism) \u2014 limited to what the supporting relations establish."
+          },
+          "evidence_level": {
+            "enum": [
+              "hypothesis",
+              "supported"
+            ]
+          },
+          "supporting_relations": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "pattern": "^R-[0-9]+$"
+            }
+          },
+          "applicability": {
+            "type": "object",
+            "required": [
+              "technologies",
+              "conditions",
+              "not_applicable_when"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "technologies": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "required": [
+                    "name"
+                  ],
+                  "additionalProperties": false,
+                  "properties": {
+                    "name": {
+                      "type": "string"
+                    },
+                    "range": {
+                      "type": "string"
+                    }
+                  }
+                }
+              },
+              "conditions": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "not_applicable_when": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "limitations": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        }
+      }
+    },
+    "known_limitations": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "usage": {
+      "description": "Episode-level cost only (validation, learning, storage). Execution usage lives in the pinned execution metadata and is never restated here.",
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "execution_id",
+          "kind",
+          "amount",
+          "unit",
+          "measurement",
+          "source",
+          "phase"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "execution_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          },
+          "kind": {
+            "enum": [
+              "input_tokens",
+              "output_tokens",
+              "cached_input_tokens",
+              "tool_calls",
+              "wall_clock_seconds",
+              "cost",
+              "gpu_seconds",
+              "sandbox_seconds",
+              "subscription_quota"
+            ]
+          },
+          "amount": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "pattern": "^(0|[1-9][0-9]*)(\\.[0-9]*[1-9])?$"
+          },
+          "unit": {
+            "type": "string"
+          },
+          "measurement": {
+            "enum": [
+              "actual",
+              "estimated",
+              "allocated_subscription",
+              "unknown"
+            ]
+          },
+          "source": {
+            "enum": [
+              "provider_telemetry",
+              "runner_measurement",
+              "control_plane_estimate",
+              "manual"
+            ]
+          },
+          "phase": {
+            "enum": [
+              "validation",
+              "learning",
+              "storage"
+            ]
+          },
+          "rate_card_ref": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "allOf": [
+          {
+            "if": {
+              "properties": {
+                "measurement": {
+                  "const": "unknown"
+                }
+              }
+            },
+            "then": {
+              "properties": {
+                "amount": {
+                  "type": "null"
+                }
+              }
+            },
+            "else": {
+              "properties": {
+                "amount": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          {
+            "if": {
+              "properties": {
+                "source": {
+                  "const": "provider_telemetry"
+                }
+              }
+            },
+            "then": {
+              "properties": {
+                "measurement": {
+                  "enum": [
+                    "actual",
+                    "allocated_subscription"
+                  ]
+                }
+              }
+            }
+          },
+          {
+            "if": {
+              "properties": {
+                "measurement": {
+                  "const": "actual"
+                }
+              }
+            },
+            "then": {
+              "properties": {
+                "source": {
+                  "enum": [
+                    "provider_telemetry",
+                    "runner_measurement"
+                  ]
+                }
+              }
+            }
+          },
+          {
+            "if": {
+              "properties": {
+                "kind": {
+                  "const": "cost"
+                },
+                "measurement": {
+                  "const": "actual"
+                }
+              },
+              "required": [
+                "kind",
+                "measurement"
+              ]
+            },
+            "then": {
+              "properties": {
+                "source": {
+                  "const": "provider_telemetry"
+                }
+              }
+            }
+          },
+          {
+            "if": {
+              "properties": {
+                "measurement": {
+                  "const": "estimated"
+                }
+              },
+              "required": [
+                "measurement"
+              ]
+            },
+            "then": {
+              "required": [
+                "rate_card_ref"
+              ],
+              "properties": {
+                "rate_card_ref": {
+                  "type": "string",
+                  "minLength": 1
+                }
+              }
+            }
+          }
+        ]
+      }
+    },
+    "access": {
+      "type": "object",
+      "required": [
+        "classification",
+        "visibility",
+        "shareable_across_companies"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "classification": {
+          "enum": [
+            "internal",
+            "confidential",
+            "restricted"
+          ]
+        },
+        "visibility": {
+          "enum": [
+            "work_order",
+            "company",
+            "enterprise"
+          ]
+        },
+        "shareable_across_companies": {
+          "type": "boolean"
+        }
+      },
+      "allOf": [
+        {
+          "description": "Confidential and restricted episodes are never shared across companies.",
+          "if": {
+            "properties": {
+              "classification": {
+                "enum": [
+                  "confidential",
+                  "restricted"
+                ]
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "shareable_across_companies": {
+                "const": false
+              }
+            }
+          }
+        }
+      ]
+    },
+    "retention": {
+      "type": "object",
+      "required": [
+        "policy",
+        "retain_until",
+        "legal_hold"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "policy": {
+          "type": "string",
+          "minLength": 1
+        },
+        "retain_until": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "format": "date",
+          "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$"
+        },
+        "legal_hold": {
+          "type": "boolean"
+        }
+      },
+      "allOf": [
+        {
+          "description": "Indefinite retention requires a legal hold or an explicitly approved policy.",
+          "if": {
+            "properties": {
+              "retain_until": {
+                "type": "null"
+              }
+            }
+          },
+          "then": {
+            "anyOf": [
+              {
+                "properties": {
+                  "legal_hold": {
+                    "const": true
+                  }
+                }
+              },
+              {
+                "properties": {
+                  "policy": {
+                    "const": "indefinite-approved"
+                  }
+                }
+              }
+            ]
+          }
+        }
+      ]
+    },
+    "redaction": {
+      "type": "object",
+      "required": [
+        "applied",
+        "redactor",
+        "redacted_kinds"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "applied": {
+          "type": "boolean"
+        },
+        "redactor": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "redacted_kinds": {
+          "type": "array",
+          "items": {
+            "enum": [
+              "secret",
+              "credential",
+              "personal_data",
+              "customer_data",
+              "provider_internal"
+            ]
+          }
+        }
+      }
+    },
+    "provenance": {
+      "type": "object",
+      "required": [
+        "version",
+        "recorded_by",
+        "source",
+        "supersedes"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "version": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 9007199254740991
+        },
+        "recorded_by": {
+          "type": "object",
+          "required": [
+            "type",
+            "id"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "type": {
+              "enum": [
+                "human",
+                "ai",
+                "service",
+                "system"
+              ]
+            },
+            "id": {
+              "type": "string",
+              "minLength": 1
+            }
+          }
+        },
+        "source": {
+          "type": "string",
+          "description": "Process that assembled the episode (e.g. runner capture, QA review)"
+        },
+        "supersedes": {
+          "anyOf": [
+            {
+              "type": "null"
+            },
+            {
+              "type": "object",
+              "required": [
+                "episode_id",
+                "version",
+                "digest"
+              ],
+              "additionalProperties": false,
+              "properties": {
+                "episode_id": {
+                  "$ref": "#/$defs/uuid"
+                },
+                "version": {
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 9007199254740991
+                },
+                "digest": {
+                  "$ref": "#/$defs/digest"
+                }
+              }
+            }
+          ]
+        }
+      }
+    },
+    "seal": {
+      "description": "sha256 of the canonical JSON of the episode without `seal`.",
+      "type": "object",
+      "required": [
+        "algorithm",
+        "digest"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "algorithm": {
+          "const": "sha256-canonical-json"
+        },
+        "digest": {
+          "$ref": "#/$defs/digest"
+        }
+      }
+    }
+  },
+  "allOf": [
+    {
+      "description": "Accepted episodes need an independent verifier and verification results.",
+      "if": {
+        "properties": {
+          "outcome": {
+            "type": "object",
+            "properties": {
+              "status": {
+                "const": "accepted"
+              }
+            }
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "outcome": {
+            "type": "object",
+            "required": [
+              "verified_by"
+            ],
+            "properties": {
+              "verified_by": {
+                "type": "string"
+              },
+              "verification": {
+                "type": "array",
+                "minItems": 1
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "description": "Medium and higher governing risk requires at least one sealed prediction.",
+      "if": {
+        "properties": {
+          "governing_risk": {
+            "enum": [
+              "medium",
+              "high",
+              "critical"
+            ]
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "predictions": {
+            "type": "array",
+            "minItems": 1
+          }
+        }
+      }
+    },
+    {
+      "description": "Work-order visibility needs a work order.",
+      "if": {
+        "properties": {
+          "access": {
+            "type": "object",
+            "properties": {
+              "visibility": {
+                "const": "work_order"
+              }
+            }
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "scope": {
+            "type": "object",
+            "properties": {
+              "work_order_id": {
+                "type": "string"
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "description": "Company visibility needs a company.",
+      "if": {
+        "properties": {
+          "access": {
+            "type": "object",
+            "properties": {
+              "visibility": {
+                "const": "company"
+              }
+            }
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "scope": {
+            "type": "object",
+            "properties": {
+              "company_key": {
+                "type": "string"
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "description": "Production episodes are always redacted before storage.",
+      "if": {
+        "properties": {
+          "data_origin": {
+            "const": "production"
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "redaction": {
+            "type": "object",
+            "properties": {
+              "applied": {
+                "const": true
+              }
+            }
+          }
+        }
+      }
+    }
+  ],
+  "$defs": {
+    "uuid": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "timestamp": {
+      "type": "string",
+      "format": "date-time",
+      "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$"
+    },
+    "digest": {
+      "type": "string",
+      "pattern": "^sha256:[0-9a-f]{64}$"
+    },
+    "revision": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{7,64}$"
+    },
+    "evidenceId": {
+      "type": "string",
+      "pattern": "^EV-[0-9]+$"
+    },
+    "qualifiedEffect": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}#PE-[0-9]+$"
+    },
+    "repositoryRef": {
+      "type": "string",
+      "description": "Repository identifier such as github.com/org/repo \u2014 no credentials, userinfo, query or fragment.",
+      "pattern": "^[A-Za-z0-9._~:/+-]+$"
+    },
+    "node": {
+      "type": "object",
+      "required": [
+        "kind",
+        "ref"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "kind": {
+          "enum": [
+            "step",
+            "component",
+            "invariant",
+            "test",
+            "regression",
+            "lesson",
+            "episode",
+            "prediction",
+            "predicted_effect"
+          ]
+        },
+        "ref": {
+          "type": "string",
+          "minLength": 1
+        }
+      },
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "kind": {
+                "const": "step"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "ref": {
+                "pattern": "^S-[0-9]+$",
+                "type": "string"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "kind": {
+                "const": "regression"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "ref": {
+                "pattern": "^RG-[0-9]+$",
+                "type": "string"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "kind": {
+                "const": "lesson"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "ref": {
+                "pattern": "^L-[0-9]+$",
+                "type": "string"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "kind": {
+                "const": "prediction"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "ref": {
+                "$ref": "#/$defs/uuid"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "kind": {
+                "const": "predicted_effect"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "ref": {
+                "$ref": "#/$defs/qualifiedEffect"
+              }
+            }
+          }
+        },
+        {
+          "description": "Invariants are qualified by the prediction that named them.",
+          "if": {
+            "properties": {
+              "kind": {
+                "const": "invariant"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "ref": {
+                "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}#INV-[0-9]+$",
+                "type": "string"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "kind": {
+                "const": "episode"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "ref": {
+                "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}@[1-9][0-9]*$",
+                "type": "string"
+              }
+            }
+          }
+        }
+      ]
+    }
+  }
+}

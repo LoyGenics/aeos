@@ -9,9 +9,10 @@ module Api
         page, per_page = page_params
         scope = filtered(policy_scope(Workforce::Agent))
         total = scope.count
-        agents = scope.includes(SUMMARY_INCLUDES).order(:handle).offset((page - 1) * per_page).limit(per_page)
+        agents = scope.includes(SUMMARY_INCLUDES).order(:handle).offset((page - 1) * per_page).limit(per_page).to_a
+        runs_by_agent = latest_runs_by_agent(agents.map(&:id))
 
-        render json: { data: agents.map { WorkforceSerializer.agent_summary(_1) }, meta: { page:, per_page:, total: } }
+        render json: { data: agents.map { WorkforceSerializer.agent_summary(_1, latest_run: runs_by_agent[_1.id]) }, meta: { page:, per_page:, total: } }
       end
 
       def show
@@ -22,8 +23,9 @@ module Api
                                                              { current_reporting_line: :manager_position } ])
                                        .order(started_at: :desc)
         position = agent.primary_assignment&.position
+        latest_run = latest_runs_by_agent([ agent.id ])[agent.id]
         render json: { data: WorkforceSerializer.agent_detail(
-          agent, assignments:, reporting_chain: reporting_chain(position), capabilities: capabilities_for(position)
+          agent, assignments:, reporting_chain: reporting_chain(position), capabilities: capabilities_for(position), latest_run:
         ) }
       end
 
@@ -65,6 +67,17 @@ module Api
         return [] unless position
 
         Capabilities::Capability.where(id: Capabilities::Ownership.current.where(org_unit_id: position.org_unit_id).select(:capability_id)).order(:name)
+      end
+
+      def latest_runs_by_agent(agent_ids)
+        return {} if agent_ids.empty?
+
+        Execution::AgentRun.where(enterprise: current_principal.enterprise, agent_id: agent_ids)
+                           .includes(:execution_backend, :work_order)
+                           .order(created_at: :desc)
+                           .each_with_object({}) do |run, acc|
+          acc[run.agent_id] ||= run
+        end
       end
     end
   end

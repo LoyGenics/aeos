@@ -1,0 +1,25 @@
+{
+  "schema": "aeos.agent-run-result/v1",
+  "execution_id": "0193f3a0-0000-7000-8000-0000000000e5",
+  "request_id": "0193f3a0-0000-7000-8000-000000000a05",
+  "completed_at": "2026-11-26T04:38:00Z",
+  "data_origin": "synthetic_fixture",
+  "status": "completed",
+  "execution_metadata_digest": "sha256:1a2b3c4d1a2b3c4d1a2b3c4d1a2b3c4d1a2b3c4d1a2b3c4d1a2b3c4d1a2b3c4d",
+  "impact_prediction_refs": [],
+  "workspace_outcome": null,
+  "artifacts": [],
+  "test_evidence": [
+    {
+      "command": "bin/rails test test/integration/api/v1/member_reports_test.rb",
+      "exit_code": 1,
+      "passed": true,
+      "output_digest": "sha256:4d5e6f704d5e6f704d5e6f704d5e6f704d5e6f704d5e6f704d5e6f704d5e6f70",
+      "captured_at": "2026-11-26T04:37:50Z"
+    }
+  ],
+  "decisions": [],
+  "unresolved_questions": [],
+  "verified_summary": "Invalid result falsely claiming passed: true despite non-zero exit_code.",
+  "failure": null
+}

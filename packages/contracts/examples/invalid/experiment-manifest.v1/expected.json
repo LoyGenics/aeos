@@ -1,0 +1,7 @@
+{
+  "model-capability-unpinned.json": "/model_config/pinned",
+  "non-utc-locked-at.json": "/locked_at",
+  "empty-held-out-tasks.json": "/dataset/held_out_task_ids",
+  "unnormalized-cost-limit.json": "/budgets/cost_limit",
+  "seed-beyond-safe-integer.json": "/seeds/0"
+}

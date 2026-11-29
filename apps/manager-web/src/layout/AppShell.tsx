@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { Outlet } from 'react-router';
+import { Outlet, ScrollRestoration, useLocation } from 'react-router';
 import type { SessionResponse } from '../api/types';
 import { CommandPalette } from '../features/search/CommandPalette';
 import styles from './AppShell.module.css';
@@ -7,6 +7,8 @@ import { Sidebar } from './Sidebar';
 import { Topbar } from './Topbar';
 
 export function AppShell({ session }: { session: SessionResponse }) {
+  const location = useLocation();
+  const isFullBleed = location.pathname === '/world';
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [paletteOpen, setPaletteOpen] = useState(false);
   const menuButtonRef = useRef<HTMLButtonElement>(null);
@@ -76,11 +78,13 @@ export function AppShell({ session }: { session: SessionResponse }) {
           onOpenSearch={() => setPaletteOpen(true)}
           menuButtonRef={menuButtonRef}
         />
-        <main id="main-content" className={styles.content} tabIndex={-1}>
+        <main id="main-content" className={isFullBleed ? styles.contentFullBleed : styles.content} tabIndex={-1}>
           <Outlet />
         </main>
       </div>
       <CommandPalette open={paletteOpen} onClose={() => setPaletteOpen(false)} />
+      {/* New pages start at the top; back/forward restores the previous position. */}
+      <ScrollRestoration />
     </div>
   );
 }

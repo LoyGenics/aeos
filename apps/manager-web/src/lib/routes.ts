@@ -13,7 +13,26 @@ export const paths = {
   capabilities: () => '/capabilities',
   capabilitiesSearch: (q: string) => `/capabilities?q=${encodeURIComponent(q)}`,
   audit: () => '/audit',
+  standards: () => '/standards',
+  standardsFiltered: (filters: Record<string, string>) => `/standards?${new URLSearchParams(filters).toString()}`,
+  standard: (key: string) => `/standards#${standardAnchor(key)}`,
+  skills: () => '/standards/skills',
+  goldenPaths: () => '/standards/golden-paths',
+  world: (view: 'world' | 'network' = 'world') => `/world?view=${view}`,
+  workOrders: () => '/work-orders',
+  workOrder: (key: string) => `/work-orders/${encodeURIComponent(key)}`,
+  approvals: () => '/approvals',
+  connections: () => '/connections',
+  experience: () => '/experience',
+  evolution: () => '/evolution',
+  finops: () => '/finops',
+  research: () => '/research',
 };
+
+/** DOM id of a standard's card on the Standards tab (also its URL fragment). */
+export function standardAnchor(key: string): string {
+  return `standard-${key}`;
+}
 
 /** A company root unit is presented as the company page itself. */
 export function unitHref(unit: { key: string; kind: OrgUnitKind }, companyKey: string): string {

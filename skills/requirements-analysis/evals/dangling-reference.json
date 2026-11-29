@@ -1,0 +1,61 @@
+{
+  "schema": "aeos.requirements-analysis/v1",
+  "request_summary": "Members want to download their monthly activity report as a CSV file.",
+  "scope": "Add a CSV export of the existing monthly activity report for signed-in members.",
+  "requirements": [
+    {
+      "id": "REQ-1",
+      "statement": "A signed-in member can download their own monthly activity report as CSV.",
+      "priority": "must",
+      "source": "requester"
+    },
+    {
+      "id": "REQ-2",
+      "statement": "Members cannot download another member's report.",
+      "priority": "must",
+      "source": "policy"
+    }
+  ],
+  "acceptance_criteria": [
+    {
+      "id": "AC-1",
+      "statement": "GET /reports/monthly.csv returns 200 with text/csv and one header row followed by one row per activity in the month.",
+      "requirement_ids": [
+        "REQ-1"
+      ],
+      "verification": {
+        "method": "automated_test",
+        "evidence": "Integration test asserting status, content type, header row and row count"
+      }
+    },
+    {
+      "id": "AC-2",
+      "statement": "Requesting another member's report returns 404 and no data.",
+      "requirement_ids": [
+        "REQ-2",
+        "REQ-9"
+      ],
+      "verification": {
+        "method": "automated_test",
+        "evidence": "Integration test signed in as member A requesting member B's report"
+      }
+    }
+  ],
+  "assumptions": [
+    "The existing monthly report query is reused unchanged."
+  ],
+  "constraints": [
+    "No new third-party dependencies."
+  ],
+  "out_of_scope": [
+    "PDF export",
+    "Scheduled email delivery"
+  ],
+  "open_questions": [
+    {
+      "question": "Which time zone defines the month boundary?",
+      "blocking": true,
+      "answer": "The member's profile time zone."
+    }
+  ]
+}

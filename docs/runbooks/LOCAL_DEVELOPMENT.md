@@ -28,6 +28,68 @@ generated into `services/core-api/tmp/dev-admin-credentials.txt` (git-ignored).
 | Apply role catalog / staff vacancies | `bin/rails aeos:roles:import` · `bin/rails aeos:workforce:staff` |
 | Create an admin (any env) | `EMAIL=you@example.com bin/rails aeos:principals:create_admin` |
 | Issue an API token | `EMAIL=you@example.com NAME=cli bin/rails aeos:tokens:issue` |
+| Import the standards registry snapshot (idempotent; also run by seeds) | `bin/rails aeos:standards:import` |
+
+## Standards & Skills OS (`@aeos/standards`)
+Run from the repo root; the CLI runs TypeScript directly on Node 26 (no build).
+
+| Task | Command |
+|---|---|
+| Registry summary (version, digest, counts) | `pnpm --filter @aeos/standards cli registry summary` |
+| Detect a repository's technologies | `pnpm --filter @aeos/standards cli detect services/core-api` |
+| Explain which standards apply | `pnpm --filter @aeos/standards cli resolve <dir> --task-type feature --role backend-engineer --risk medium` |
+| Compile AGENTS.md / CLAUDE.md / skills / lock into a project | `pnpm --filter @aeos/standards cli compile <dir>` (add `--check` to fail on drift) |
+| List / create / verify a golden-path project | `pnpm --filter @aeos/standards cli golden-path list` · `golden-path init rails-api-postgresql ../demo_api` · `golden-path verify ../demo_api` |
+| Grade skill evaluation cases | `pnpm --filter @aeos/standards cli skills eval` |
+| Regenerate / check the committed snapshot | `pnpm --filter @aeos/standards snapshot` · `check:snapshot` |
+| Unit tests / lint / types | `pnpm --filter @aeos/standards test` · `lint` · `typecheck` |
+| Real golden-path e2e | `pnpm --filter @aeos/standards test:e2e` |
+
+Relative paths given to the CLI resolve from `packages/standards` when run
+through `pnpm --filter`; pass absolute paths to be safe.
+
+`test:e2e` runs the real `rails new` and every verification command. It needs
+Ruby 3.4 on `PATH` (e.g. `RBENV_VERSION=3.4.13`), `gem install rails -v 8.1.4.1`,
+and a reachable PostgreSQL (libpq variables such as `PGHOST`, `PGUSER`,
+`PGPASSWORD` are honoured). It drops the test database it creates.
+
+Changing a standard, skill or golden path: edit the YAML/Markdown, **bump its
+`version`**, run `pnpm --filter @aeos/standards snapshot`, commit both. CI fails
+on a stale snapshot; core-api rejects content changes without a version bump.
+
+## Workflow worker, Temporal and Claude Code (ADR-0016)
+One-time setup (core-api running on :3000, development database seeded):
+```bash
+docker compose --profile temporal up -d temporal        # gRPC :7233, UI http://127.0.0.1:8233
+(cd services/core-api && bin/rails aeos:workflow_worker:provision COMPANIES=software)
+# pnpm runs the CLI from services/workflow-worker; core-api/tmp is git-ignored
+pnpm --filter @aeos/workflow-worker cli probe-backends --out ../core-api/tmp/backends.json
+(cd services/core-api && bin/rails "aeos:execution_backends:register[tmp/backends.json]")
+```
+`provision` creates the `AEOS Workflow Worker` service principal (company_manager
+only) and writes `services/workflow-worker/.env.local` (git-ignored, 0600). Re-run
+it to rotate the token. The probe never marks a CLI `available` on its own.
+
+Run a Work Order (it must be **low risk and approved by a person** in the
+Approvals page; the worker enqueues and starts it, and stops at `review`):
+```bash
+pnpm --filter @aeos/workflow-worker worker               # terminal 1
+pnpm --filter @aeos/workflow-worker cli start-run --supervised --wait \
+  --work-order WO-0001 --repo /abs/path/to/repo --repository-ref github.com/org/repo \
+  --business-analyst <handle> --architect <handle> --engineer <handle> --qa <handle> \
+  --verify "node --test test/" --model sonnet           # terminal 2
+```
+To start runs from the manager UI instead ("Run with AI agents" on an approved Work
+Order, ADR-0017), register the repositories the UI may target in
+`services/workflow-worker/repositories.local.json` (git-ignored; see
+`repositories.example.json`: absolute path, repository ref, verification commands).
+The running worker picks up requests every 10 s; unknown repository keys are
+rejected with a reason.
+
+Claude Code uses your local CLI login, or `ANTHROPIC_API_KEY` from the worker's
+environment (then `--bare`). After a completed supervised run, record the evidence:
+`cli probe-backends --verified-run <engineer run id> --out …` and register it again.
+`AEOS_TEMPORAL_E2E=1 bin/check` adds the workflow test against the local server.
 
 ## Regenerating the v0.3 blueprint
 ```bash

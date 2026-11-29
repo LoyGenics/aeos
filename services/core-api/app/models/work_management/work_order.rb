@@ -1,0 +1,107 @@
+module WorkManagement
+  # Primary business contract for actionable work (master prompt §6.1).
+  # Owned by the Control Plane and portable across execution backends.
+  class WorkOrder < ApplicationRecord
+    self.table_name = "work_orders"
+
+    include EnterpriseScoped
+
+    STATES = %w[
+      draft clarifying ready approved queued running review rework_required
+      accepted delivered blocked failed rejected cancelled
+    ].freeze
+
+    RISK_CLASSIFICATIONS = %w[low medium high critical].freeze
+    KEY_FORMAT = /\AWO-[0-9]{4,}\z/
+
+    DEFAULT_BUDGET = {
+      "currency" => "USD",
+      "limit" => "50",
+      "token_limit" => nil,
+      "max_retries" => 2,
+      "max_rework_cycles" => 3,
+      "max_delegation_depth" => 3,
+      "max_wall_clock_minutes" => 60
+    }.freeze
+
+    DEFAULT_RISK = {
+      "classification" => "low",
+      "domains" => []
+    }.freeze
+
+    DEFAULT_APPROVAL_POLICY = {
+      "key" => "standard-review",
+      "required_approvals" => [
+        { "stage" => "before_execution", "approver" => "company_manager", "role_key" => nil }
+      ],
+      "independent_review_required" => true
+    }.freeze
+
+    enum :state, STATES.index_by(&:itself), prefix: true, validate: true
+
+    belongs_to :parent_work_order, class_name: "WorkManagement::WorkOrder", optional: true, inverse_of: :child_work_orders
+    has_many :child_work_orders, class_name: "WorkManagement::WorkOrder", foreign_key: :parent_work_order_id, inverse_of: :parent_work_order
+    belongs_to :company, class_name: "Organizations::Company"
+    belongs_to :requesting_company, class_name: "Organizations::Company", optional: true
+    belongs_to :requester_principal, class_name: "Identity::Principal"
+    belongs_to :responsible_org_unit, class_name: "Organizations::OrgUnit", optional: true
+    belongs_to :responsible_agent, class_name: "Workforce::Agent", optional: true
+
+    has_many :transitions, class_name: "WorkManagement::WorkOrderTransition", inverse_of: :work_order
+    has_many :approvals, class_name: "Governance::Approval", inverse_of: :work_order
+    has_many :agent_runs, class_name: "Execution::AgentRun", inverse_of: :work_order
+    has_many :usage_events, class_name: "Finance::UsageEvent", inverse_of: :work_order
+
+    before_validation :apply_defaults, on: :create
+
+    validates :key, presence: true, uniqueness: { scope: :enterprise_id }, format: { with: KEY_FORMAT }
+    validates :title, presence: true, length: { in: 3..200 }
+    validates :idempotency_key, uniqueness: { scope: :enterprise_id }, allow_nil: true
+    validates :retries_used, :rework_cycles_used, :delegation_depth, numericality: { only_integer: true, greater_than_or_equal_to: 0 }
+    validate { validate_same_enterprise(:parent_work_order, :company, :requesting_company, :requester_principal, :responsible_org_unit, :responsible_agent) }
+    validate :validate_structured_fields
+
+    def self.next_key(enterprise)
+      max_number = where(enterprise:).pluck(:key).filter_map { |k| k[/\AWO-([0-9]+)\z/, 1]&.to_i }.max || 0
+      format("WO-%04d", max_number + 1)
+    end
+
+    def risk_classification
+      (risk || {})["classification"].presence || "low"
+    end
+
+    def max_retries
+      Integer((budget || {}).fetch("max_retries", DEFAULT_BUDGET["max_retries"]))
+    end
+
+    def max_rework_cycles
+      Integer((budget || {}).fetch("max_rework_cycles", DEFAULT_BUDGET["max_rework_cycles"]))
+    end
+
+    def max_delegation_depth
+      Integer((budget || {}).fetch("max_delegation_depth", DEFAULT_BUDGET["max_delegation_depth"]))
+    end
+
+    def independent_review_required?
+      (approval_policy || {}).fetch("independent_review_required", true) != false
+    end
+
+    private
+
+    def apply_defaults
+      self.budget = DEFAULT_BUDGET.merge((budget || {}).stringify_keys)
+      self.risk = DEFAULT_RISK.merge((risk || {}).stringify_keys)
+      self.approval_policy = DEFAULT_APPROVAL_POLICY.merge((approval_policy || {}).stringify_keys)
+      self.delegation_depth = parent_work_order ? parent_work_order.delegation_depth + 1 : 0
+    end
+
+    def validate_structured_fields
+      unless RISK_CLASSIFICATIONS.include?(risk_classification)
+        errors.add(:risk, "classification must be one of #{RISK_CLASSIFICATIONS.join(', ')}")
+      end
+      if responsible_org_unit.present? && responsible_org_unit.company_id != company_id
+        errors.add(:responsible_org_unit, "must belong to the lead company")
+      end
+    end
+  end
+end

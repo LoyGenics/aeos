@@ -1,0 +1,6 @@
+{
+  "subsidiary-create-without-human-auth.json": "/human_authorization_required",
+  "pilot-without-reviews.json": "/reviews",
+  "unnormalized-cost-decimal.json": "/cost_estimate/setup_cost",
+  "rollback-deletes-history.json": "/rollback_plan/preserves_history"
+}

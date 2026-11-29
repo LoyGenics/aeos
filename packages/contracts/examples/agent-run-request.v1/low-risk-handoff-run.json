@@ -1,0 +1,64 @@
+{
+  "schema": "aeos.agent-run-request/v1",
+  "id": "0193f3a0-0000-7000-8000-000000000a02",
+  "execution_id": "0193f3a0-0000-7000-8000-0000000000e2",
+  "created_at": "2026-11-26T04:15:00Z",
+  "data_origin": "synthetic_fixture",
+  "scope": {
+    "enterprise_id": "0193f3a0-0000-7000-8000-0000000000aa",
+    "company_id": "0193f3a0-0000-7000-8000-0000000000c1",
+    "company_key": "software",
+    "work_order_id": "0193f3a0-0000-7000-8000-000000000002",
+    "agent_id": "0193f3a0-0000-7000-8000-000000000102",
+    "agent_handle": "software.quality-assurance.qa-engineer"
+  },
+  "backend_key": "anthropic.messages-api",
+  "contract": "model_execution",
+  "governing_risk": "low",
+  "standards_lock_digest": "sha256:1a2b3c4d1a2b3c4d1a2b3c4d1a2b3c4d1a2b3c4d1a2b3c4d1a2b3c4d1a2b3c4d",
+  "context_packet_ref": {
+    "id": "0193f3a0-0000-7000-8000-000000000c02",
+    "digest": "sha256:3c4d5e6f3c4d5e6f3c4d5e6f3c4d5e6f3c4d5e6f3c4d5e6f3c4d5e6f3c4d5e6f"
+  },
+  "workspace": {
+    "repository_ref": "https://github.com/example/member-reports.git",
+    "base_revision": "8c1d2e3",
+    "isolation_mode": "container",
+    "concurrent_writers": false
+  },
+  "objective": "Verify the CSV export patch independently using the work order acceptance criteria.",
+  "requirements_refs": [
+    "REQ-1"
+  ],
+  "acceptance_criteria_refs": [
+    "AC-1"
+  ],
+  "constraints": [
+    "Inspect concrete test outputs rather than author self-reports."
+  ],
+  "tool_policy": {
+    "allowed_tools": [
+      "file_read",
+      "shell"
+    ],
+    "network_egress": "denied",
+    "approval_required_tools": []
+  },
+  "budgets": {
+    "cost_limit": "2",
+    "currency": "USD",
+    "token_limit": null,
+    "max_wall_clock_minutes": 30,
+    "max_retries": 1,
+    "max_tool_calls": 40
+  },
+  "pre_action_prediction_required": false,
+  "handoff_from": {
+    "prior_execution_id": "0193f3a0-0000-7000-8000-0000000000e1",
+    "prior_backend_key": "claude-code-cli",
+    "summary": "Implemented tenant-scoped CSV export and added Minitest integration coverage; ready for independent QA verification.",
+    "artifact_digests": [
+      "sha256:4d5e6f704d5e6f704d5e6f704d5e6f704d5e6f704d5e6f704d5e6f704d5e6f70"
+    ]
+  }
+}

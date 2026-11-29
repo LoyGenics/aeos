@@ -1,0 +1,15 @@
+# Build contexts start at the repository root; keep them small and secret-free.
+.git
+**/node_modules
+**/dist
+**/coverage
+**/.env
+**/.env.*
+!**/.env.example
+**/.claude/settings.local.json
+services/core-api/log/*
+services/core-api/tmp/*
+services/core-api/storage/*
+services/core-api/coverage
+design
+docs

@@ -21,6 +21,21 @@ class ApplicationPolicy
     record.respond_to?(:enterprise_id) && record.enterprise_id == principal.enterprise_id
   end
 
+  def enterprise_admin?
+    principal.has_role?(:enterprise_admin)
+  end
+
+  def can_manage_company?(company_id)
+    return true if enterprise_admin?
+    return false if company_id.blank?
+
+    principal.grant_roles.any? { |g| g.role == "company_manager" && g.company_id == company_id }
+  end
+
+  def can_manage_any_company?
+    enterprise_admin? || principal.has_role?(:company_manager)
+  end
+
   class Scope
     attr_reader :principal, :scope
 

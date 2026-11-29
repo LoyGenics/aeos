@@ -13,20 +13,39 @@ content, credentials or secrets.
 | Event | v | Producer | Payload | Notes |
 |---|---|---|---|---|
 | `organization.blueprint_imported` | 1 | `Organizations::BlueprintImporter` | blueprint_import_id, blueprint_key, version, status, source_sha256, outcome, stats | One per import attempt, including `unchanged` |
+| `standards.registry_imported` | 1 | `Standards::RegistryImporter` | registry_import_id, registry_version, digest, outcome, stats | One per snapshot import attempt, including `unchanged` |
 
 ## Audit actions (Governance::AuditEvent, not integration events)
 
 `organization.blueprint_imported`, `workforce.role_catalog_applied`,
 `workforce.initial_staffing_completed`, `identity.principal_created`,
-`identity.session_started`, `identity.session_ended`, `identity.api_token_issued`.
+`identity.session_started`, `identity.session_ended`, `identity.api_token_issued`,
+`standards.registry_imported`.
 
-## Planned (schemas to be added with their producers)
+## Planned (schemas to be added with their producers — none implemented yet)
 
-| Event | Milestone |
-|---|---|
-| `work_order.created`, `work_order.assigned`, `work_order.state_changed`, `work_order.blocked` | M3 |
-| `approval.requested`, `approval.resolved` | M3 |
-| `agent_run.started`, `agent_run.completed`, `agent_run.failed`, `tool.invoked` | M3–M4 |
-| `agent.interaction_started`, `agent.interaction_completed` | M5–M6 |
-| `skill.promotion_proposed` | M2/M8 |
-| `organization.change_proposed`, `organization.change_applied` | M8 |
+No payload JSON Schemas exist yet for any event below; each schema is added in
+the same change as its producer (enforced by `Aeos::Contracts.validate_event!`).
+
+| Event | Milestone | Notes |
+|---|---|---|
+| `work_order.created`, `work_order.assigned`, `work_order.state_changed`, `work_order.blocked`, `work_order.accepted` | M3 | Work Order lifecycle transitions & runaway/budget state |
+| `approval.requested`, `approval.resolved` | M3 | Independent review and human authorization gates |
+| `agent_run.started`, `agent_run.completed`, `agent_run.failed`, `tool.invoked` | M3–M4 | `agent_run.completed` carries finalized `execution-metadata.v1` digest |
+| `agent_run.impact_predicted` | M3 (ADR-0012) | Sealed prediction id + digest + control-plane `received_at` (trust anchor for "recorded before acting") |
+| `context.packet_assembled`, `context.experience_skipped`, `context.checkpoint_compacted` | M3 / M5 (ADR-0013) | Packet digest, layer budget counts, `skip_experience` rationale, evidence links — never prompt bodies |
+| `experience.episode_recorded` | M4 (ADR-0012) | Episode id, version, digest, `data_origin`, tenant scope |
+| `agent.interaction_started`, `agent.interaction_completed` | M5–M7 | Structured handoffs and cross-agent/cross-company collaboration |
+| `world.projection_updated`, `world.scene_layout_changed` | M7 (ADR-0014) | Server-owned Living World / Operations Network projection deltas derived strictly from authoritative execution and org events; never fabricated activity |
+| `experience.lesson_status_changed` | M7 / M9 (ADR-0012) | Validation (`candidate → evaluated → verified`) in M7; promotion/monitoring/deprecation in M9 |
+| `experience.relation_supported` | M8 (ADR-0012) | Causal relation backed by tool-produced strong evidence digest |
+| `experience.distillation_completed`, `skill.promotion_proposed`, `skill.promoted` | M9 (ADR-0012, v3.0 §12) | VED L1–L3 distillation & registry-gated promotion (never automatic runtime updates) |
+| `organization.capability_gap_detected`, `organization.change_proposed`, `organization.change_applied`, `organization.unit_retired` | M10 (v3.0 §14) | OCP lifecycle, anti-sprawl consolidation, history-preserving retirement |
+
+Operational, context, world, and experience events carry identifiers, digests,
+counts, and timestamps only — never prompt content, episode bodies, credentials,
+or secrets. Experience and world contracts reuse the envelope's actor types
+(`human | ai | service | system`) and carry nullable `company_id`/`agent_id`
+uuids so events and documents reference the same ids. Envelope v1 needs no
+change: the Work Order, AgentRun, episode, OCP, or scene projection is the event
+`subject`.

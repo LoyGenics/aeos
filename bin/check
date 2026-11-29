@@ -10,11 +10,34 @@ step "core-api: Zeitwerk eager load"; (cd services/core-api && bin/rails zeitwer
 step "core-api: Brakeman";       (cd services/core-api && bin/brakeman --quiet --no-pager --exit-on-warn --exit-on-error)
 step "core-api: bundler-audit";  (cd services/core-api && bin/bundler-audit)
 step "core-api: tests + OpenAPI contract coverage (eager-loaded like CI)"; (cd services/core-api && CI=1 bin/rails test)
+step "repository: no credentials in tracked files"; pnpm --filter @aeos/contracts scan:secrets
 step "contracts: schema, example and lifecycle tests"; pnpm --filter @aeos/contracts test
+step "standards: lint";          pnpm --filter @aeos/standards lint
+step "standards: typecheck";     pnpm --filter @aeos/standards typecheck
+step "standards: tests";         pnpm --filter @aeos/standards test
+step "standards: registry snapshot up to date"; pnpm --filter @aeos/standards check:snapshot
+step "standards: skill evaluation cases"; pnpm --filter @aeos/standards cli skills eval
+step "standards: compiled agent instructions up to date"; pnpm --filter @aeos/standards check:repo
+step "context-intelligence: lint, typecheck, tests"; pnpm --filter @aeos/context-intelligence lint && pnpm --filter @aeos/context-intelligence typecheck && pnpm --filter @aeos/context-intelligence test
+step "execution: lint, typecheck, tests"; pnpm --filter @aeos/execution lint && pnpm --filter @aeos/execution typecheck && pnpm --filter @aeos/execution test
+step "intelligence: lint, typecheck, tests"; pnpm --filter @aeos/intelligence lint && pnpm --filter @aeos/intelligence typecheck && pnpm --filter @aeos/intelligence test
+step "workflow-worker: lint, typecheck, tests"; pnpm --filter @aeos/workflow-worker lint && pnpm --filter @aeos/workflow-worker typecheck && pnpm --filter @aeos/workflow-worker test
 step "manager-web: lint";        pnpm --filter @aeos/manager-web lint
 step "manager-web: typecheck";   pnpm --filter @aeos/manager-web typecheck
 step "manager-web: API types match contract"; pnpm --filter @aeos/manager-web check:api
 step "manager-web: tests";       pnpm --filter @aeos/manager-web test
 step "manager-web: build";       pnpm --filter @aeos/manager-web build
+
+if [[ "${AEOS_E2E:-}" == "1" ]]; then
+  step "standards: golden path e2e (real rails new + verification)"; pnpm --filter @aeos/standards test:e2e
+else
+  printf '\n(skipped golden path e2e; run with AEOS_E2E=1 to include it)\n'
+fi
+
+if [[ "${AEOS_TEMPORAL_E2E:-}" == "1" ]]; then
+  step "workflow-worker: workflow e2e on Temporal (docker compose --profile temporal up -d temporal)"; pnpm --filter @aeos/workflow-worker test:e2e
+else
+  printf '\n(skipped Temporal workflow e2e; start the temporal profile and run with AEOS_TEMPORAL_E2E=1 to include it)\n'
+fi
 
 printf '\n\033[32mAll checks passed.\033[0m\n'

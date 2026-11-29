@@ -5,7 +5,11 @@
 #
 # PostgreSQL 18+ is required (uuidv7()). A natively installed PostgreSQL 18 works
 # equally well — see docs/runbooks/LOCAL_DEVELOPMENT.md.
-# Temporal (Milestone 3) will be added as an opt-in profile when first used.
+#
+# Temporal dev server for services/workflow-worker (ADR-0009), opt-in:
+#
+#   docker compose --profile temporal up -d temporal
+#   # gRPC on 127.0.0.1:7233, Web UI on http://127.0.0.1:8233
 name: aeos
 
 services:
@@ -25,5 +29,23 @@ services:
       timeout: 3s
       retries: 20
 
+  temporal:
+    image: temporalio/temporal:1.10.1
+    profiles: ["temporal"]
+    # Single-binary dev server (SQLite file, default namespace). Not for production.
+    command: ["server", "start-dev", "--ip", "0.0.0.0", "--db-filename", "/home/temporal/temporal.db"]
+    ports:
+      - "127.0.0.1:7233:7233"
+      - "127.0.0.1:8233:8233"
+    volumes:
+      # Mounted on the image-owned home dir so the non-root temporal user can write it.
+      - temporal-data:/home/temporal
+    healthcheck:
+      test: ["CMD", "temporal", "operator", "cluster", "health", "--address", "127.0.0.1:7233"]
+      interval: 5s
+      timeout: 5s
+      retries: 30
+
 volumes:
   postgres-data:
+  temporal-data:

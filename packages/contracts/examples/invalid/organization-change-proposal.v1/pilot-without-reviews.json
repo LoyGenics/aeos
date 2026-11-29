@@ -1,0 +1,74 @@
+{
+  "schema": "aeos.organization-change-proposal/v1",
+  "id": "01960a10-0001-7000-8000-000000000001",
+  "key": "OCP-3",
+  "version": 1,
+  "enterprise_id": "01960a00-0000-7000-8000-000000000001",
+  "company_id": "01960a00-0000-7000-8000-000000000010",
+  "proposal_type": "temporary_specialist",
+  "state": "pilot",
+  "title": "Add temporary PostgreSQL query-plan specialist for Software Co.",
+  "problem": "Three consecutive multi-tenant Work Orders experienced query-plan regressions under composite foreign-key joins.",
+  "capability_gap": "PostgreSQL 18 composite-key query-plan diagnosis",
+  "evidence_refs": [
+    {
+      "kind": "experience_episode",
+      "id": "01960a00-1000-7000-8000-000000000001",
+      "summary": "Episode documenting rework after missing composite tenant index."
+    }
+  ],
+  "alternatives_evaluated": [
+    {
+      "step": 6,
+      "option": "temporary_specialist",
+      "feasible": true,
+      "reason": "Temporary specialist can unblock migrations and produce a verified skill."
+    }
+  ],
+  "duplication_assessment": {
+    "overlapping_capabilities": [],
+    "overlapping_units": [],
+    "duplication_risk": "low",
+    "rationale": "Scope is restricted to EXPLAIN ANALYZE verification."
+  },
+  "cost_estimate": {
+    "currency": "USD",
+    "setup_cost": "15",
+    "monthly_operating_cost": "120.5",
+    "coordination_overhead": "18.25"
+  },
+  "risks": [
+    {
+      "description": "Temporary specialist could become a permanent approval bottleneck.",
+      "severity": "medium",
+      "mitigation": "Enforce 30-day automatic reassessment."
+    }
+  ],
+  "pilot_plan": {
+    "scope": "Review PostgreSQL migrations for 5 medium/high-risk Work Orders.",
+    "duration_days": 30,
+    "max_budget": "150",
+    "currency": "USD",
+    "exit_criteria": ["Zero unpredicted query-plan regressions across pilot Work Orders."]
+  },
+  "evaluation_criteria": [
+    {
+      "metric": "migration_rework_rate",
+      "target": "<= 10%",
+      "measurement_method": "Count rework_required transitions on pilot Work Orders."
+    }
+  ],
+  "reviews": [],
+  "human_authorization_required": false,
+  "rollback_plan": {
+    "trigger_conditions": ["Pilot spend exceeds 150 USD."],
+    "steps": ["Retire temporary specialist position assignment."],
+    "preserves_history": true
+  },
+  "retirement_plan": {
+    "reassessment_interval_days": 30,
+    "retirement_conditions": ["30-day pilot window expires without renewal."],
+    "responsibility_transfer_policy": "Transfer active review assignments to backend lead.",
+    "preserves_history": true
+  }
+}

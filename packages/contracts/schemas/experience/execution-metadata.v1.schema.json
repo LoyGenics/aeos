@@ -1,0 +1,754 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:aeos:schema:experience:execution-metadata:v1",
+  "title": "AEOS research-grade execution metadata (aeos.execution-metadata/v1)",
+  "description": "What must be recorded about every agent execution so results can be compared and reproduced (Amendment v1.3 \u00a710\u201312, ADR-0012). Attached to AgentRun records from Milestone 3 and pinned by digest from experience episodes (only final records, `ended_at` non-null, may be referenced). Every usage figure states how it was measured and which cost phase it belongs to; estimates are never presented as provider telemetry and cite a rate card. UTC second-precision timestamps, safe integers and normalized decimal strings only (canonical JSON digests).",
+  "type": "object",
+  "required": [
+    "schema",
+    "execution_id",
+    "started_at",
+    "ended_at",
+    "scope",
+    "backend",
+    "model",
+    "harness",
+    "repository",
+    "environment",
+    "budgets",
+    "usage",
+    "research"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "schema": {
+      "const": "aeos.execution-metadata/v1"
+    },
+    "execution_id": {
+      "$ref": "#/$defs/uuid"
+    },
+    "started_at": {
+      "$ref": "#/$defs/timestamp"
+    },
+    "ended_at": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "format": "date-time",
+      "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$"
+    },
+    "scope": {
+      "type": "object",
+      "required": [
+        "enterprise_id",
+        "company_id",
+        "company_key",
+        "agent_handle",
+        "agent_id",
+        "work_order_id"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "enterprise_id": {
+          "$ref": "#/$defs/uuid"
+        },
+        "company_id": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "format": "uuid"
+        },
+        "company_key": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "agent_handle": {
+          "type": "string",
+          "minLength": 1
+        },
+        "agent_id": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "format": "uuid"
+        },
+        "work_order_id": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "format": "uuid"
+        }
+      }
+    },
+    "backend": {
+      "type": "object",
+      "required": [
+        "key",
+        "contract",
+        "client_version"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "key": {
+          "type": "string",
+          "description": "Execution backend descriptor key (aeos.execution-backend/v1)"
+        },
+        "contract": {
+          "enum": [
+            "model_execution",
+            "agent_session"
+          ]
+        },
+        "client_version": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      }
+    },
+    "model": {
+      "type": "object",
+      "required": [
+        "provider",
+        "requested",
+        "resolved",
+        "pinned"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "provider": {
+          "type": "string"
+        },
+        "requested": {
+          "type": "string",
+          "description": "Alias or id the harness asked for"
+        },
+        "resolved": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "Exact model version reported by the provider, or null if not reported"
+        },
+        "pinned": {
+          "type": "boolean",
+          "description": "True only when `requested` is an immutable version id (required for the Model Capability track)"
+        },
+        "parameters": {
+          "description": "Generation parameters only (allowlisted names) \u2014 never credentials.",
+          "type": "object",
+          "propertyNames": {
+            "enum": [
+              "temperature",
+              "top_p",
+              "top_k",
+              "max_tokens",
+              "max_output_tokens",
+              "effort",
+              "reasoning_effort",
+              "thinking_budget",
+              "seed",
+              "stop"
+            ]
+          },
+          "additionalProperties": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 200
+              },
+              {
+                "$ref": "#/$defs/safeInteger"
+              },
+              {
+                "type": "boolean"
+              }
+            ]
+          }
+        }
+      }
+    },
+    "harness": {
+      "type": "object",
+      "required": [
+        "name",
+        "version",
+        "tools",
+        "memory_mode",
+        "experience_refs",
+        "skip_experience",
+        "standards_lock_digest"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "type": "string"
+        },
+        "version": {
+          "type": "string"
+        },
+        "prompt_template_digest": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "pattern": "^sha256:[0-9a-f]{64}$"
+        },
+        "tools": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "memory_mode": {
+          "enum": [
+            "none",
+            "episodic",
+            "experience_graph",
+            "consequence_aware",
+            "other"
+          ]
+        },
+        "experience_refs": {
+          "description": "Experience content injected into context for this execution, pinned by version and digest (for later usefulness evaluation)",
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": [
+              "kind",
+              "id",
+              "version",
+              "digest",
+              "disclosure_level"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "kind": {
+                "enum": [
+                  "episode",
+                  "lesson"
+                ]
+              },
+              "id": {
+                "$ref": "#/$defs/uuid"
+              },
+              "version": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 9007199254740991
+              },
+              "digest": {
+                "$ref": "#/$defs/digest"
+              },
+              "disclosure_level": {
+                "enum": [
+                  "insight",
+                  "relations",
+                  "evidence",
+                  "trace"
+                ]
+              }
+            }
+          }
+        },
+        "skip_experience": {
+          "type": "boolean",
+          "description": "True when retrieval decided no experience was likely to help"
+        },
+        "standards_lock_digest": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "pattern": "^sha256:[0-9a-f]{64}$",
+          "description": "Registry digest of the compiled standards the agent received"
+        }
+      },
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "skip_experience": {
+                "const": true
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "experience_refs": {
+                "type": "array",
+                "maxItems": 0
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "memory_mode": {
+                "const": "none"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "experience_refs": {
+                "type": "array",
+                "maxItems": 0
+              }
+            }
+          }
+        }
+      ]
+    },
+    "repository": {
+      "type": "object",
+      "required": [
+        "ref",
+        "revision",
+        "dirty"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "ref": {
+          "$ref": "#/$defs/repositoryRef"
+        },
+        "revision": {
+          "$ref": "#/$defs/revision"
+        },
+        "dirty": {
+          "type": "boolean"
+        }
+      }
+    },
+    "environment": {
+      "type": "object",
+      "required": [
+        "os",
+        "arch",
+        "runtimes"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "os": {
+          "type": "string"
+        },
+        "arch": {
+          "type": "string"
+        },
+        "runtimes": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": [
+              "name",
+              "version"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "name": {
+                "type": "string"
+              },
+              "version": {
+                "type": "string"
+              }
+            }
+          }
+        },
+        "container_image_digest": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "pattern": "^sha256:[0-9a-f]{64}$"
+        }
+      }
+    },
+    "budgets": {
+      "description": "Field names and money precision align with aeos.work-order/v1 budget.",
+      "type": "object",
+      "required": [
+        "token_limit",
+        "cost_limit",
+        "currency",
+        "max_wall_clock_minutes",
+        "max_retries"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "token_limit": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "minimum": 0,
+          "maximum": 9007199254740991
+        },
+        "cost_limit": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "pattern": "^(0|[1-9][0-9]*)(\\.[0-9]{0,3}[1-9])?$"
+        },
+        "currency": {
+          "type": "string",
+          "pattern": "^[A-Z]{3}$"
+        },
+        "max_wall_clock_minutes": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 9007199254740991
+        },
+        "max_retries": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 10
+        }
+      }
+    },
+    "usage": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/usage"
+      }
+    },
+    "research": {
+      "type": "object",
+      "required": [
+        "data_origin",
+        "experiment_id",
+        "condition",
+        "track",
+        "seed"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "data_origin": {
+          "enum": [
+            "production",
+            "research",
+            "synthetic_fixture"
+          ],
+          "description": "Synthetic fixtures must never be used as learning or evaluation data"
+        },
+        "experiment_id": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "condition": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "track": {
+          "enum": [
+            "model_capability",
+            "adaptive_agent",
+            null
+          ]
+        },
+        "seed": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "minimum": 0,
+          "maximum": 9007199254740991
+        }
+      },
+      "allOf": [
+        {
+          "description": "Research runs must identify their experiment, condition and track.",
+          "if": {
+            "properties": {
+              "data_origin": {
+                "const": "research"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "experiment_id": {
+                "type": "string"
+              },
+              "condition": {
+                "type": "string"
+              },
+              "track": {
+                "enum": [
+                  "model_capability",
+                  "adaptive_agent"
+                ]
+              }
+            }
+          }
+        }
+      ]
+    }
+  },
+  "allOf": [
+    {
+      "description": "The Model Capability track requires a pinned model version.",
+      "if": {
+        "properties": {
+          "research": {
+            "type": "object",
+            "properties": {
+              "track": {
+                "const": "model_capability"
+              }
+            },
+            "required": [
+              "track"
+            ]
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "model": {
+            "type": "object",
+            "properties": {
+              "pinned": {
+                "const": true
+              }
+            }
+          }
+        }
+      }
+    }
+  ],
+  "$defs": {
+    "uuid": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "timestamp": {
+      "type": "string",
+      "format": "date-time",
+      "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$"
+    },
+    "digest": {
+      "type": "string",
+      "pattern": "^sha256:[0-9a-f]{64}$"
+    },
+    "revision": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{7,64}$"
+    },
+    "safeInteger": {
+      "type": "integer",
+      "minimum": -9007199254740991,
+      "maximum": 9007199254740991
+    },
+    "decimal": {
+      "type": "string",
+      "pattern": "^(0|[1-9][0-9]*)(\\.[0-9]*[1-9])?$",
+      "description": "Normalized non-negative decimal: no leading zeros, no trailing fractional zeros"
+    },
+    "repositoryRef": {
+      "type": "string",
+      "description": "Repository identifier such as github.com/org/repo \u2014 no scheme credentials, userinfo, query or fragment.",
+      "pattern": "^[A-Za-z0-9._~:/+-]+$",
+      "not": {
+        "pattern": "://[^/]*@",
+        "type": "string"
+      }
+    },
+    "usage": {
+      "type": "object",
+      "required": [
+        "kind",
+        "amount",
+        "unit",
+        "measurement",
+        "source",
+        "phase"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "kind": {
+          "enum": [
+            "input_tokens",
+            "output_tokens",
+            "cached_input_tokens",
+            "tool_calls",
+            "wall_clock_seconds",
+            "cost",
+            "gpu_seconds",
+            "sandbox_seconds",
+            "subscription_quota"
+          ]
+        },
+        "amount": {
+          "description": "Normalized decimal string; null exactly when measurement is unknown (never a fake zero).",
+          "type": [
+            "string",
+            "null"
+          ],
+          "pattern": "^(0|[1-9][0-9]*)(\\.[0-9]*[1-9])?$"
+        },
+        "unit": {
+          "type": "string"
+        },
+        "measurement": {
+          "enum": [
+            "actual",
+            "estimated",
+            "allocated_subscription",
+            "unknown"
+          ]
+        },
+        "source": {
+          "enum": [
+            "provider_telemetry",
+            "runner_measurement",
+            "control_plane_estimate",
+            "manual"
+          ]
+        },
+        "phase": {
+          "enum": [
+            "retrieval",
+            "inference",
+            "tool_calls",
+            "rework",
+            "validation",
+            "learning",
+            "storage",
+            "retry"
+          ],
+          "description": "Which part of total cost this belongs to (Amendment \u00a710)"
+        },
+        "rate_card_ref": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "Versioned price table used for estimates"
+        }
+      },
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "measurement": {
+                "const": "unknown"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "amount": {
+                "type": "null"
+              }
+            }
+          },
+          "else": {
+            "properties": {
+              "amount": {
+                "type": "string"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "source": {
+                "const": "provider_telemetry"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "measurement": {
+                "enum": [
+                  "actual",
+                  "allocated_subscription"
+                ]
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "measurement": {
+                "const": "actual"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "source": {
+                "enum": [
+                  "provider_telemetry",
+                  "runner_measurement"
+                ]
+              }
+            }
+          }
+        },
+        {
+          "description": "A runner can compute a cost but only the provider can report an actual cost.",
+          "if": {
+            "properties": {
+              "kind": {
+                "const": "cost"
+              },
+              "measurement": {
+                "const": "actual"
+              }
+            },
+            "required": [
+              "kind",
+              "measurement"
+            ]
+          },
+          "then": {
+            "properties": {
+              "source": {
+                "const": "provider_telemetry"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "measurement": {
+                "const": "estimated"
+              }
+            },
+            "required": [
+              "measurement"
+            ]
+          },
+          "then": {
+            "required": [
+              "rate_card_ref"
+            ],
+            "properties": {
+              "rate_card_ref": {
+                "type": "string",
+                "minLength": 1
+              }
+            }
+          }
+        }
+      ]
+    }
+  }
+}

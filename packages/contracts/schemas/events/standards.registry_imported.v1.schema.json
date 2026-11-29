@@ -1,0 +1,15 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:aeos:schema:events:standards.registry_imported:v1",
+  "title": "standards.registry_imported v1 — data payload",
+  "type": "object",
+  "required": ["registry_import_id", "registry_version", "digest", "outcome", "stats"],
+  "additionalProperties": false,
+  "properties": {
+    "registry_import_id": { "type": "string", "format": "uuid" },
+    "registry_version": { "type": "string" },
+    "digest": { "type": "string", "pattern": "^sha256:[0-9a-f]{64}$" },
+    "outcome": { "enum": ["applied", "unchanged"] },
+    "stats": { "type": "object", "additionalProperties": { "type": "integer", "minimum": 0 } }
+  }
+}

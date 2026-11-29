@@ -1,0 +1,51 @@
+{
+  "schema": "aeos.agent-run-result/v1",
+  "execution_id": "0193f3a0-0000-7000-8000-0000000000e1",
+  "request_id": "0193f3a0-0000-7000-8000-000000000a01",
+  "completed_at": "2026-11-26T04:28:00Z",
+  "data_origin": "synthetic_fixture",
+  "status": "completed",
+  "execution_metadata_digest": "sha256:1a2b3c4d1a2b3c4d1a2b3c4d1a2b3c4d1a2b3c4d1a2b3c4d1a2b3c4d1a2b3c4d",
+  "impact_prediction_refs": [
+    {
+      "prediction_id": "0193f3a0-0000-7000-8000-000000000f01",
+      "digest": "sha256:2b3c4d5e2b3c4d5e2b3c4d5e2b3c4d5e2b3c4d5e2b3c4d5e2b3c4d5e2b3c4d5e",
+      "received_at": "2026-11-26T04:11:12Z"
+    }
+  ],
+  "workspace_outcome": {
+    "head_revision": "9e8d7c6",
+    "patch_digest": "sha256:3c4d5e6f3c4d5e6f3c4d5e6f3c4d5e6f3c4d5e6f3c4d5e6f3c4d5e6f3c4d5e6f",
+    "changed_files": [
+      "app/controllers/api/v1/member_reports_controller.rb",
+      "test/integration/api/v1/member_reports_test.rb"
+    ],
+    "commits": [
+      "9e8d7c6"
+    ]
+  },
+  "artifacts": [
+    {
+      "id": "art-patch-01",
+      "kind": "git_patch",
+      "path": "artifacts/WO-0001/patch.diff",
+      "digest": "sha256:3c4d5e6f3c4d5e6f3c4d5e6f3c4d5e6f3c4d5e6f3c4d5e6f3c4d5e6f3c4d5e6f",
+      "size_bytes": 4218
+    }
+  ],
+  "test_evidence": [
+    {
+      "command": "bin/rails test test/integration/api/v1/member_reports_test.rb",
+      "exit_code": 0,
+      "passed": true,
+      "output_digest": "sha256:4d5e6f704d5e6f704d5e6f704d5e6f704d5e6f704d5e6f704d5e6f704d5e6f70",
+      "captured_at": "2026-11-26T04:27:45Z"
+    }
+  ],
+  "decisions": [
+    "Scoped CSV query by current enterprise_id via Pundit policy_scope rather than controller parameter."
+  ],
+  "unresolved_questions": [],
+  "verified_summary": "Added enterprise-scoped CSV export endpoint and verified with integration tests (exit code 0).",
+  "failure": null
+}

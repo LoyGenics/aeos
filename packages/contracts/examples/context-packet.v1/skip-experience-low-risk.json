@@ -1,0 +1,105 @@
+{
+  "schema": "aeos.context-packet/v1",
+  "id": "0193f3a0-0000-7000-8000-000000000c02",
+  "assembled_at": "2026-11-26T04:05:00Z",
+  "data_origin": "synthetic_fixture",
+  "scope": {
+    "enterprise_id": "0193f3a0-0000-7000-8000-0000000000aa",
+    "company_id": null,
+    "company_key": "software",
+    "work_order_id": "0193f3a0-0000-7000-8000-000000000002",
+    "execution_id": "0193f3a0-0000-7000-8000-0000000000e2"
+  },
+  "task_profile": {
+    "task_type": "docs_typo_fix",
+    "risk_level": "low",
+    "complexity": "trivial",
+    "role": "technical-writer"
+  },
+  "standards_lock_digest": "sha256:1a2b3c4d1a2b3c4d1a2b3c4d1a2b3c4d1a2b3c4d1a2b3c4d1a2b3c4d1a2b3c4d",
+  "budget_plan": {
+    "model_context_window": 128000,
+    "output_reserve_tokens": 4096,
+    "total_allocated_tokens": 24000,
+    "protected_layers": [
+      "policy"
+    ],
+    "layers": {
+      "instructions": {
+        "allocated_tokens": 8000,
+        "used_tokens": 4100,
+        "measurement": "actual",
+        "truncated": false
+      },
+      "work_order": {
+        "allocated_tokens": 4000,
+        "used_tokens": 900,
+        "measurement": "actual",
+        "truncated": false
+      },
+      "code": {
+        "allocated_tokens": 8000,
+        "used_tokens": 1200,
+        "measurement": "actual",
+        "truncated": false
+      },
+      "knowledge": {
+        "allocated_tokens": 2000,
+        "used_tokens": 0,
+        "measurement": "actual",
+        "truncated": false
+      },
+      "experience": {
+        "allocated_tokens": 0,
+        "used_tokens": 0,
+        "measurement": "actual",
+        "truncated": false
+      },
+      "tools": {
+        "allocated_tokens": 1000,
+        "used_tokens": 600,
+        "measurement": "actual",
+        "truncated": false
+      },
+      "history": {
+        "allocated_tokens": 1000,
+        "used_tokens": 0,
+        "measurement": "actual",
+        "truncated": false
+      }
+    }
+  },
+  "items": [
+    {
+      "id": "ctx-policy-001",
+      "layer": "policy",
+      "authority": "instruction",
+      "trust": "system_instruction",
+      "source_ref": "governance/standards/STD-GEN-001.yaml",
+      "version": "1.0.0",
+      "digest": "sha256:2b3c4d5e2b3c4d5e2b3c4d5e2b3c4d5e2b3c4d5e2b3c4d5e2b3c4d5e2b3c4d5e",
+      "disclosure_level": "full",
+      "token_count": 980,
+      "measurement": "actual",
+      "selection_reason": "Baseline enterprise policy required on every context packet."
+    }
+  ],
+  "experience_decision": {
+    "outcome": "skipped",
+    "memory_mode": "none",
+    "candidates_evaluated": 0,
+    "skip_reason": "Low-risk trivial documentation edit does not justify experience retrieval overhead.",
+    "selected_refs": []
+  },
+  "cache_hint": {
+    "stable_prefix_digest": null,
+    "dynamic_boundary_item_id": null
+  },
+  "compaction": {
+    "checkpoint_id": "0193f3a0-0000-7000-8000-000000000cc1",
+    "compacted_at": "2026-11-26T04:04:30Z",
+    "preserved_evidence_refs": [
+      "evidence/check-001"
+    ]
+  }
+}

@@ -1,0 +1,14 @@
+{
+  "estimate-labelled-as-telemetry.json": "/usage/0",
+  "credentials-in-repository-ref.json": "/repository/ref",
+  "token-query-in-repository-ref.json": "/repository/ref",
+  "unlisted-model-parameter.json": "/model/parameters",
+  "unknown-amount-as-zero.json": "/usage/3/amount",
+  "estimate-without-rate-card.json": "/usage/0",
+  "actual-cost-from-runner.json": "/usage/4/source",
+  "unnormalized-decimal.json": "/usage/0/amount",
+  "skip-experience-with-refs.json": "/harness/experience_refs",
+  "research-without-experiment.json": "/research/experiment_id",
+  "model-capability-unpinned.json": "/model/pinned",
+  "seed-beyond-safe-integer.json": "/research/seed"
+}

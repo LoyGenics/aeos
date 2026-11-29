@@ -1,8 +1,10 @@
-# Execution contracts (prepared for Milestones 3–4)
+# Execution, context, experience & world contracts (prepared for Milestones 3–7)
 
-These contracts exist as validated JSON Schemas with examples and tests in
-`packages/contracts`. No execution code exists yet; nothing here is claimed as
-implemented.
+These contracts exist as validated JSON Schemas (Draft 2020-12, compatible with
+both strict Ajv and Ruby `json_schemer`) with examples and tests in
+`packages/contracts`. **No runtime execution, context assembly, experience
+capture, or Living World projection producers exist yet**; nothing here is
+claimed as implemented.
 
 ## Work Order — `schemas/work/work-order.v1.schema.json`
 
@@ -47,8 +49,131 @@ Example: `examples/execution-backend.v1/claude-code-cli.json` — flags verified
 from the local `claude --help` (2.1.311); end-to-end dispatch and terms are
 `unverified`.
 
-## Next (Milestone 3)
-`agent-run-request.v1` / `agent-run-result.v1` (portable handoff package:
-requirements, repo ref, patch, artifacts, test evidence, usage with
-actual/estimated flags), Work Order tables + state machine in Rails, Temporal
-spike (ADR-0009).
+## Portable agent run handoff — `schemas/execution/` (Constitution v3.0 §6.5, ADR-0010)
+
+Contract-only (no runtime runner yet). Both contracts use canonical UTC second
+timestamps, safe integers, normalized decimals, and `sha256:<hex>` digests.
+
+- `agent-run-request.v1` (`aeos.agent-run-request/v1`) — control-plane dispatch
+  package to a `model_execution` or `agent_session` backend: tenant/Work Order/
+  agent scope (`agent_id` + `agent_handle`), `backend_key`, `governing_risk`,
+  pinned `standards_lock_digest`, `context_packet_ref` (`id` + `digest`),
+  isolated `workspace` (`repository_ref` without scheme credentials/userinfo,
+  `base_revision`, `isolation_mode: git_worktree|container|microvm|remote_sandbox`,
+  `concurrent_writers: false`), `objective`, `requirements_refs` (`REQ-n`),
+  `acceptance_criteria_refs` (`AC-n`), `constraints`, explicit `tool_policy`
+  (`allowed_tools`, `network_egress`, `approval_required_tools`), `budgets`
+  (`cost_limit`, `currency`, `token_limit`, `max_wall_clock_minutes`,
+  `max_retries`, `max_tool_calls`), `pre_action_prediction_required` (schema
+  enforces `true` whenever `governing_risk` is `medium`, `high`, or `critical`),
+  and nullable structured `handoff_from` (`prior_execution_id`,
+  `prior_backend_key`, `summary`, `artifact_digests` — never hidden reasoning).
+- `agent-run-result.v1` (`aeos.agent-run-result/v1`) — portable outcome returned
+  by the runner: `execution_id`, `request_id`, `completed_at`, `status`
+  (`completed|failed|cancelled|timed_out|blocked`), `execution_metadata_digest`,
+  `impact_prediction_refs` (`prediction_id`, `digest`, nullable `received_at`),
+  nullable `workspace_outcome` (`head_revision`, `patch_digest`, `changed_files`,
+  `commits`), `artifacts` (with digests and byte sizes), tool-produced
+  `test_evidence` (`command`, `exit_code`, `passed`, `output_digest`,
+  `captured_at`), `decisions`, `unresolved_questions`, `verified_summary`, and
+  structured `failure` (required object for `failed|timed_out|blocked`, `null`
+  for `completed`).
+
+## Context assembly & budget packet — `schemas/context/context-packet.v1.schema.json` (v3.0 §9, ADR-0013)
+
+Contract-only (minimal runtime assembler starts in Milestone 3; selective
+experience retrieval in Milestone 5). Explicit, authority-separated context
+packet (`aeos.context-packet/v1`) assembled before an agent run:
+- `scope`, `task_profile` (`task_type`, `risk_level`, `complexity`, `role`),
+  pinned `standards_lock_digest`, and `data_origin`.
+- `budget_plan`: `model_context_window`, `output_reserve_tokens`,
+  `total_allocated_tokens`, `protected_layers` (schema enforces `policy` is
+  always protected from eviction/truncation), and per-layer allocations
+  (`instructions`, `work_order`, `code`, `knowledge`, `experience`, `tools`,
+  `history`) with `measurement: actual|estimated|unknown` (`unknown` requires
+  `used_tokens: null` — never fabricated zeros).
+- `items[]`: layer, `authority` (`instruction|data_only`), `trust`
+  (`system_instruction|verified_data|untrusted_data`), `source_ref`, `version`,
+  `digest`, `disclosure_level` (`full|summary|insight|relations|evidence|trace`),
+  `token_count`, and `selection_reason`. Schema invariants force both
+  `layer: experience` and `trust: untrusted_data` to `authority: data_only`.
+- `experience_decision`: first-class `outcome: retrieved|skipped`, `memory_mode`,
+  `candidates_evaluated`, `skip_reason`, and pinned `selected_refs` (`kind`,
+  `id`, `version`, `digest`, `disclosure_level`). Skipping (`outcome: skipped`)
+  requires empty `selected_refs` and a non-empty `skip_reason`; `memory_mode:
+  none` requires empty `selected_refs`.
+- `cache_hint` (`stable_prefix_digest`, `dynamic_boundary_item_id`) for
+  provider-aware prefix separation and nullable `compaction` checkpoint
+  (`checkpoint_id`, `compacted_at`, `preserved_evidence_refs`).
+
+## Experience contracts — `schemas/experience/` (Amendment v1.3, ADR-0012)
+
+All three use canonical formats so seals and digests survive Ruby ↔ TypeScript
+round trips: UTC timestamps to the second, ±(2^53 − 1) integers, normalized
+decimal strings, `sha256:<hex>` digests. Sealed documents are stored verbatim.
+
+- `impact-prediction.v1` — pre-action impact prediction: targets, predicted
+  effects with likelihood/confidence and evidence refs, invariants at risk,
+  existing and missing tests, uncertainty; nullable `company_id`/`agent_id`.
+  Depth proportional to risk (schema rules). Sealed with
+  `sha256-canonical-json` (detects edits after receipt; the runtime trust anchor
+  is core-api's append-only `received_at`, Milestone 3); corrections set
+  `supersedes` (id + digest).
+- `execution-metadata.v1` — research-grade metadata for every execution
+  (backend, model requested/resolved/pinned with allow-listed parameter names,
+  harness, memory mode, injected experience refs pinned by version and digest,
+  `skip_experience`, standards lock digest, repository revision, environment,
+  budgets aligned with `work-order.v1`, usage with measurement quality, source,
+  required cost phase and `rate_card_ref` for estimates, research fields with
+  conditional requirements).
+- `experience-episode.v1` — identity `(id, version)`, sealed; `governing_risk`;
+  problem, sealed prediction refs (with optional `received_at`), timeline,
+  evidence with `produced_by` and `paired_runs`, relations with evidence levels
+  and `asserted_by`, `prediction_assessments` (materialized / not materialized /
+  unpredicted), regressions, outcome with an independent verifier, candidate
+  lessons, episode-level usage, access, retention, redaction, provenance.
+
+Invariants JSON Schema cannot express are implemented once in
+`@aeos/contracts` (`src/experience.ts`: `checkPrediction`,
+`checkExecutionMetadata`, `checkEpisode`, stable problem codes) and pinned by
+violation fixtures (`examples/invariant-violations/`). The Ruby port is a
+Milestone 3 deliverable. Synthetic fixtures under `examples/` are marked
+`data_origin: synthetic_fixture`. No producer exists yet.
+
+## Living World & Dual-View projection — `schemas/world/` (v3.0 §15–18, ADR-0014)
+
+Contract-only (server-owned event projector and first vertical slice start in
+Milestone 7, after real execution events exist and human review selects a visual
+direction from [LIVING_WORLD_CONCEPTS.md](../design/LIVING_WORLD_CONCEPTS.md)):
+
+- `world-scene.v1` (`aeos.world-scene/v1`) — declarative spatial scene across
+  four levels (`enterprise_world`, `company_interior`, `department_workspace`,
+  `agent_detail`), `visual_direction` (`isometric_2_5d|illustrated_office|stylized_low_poly`),
+  reusable `template_key`, scoped tenant/company/unit ids (schema enforces
+  required scope ids for interior/workspace scenes), versioned `asset_manifest`
+  (semver, SHA-256 digest, per-asset kind, license, provenance, dimensions, LOD
+  levels), modular `locations[]` mapped to authoritative entities, and
+  `characters[]` stably bound to persistent `agent_id` UUIDs with
+  `accessible_label`. Never embeds simulated execution state.
+- `visual-state-projection.v1` (`aeos.visual-state-projection/v1`) — single
+  server-owned event projection shared by AI Living World and Operations
+  Network: `stream_cursor`, `stream_health` (`connected|degraded|stale|disconnected`),
+  `staleness_threshold_seconds`, `data_origin` (`production|demo_simulation|synthetic_fixture`),
+  `demo_banner_required`, `agents[]`, `interactions[]`, and deterministic
+  `event_mapping_rules[]` (`requires_evidence: true`). Anti-hallucination schema
+  invariants enforce:
+  - active visual states (`working`, `collaborating`, `reviewing`) require
+    non-null `last_evidence_event_id` and `last_evidence_at`,
+    `evidence_stale: false`, and `operational_state` in `running|review`;
+  - `operational_state: no_activity_recorded` projects only as `idle|offline`;
+  - `operational_state: stale` or `evidence_stale: true` projects only as
+    `stale|offline`;
+  - `data_origin: demo_simulation` requires `demo_banner_required: true`.
+
+## Next (Milestone 3 runtime)
+Work Order tables + state machine in Rails, capability matching and backend
+registry, Temporal spike (ADR-0009) + outbox relay, minimal Context Intelligence
+assembler emitting `context-packet.v1`, deterministic local runner consuming
+`agent-run-request.v1` and returning `agent-run-result.v1` linked to
+`execution-metadata.v1`, Ruby port of the experience invariants, and append-only
+prediction storage with control-plane `received_at`.

@@ -1,0 +1,17 @@
+{
+  "schema": "aeos.agent-run-result/v1",
+  "execution_id": "0193f3a0-0000-7000-8000-0000000000e3",
+  "request_id": "0193f3a0-0000-7000-8000-000000000a03",
+  "completed_at": "2026-11-26T04:35:00Z",
+  "data_origin": "synthetic_fixture",
+  "status": "failed",
+  "execution_metadata_digest": "sha256:5e6f70815e6f70815e6f70815e6f70815e6f70815e6f70815e6f70815e6f7081",
+  "impact_prediction_refs": [],
+  "workspace_outcome": null,
+  "artifacts": [],
+  "test_evidence": [],
+  "decisions": [],
+  "unresolved_questions": [],
+  "verified_summary": "Invalid failed run without a structured failure object.",
+  "failure": null
+}

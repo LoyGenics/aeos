@@ -1,0 +1,19 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:aeos:schema:events:work_order.blocked:v1",
+  "title": "work_order.blocked v1 — data payload",
+  "type": "object",
+  "required": [
+    "work_order_id",
+    "work_order_key",
+    "reason",
+    "blocking_approval_id"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "work_order_id": { "type": "string", "format": "uuid" },
+    "work_order_key": { "type": "string", "minLength": 1, "maxLength": 64 },
+    "reason": { "type": "string", "minLength": 1, "maxLength": 2000 },
+    "blocking_approval_id": { "type": ["string", "null"], "format": "uuid" }
+  }
+}

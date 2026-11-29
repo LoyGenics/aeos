@@ -1,0 +1,38 @@
+{
+  "name": "@aeos/workflow-worker",
+  "version": "0.1.0",
+  "private": true,
+  "description": "AEOS Temporal workflow worker (ADR-0009, ADR-0016): durable Software Work Order execution through the vertical slice, reporting every run, outcome and experience episode to core-api.",
+  "type": "module",
+  "engines": {
+    "node": ">=24.11"
+  },
+  "scripts": {
+    "lint": "eslint . --max-warnings=0",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run",
+    "test:e2e": "AEOS_TEMPORAL_E2E=1 vitest run test/workflow.e2e.test.ts",
+    "worker": "node --env-file-if-exists=.env.local src/worker.ts",
+    "cli": "node --env-file-if-exists=.env.local src/cli.ts"
+  },
+  "dependencies": {
+    "@aeos/context-intelligence": "workspace:*",
+    "@aeos/contracts": "workspace:*",
+    "@aeos/execution": "workspace:*",
+    "@temporalio/activity": "1.27.0",
+    "@temporalio/client": "1.27.0",
+    "@temporalio/common": "1.27.0",
+    "@temporalio/worker": "1.27.0",
+    "@temporalio/workflow": "1.27.0"
+  },
+  "devDependencies": {
+    "@eslint/js": "10.0.1",
+    "@temporalio/testing": "1.27.0",
+    "@types/node": "26.6.6",
+    "eslint": "10.15.0",
+    "globals": "17.14.0",
+    "typescript": "6.0.3",
+    "typescript-eslint": "8.73.0",
+    "vitest": "5.1.1"
+  }
+}

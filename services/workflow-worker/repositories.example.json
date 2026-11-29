@@ -1,0 +1,7 @@
+{
+  "invoice-utils": {
+    "path": "/absolute/path/to/invoice-utils",
+    "repositoryRef": "localhost/aeos-sandbox/invoice-utils",
+    "verificationCommands": [["node", "--test", "test/"]]
+  }
+}

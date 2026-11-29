@@ -21,8 +21,9 @@ beforeEach(() => {
       dispatchEvent: vi.fn(() => false),
     })),
   );
-  // jsdom does not implement layout APIs.
+  // jsdom does not implement layout/scrolling APIs.
   Element.prototype.scrollIntoView = vi.fn();
+  window.scrollTo = vi.fn() as typeof window.scrollTo;
 });
 
 afterEach(() => {
@@ -32,4 +33,5 @@ afterEach(() => {
   delete document.documentElement.dataset.theme;
   document.documentElement.style.colorScheme = '';
   document.body.style.overflow = '';
+  window.sessionStorage.clear();
 });

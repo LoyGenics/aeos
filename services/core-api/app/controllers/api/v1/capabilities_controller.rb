@@ -17,6 +17,28 @@ module Api
 
         render json: { data: capabilities.map { GovernanceSerializer.capability(_1, owners: owners_by_capability.fetch(_1.id, [])) } }
       end
+
+      def match
+        authorize Capabilities::Capability, :index?
+        raw = params[:capabilities]
+        keys =
+          case raw
+          when Array then raw.map(&:to_s)
+          when String then raw.split(",")
+          else []
+          end
+        keys = keys.map(&:strip).reject(&:blank?).uniq
+        if keys.empty?
+          return render_problem(:unprocessable_content, "invalid-parameters", "capabilities query parameter is required")
+        end
+
+        result = Execution::CapabilityMatcher.match(
+          enterprise: current_principal.enterprise,
+          capability_keys: keys,
+          visible_company_ids: visibility.company_ids
+        )
+        render json: { data: result }
+      end
     end
   end
 end

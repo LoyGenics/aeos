@@ -1,0 +1,33 @@
+{
+  "name": "@aeos/execution",
+  "version": "0.1.0",
+  "private": true,
+  "description": "AEOS Execution Plane: ModelExecutionAdapter & AgentSessionAdapter contracts, BYOR local runner, isolated git worktrees, secret redaction, deterministic routing, and Software Company vertical-slice pipeline.",
+  "type": "module",
+  "engines": {
+    "node": ">=24.11"
+  },
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "scripts": {
+    "lint": "eslint . --max-warnings=0",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@aeos/contracts": "workspace:*",
+    "@aeos/standards": "workspace:*",
+    "ajv": "8.20.0",
+    "ajv-formats": "3.0.1"
+  },
+  "devDependencies": {
+    "@eslint/js": "10.0.1",
+    "@types/node": "26.6.6",
+    "eslint": "10.15.0",
+    "globals": "17.14.0",
+    "typescript": "6.0.3",
+    "typescript-eslint": "8.73.0",
+    "vitest": "5.1.1"
+  }
+}

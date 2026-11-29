@@ -1,0 +1,334 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:aeos:schema:execution:agent-run-result:v1",
+  "title": "AEOS portable agent run result (aeos.agent-run-result/v1)",
+  "description": "Portable execution outcome returned by an execution backend adapter to the Control Plane. Links to immutable execution metadata and sealed pre-action impact predictions by digest, captures workspace revisions, artifacts, and tool-produced test evidence, and enforces structured failure reporting on failure, timeout, or blockage.",
+  "type": "object",
+  "required": [
+    "schema",
+    "execution_id",
+    "request_id",
+    "completed_at",
+    "data_origin",
+    "status",
+    "execution_metadata_digest",
+    "impact_prediction_refs",
+    "workspace_outcome",
+    "artifacts",
+    "test_evidence",
+    "decisions",
+    "unresolved_questions",
+    "verified_summary",
+    "failure"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "schema": {
+      "const": "aeos.agent-run-result/v1"
+    },
+    "execution_id": {
+      "$ref": "#/$defs/uuid"
+    },
+    "request_id": {
+      "$ref": "#/$defs/uuid"
+    },
+    "completed_at": {
+      "$ref": "#/$defs/timestamp"
+    },
+    "data_origin": {
+      "enum": [
+        "production",
+        "research",
+        "synthetic_fixture"
+      ],
+      "description": "Synthetic fixtures must never be used as learning or evaluation data."
+    },
+    "status": {
+      "enum": [
+        "completed",
+        "failed",
+        "cancelled",
+        "timed_out",
+        "blocked"
+      ]
+    },
+    "execution_metadata_digest": {
+      "$ref": "#/$defs/digest"
+    },
+    "impact_prediction_refs": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "prediction_id",
+          "digest",
+          "received_at"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "prediction_id": {
+            "$ref": "#/$defs/uuid"
+          },
+          "digest": {
+            "$ref": "#/$defs/digest"
+          },
+          "received_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time",
+            "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$"
+          }
+        }
+      }
+    },
+    "workspace_outcome": {
+      "anyOf": [
+        {
+          "type": "null"
+        },
+        {
+          "type": "object",
+          "required": [
+            "head_revision",
+            "patch_digest",
+            "changed_files",
+            "commits"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "head_revision": {
+              "$ref": "#/$defs/revision"
+            },
+            "patch_digest": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "pattern": "^sha256:[0-9a-f]{64}$"
+            },
+            "changed_files": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "minLength": 1
+              }
+            },
+            "commits": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/revision"
+              }
+            }
+          }
+        }
+      ]
+    },
+    "artifacts": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "id",
+          "kind",
+          "path",
+          "digest",
+          "size_bytes"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "type": "string",
+            "minLength": 1
+          },
+          "kind": {
+            "type": "string",
+            "minLength": 1
+          },
+          "path": {
+            "type": "string",
+            "minLength": 1
+          },
+          "digest": {
+            "$ref": "#/$defs/digest"
+          },
+          "size_bytes": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          }
+        }
+      }
+    },
+    "test_evidence": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "command",
+          "exit_code",
+          "passed",
+          "output_digest",
+          "captured_at"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "command": {
+            "type": "string",
+            "minLength": 1
+          },
+          "exit_code": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
+          "passed": {
+            "type": "boolean"
+          },
+          "output_digest": {
+            "$ref": "#/$defs/digest"
+          },
+          "captured_at": {
+            "$ref": "#/$defs/timestamp"
+          }
+        },
+        "allOf": [
+          {
+            "description": "Test evidence claiming passed: true must report exit_code 0.",
+            "if": {
+              "properties": {
+                "passed": {
+                  "const": true
+                }
+              },
+              "required": [
+                "passed"
+              ]
+            },
+            "then": {
+              "properties": {
+                "exit_code": {
+                  "const": 0
+                }
+              }
+            }
+          }
+        ]
+      }
+    },
+    "decisions": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "minLength": 1
+      }
+    },
+    "unresolved_questions": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "minLength": 1
+      }
+    },
+    "verified_summary": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 4000
+    },
+    "failure": {
+      "anyOf": [
+        {
+          "type": "null"
+        },
+        {
+          "type": "object",
+          "required": [
+            "code",
+            "message",
+            "retryable"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "code": {
+              "type": "string",
+              "minLength": 1
+            },
+            "message": {
+              "type": "string",
+              "minLength": 1
+            },
+            "retryable": {
+              "type": "boolean"
+            }
+          }
+        }
+      ]
+    }
+  },
+  "allOf": [
+    {
+      "description": "Failed, timed_out, and blocked runs must record a structured failure object.",
+      "if": {
+        "properties": {
+          "status": {
+            "enum": [
+              "failed",
+              "timed_out",
+              "blocked"
+            ]
+          }
+        },
+        "required": [
+          "status"
+        ]
+      },
+      "then": {
+        "properties": {
+          "failure": {
+            "type": "object"
+          }
+        }
+      }
+    },
+    {
+      "description": "Completed runs must have a null failure field.",
+      "if": {
+        "properties": {
+          "status": {
+            "const": "completed"
+          }
+        },
+        "required": [
+          "status"
+        ]
+      },
+      "then": {
+        "properties": {
+          "failure": {
+            "type": "null"
+          }
+        }
+      }
+    }
+  ],
+  "$defs": {
+    "uuid": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "timestamp": {
+      "type": "string",
+      "format": "date-time",
+      "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$"
+    },
+    "digest": {
+      "type": "string",
+      "pattern": "^sha256:[0-9a-f]{64}$"
+    },
+    "revision": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{7,64}$"
+    }
+  }
+}

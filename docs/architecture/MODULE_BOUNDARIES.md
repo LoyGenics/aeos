@@ -8,7 +8,15 @@
 | Workforce | roles, positions, reporting_lines, agents, position_assignments | `app/models/workforce/`, `app/policies/workforce/` | Organizations (org units), Governance |
 | Capabilities | capabilities, capability_ownerships | `app/models/capabilities/`, `app/policies/capabilities/` | Organizations (org units) |
 | Identity & Access | principals, identity_sessions, api_tokens, access_grants | `app/models/identity/`, `app/policies/visibility.rb` | Organizations (enterprise, company scope), Workforce (AI principal → agent), Governance |
-| Governance | audit_events, outbox_events | `app/models/governance/`, `lib/aeos/contracts.rb` | none (leaf; everyone may record audit events / publish) |
+| Standards | registry_imports, registry_items, registry_item_versions | `app/models/standards/`, `app/policies/standards/`, `lib/aeos/canonical_json.rb` | Governance |
+| Work Management | work_orders, work_order_transitions | `app/models/work_management/`, `app/policies/work_management/` | Organizations, Workforce, Governance |
+| Execution | execution_backends, agent_runs, agent_interactions, execution_requests | `app/models/execution/`, `app/policies/execution/` | Work Management, Organizations, Workforce, Capabilities, Experience, Finance, Governance |
+| Finance | usage_events | `app/models/finance/`, `app/policies/finance/` | Organizations, Workforce, Work Management, Execution |
+| Experience | impact_predictions, experience_episodes, experience_lessons | `app/models/experience/`, `app/policies/experience/`, `lib/aeos/experience_invariants.rb` | Organizations, Work Management, Execution, Governance |
+| Evolution | organization_change_proposals | `app/models/evolution/`, `app/policies/evolution/` | Organizations, Governance |
+| Research | research_experiments | `app/models/research/`, `app/policies/research/` | Organizations, Governance |
+| World | — (read-only projection over Organizations, Workforce, Execution, Work Management) | `app/models/world/`, `app/policies/world_policy.rb` | Organizations, Workforce, Execution, Work Management |
+| Governance | audit_events, outbox_events, approvals, standing_approval_policies | `app/models/governance/`, `app/policies/governance/`, `lib/aeos/contracts.rb` | none (leaf; everyone may record audit events / publish) |
 | API v1 (delivery) | — | `app/controllers/api/v1/`, `app/serializers/api/v1/` | all contexts, read-only through models/policies |
 
 Rules
@@ -18,6 +26,12 @@ Rules
      reporting lines and Capabilities ownerships as part of applying a blueprint;
      ends assignments of retired positions. It never creates agents.
    - `Workforce::InitialStaffing` — writes agents and assignments only.
+   - `Standards::RegistryImporter` — writes only Standards tables; its input is
+     the committed snapshot, never user requests.
+   - `Identity::ServiceProvisioner` — creates/rotates service principals, their
+     company-scoped grants and API tokens (operator task only).
+   - `Execution::BackendRegistrar` — upserts execution backend descriptors
+     (operator task only).
 2. Controllers never contain business rules; they authorize, call models/
    services, and serialize.
 3. Serializers only read preloaded associations; N+1 risks are handled in controllers.
@@ -27,6 +41,35 @@ Rules
 5. No circular *write* dependencies between contexts. Static enforcement
    (Packwerk) is deferred until violations are plausible — reviewers check rule 1.
 
+Outside core-api, `packages/standards` (`@aeos/standards`) owns registry
+loading, repository detection, resolution, compilation, golden paths and skill
+evaluators. It reads `governance/`, `skills/` and `packages/contracts`, and
+writes only `governance/registry.snapshot.json` (in this repo) or compiled files
+inside a target project. core-api never re-implements resolution; it imports
+the snapshot.
+
 Planned contexts (not yet created): Work Management, Finance & Metering,
 Knowledge Registry, Federation, Delivery & Acceptance, Organizational Evolution,
-Customer Intake. They will follow the same layout.
+Customer Intake, **Experience** (CEE + VED, [ADR-0012](../adr/0012-continual-experiential-intelligence.md)).
+They will follow the same layout.
+
+Experience is a logical bounded context, not a service: persistence,
+authorization, lifecycle and retrieval in core-api (`Experience::`, from
+Milestone 3–4); capture of predictions, actions, evidence and usage in the
+runner / agent runtime, which submits records through the API. Lessons reach
+agents as rules or skills only via the standards registry (ADR-0011 path);
+Organizational Evolution may read verified experience but never writes it.
+
+Shared invariants: the contract-level checker for experience documents
+(`checkPrediction`, `checkExecutionMetadata`, `checkEpisode`) and the canonical
+JSON implementation live in `@aeos/contracts` (`packages/contracts/src/`), which
+depends on nothing else in the repo; `@aeos/standards` imports them (no package
+cycle). core-api gets a Ruby port in Milestone 3, held to the same violation
+fixtures.
+
+`services/workflow-worker` (`@aeos/workflow-worker`, ADR-0016) owns no tables. It
+runs Temporal workflows and activities that drive execution through
+`@aeos/execution` and `@aeos/context-intelligence`, and changes control-plane state
+only through the core-api HTTP API with a `service` principal token
+(company_manager grants). Workflow history is execution evidence; core-api remains
+the system of record for Work Orders, runs and episodes.

@@ -1,0 +1,5 @@
+{
+  "failed-without-failure-object.json": "/failure",
+  "completed-with-failure.json": "/failure",
+  "failed-exit-code-claimed-passed.json": "/test_evidence/0/exit_code"
+}

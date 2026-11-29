@@ -1,0 +1,23 @@
+{
+  "description": "Canonical JSON test vector shared by @aeos/standards (TypeScript) and core-api (Ruby). Both implementations must produce exactly `canonical` and `digest` for `input`.",
+  "input": {
+    "z": [
+      3,
+      {
+        "b": true,
+        "a": null
+      }
+    ],
+    "a": "Phần mềm & Hệ thống số — \"quoted\"\nline\ttab \u0001 emoji 🚀 slash / backslash \\",
+    "m": {
+      "nested": {
+        "k2": -7,
+        "k1": 0
+      }
+    },
+    "empty": {},
+    "list": []
+  },
+  "canonical": "{\"a\":\"Phần mềm & Hệ thống số — \\\"quoted\\\"\\nline\\ttab \\u0001 emoji 🚀 slash / backslash \\\\\",\"empty\":{},\"list\":[],\"m\":{\"nested\":{\"k1\":0,\"k2\":-7}},\"z\":[3,{\"a\":null,\"b\":true}]}",
+  "digest": "sha256:cda9464ac408094236cbbcfc3bf862bf202dcfc531035c945c1ad3e86a1f1f56"
+}

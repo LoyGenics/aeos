@@ -1,0 +1,42 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:aeos:schema:events:work_order.created:v1",
+  "title": "work_order.created v1 — data payload",
+  "type": "object",
+  "required": [
+    "work_order_id",
+    "work_order_key",
+    "company_id",
+    "title",
+    "state",
+    "risk_classification",
+    "parent_work_order_id"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "work_order_id": { "type": "string", "format": "uuid" },
+    "work_order_key": { "type": "string", "minLength": 1, "maxLength": 64 },
+    "company_id": { "type": "string", "format": "uuid" },
+    "title": { "type": "string", "minLength": 1, "maxLength": 200 },
+    "state": {
+      "enum": [
+        "draft",
+        "clarifying",
+        "ready",
+        "approved",
+        "queued",
+        "running",
+        "review",
+        "rework_required",
+        "accepted",
+        "delivered",
+        "blocked",
+        "failed",
+        "rejected",
+        "cancelled"
+      ]
+    },
+    "risk_classification": { "enum": ["low", "medium", "high", "critical"] },
+    "parent_work_order_id": { "type": ["string", "null"], "format": "uuid" }
+  }
+}

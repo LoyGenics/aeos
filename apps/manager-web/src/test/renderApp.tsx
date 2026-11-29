@@ -59,6 +59,20 @@ export function installDefaultApi({ authenticated = true }: { authenticated?: bo
     .on('get', '/api/v1/capabilities', { data: fx.capabilities })
     .on('get', '/api/v1/search', { data: fx.searchResults })
     .on('get', '/api/v1/blueprint_imports', { data: fx.blueprintImports })
-    .on('get', '/api/v1/audit_events', { data: fx.auditEvents });
+    .on('get', '/api/v1/audit_events', { data: fx.auditEvents })
+    .on('get', '/api/v1/registry', { data: fx.registrySummary })
+    .on('get', '/api/v1/registry/standards', ({ query }) => {
+      const q = (query.get('q') ?? '').toLowerCase();
+      const data = fx.registryStandards.filter(
+        (standard) =>
+          (!query.get('kind') || standard.kind === query.get('kind')) &&
+          (!query.get('status') || standard.status === query.get('status')) &&
+          (!query.get('domain') || standard.domain === query.get('domain')) &&
+          (!q || [standard.key, standard.name, standard.description].some((text) => text.toLowerCase().includes(q))),
+      );
+      return { data };
+    })
+    .on('get', '/api/v1/registry/skills', { data: fx.registrySkills })
+    .on('get', '/api/v1/registry/golden_paths', { data: fx.registryGoldenPaths });
   return api;
 }

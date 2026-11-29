@@ -6,7 +6,7 @@ module Governance
   module Events
     module_function
 
-    def publish!(event_type:, enterprise:, subject:, data:, actor:, schema_version: 1, company_id: nil, occurred_at: Time.current)
+    def publish!(event_type:, enterprise:, subject:, data:, actor:, schema_version: 1, company_id: nil, work_order_id: nil, causation_id: nil, occurred_at: Time.current)
       envelope = {
         event_id: SecureRandom.uuid_v7,
         event_type:,
@@ -14,9 +14,9 @@ module Governance
         occurred_at: occurred_at.utc.iso8601(6),
         enterprise_id: enterprise.id,
         company_id:,
-        work_order_id: nil,
+        work_order_id:,
         correlation_id: Current.correlation_id,
-        causation_id: nil,
+        causation_id:,
         actor: actor.to_envelope,
         subject: { type: subject.class.name, id: subject.id, key: subject.try(:key) },
         data:

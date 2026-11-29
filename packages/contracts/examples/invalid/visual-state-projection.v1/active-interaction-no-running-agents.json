@@ -1,0 +1,49 @@
+{
+  "schema": "aeos.visual-state-projection/v1",
+  "enterprise_id": "0193f3a0-0000-7000-8000-0000000000aa",
+  "projected_at": "2026-11-26T04:40:00Z",
+  "stream_cursor": "evt-00004218",
+  "stream_health": "connected",
+  "staleness_threshold_seconds": 30,
+  "data_origin": "synthetic_fixture",
+  "demo_banner_required": false,
+  "agents": [
+    {
+      "agent_id": "0193f3a0-0000-7000-8000-000000000101",
+      "agent_handle": "software.backend-api-engineering.backend-engineer",
+      "operational_state": "idle",
+      "visual_state": "idle",
+      "active_work_order_id": null,
+      "active_execution_id": null,
+      "last_evidence_event_id": null,
+      "last_evidence_at": null,
+      "evidence_stale": false,
+      "location_id": "ws-be-01"
+    },
+    {
+      "agent_id": "0193f3a0-0000-7000-8000-000000000102",
+      "agent_handle": "software.quality-assurance.qa-engineer",
+      "operational_state": "no_activity_recorded",
+      "visual_state": "idle",
+      "active_work_order_id": null,
+      "active_execution_id": null,
+      "last_evidence_event_id": null,
+      "last_evidence_at": null,
+      "evidence_stale": false,
+      "location_id": "ws-qa-01"
+    }
+  ],
+  "interactions": [
+    {
+      "interaction_id": "0193f3a0-0000-7000-8000-000000008001",
+      "source_agent_id": "0193f3a0-0000-7000-8000-000000000101",
+      "target_agent_id": "0193f3a0-0000-7000-8000-000000000102",
+      "work_order_id": "0193f3a0-0000-7000-8000-000000000001",
+      "kind": "handoff",
+      "started_event_id": "0193f3a0-0000-7000-8000-000000007002",
+      "started_at": "2026-11-26T04:39:55Z",
+      "active": true
+    }
+  ],
+  "event_mapping_rules": []
+}

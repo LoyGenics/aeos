@@ -1,0 +1,31 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:aeos:schema:governance:standards-lock:v1",
+  "title": "AEOS standards lock (aeos.standards-lock/v1)",
+  "description": "Written by the Standards Compiler to `.aeos/standards.lock.json` in a target repository. Records exactly which registry snapshot, standards and skills produced the instruction files, so runs are reproducible and drift is detectable. Contains no timestamps (deterministic output).",
+  "type": "object",
+  "required": ["schema", "compiler", "registry", "context", "standards", "excluded", "skills", "outputs"],
+  "additionalProperties": false,
+  "properties": {
+    "schema": { "const": "aeos.standards-lock/v1" },
+    "compiler": { "type": "object", "required": ["name", "version"], "additionalProperties": false, "properties": { "name": { "type": "string" }, "version": { "type": "string" } } },
+    "registry": { "type": "object", "required": ["version", "digest"], "additionalProperties": false, "properties": { "version": { "type": "string" }, "digest": { "type": "string", "pattern": "^sha256:[0-9a-f]{64}$" } } },
+    "golden_path": { "type": ["object", "null"], "required": ["key", "version"], "additionalProperties": false, "properties": { "key": { "type": "string" }, "version": { "type": "string" } } },
+    "context": {
+      "type": "object",
+      "required": ["technologies", "project_types", "task_types", "role", "risk_level"],
+      "additionalProperties": false,
+      "properties": {
+        "technologies": { "type": "array", "items": { "type": "object", "required": ["name", "version"], "additionalProperties": false, "properties": { "name": { "type": "string" }, "version": { "type": ["string", "null"] } } } },
+        "project_types": { "type": "array", "items": { "type": "string" } },
+        "task_types": { "type": "array", "items": { "type": "string" } },
+        "role": { "type": ["string", "null"] },
+        "risk_level": { "enum": ["low", "medium", "high", "critical"] }
+      }
+    },
+    "standards": { "type": "array", "items": { "type": "object", "required": ["id", "version", "kind", "reasons"], "additionalProperties": false, "properties": { "id": { "type": "string" }, "version": { "type": "string" }, "kind": { "enum": ["policy", "rule"] }, "reasons": { "type": "array", "items": { "type": "string" } } } } },
+    "excluded": { "type": "array", "items": { "type": "object", "required": ["id", "reason"], "additionalProperties": false, "properties": { "id": { "type": "string" }, "reason": { "type": "string" } } } },
+    "skills": { "type": "array", "items": { "type": "object", "required": ["key", "version", "status"], "additionalProperties": false, "properties": { "key": { "type": "string" }, "version": { "type": "string" }, "status": { "type": "string" } } } },
+    "outputs": { "type": "array", "items": { "type": "object", "required": ["path", "sha256"], "additionalProperties": false, "properties": { "path": { "type": "string" }, "sha256": { "type": "string", "pattern": "^[0-9a-f]{64}$" } } } }
+  }
+}

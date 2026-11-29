@@ -1,0 +1,10 @@
+{
+  "skipped-with-experience-refs.json": "/experience_decision/selected_refs",
+  "experience-as-instruction.json": "/items/0/authority",
+  "missing-policy-protection.json": "/budget_plan/protected_layers",
+  "untrusted-as-instruction.json": "/items/0/authority",
+  "unknown-token-count-as-zero.json": "/items/0/token_count",
+  "skipped-with-experience-item.json": "/items/0/layer",
+  "truncated-instructions-layer.json": "/budget_plan/layers/instructions/truncated",
+  "experience-as-system-instruction.json": "/items/0/trust"
+}

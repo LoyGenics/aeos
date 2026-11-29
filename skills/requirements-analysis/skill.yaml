@@ -1,0 +1,32 @@
+schema: aeos.skill/v1
+key: requirements-analysis
+version: 0.1.0
+title: Requirements analysis
+description: >-
+  Turns a customer or internal request into unambiguous, testable requirements and acceptance criteria before any
+  technical work starts. Use when a Work Order is in draft or clarifying, or when a request is vague, incomplete or
+  missing measurable acceptance criteria.
+status: candidate
+trust: internal
+owner_role: business-analyst
+applies_when:
+  roles: [business-analyst, product-manager, product-analyst, requirements-engineer]
+  task_types: [requirements]
+entrypoint: SKILL.md
+resources:
+  - references/output-example.json
+evaluation:
+  method: deterministic
+  evaluator: requirements-analysis/v1
+  cases:
+    - { id: complete-and-testable, input: evals/complete.json, expected: pass }
+    - { id: must-requirement-without-criterion, input: evals/uncovered-requirement.json, expected: fail }
+    - { id: vague-acceptance-criterion, input: evals/vague-criterion.json, expected: fail }
+    - { id: blocking-question-unanswered, input: evals/blocking-question.json, expected: fail }
+    - { id: dangling-requirement-reference, input: evals/dangling-reference.json, expected: fail }
+  evidence: []
+provenance:
+  authored_by: AEOS Principal Architect (initial skill pack, Milestone 2)
+  sources:
+    - "AEOS master implementation prompt §2.3 (Business Analyst responsibilities)"
+    - "packages/contracts/schemas/work/requirements-analysis.v1.schema.json"

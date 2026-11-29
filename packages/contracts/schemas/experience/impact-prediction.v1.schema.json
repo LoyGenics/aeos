@@ -1,0 +1,441 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:aeos:schema:experience:impact-prediction:v1",
+  "title": "AEOS pre-action impact prediction (aeos.impact-prediction/v1)",
+  "description": "Recorded BEFORE the first file- or state-changing action of a run (Architecture Amendment v1.3 \u00a77, ADR-0012). From Milestone 3 the authority for 'before' is the control plane's receipt time: core-api stores the sealed record append-only and the runner may not act before receipt. `seal.digest` (sha256 of the canonical JSON of the record without `seal`) makes any edit after receipt detectable; it cannot by itself prevent a rewrite before receipt. Corrections are new records that set `supersedes`. Depth is proportional to risk. Stated predictions only \u2014 never hidden reasoning. Timestamps are UTC with second precision; no floating-point numbers (canonical JSON sealing). Sealed records are stored verbatim and never re-rendered.",
+  "type": "object",
+  "required": [
+    "schema",
+    "id",
+    "scope",
+    "recorded_at",
+    "recorded_by",
+    "risk_level",
+    "depth",
+    "change_summary",
+    "repository_revision",
+    "targets",
+    "predicted_effects",
+    "invariants_at_risk",
+    "existing_tests",
+    "missing_tests",
+    "uncertainty",
+    "supersedes",
+    "seal"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "schema": {
+      "const": "aeos.impact-prediction/v1"
+    },
+    "id": {
+      "$ref": "#/$defs/uuid"
+    },
+    "scope": {
+      "type": "object",
+      "required": [
+        "enterprise_id",
+        "company_id",
+        "company_key",
+        "work_order_id",
+        "execution_id"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "enterprise_id": {
+          "$ref": "#/$defs/uuid"
+        },
+        "company_id": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "format": "uuid"
+        },
+        "company_key": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "work_order_id": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "format": "uuid"
+        },
+        "execution_id": {
+          "$ref": "#/$defs/uuid"
+        }
+      }
+    },
+    "recorded_at": {
+      "$ref": "#/$defs/timestamp"
+    },
+    "recorded_by": {
+      "type": "object",
+      "required": [
+        "handle",
+        "agent_id"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "handle": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Agent handle (a position-derived label that may change)"
+        },
+        "agent_id": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "format": "uuid",
+          "description": "Stable agent identity id (null only before identities are resolvable)"
+        }
+      }
+    },
+    "risk_level": {
+      "enum": [
+        "low",
+        "medium",
+        "high",
+        "critical"
+      ],
+      "description": "Must be at least the governing (Work Order) risk; checked by the episode invariants."
+    },
+    "depth": {
+      "enum": [
+        "light",
+        "standard",
+        "deep"
+      ],
+      "description": "light: trivial/low-risk edits (no LLM-heavy analysis required); standard: medium risk; deep: high/critical risk."
+    },
+    "change_summary": {
+      "type": "string",
+      "minLength": 10,
+      "maxLength": 2000
+    },
+    "repository_revision": {
+      "$ref": "#/$defs/revision"
+    },
+    "targets": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "$ref": "#/$defs/target"
+      }
+    },
+    "predicted_effects": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "id",
+          "target",
+          "effect",
+          "category",
+          "likelihood",
+          "confidence",
+          "evidence_refs"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "type": "string",
+            "pattern": "^PE-[0-9]+$"
+          },
+          "target": {
+            "$ref": "#/$defs/target"
+          },
+          "effect": {
+            "type": "string",
+            "minLength": 5
+          },
+          "category": {
+            "enum": [
+              "functional",
+              "data_integrity",
+              "api_contract",
+              "security",
+              "performance",
+              "operational"
+            ]
+          },
+          "likelihood": {
+            "enum": [
+              "low",
+              "medium",
+              "high"
+            ]
+          },
+          "confidence": {
+            "enum": [
+              "low",
+              "medium",
+              "high"
+            ]
+          },
+          "evidence_refs": {
+            "type": "array",
+            "items": {
+              "$ref": "#/$defs/evidenceRef"
+            }
+          }
+        }
+      }
+    },
+    "invariants_at_risk": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "id",
+          "statement",
+          "source"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "type": "string",
+            "pattern": "^INV-[0-9]+$"
+          },
+          "statement": {
+            "type": "string",
+            "minLength": 5
+          },
+          "source": {
+            "enum": [
+              "business_rule",
+              "db_constraint",
+              "api_contract",
+              "security_policy",
+              "test",
+              "documentation"
+            ]
+          }
+        }
+      }
+    },
+    "existing_tests": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "ref",
+          "covers"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "ref": {
+            "type": "string",
+            "minLength": 1
+          },
+          "covers": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "pattern": "^(PE|INV)-[0-9]+$"
+            }
+          }
+        }
+      }
+    },
+    "missing_tests": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "description",
+          "would_detect"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "description": {
+            "type": "string",
+            "minLength": 5
+          },
+          "would_detect": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "pattern": "^(PE|INV)-[0-9]+$"
+            }
+          }
+        }
+      }
+    },
+    "uncertainty": {
+      "type": "string",
+      "minLength": 5,
+      "description": "What the agent does not know and could not check."
+    },
+    "supersedes": {
+      "description": "Earlier prediction this record corrects. The earlier record is never modified.",
+      "anyOf": [
+        {
+          "type": "null"
+        },
+        {
+          "type": "object",
+          "required": [
+            "id",
+            "digest"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "id": {
+              "$ref": "#/$defs/uuid"
+            },
+            "digest": {
+              "$ref": "#/$defs/digest"
+            }
+          }
+        }
+      ]
+    },
+    "seal": {
+      "$ref": "#/$defs/seal"
+    }
+  },
+  "allOf": [
+    {
+      "description": "Medium and higher risk requires explicit predicted effects and a standard or deep analysis.",
+      "if": {
+        "properties": {
+          "risk_level": {
+            "enum": [
+              "medium",
+              "high",
+              "critical"
+            ]
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "depth": {
+            "enum": [
+              "standard",
+              "deep"
+            ]
+          },
+          "predicted_effects": {
+            "type": "array",
+            "minItems": 1
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "risk_level": {
+            "enum": [
+              "high",
+              "critical"
+            ]
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "depth": {
+            "const": "deep"
+          },
+          "invariants_at_risk": {
+            "type": "array",
+            "minItems": 1
+          }
+        }
+      }
+    }
+  ],
+  "$defs": {
+    "uuid": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "timestamp": {
+      "type": "string",
+      "format": "date-time",
+      "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$"
+    },
+    "digest": {
+      "type": "string",
+      "pattern": "^sha256:[0-9a-f]{64}$"
+    },
+    "revision": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{7,64}$"
+    },
+    "seal": {
+      "type": "object",
+      "required": [
+        "algorithm",
+        "digest"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "algorithm": {
+          "const": "sha256-canonical-json"
+        },
+        "digest": {
+          "$ref": "#/$defs/digest"
+        }
+      }
+    },
+    "target": {
+      "type": "object",
+      "required": [
+        "kind",
+        "ref"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "kind": {
+          "enum": [
+            "file",
+            "module",
+            "endpoint",
+            "table",
+            "job",
+            "config",
+            "contract",
+            "ui_component"
+          ]
+        },
+        "ref": {
+          "type": "string",
+          "minLength": 1
+        }
+      }
+    },
+    "evidenceRef": {
+      "type": "object",
+      "required": [
+        "kind",
+        "ref"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "kind": {
+          "enum": [
+            "code_reference",
+            "dependency_analysis",
+            "test",
+            "documentation",
+            "prior_experience",
+            "contract"
+          ]
+        },
+        "ref": {
+          "type": "string",
+          "minLength": 1
+        }
+      }
+    }
+  }
+}

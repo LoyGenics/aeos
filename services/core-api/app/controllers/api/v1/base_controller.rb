@@ -34,6 +34,20 @@ module Api
       rescue_from ActionController::ParameterMissing do |error|
         render_problem(:unprocessable_content, "invalid-parameters", "Invalid request parameters", detail: error.message)
       end
+      rescue_from JSON::ParserError do |error|
+        render_problem(:unprocessable_content, "invalid-json", "Invalid JSON request body", detail: error.message)
+      end
+      rescue_from Aeos::Contracts::ValidationError do |error|
+        render_problem(:unprocessable_content, "contract-validation-failed", "Payload failed contract validation",
+                       detail: error.message, errors: { contract: error.errors })
+      end
+      rescue_from ActiveRecord::RecordInvalid do |error|
+        render_problem(:unprocessable_content, "validation-failed", "Validation failed",
+                       detail: error.message, errors: error.record.errors.messages.transform_keys(&:to_s))
+      end
+      rescue_from ActiveRecord::RecordNotUnique do |error|
+        render_problem(:unprocessable_content, "duplicate-record", "Record already exists", detail: error.cause&.message || error.message)
+      end
 
       private
 
@@ -95,6 +109,22 @@ module Api
 
       def visibility
         @visibility ||= Visibility.new(current_principal)
+      end
+
+      def current_actor
+        @current_actor ||= Governance::Actor.for_principal(current_principal)
+      end
+
+      def json_body
+        return @json_body if defined?(@json_body)
+
+        raw = request.raw_post.to_s
+        parsed = raw.blank? ? {} : JSON.parse(raw)
+        unless parsed.is_a?(Hash)
+          raise JSON::ParserError, "request body must be a JSON object"
+        end
+
+        @json_body = parsed
       end
 
       def page_params(default_per_page: 50, max_per_page: 200)

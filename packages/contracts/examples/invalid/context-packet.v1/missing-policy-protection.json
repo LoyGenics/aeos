@@ -1,0 +1,50 @@
+{
+  "schema": "aeos.context-packet/v1",
+  "id": "0193f3a0-0000-7000-8000-000000000c13",
+  "assembled_at": "2026-11-26T04:05:00Z",
+  "data_origin": "synthetic_fixture",
+  "scope": {
+    "enterprise_id": "0193f3a0-0000-7000-8000-0000000000aa",
+    "company_id": null,
+    "company_key": "software",
+    "work_order_id": "0193f3a0-0000-7000-8000-000000000003",
+    "execution_id": "0193f3a0-0000-7000-8000-0000000000e3"
+  },
+  "task_profile": {
+    "task_type": "rails_bugfix",
+    "risk_level": "medium",
+    "complexity": "standard",
+    "role": "backend-engineer"
+  },
+  "standards_lock_digest": "sha256:1a2b3c4d1a2b3c4d1a2b3c4d1a2b3c4d1a2b3c4d1a2b3c4d1a2b3c4d1a2b3c4d",
+  "budget_plan": {
+    "model_context_window": 200000,
+    "output_reserve_tokens": 16384,
+    "total_allocated_tokens": 96000,
+    "protected_layers": [
+      "work_order"
+    ],
+    "layers": {
+      "instructions": { "allocated_tokens": 12000, "used_tokens": 6420, "measurement": "actual", "truncated": false },
+      "work_order": { "allocated_tokens": 8000, "used_tokens": 2150, "measurement": "actual", "truncated": false },
+      "code": { "allocated_tokens": 48000, "used_tokens": 31800, "measurement": "estimated", "truncated": false },
+      "knowledge": { "allocated_tokens": 10000, "used_tokens": 3200, "measurement": "estimated", "truncated": false },
+      "experience": { "allocated_tokens": 6000, "used_tokens": 0, "measurement": "actual", "truncated": false },
+      "tools": { "allocated_tokens": 6000, "used_tokens": 2400, "measurement": "actual", "truncated": false },
+      "history": { "allocated_tokens": 6000, "used_tokens": 0, "measurement": "actual", "truncated": false }
+    }
+  },
+  "items": [],
+  "experience_decision": {
+    "outcome": "skipped",
+    "memory_mode": "none",
+    "candidates_evaluated": 0,
+    "skip_reason": "No experience retrieved in this invalid policy-protection test fixture.",
+    "selected_refs": []
+  },
+  "cache_hint": {
+    "stable_prefix_digest": null,
+    "dynamic_boundary_item_id": null
+  },
+  "compaction": null
+}

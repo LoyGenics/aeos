@@ -45,7 +45,7 @@ export function Sidebar({ session, onNavigate }: SidebarProps) {
 
 function SidebarGroup({ group, onNavigate }: { group: NavGroup; onNavigate?: () => void }) {
   const labelId = useId();
-  const { pathname } = useLocation();
+  const { pathname, search } = useLocation();
   return (
     <div>
       <p id={labelId} className={styles.groupLabel}>
@@ -55,7 +55,7 @@ function SidebarGroup({ group, onNavigate }: { group: NavGroup; onNavigate?: () 
         {group.items.map((item) => {
           const Icon = item.icon;
           if (item.status === 'available') {
-            const current = item.match(pathname);
+            const current = item.match(pathname, search);
             return (
               <li key={item.id}>
                 <Link

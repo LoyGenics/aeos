@@ -1,0 +1,11 @@
+{
+  "seal-mismatch.json": [
+    "prediction.seal_mismatch"
+  ],
+  "dangling-test-reference.json": [
+    "prediction.dangling_reference"
+  ],
+  "secret-in-prediction-text.json": [
+    "secret.detected"
+  ]
+}

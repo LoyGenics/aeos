@@ -1,0 +1,32 @@
+schema: aeos.skill/v1
+key: independent-verification
+version: 0.1.0
+title: Independent verification
+description: >-
+  Verifies delivered work against its acceptance criteria using executed evidence (commands, exit codes, artifacts)
+  and produces an evidence-backed verdict. Use when a Work Order enters review, or whenever work must be accepted by
+  someone other than its author.
+status: candidate
+trust: internal
+owner_role: qa-engineer
+applies_when:
+  roles: [qa-engineer, independent-evaluator, quality-director]
+  task_types: [review]
+entrypoint: SKILL.md
+resources:
+  - references/report-example.json
+evaluation:
+  method: deterministic
+  evaluator: verification-report/v1
+  cases:
+    - { id: accepted-with-evidence, input: evals/accepted.json, expected: pass }
+    - { id: pass-without-executed-evidence, input: evals/pass-without-evidence.json, expected: fail }
+    - { id: author-reviews-own-work, input: evals/self-review.json, expected: fail }
+    - { id: accepted-despite-failing-criterion, input: evals/accepted-with-failure.json, expected: fail }
+    - { id: rework-with-targeted-findings, input: evals/rework.json, expected: pass }
+  evidence: []
+provenance:
+  authored_by: AEOS Principal Architect (initial skill pack, Milestone 2)
+  sources:
+    - "AEOS master implementation prompt §6.3 (QA verifies actual evidence; rework loop)"
+    - "packages/contracts/schemas/work/verification-report.v1.schema.json"
