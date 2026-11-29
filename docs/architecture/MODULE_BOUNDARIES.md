@@ -17,7 +17,8 @@
 | Evolution | organization_change_proposals, organization_change_applications | `app/models/evolution/`, `app/policies/evolution/` | Organizations, Workforce, Capabilities, Work Management (via `InterventionApplier`), Governance; reads Execution and Experience for gap detection |
 | Research | research_experiments | `app/models/research/`, `app/policies/research/` | Organizations, Governance |
 | Scheduling | schedules, schedule_occurrences | `app/models/scheduling/`, `app/policies/scheduling/` | Organizations, Identity (owner re-authorization), Work Management (via `Dispatcher`), Technology Radar (scan link), Governance (reads the outbox for event triggers) |
-| Technology Radar | radar_sources, radar_scans, radar_entries | `app/models/technology_radar/`, `app/policies/technology_radar/` | Organizations, Scheduling (completes the occurrence of a scheduled scan), Governance |
+| Technology Radar | radar_sources, radar_scans, radar_entries, radar_advisories (ADR-0028) | `app/models/technology_radar/`, `app/policies/technology_radar/` | Organizations, Scheduling (completes the occurrence of a scheduled scan), Governance; reads Standards (governance relevance); triggers an Academy rebuild after a recorded scan |
+| Academy | academy_briefs (ADR-0028) | `app/models/academy/`, `app/policies/academy/` | Governance; reads Technology Radar, Experience (lessons at verified or above), Standards, Workforce, Capabilities and Evolution (capability gaps for study queues) |
 | World | — (read-only projection over Organizations, Workforce, Execution, Work Management) | `app/models/world/`, `app/policies/world_policy.rb` | Organizations, Workforce, Execution, Work Management |
 | Operations Network | — (read-only graphs, traces, investigations and organization history, ADR-0026) | `app/models/operations_network/`, `app/policies/operations_network_policy.rb` | Organizations, Workforce, Work Management, Execution, Experience, Evolution (read), Governance (outbox read) |
 | Governance | audit_events, outbox_events, approvals, standing_approval_policies | `app/models/governance/`, `app/policies/governance/`, `lib/aeos/contracts.rb` | none (leaf; everyone may record audit events / publish) |
@@ -51,7 +52,11 @@ Rules
      occurrence through `WorkManagement::Lifecycle` (requested by the schedule
      owner; approval still required) and completes occurrences (ADR-0023).
    - `TechnologyRadar::ScanRecorder` — records a scan and completes the
-     schedule occurrence that asked for it, in one transaction (ADR-0023).
+     schedule occurrence that asked for it, in one transaction (ADR-0023);
+     after the scan commits it asks `Academy::BriefBuilder` to rebuild the
+     company's briefs (ADR-0028).
+   - `Academy::BriefBuilder` writes only Academy tables; it reads radar entries,
+     advisories and lessons and never changes them (ADR-0028).
    - `Workforce::PerformanceReport` is read-only over Execution, Experience,
      Finance and Work Management (verified contributions, ADR-0024).
 2. Controllers never contain business rules; they authorize, call models/
