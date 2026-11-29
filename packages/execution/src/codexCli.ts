@@ -1,13 +1,14 @@
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { isAbsolute, join, relative } from 'node:path';
-import type { AgentSessionAdapter, AgentSessionContext, AgentSessionEvent, AgentSessionOutcome } from './adapters.ts';
+import type { AgentSessionAdapter, AgentSessionContext, AgentSessionEnforcementReport, AgentSessionEvent, AgentSessionOutcome } from './adapters.ts';
 import type { ClaudeStructuredResult } from './claudeAgents.ts';
 import { toModelSchema } from './claudeAgents.ts';
 import { buildClaudeCodePrompt, type PredictionInput } from './claudeCode.ts';
 import type { SuppliedModelContext } from './modelContext.ts';
 import { extractJsonDocument, minimalCliEnv, parseJsonLine, runCliProcess, type SpawnFn } from './cliProcess.ts';
 import { redactSecrets } from './redactor.ts';
+import { advisoryLimit, runtimeLimit } from './sandbox.ts';
 import { assertExecutionBackend } from './schemas.ts';
 import { toUtcSecondTimestamp, type ExecutionBackend, type ImpactPrediction, type RunFailure, type UsageItem } from './types.ts';
 
@@ -65,6 +66,37 @@ export function codexSandboxFor(allowedTools: ReadonlyArray<string>, approvalReq
   const effective = allowedTools.filter((tool) => !approvalRequiredTools.includes(tool));
   if (!effective.includes('shell')) return null;
   return effective.includes('file_edit') ? 'workspace-write' : 'read-only';
+}
+
+const CODEX_TOOL_CALL_MECHANISM = 'aeos codex adapter stops the session when the event stream exceeds the cap (the call in flight may still run)';
+
+/**
+ * Session boundary for the execution-metadata `enforcement` block (ADR-0021). The
+ * shell runs inside Codex's own OS sandbox with approvals off; it is configured
+ * by AEOS but not verified on every runner, and the record says so.
+ */
+export function codexSessionEnforcement(
+  sandbox: CodexSandbox | null,
+  context: Pick<AgentSessionContext, 'request' | 'networkEgress'>,
+): AgentSessionEnforcementReport {
+  const { budgets } = context.request;
+  const network = sandbox === 'workspace-write' && context.networkEgress === 'unrestricted' ? 'network on' : 'network off';
+  return {
+    agentSession: {
+      workspace: 'git_worktree',
+      shell: sandbox ? 'sandboxed' : 'not_allowed',
+      shell_sandbox: sandbox ? `codex-cli --sandbox ${sandbox} (Codex OS sandbox, approval_policy never, ${network}; configured by AEOS, not verified on every runner)` : null,
+      network_egress: context.networkEgress,
+      network_enforced: context.networkEgress !== 'unrestricted',
+      file_tools_confined: true,
+    },
+    limits: [
+      advisoryLimit('cost_limit', budgets.cost_limit),
+      advisoryLimit('max_turns', null),
+      runtimeLimit('max_tool_calls', String(budgets.max_tool_calls), CODEX_TOOL_CALL_MECHANISM),
+      advisoryLimit('token_limit', budgets.token_limit),
+    ],
+  };
 }
 
 /** Builds `codex exec` argv (without the binary). Exported for tests and audit logs. */
@@ -216,6 +248,10 @@ export class CodexCliSessionAdapter implements AgentSessionAdapter {
     return minimalCliEnv({ ...(this.options.env ?? {}), ...(this.options.codexHome ? { CODEX_HOME: this.options.codexHome } : {}) });
   }
 
+  describeEnforcement(context: AgentSessionContext): AgentSessionEnforcementReport {
+    return codexSessionEnforcement(codexSandboxFor(context.allowedTools, context.approvalRequiredTools), context);
+  }
+
   async preparePrediction(input: PredictionInput): Promise<ImpactPrediction | null> {
     this.predictionUsage = [];
     this.lastPredictionError = null;
@@ -249,6 +285,7 @@ export class CodexCliSessionAdapter implements AgentSessionAdapter {
         model,
         toolCalls: 0,
         usage: predictionUsage,
+        enforcement: codexSessionEnforcement(null, context),
       };
     }
 
@@ -256,23 +293,33 @@ export class CodexCliSessionAdapter implements AgentSessionAdapter {
     const args = buildCodexExecArgs({ sandbox, networkEgress: context.networkEgress, ...(this.options.model ? { model: this.options.model } : {}) }, prompt);
     const state: CodexStreamState = { threadId: null, usage: null, lastMessage: '', errors: [], turnFailed: false, toolCalls: 0 };
     const seen = new Set<string>();
+    // Runtime cap on tool calls (budgets.max_tool_calls): stop the session (ADR-0021).
+    const maxToolCalls = context.request.budgets.max_tool_calls;
+    const cap = new AbortController();
+    let capExceeded = false;
     const result = await runCliProcess({
       binary: this.options.binary ?? 'codex',
       args,
       cwd: context.workspaceDir,
       env: this.env(),
-      signal: context.signal,
+      signal: AbortSignal.any([context.signal, cap.signal]),
       ...(this.options.timeoutMs ? { timeoutMs: this.options.timeoutMs } : {}),
       ...(this.options.spawnFn ? { spawnFn: this.options.spawnFn } : {}),
       onLine: (line) => {
         const event = parseJsonLine(line);
         if (event) handleCodexEvent(event, state, emit, () => this.now(), context.workspaceDir, seen);
+        if (!capExceeded && state.toolCalls > maxToolCalls) {
+          capExceeded = true;
+          cap.abort();
+        }
       },
     });
 
     const failure = context.signal.aborted
       ? { code: 'execution.cancelled', message: 'Codex session interrupted via AbortSignal.', retryable: true }
-      : codexFailure(state, result.exitCode, result.stderrTail, result.timedOut);
+      : capExceeded
+        ? { code: 'budget.max_tool_calls_exceeded', message: `Codex session stopped after exceeding max_tool_calls (${maxToolCalls}).`, retryable: false }
+        : codexFailure(state, result.exitCode, result.stderrTail, result.timedOut);
     const status = context.signal.aborted ? 'cancelled' : result.timedOut ? 'timed_out' : failure ? 'failed' : 'completed';
     emit({ type: 'session_finished', at: this.now(), status });
     const selfReport = redactSecrets(state.lastMessage).trim().slice(0, MAX_SUMMARY_CHARS);
@@ -290,6 +337,7 @@ export class CodexCliSessionAdapter implements AgentSessionAdapter {
       usage: [...usageFromCodexTurns(state.usage), ...predictionUsage],
       ...(this.options.verificationCommands ? { verificationCommands: this.options.verificationCommands } : {}),
       commitMessage: `AEOS ${context.request.scope.agent_handle}: ${context.request.objective}`.slice(0, 200),
+      enforcement: codexSessionEnforcement(sandbox, context),
     };
   }
 }

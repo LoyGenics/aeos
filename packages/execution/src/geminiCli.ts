@@ -1,12 +1,13 @@
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { isAbsolute, join, relative } from 'node:path';
-import type { AgentSessionAdapter, AgentSessionContext, AgentSessionEvent, AgentSessionOutcome } from './adapters.ts';
+import type { AgentSessionAdapter, AgentSessionContext, AgentSessionEnforcementReport, AgentSessionEvent, AgentSessionOutcome } from './adapters.ts';
 import type { ClaudeStructuredResult } from './claudeAgents.ts';
 import { buildClaudeCodePrompt, type PredictionInput } from './claudeCode.ts';
 import type { SuppliedModelContext } from './modelContext.ts';
 import { extractJsonDocument, minimalCliEnv, parseJsonLine, runCliProcess, type SpawnFn } from './cliProcess.ts';
 import { redactSecrets } from './redactor.ts';
+import { advisoryLimit, runtimeLimit } from './sandbox.ts';
 import { assertExecutionBackend } from './schemas.ts';
 import { toUtcSecondTimestamp, type ExecutionBackend, type ImpactPrediction, type RunFailure, type UsageItem } from './types.ts';
 
@@ -77,6 +78,47 @@ export interface GeminiCliOptions {
   predictor?: (input: PredictionInput) => Promise<{ prediction: ImpactPrediction; usage: UsageItem[] }>;
 }
 
+/**
+ * Gemini CLI has no AEOS-verifiable shell sandbox, so (as ADR-0021 does for
+ * Claude Code without its sandbox) the shell is removed from sessions whose
+ * egress is not unrestricted; with unrestricted egress it is recorded as unsandboxed.
+ */
+export function geminiShellMode(
+  allowedTools: ReadonlyArray<string>,
+  approvalRequiredTools: ReadonlyArray<string>,
+  networkEgress: 'denied' | 'allowlist' | 'unrestricted',
+): 'removed' | 'not_allowed' | 'unsandboxed' {
+  const granted = allowedTools.includes('shell') && !approvalRequiredTools.includes('shell');
+  if (!granted) return 'not_allowed';
+  return networkEgress === 'unrestricted' ? 'unsandboxed' : 'removed';
+}
+
+const GEMINI_TOOL_CALL_MECHANISM = 'aeos gemini adapter stops the session when the event stream exceeds the cap (the call in flight may still run)';
+
+/** Session boundary for the execution-metadata `enforcement` block (ADR-0021). */
+export function geminiSessionEnforcement(context: Pick<AgentSessionContext, 'request' | 'networkEgress' | 'allowedTools' | 'approvalRequiredTools'>): AgentSessionEnforcementReport {
+  const shell = geminiShellMode(context.allowedTools, context.approvalRequiredTools, context.networkEgress);
+  const { budgets } = context.request;
+  return {
+    agentSession: {
+      workspace: 'git_worktree',
+      shell,
+      shell_sandbox: null,
+      network_egress: context.networkEgress,
+      // Web tools are denied by the admin-tier policy unless egress is unrestricted; there is no shell otherwise.
+      network_enforced: context.networkEgress !== 'unrestricted' && shell !== 'unsandboxed',
+      // Gemini's file tools refuse paths outside the workspace directories.
+      file_tools_confined: true,
+    },
+    limits: [
+      advisoryLimit('cost_limit', budgets.cost_limit),
+      advisoryLimit('max_turns', null),
+      runtimeLimit('max_tool_calls', String(budgets.max_tool_calls), GEMINI_TOOL_CALL_MECHANISM),
+      advisoryLimit('token_limit', budgets.token_limit),
+    ],
+  };
+}
+
 /** Gemini CLI tool names allowed for an AEOS tool policy (deduplicated). */
 export function geminiAllowedTools(
   allowedTools: ReadonlyArray<string>,
@@ -87,7 +129,7 @@ export function geminiAllowedTools(
   const tools: string[] = [];
   if (effective.has('file_read') || effective.has('file_edit')) tools.push(...READ_TOOLS);
   if (effective.has('file_edit')) tools.push(...EDIT_TOOLS);
-  if (effective.has('shell')) tools.push(...SHELL_TOOLS);
+  if (geminiShellMode(allowedTools, approvalRequiredTools, networkEgress) === 'unsandboxed') tools.push(...SHELL_TOOLS);
   if (networkEgress === 'unrestricted') tools.push(...NETWORK_TOOLS);
   return [...new Set(tools)];
 }
@@ -200,6 +242,10 @@ export class GeminiCliSessionAdapter implements AgentSessionAdapter {
     return toUtcSecondTimestamp((this.options.clock ?? (() => new Date()))());
   }
 
+  describeEnforcement(context: AgentSessionContext): AgentSessionEnforcementReport {
+    return geminiSessionEnforcement(context);
+  }
+
   async preparePrediction(input: PredictionInput): Promise<ImpactPrediction | null> {
     this.predictionUsage = [];
     this.lastPredictionError = null;
@@ -221,6 +267,10 @@ export class GeminiCliSessionAdapter implements AgentSessionAdapter {
     const predictionUsage = this.predictionUsage;
     this.predictionUsage = [];
     const allowed = geminiAllowedTools(context.allowedTools, context.approvalRequiredTools, context.networkEgress);
+    // Runtime cap on tool calls (budgets.max_tool_calls): stop the session (ADR-0021).
+    const maxToolCalls = context.request.budgets.max_tool_calls;
+    const cap = new AbortController();
+    let capExceeded = false;
     const prompt = buildClaudeCodePrompt(context, this.options.operatorInstructions, this.options.modelContext);
     let sessionId: string | null = null;
     let resolvedModel: string | null = null;
@@ -238,7 +288,7 @@ export class GeminiCliSessionAdapter implements AgentSessionAdapter {
         ),
         cwd: context.workspaceDir,
         env: geminiEnv(this.options.env, this.options.cliHome),
-        signal: context.signal,
+        signal: AbortSignal.any([context.signal, cap.signal]),
         ...(this.options.timeoutMs ? { timeoutMs: this.options.timeoutMs } : {}),
         ...(this.options.spawnFn ? { spawnFn: this.options.spawnFn } : {}),
         onLine: (line) => {
@@ -250,6 +300,10 @@ export class GeminiCliSessionAdapter implements AgentSessionAdapter {
             emit({ type: 'session_started', at: this.now(), sessionId: sessionId ?? 'unknown', workspaceDir: context.workspaceDir });
           } else if (event['type'] === 'tool_use' && typeof event['tool_name'] === 'string') {
             toolCalls += 1;
+            if (!capExceeded && toolCalls > maxToolCalls) {
+              capExceeded = true;
+              cap.abort();
+            }
             const params = (event['parameters'] ?? {}) as Record<string, unknown>;
             const filePath = typeof params['file_path'] === 'string' ? params['file_path'] : null;
             const path = filePath ? (isAbsolute(filePath) ? relative(context.workspaceDir, filePath) : filePath) : null;
@@ -270,6 +324,9 @@ export class GeminiCliSessionAdapter implements AgentSessionAdapter {
     const final = resultEvent as Record<string, unknown> | null;
     let failure: RunFailure | null;
     if (context.signal.aborted) failure = { code: 'execution.cancelled', message: 'Gemini session interrupted via AbortSignal.', retryable: true };
+    else if (capExceeded) {
+      failure = { code: 'budget.max_tool_calls_exceeded', message: `Gemini session stopped after exceeding max_tool_calls (${maxToolCalls}).`, retryable: false };
+    }
     else if (result.timedOut) failure = { code: 'execution.timed_out', message: 'gemini exceeded its time budget.', retryable: true };
     else if (final && final['status'] === 'success' && errors.length === 0 && result.exitCode === 0) failure = null;
     else if (final) {
@@ -306,6 +363,7 @@ export class GeminiCliSessionAdapter implements AgentSessionAdapter {
       usage: [...usageFromGeminiStreamStats(final?.['stats']), ...predictionUsage],
       ...(this.options.verificationCommands ? { verificationCommands: this.options.verificationCommands } : {}),
       commitMessage: `AEOS ${context.request.scope.agent_handle}: ${context.request.objective}`.slice(0, 200),
+      enforcement: geminiSessionEnforcement(context),
     };
   }
 }

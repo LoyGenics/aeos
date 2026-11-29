@@ -22,10 +22,17 @@ import {
   PipelineStageError,
   runSoftwareCompanyVerticalSlice,
   type ClaudeStructuredCallOptions,
+  type CommandSandbox,
   type ExecutionBackend,
   type SuppliedModelContext,
 } from '@aeos/execution';
-import type { ClaudeRunnerConfig, CliRunnerConfig } from './config.ts';
+import { DEFAULT_COMMAND_ISOLATION, type ClaudeRunnerConfig, type CliRunnerConfig, type CommandIsolationConfig } from './config.ts';
+import {
+  CommandIsolationUnavailableError,
+  createCommandSandbox,
+  resolveCommandIsolation,
+  runBudgetsFromWorkOrder,
+} from './executionPolicy.ts';
 import { engineerAdapterFor, harnessNameFor, routeWorkOrderBackends, structuredCallerFor } from './routing.ts';
 import { CoreApiReceiptStore } from './receiptStore.ts';
 import { CoreApiError, type AgentDetail, type CoreApiClient, type LessonRecord, type WorkOrderDetail } from './coreApi.ts';
@@ -53,8 +60,20 @@ export interface ActivityDeps {
   gemini?: CliRunnerConfig;
   registryRoot: string;
   worktreeParentDir?: string;
+  /** Where agent-written commands run (ADR-0021); defaults to Docker required, no host fallback. */
+  isolation?: CommandIsolationConfig;
   /** Test seam for Claude CLI process creation. */
   spawnFn?: ClaudeStructuredCallOptions['spawnFn'];
+}
+
+/** Isolation gate (ADR-0021): resolve where commands run, failing closed with a non-retryable error. */
+async function commandIsolationFor(config: CommandIsolationConfig, input: SoftwareWorkOrderInput) {
+  try {
+    return await resolveCommandIsolation(config, input);
+  } catch (error) {
+    if (error instanceof CommandIsolationUnavailableError) throw permanent(error.message, 'CommandIsolationUnavailable');
+    throw error;
+  }
 }
 
 /** Errors that will not succeed on retry fail the activity permanently. */
@@ -205,6 +224,8 @@ export function createActivities(deps: ActivityDeps) {
       const routing = routeWorkOrderBackends({
         backends, connections, risk: governingRisk, supervised: input.supervised, preferredBackendKey: input.preferredBackendKey ?? null,
       });
+      // Before any run is registered or the Work Order moves.
+      const commandIsolation = await commandIsolationFor(deps.isolation ?? DEFAULT_COMMAND_ISOLATION, input);
 
       const baseRevision = input.baseRevision ?? headRevision(input.repoDir);
       const requirements = workOrder.requirements.map(statementOf);
@@ -350,6 +371,8 @@ export function createActivities(deps: ActivityDeps) {
         architectRunId: input.architectRunId,
         repositoryRef: input.repositoryRef,
         dataOrigin: input.dataOrigin,
+        commandIsolation,
+        budgets: runBudgetsFromWorkOrder(workOrder.budget),
         contextSupply,
         memory: { mode: storedPacket.experience_decision.memory_mode, reason: storedPacket.experience_decision.skip_reason ?? memory.reason },
       };
@@ -404,7 +427,20 @@ export function createActivities(deps: ActivityDeps) {
       const planningOptions = { modelContext: suppliedContext, ...(planningCaller ? { caller: planningCaller } : {}) };
       const ba = new ClaudeBusinessAnalyst(prepared.agents.businessAnalyst, brief, callOptions, planningOptions);
       const architect = new ClaudeSolutionArchitect(prepared.agents.architect, input.verificationCommands, callOptions, planningOptions);
+      const isolationConfig = deps.isolation ?? DEFAULT_COMMAND_ISOLATION;
+      let commandSandbox: CommandSandbox;
+      try {
+        commandSandbox = createCommandSandbox(
+          isolationConfig,
+          input,
+          prepared.commandIsolation ?? (await commandIsolationFor(isolationConfig, input)),
+        );
+      } catch (error) {
+        clearInterval(heartbeat);
+        throw error;
+      }
       // Read-only prediction inside the engineer's worktree, before any change, on the engineer's backend (same context).
+      // The routed adapter keeps ADR-0021's session boundary (Claude native Bash sandbox, Codex OS sandbox, Gemini without shell).
       const engineerAdapter = engineerAdapterFor(engineerKey, descriptor, runnerDeps, {
         ...(engineerModel ? { model: engineerModel } : {}),
         maxTurns: input.claude?.maxTurns ?? DEFAULT_MAX_TURNS,
@@ -452,6 +488,8 @@ export function createActivities(deps: ActivityDeps) {
           engineer: { identity: prepared.agents.engineer, adapter: engineerAdapter },
           receiptStore: new CoreApiReceiptStore(coreApi, prepared.engineerRunId),
           qa: { identity: prepared.agents.qa },
+          commandSandbox,
+          ...(prepared.budgets ? { budgets: prepared.budgets } : {}),
           ...(deps.worktreeParentDir ? { worktreeOptions: { worktreeParentDir: deps.worktreeParentDir } } : {}),
           signal: context.cancellationSignal,
           onEvent: (event) => {

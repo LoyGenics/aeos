@@ -14,6 +14,8 @@ content, credentials or secrets.
 |---|---|---|---|---|
 | `organization.blueprint_imported` | 1 | `Organizations::BlueprintImporter` | blueprint_import_id, blueprint_key, version, status, source_sha256, outcome, stats | One per import attempt, including `unchanged` |
 | `standards.registry_imported` | 1 | `Standards::RegistryImporter` | registry_import_id, registry_version, digest, outcome, stats | One per snapshot import attempt, including `unchanged` |
+| `organization.change_applied` | 1 | `Evolution::ProposalManager` (lifecycle), `Evolution::InterventionApplier` (structure) | proposal_id, proposal_key, proposal_type, state, change_event_count, application_id? | `application_id` set when interventions changed the organization (ADR-0024) |
+| `organization.change_reverted` | 1 | `Evolution::InterventionApplier` | proposal_id, proposal_key, proposal_type, application_id, reverted_application_id, change_event_count | Prior structure restored with new rows; nothing deleted (ADR-0024) |
 
 ## Audit actions (Governance::AuditEvent, not integration events)
 

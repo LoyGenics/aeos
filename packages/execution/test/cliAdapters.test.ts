@@ -165,6 +165,8 @@ describe('official CLI adapters (Codex, Gemini)', () => {
     expect(recorded.argv[recorded.argv.indexOf('--sandbox') + 1]).toBe('workspace-write');
     expect(output.result.status).toBe('completed');
     expect(output.result.workspace_outcome?.changed_files).toEqual(['src/billing.mjs']);
+    expect(output.metadata.enforcement?.agent_session).toMatchObject({ shell: 'sandboxed', network_enforced: true });
+    expect(output.metadata.enforcement?.agent_session?.shell_sandbox).toMatch(/codex-cli --sandbox workspace-write .*not verified on every runner/);
     expect(output.metadata.usage).toEqual(
       expect.arrayContaining([
         expect.objectContaining({ kind: 'input_tokens', amount: '2000', measurement: 'actual', source: 'provider_telemetry' }),
@@ -213,7 +215,8 @@ describe('official CLI adapters (Codex, Gemini)', () => {
     expect(geminiAllowedTools(['file_read', 'file_edit', 'shell'], ['shell'], 'denied')).toEqual([
       'read_file', 'read_many_files', 'glob', 'grep_search', 'list_directory', 'write_file', 'replace',
     ]);
-    expect(geminiAllowedTools(['file_read', 'shell'], [], 'unrestricted')).toContain('web_fetch');
+    expect(geminiAllowedTools(['file_read', 'shell'], [], 'unrestricted')).toEqual(expect.arrayContaining(['web_fetch', 'run_shell_command']));
+    expect(geminiAllowedTools(['file_read', 'shell'], [], 'denied')).not.toContain('run_shell_command');
     const toml = geminiPolicyToml(['read_file']);
     expect(toml).toContain('toolName = "*"\ndecision = "deny"');
     expect(toml).toContain('toolName = ["read_file"]\ndecision = "allow"\npriority = 900');
@@ -237,7 +240,11 @@ describe('official CLI adapters (Codex, Gemini)', () => {
     const recorded = cli.record();
     expect(recorded.env?.NO_BROWSER).toBe('true');
     expect(recorded.envKeys).not.toContain('AEOS_TEST_PARENT_SECRET');
-    expect(recorded.policy).toContain('"write_file", "replace", "run_shell_command"');
+    // ADR-0021: no AEOS-verifiable shell sandbox in Gemini CLI, so egress-denied sessions get no shell.
+    expect(recorded.policy).toContain('"write_file", "replace"]');
+    expect(recorded.policy).not.toContain('run_shell_command');
+    expect(output.metadata.enforcement?.agent_session).toMatchObject({ shell: 'removed', shell_sandbox: null, network_enforced: true, file_tools_confined: true });
+    expect(output.metadata.enforcement?.limits).toEqual(expect.arrayContaining([expect.objectContaining({ name: 'max_tool_calls', enforcement: 'runtime' })]));
     expect(recorded.policy).not.toContain('web_fetch');
     expect(output.result.status).toBe('completed');
     expect(output.result.workspace_outcome?.changed_files).toEqual(['src/billing.mjs']);
@@ -251,6 +258,23 @@ describe('official CLI adapters (Codex, Gemini)', () => {
     );
     expect(validateExecutionMetadata(output.metadata)).toEqual([]);
     expect(checkExecutionMetadata(output.metadata)).toEqual([]);
+  });
+
+  it('stops Codex and Gemini sessions that exceed max_tool_calls', async () => {
+    for (const [source, AdapterKey] of [[FAKE_CODEX, 'codex-cli'], [FAKE_GEMINI, 'gemini-cli']] as const) {
+      const repo = billingRepo();
+      const base = createSampleRunRequest({ baseRevision: repo.baseRevision, governingRisk: 'low' });
+      const request = { ...base, backend_key: AdapterKey, budgets: { ...base.budgets, max_tool_calls: 1 } };
+      const spawnFn = fakeCli(source, 'success').spawnFn;
+      const adapter =
+        AdapterKey === 'codex-cli'
+          ? new CodexCliSessionAdapter({ descriptor: descriptorFor('codex-cli'), spawnFn })
+          : new GeminiCliSessionAdapter({ descriptor: descriptorFor('gemini-cli'), spawnFn });
+      const output = await new LocalRunner().run(request, adapter, { repoDir: repo.dir });
+      expect(output.result.status, AdapterKey).toBe('failed');
+      expect(output.result.failure?.code, AdapterKey).toBe('budget.max_tool_calls_exceeded');
+      expect(validateExecutionMetadata(output.metadata)).toEqual([]);
+    }
   });
 
   it('reports Gemini error results and crashes as failures', async () => {

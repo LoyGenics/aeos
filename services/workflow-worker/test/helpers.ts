@@ -14,8 +14,20 @@ import {
   type ConnectionRecord,
   type ExecutionBackend,
 } from '@aeos/execution';
+import { DEFAULT_COMMAND_ISOLATION, type CommandIsolationConfig } from '../src/config.ts';
 import type { FetchFn, LessonRecord } from '../src/coreApi.ts';
 import type { SoftwareWorkOrderInput } from '../src/types.ts';
+
+/**
+ * Fixture verification commands invoke the host node binary (process.execPath), so
+ * activity tests run supervised with Docker unavailable and the operator's host
+ * opt-in set: the path recorded as `isolation: host` (ADR-0021).
+ */
+export const SUPERVISED_HOST_ISOLATION: CommandIsolationConfig = {
+  ...DEFAULT_COMMAND_ISOLATION,
+  dockerBinary: '/nonexistent/aeos-docker',
+  allowSupervisedHost: true,
+};
 
 export const HANDLES = {
   ba: 'software.product.business-analyst',
@@ -166,6 +178,7 @@ export function fakeCoreApi(
     risk?: 'low' | 'medium' | 'high' | 'critical';
     claudeAvailability?: 'unverified' | 'available' | 'unavailable' | 'unregistered';
     state?: string;
+    budget?: Record<string, unknown>;
     /** Extra registered CLI backends (ADR-0022 routing). */
     extraBackends?: ExecutionBackend[];
     /** Active AI connections served by GET /api/v1/ai_connections; undefined mimics a control plane without the endpoint. */
@@ -180,12 +193,15 @@ export function fakeCoreApi(
     id: string; key: string; title: string; description: string | null; state: string; company: typeof companyRef;
     risk_classification: 'low' | 'medium' | 'high' | 'critical'; required_capabilities: string[];
     requirements: Array<{ id: string; statement: string }>; acceptance_criteria: Array<{ id: string; statement: string }>;
+    budget: Record<string, unknown>;
   };
   const workOrder: FakeWorkOrder = {
     id: randomUUID(), key: 'WO-1', title: 'Fix add()', description: 'add() subtracts instead of adding.', state: options.state ?? 'queued', company: companyRef,
     risk_classification: options.risk ?? 'low', required_capabilities: [],
     requirements: [{ id: 'REQ-1', statement: 'add(a, b) returns a + b.' }],
     acceptance_criteria: [{ id: 'AC-1', statement: 'add(2, 3) equals 5.' }],
+    // Mirrors WorkManagement::WorkOrder::DEFAULT_BUDGET.
+    budget: options.budget ?? { currency: 'USD', limit: '50', token_limit: null, max_retries: 2, max_rework_cycles: 3, max_delegation_depth: 3, max_wall_clock_minutes: 60 },
   };
   const workOrders = new Map<string, FakeWorkOrder>([[workOrder.key, workOrder]]);
   /** Adds another work order of the same company (e.g. a related task). */

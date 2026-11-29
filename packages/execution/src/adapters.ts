@@ -4,9 +4,11 @@ import { assertExecutionBackend } from './schemas.ts';
 import {
   toUtcDate,
   type AgentRunRequest,
+  type AgentSessionEnforcement,
   type BackendContract,
   type ExecutionBackend,
   type ImpactPrediction,
+  type LimitEnforcement,
   type RunFailure,
   type RunStatus,
   type UsageItem,
@@ -107,6 +109,14 @@ export interface AgentSessionOutcome {
   usage?: UsageItem[];
   verificationCommands?: ReadonlyArray<ReadonlyArray<string>>;
   commitMessage?: string;
+  /** What the adapter enforced outside the model (ADR-0021); absent when it enforces nothing it can name. */
+  enforcement?: AgentSessionEnforcementReport;
+}
+
+/** Session boundary and limits an adapter enforced (recorded in `execution-metadata.v1` `enforcement`). */
+export interface AgentSessionEnforcementReport {
+  agentSession: AgentSessionEnforcement;
+  limits: LimitEnforcement[];
 }
 
 /**
@@ -124,6 +134,8 @@ export interface AgentSessionAdapter {
     signal: AbortSignal;
   }): Promise<ImpactPrediction | null> | ImpactPrediction | null;
   execute(context: AgentSessionContext): Promise<AgentSessionOutcome>;
+  /** Boundary the adapter will enforce for this context (used when a session ends without an outcome). */
+  describeEnforcement?(context: AgentSessionContext): AgentSessionEnforcementReport;
 }
 
 // ------------------------------------------------------------------ Built-in descriptor
@@ -636,6 +648,15 @@ export function probeCliBackends(options: {
           kind: 'terms',
           description: 'Unattended dispatch is blocked until provider terms are verified and set to permitted.',
         },
+        ...(spec.key === 'claude-code-cli'
+          ? [
+              {
+                kind: 'isolation',
+                description:
+                  'The session runs on the host in a git worktree (claude --restricted). Its Bash tool runs inside Claude Code\'s native sandbox passed with --settings (fails closed when unavailable; no network unless allow-listed; writes limited to the worktree and a private TMPDIR). Verification commands run in Docker containers (ADR-0021).',
+              },
+            ]
+          : []),
       ],
       terms: {
         unattended_use: 'unverified',

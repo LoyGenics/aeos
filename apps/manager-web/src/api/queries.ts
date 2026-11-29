@@ -64,6 +64,9 @@ export const queryKeys = {
   episodes: (params: EpisodesParams) => ['experience', 'episodes', params] as const,
   lessons: (params: LessonsParams) => ['experience', 'lessons', params] as const,
   proposals: (params: ProposalsParams) => ['evolution', 'proposals', params] as const,
+  capabilityGaps: (params: CapabilityGapsParams) => ['evolution', 'capability-gaps', params] as const,
+  performance: (params: PerformanceParams) => ['evolution', 'performance', params] as const,
+  agentPerformance: (handle: string) => ['agents', 'performance', handle] as const,
   experiments: (params: ExperimentsParams) => ['research', 'experiments', params] as const,
   worldScene: (params: WorldSceneParams) => ['world', 'scene', params] as const,
   worldProjection: (params: WorldProjectionParams) => ['world', 'projection', params] as const,
@@ -80,6 +83,8 @@ export type FinopsParams = QueryParams<'/api/v1/finops/summary'>;
 export type EpisodesParams = QueryParams<'/api/v1/experience/episodes'>;
 export type LessonsParams = QueryParams<'/api/v1/experience/lessons'>;
 export type ProposalsParams = QueryParams<'/api/v1/evolution/proposals'>;
+export type CapabilityGapsParams = QueryParams<'/api/v1/evolution/capability_gaps'>;
+export type PerformanceParams = QueryParams<'/api/v1/evolution/performance'>;
 export type ExperimentsParams = QueryParams<'/api/v1/research/experiments'>;
 export type WorldSceneParams = QueryParams<'/api/v1/world/scene'>;
 export type WorldProjectionParams = QueryParams<'/api/v1/world/projection'>;
@@ -599,6 +604,55 @@ export function useTransitionProposal() {
     onSuccess: () => {
       void queryClient.invalidateQueries({ queryKey: ['evolution', 'proposals'] });
     },
+  });
+}
+
+/** Applies an authorized proposal's interventions to the real organization. */
+export function useApplyProposal() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: ({ id }: { id: string }) =>
+      api.post('/api/v1/evolution/proposals/{id}/apply', { path: { id } }).then((r) => r.data),
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: ['evolution'] });
+      void queryClient.invalidateQueries({ queryKey: ['agents'] });
+    },
+  });
+}
+
+/** Restores the structure that existed before the proposal was applied. */
+export function useRevertProposal() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: ({ id, reason }: { id: string; reason: string }) =>
+      api.post('/api/v1/evolution/proposals/{id}/revert', { path: { id }, body: { reason } }).then((r) => r.data),
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: ['evolution'] });
+      void queryClient.invalidateQueries({ queryKey: ['agents'] });
+    },
+  });
+}
+
+export function useCapabilityGaps(params: CapabilityGapsParams = {}) {
+  return useQuery({
+    queryKey: queryKeys.capabilityGaps(params),
+    queryFn: ({ signal }) => api.get('/api/v1/evolution/capability_gaps', { query: params, signal }),
+  });
+}
+
+export function useWorkforcePerformance(params: PerformanceParams = {}) {
+  return useQuery({
+    queryKey: queryKeys.performance(params),
+    queryFn: ({ signal }) => api.get('/api/v1/evolution/performance', { query: params, signal }).then((r) => r.data),
+  });
+}
+
+export function useAgentPerformance(handle: string | undefined) {
+  return useQuery({
+    queryKey: queryKeys.agentPerformance(handle ?? ''),
+    queryFn: ({ signal }) =>
+      api.get('/api/v1/agents/{handle}/performance', { path: { handle: handle ?? '' }, signal }).then((r) => r.data),
+    enabled: Boolean(handle),
   });
 }
 

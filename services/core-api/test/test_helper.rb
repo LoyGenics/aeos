@@ -30,6 +30,7 @@ module ActiveSupport
 
     include AeosTestData
     include AeosContractFixtures
+    include AeosEvolutionHelpers
   end
 end
 

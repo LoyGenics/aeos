@@ -164,6 +164,9 @@ export function engineerAdapterFor(
   if (key === CLAUDE_CODE_BACKEND_KEY) {
     return new ClaudeCodeSessionAdapter({
       descriptor, binary: deps.claude.binary, env: deps.claude.env, bare: deps.claude.bare, maxTurns: options.maxTurns, ...model, ...spawn, ...context,
+      // ADR-0021: Bash in the native sandbox (or removed), credential paths unreadable.
+      ...(deps.claude.bashSandbox ? { bashSandbox: deps.claude.bashSandbox } : {}),
+      ...(deps.claude.sandboxDenyReadPaths ? { sandboxDenyReadPaths: deps.claude.sandboxDenyReadPaths } : {}),
       predictor: async (input) => {
         options.onPredicting();
         const { prediction, call } = await predictImpactWithClaude(input, {

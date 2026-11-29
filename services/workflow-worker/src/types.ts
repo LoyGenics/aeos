@@ -1,5 +1,5 @@
 import type { ContextSupply } from '@aeos/context-intelligence';
-import type { AgentRunResult, ExecutionMetadata, ExperienceEpisode, RunFailure, RunStatus, SuppliedModelContext, UsageItem } from '@aeos/execution';
+import type { AgentRunRequest, AgentRunResult, ExecutionMetadata, ExperienceEpisode, RunFailure, RunStatus, SuppliedModelContext, UsageItem } from '@aeos/execution';
 import type { ExperienceArm } from './memoryPolicy.ts';
 
 /** Workflow input. Run ids are allocated by the starter so retries and replays stay idempotent. */
@@ -27,6 +27,8 @@ export interface SoftwareWorkOrderInput {
   claude?: { model?: string | null; maxTurns?: number | null };
   /** Backend the router should prefer when it qualifies (ADR-0022); never forces an unqualified one. */
   preferredBackendKey?: string | null;
+  /** Container policy for this repository (operator registry, ADR-0021); defaults come from the worker config. */
+  sandbox?: RepositorySandboxPolicy;
   engineerRunId: string;
   qaRunId: string;
   /** Run ids for the read-only planning calls, recorded as agent runs (token usage in FinOps). */
@@ -49,6 +51,27 @@ export interface RoutedBackend {
   rationale: string[];
   /** Ranked alternatives that also qualified (not used within a run: each run is registered against one backend). */
   fallbacks: string[];
+}
+
+/** Per-repository container policy from the operator registry (never from the web request). */
+export interface RepositorySandboxPolicy {
+  /** Image for verification commands, e.g. `node:22-bookworm-slim`. */
+  image?: string;
+  /** Give commands a network (bridge). Off unless the operator allows it explicitly. */
+  allowNetworkEgress?: boolean;
+  memory?: string;
+  cpus?: string;
+  pidsLimit?: number;
+  commandTimeoutMinutes?: number;
+}
+
+/** Where agent-written commands run, decided before any run is registered (ADR-0021). */
+export interface ResolvedCommandIsolation {
+  mode: 'container' | 'host';
+  image: string | null;
+  imageDigest: string | null;
+  network: 'none' | 'egress' | 'host';
+  reason: string;
 }
 
 export interface AgentIdentityRef {
@@ -92,6 +115,10 @@ export interface PreparedWorkOrder {
   contextSupply: ContextSupply;
   /** Memory policy decision (why memory is on or off). */
   memory: { mode: ExecutionMetadata['harness']['memory_mode']; reason: string };
+  /** Optional only for workflows prepared before ADR-0021; resolved again when missing. */
+  commandIsolation?: ResolvedCommandIsolation;
+  /** Engineer run budgets from the Work Order budget. */
+  budgets?: Partial<AgentRunRequest['budgets']>;
 }
 
 export interface PlanningCallRecord {

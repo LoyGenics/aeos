@@ -1,0 +1,199 @@
+{
+  "schema": "aeos.organization-change-proposal/v1",
+  "id": "01960a10-0001-7000-8000-000000000003",
+  "key": "OCP-3",
+  "version": 1,
+  "enterprise_id": "01960a00-0000-7000-8000-000000000001",
+  "company_id": "01960a00-0000-7000-8000-000000000010",
+  "proposal_type": "temporary_team",
+  "state": "pilot",
+  "title": "Form a temporary migration review team for Software Co.",
+  "problem": "Three consecutive multi-tenant Work Orders experienced query-plan regressions under composite foreign-key joins, causing rework cycles above target.",
+  "capability_gap": "PostgreSQL 18 composite-key query-plan diagnosis and indexing optimization",
+  "evidence_refs": [
+    {
+      "kind": "experience_episode",
+      "id": "01960a00-1000-7000-8000-000000000001",
+      "digest": "sha256:1111111111111111111111111111111111111111111111111111111111111111",
+      "summary": "Episode documenting rework after missing composite tenant index on work_orders."
+    },
+    {
+      "kind": "work_order",
+      "id": "01960a00-2000-7000-8000-000000000002",
+      "digest": null,
+      "summary": "WO-0042 blocked during review due to sequential scan on outbox_events."
+    }
+  ],
+  "alternatives_evaluated": [
+    {
+      "step": 1,
+      "option": "existing_agent",
+      "feasible": false,
+      "reason": "Current Rails engineers passed unit tests but missed query-plan regressions in 3 of 4 database-heavy Work Orders."
+    },
+    {
+      "step": 2,
+      "option": "existing_skill",
+      "feasible": false,
+      "reason": "No verified PostgreSQL 18 composite-FK execution-plan skill exists in the governance registry yet."
+    },
+    {
+      "step": 3,
+      "option": "train_existing_employee",
+      "feasible": false,
+      "reason": "Distilling a verified skill requires at least two audited migration cycles first."
+    },
+    {
+      "step": 4,
+      "option": "other_department",
+      "feasible": false,
+      "reason": "Platform engineering has no dedicated PostgreSQL indexing specialist assigned."
+    },
+    {
+      "step": 5,
+      "option": "other_subsidiary",
+      "feasible": false,
+      "reason": "No other subsidiary currently runs PostgreSQL 18 multi-tenant schemas in production."
+    },
+    {
+      "step": 6,
+      "option": "temporary_specialist",
+      "feasible": true,
+      "reason": "A 30-day temporary specialist can unblock migrations and produce a verified skill before retirement."
+    }
+  ],
+  "duplication_assessment": {
+    "overlapping_capabilities": [
+      "rails_activerecord_migrations"
+    ],
+    "overlapping_units": [
+      "software.engineering.backend"
+    ],
+    "duplication_risk": "low",
+    "rationale": "Scope is explicitly restricted to EXPLAIN ANALYZE verification and index design; feature coding remains in software.engineering.backend."
+  },
+  "expected_benefits": [
+    "Reduce database migration rework cycles by at least 50 percent during the pilot window.",
+    "Produce one verified PostgreSQL indexing skill for permanent reuse by backend engineers."
+  ],
+  "cost_estimate": {
+    "currency": "USD",
+    "setup_cost": "15",
+    "monthly_operating_cost": "120.5",
+    "coordination_overhead": "18.25",
+    "notes": "Estimated from last 30 days of provider telemetry rate card v1."
+  },
+  "risks": [
+    {
+      "description": "Temporary specialist could become a permanent approval bottleneck for routine migrations.",
+      "severity": "medium",
+      "mitigation": "Restrict invocation to medium/high-risk schema changes and enforce 30-day automatic reassessment."
+    }
+  ],
+  "pilot_plan": {
+    "scope": "Review PostgreSQL migrations for 5 medium/high-risk Work Orders in Software Co.",
+    "duration_days": 30,
+    "max_budget": "150",
+    "currency": "USD",
+    "exit_criteria": [
+      "Zero unpredicted query-plan regressions across all 5 pilot Work Orders.",
+      "At least one distilled skill passes regression-aware promotion review."
+    ]
+  },
+  "evaluation_criteria": [
+    {
+      "metric": "migration_rework_rate",
+      "target": "<= 10%",
+      "measurement_method": "Count rework_required transitions on pilot Work Orders from outbox events."
+    },
+    {
+      "metric": "coordination_cost_ratio",
+      "target": "<= 15% of total run cost",
+      "measurement_method": "Sum execution_metadata usage cost phase=validation divided by total Work Order cost."
+    }
+  ],
+  "reviews": [
+    {
+      "reviewer_function": "enterprise_architecture",
+      "reviewer_id": "01960a00-3000-7000-8000-000000000001",
+      "verdict": "approve",
+      "evidence_refs": [
+        "01960a00-1000-7000-8000-000000000001"
+      ],
+      "uncertainty": "Only three prior database-heavy Work Orders exist, so baseline variance is wide.",
+      "rationale": "Scope is bounded and avoids creating a permanent department prematurely.",
+      "recorded_at": "2026-04-10T09:00:00Z"
+    },
+    {
+      "reviewer_function": "finance_finops",
+      "reviewer_id": "01960a00-3000-7000-8000-000000000002",
+      "verdict": "approve_with_conditions",
+      "evidence_refs": [
+        "01960a00-2000-7000-8000-000000000002"
+      ],
+      "uncertainty": "Actual token spend depends on schema size during EXPLAIN inspection.",
+      "rationale": "Pilot cap of 150 USD is within delegated Software Co. budget.",
+      "recorded_at": "2026-04-10T10:15:00Z"
+    }
+  ],
+  "human_authorization_required": false,
+  "rollback_plan": {
+    "trigger_conditions": [
+      "Pilot spend exceeds 150 USD before 5 Work Orders complete.",
+      "Coordination overhead exceeds 25 percent of Work Order run cost."
+    ],
+    "steps": [
+      "Retire temporary specialist position assignment and record organization change event.",
+      "Reassign open migration reviews back to software.engineering.backend lead."
+    ],
+    "preserves_history": true
+  },
+  "retirement_plan": {
+    "reassessment_interval_days": 30,
+    "retirement_conditions": [
+      "Distilled PostgreSQL indexing skill is promoted and existing backend engineers pass 5 consecutive migrations cleanly.",
+      "30-day pilot window expires without approved renewal."
+    ],
+    "responsibility_transfer_policy": "Transfer active review assignments to software.engineering.backend and retire position row without deleting history.",
+    "preserves_history": true
+  },
+  "interventions": [
+    {
+      "id": "IV-1",
+      "kind": "create_temporary_team",
+      "unit_key": "software.temp-migration-review",
+      "name": "Migration Review Team",
+      "parent_unit_key": "software",
+      "mandate": "Review medium and high risk schema migrations during the pilot.",
+      "expires_at": "2026-05-10T00:00:00Z",
+      "owns_capabilities": [
+        {
+          "capability_key": "software.migration-review",
+          "name": "Schema migration review",
+          "accountability": "contributor"
+        }
+      ]
+    },
+    {
+      "id": "IV-2",
+      "kind": "create_position",
+      "position_key": "software.temp-migration-review.lead",
+      "title": "Temporary migration review lead",
+      "org_unit_key": "software.temp-migration-review",
+      "role_key": "solution-architect",
+      "reports_to_position_key": "software.company-cto",
+      "heads_unit": true,
+      "expires_at": "2026-05-10T00:00:00Z"
+    },
+    {
+      "id": "IV-3",
+      "kind": "assign_agent",
+      "agent_handle": "holding.te.architecture.enterprise-architect",
+      "position_key": "software.temp-migration-review.lead",
+      "primary": false,
+      "expires_at": "2026-05-10T00:00:00Z"
+    }
+  ],
+  "updated_at": "2026-04-10T11:00:00Z",
+  "created_at": "2026-04-09T14:00:00Z"
+}
