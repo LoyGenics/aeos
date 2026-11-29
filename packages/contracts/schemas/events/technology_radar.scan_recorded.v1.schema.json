@@ -1,0 +1,28 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:aeos:schema:events:technology_radar.scan_recorded:v1",
+  "title": "technology_radar.scan_recorded v1 — data payload",
+  "description": "A Technology Radar scan was recorded (ADR-0023). Counts only; entries and the report stay in core-api.",
+  "type": "object",
+  "required": ["scan_id", "repository_key", "status", "dependencies_found", "entries_recorded", "errors_count", "ring_counts"],
+  "additionalProperties": false,
+  "properties": {
+    "scan_id": { "type": "string", "format": "uuid" },
+    "repository_key": { "type": "string", "minLength": 1, "maxLength": 63 },
+    "status": { "enum": ["completed", "partial", "failed"] },
+    "dependencies_found": { "type": "integer", "minimum": 0 },
+    "entries_recorded": { "type": "integer", "minimum": 0 },
+    "errors_count": { "type": "integer", "minimum": 0 },
+    "ring_counts": {
+      "type": "object",
+      "required": ["adopt", "trial", "assess", "hold"],
+      "additionalProperties": false,
+      "properties": {
+        "adopt": { "type": "integer", "minimum": 0 },
+        "trial": { "type": "integer", "minimum": 0 },
+        "assess": { "type": "integer", "minimum": 0 },
+        "hold": { "type": "integer", "minimum": 0 }
+      }
+    }
+  }
+}

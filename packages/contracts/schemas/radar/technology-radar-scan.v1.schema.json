@@ -1,0 +1,97 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:aeos:schema:radar:technology-radar-scan:v1",
+  "title": "Technology Radar scan v1",
+  "description": "Facts one radar scan observed (ADR-0023): the dependencies a repository declares and what authorized public sources returned for them. The scanner reports facts only; core-api derives version gaps, rings and rationale. Every observation names the URL it was fetched from, when, the HTTP status and the SHA-256 of the response body, so no entry exists without a fetched response. Failed fetches are errors, never observations.",
+  "type": "object",
+  "required": ["schema", "repository_key", "started_at", "finished_at", "dependencies", "observations", "errors"],
+  "additionalProperties": false,
+  "properties": {
+    "schema": { "const": "aeos.technology-radar-scan/v1" },
+    "repository_key": { "type": "string", "pattern": "^[a-z0-9][a-z0-9._-]{0,62}$" },
+    "schedule_occurrence_id": { "type": ["string", "null"], "format": "uuid" },
+    "occurrence_attempt": { "type": ["integer", "null"], "minimum": 1 },
+    "started_at": { "type": "string", "format": "date-time" },
+    "finished_at": { "type": "string", "format": "date-time" },
+    "dependencies": { "type": "array", "maxItems": 2000, "items": { "$ref": "#/$defs/dependency" } },
+    "observations": { "type": "array", "maxItems": 2000, "items": { "$ref": "#/$defs/observation" } },
+    "errors": { "type": "array", "maxItems": 2000, "items": { "$ref": "#/$defs/error" } }
+  },
+  "$defs": {
+    "ecosystem": {
+      "description": "npm: registry packages (package.json); rubygems: gems (Gemfile.lock); github: tools tracked by GitHub releases (name is owner/repo).",
+      "enum": ["npm", "rubygems", "github"]
+    },
+    "name": { "type": "string", "minLength": 1, "maxLength": 214 },
+    "dependency": {
+      "type": "object",
+      "required": ["ecosystem", "name", "current_version", "used_in"],
+      "additionalProperties": false,
+      "properties": {
+        "ecosystem": { "$ref": "#/$defs/ecosystem" },
+        "name": { "$ref": "#/$defs/name" },
+        "current_version": { "type": "string", "minLength": 1, "maxLength": 64, "pattern": "^[0-9]" },
+        "used_in": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 50,
+          "items": {
+            "type": "object",
+            "required": ["manifest", "declared", "scope"],
+            "additionalProperties": false,
+            "properties": {
+              "manifest": { "type": "string", "minLength": 1, "maxLength": 300 },
+              "declared": { "type": "string", "minLength": 1, "maxLength": 200 },
+              "scope": { "type": "string", "minLength": 1, "maxLength": 40 }
+            }
+          }
+        }
+      }
+    },
+    "observation": {
+      "type": "object",
+      "required": [
+        "ecosystem", "name", "source_key", "source_url", "retrieved_at", "http_status", "content_sha256",
+        "latest_version", "latest_released_at", "latest_major_released_at", "current_released_at",
+        "current_version_published", "deprecated"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "ecosystem": { "$ref": "#/$defs/ecosystem" },
+        "name": { "$ref": "#/$defs/name" },
+        "source_key": { "type": "string", "pattern": "^[a-z0-9][a-z0-9-]{0,62}$" },
+        "source_url": { "type": "string", "pattern": "^https://", "maxLength": 500 },
+        "retrieved_at": { "type": "string", "format": "date-time" },
+        "http_status": { "type": "integer", "minimum": 200, "maximum": 299 },
+        "content_sha256": { "type": "string", "pattern": "^[a-f0-9]{64}$" },
+        "latest_version": { "type": "string", "minLength": 1, "maxLength": 64 },
+        "latest_released_at": { "type": ["string", "null"], "format": "date-time" },
+        "latest_major_released_at": {
+          "type": ["string", "null"],
+          "format": "date-time",
+          "description": "Earliest stable release of the latest major version found in the fetched response (an upper bound when the response is paginated)."
+        },
+        "current_released_at": { "type": ["string", "null"], "format": "date-time" },
+        "current_version_published": {
+          "type": ["boolean", "null"],
+          "description": "false when the source lists versions and the current one is not among them (unpublished or yanked); null when the source cannot tell."
+        },
+        "deprecated": { "type": ["string", "null"], "maxLength": 2000 }
+      }
+    },
+    "error": {
+      "type": "object",
+      "required": ["ecosystem", "name", "source_key", "source_url", "retrieved_at", "http_status", "message"],
+      "additionalProperties": false,
+      "properties": {
+        "ecosystem": { "$ref": "#/$defs/ecosystem" },
+        "name": { "$ref": "#/$defs/name" },
+        "source_key": { "type": ["string", "null"] },
+        "source_url": { "type": ["string", "null"], "maxLength": 500 },
+        "retrieved_at": { "type": "string", "format": "date-time" },
+        "http_status": { "type": ["integer", "null"] },
+        "message": { "type": "string", "minLength": 1, "maxLength": 500 }
+      }
+    }
+  }
+}

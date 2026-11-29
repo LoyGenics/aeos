@@ -18,6 +18,8 @@ import { CoreApiClient } from './coreApi.ts';
 import { structuredCallerFor } from './routing.ts';
 import type { SoftwareWorkOrderInput, SoftwareWorkOrderResult } from './types.ts';
 import { SOFTWARE_WORK_ORDER_WORKFLOW, workflowIdFor } from './names.ts';
+import { createRadarScanner, resolveRepositoryDir, runRadarScan, summarizeScan } from './radar/scan.ts';
+import { createScheduler } from './scheduler.ts';
 
 const USAGE = `Usage:
   cli probe-backends [--out FILE] [--verified-run RUN_ID]
@@ -39,7 +41,13 @@ const USAGE = `Usage:
       and run in a container (--sandbox-image, default per stack: node or ruby slim image).
       --backend is a preference for the capability router; it never forces an unqualified backend.
       --skip-experience runs without prior experience (memory "none"); research runs need an
-      explicit --experience-arm to receive experience (ADR-0019).`;
+      explicit --experience-arm to receive experience (ADR-0019).
+  cli scheduler [--once]
+      Claims due schedule occurrences from core-api and fires them (ADR-0023); no Temporal needed.
+      --once runs one tick and prints the result; otherwise ticks every AEOS_SCHEDULER_INTERVAL_MS (30000).
+  cli radar-scan --repository-key KEY --company KEY [--record]
+      Runs a Technology Radar scan with the company's authorized sources and prints counts;
+      --record stores it in core-api (without a schedule occurrence). KEY "aeos" is this monorepo.`;
 
 export function splitCommand(value: string): string[] {
   return value.trim().split(/\s+/).filter((part) => part.length > 0);
@@ -200,6 +208,48 @@ async function startRun(values: Record<string, string | boolean | string[] | und
   }
 }
 
+function schedulerFor(config: ReturnType<typeof loadConfig>, coreApi: CoreApiClient) {
+  return createScheduler({
+    coreApi,
+    scanRadar: createRadarScanner({ coreApi, selfRoot: config.registryRoot, repositoriesFile: config.repositoriesFile }),
+    leaseSeconds: config.schedulerLeaseSeconds,
+    log: (message) => console.error(`[scheduler] ${message}`),
+  });
+}
+
+async function runScheduler(values: Record<string, string | boolean | string[] | undefined>): Promise<void> {
+  const config = loadConfig();
+  const coreApi = new CoreApiClient({ baseUrl: config.coreApiUrl, token: config.apiToken });
+  const scheduler = schedulerFor(config, coreApi);
+  if (values['once'] === true) {
+    console.log(JSON.stringify(await scheduler.tick(), null, 2));
+    return;
+  }
+  const interval = config.schedulerIntervalMs > 0 ? config.schedulerIntervalMs : 30_000;
+  console.error(`[scheduler] claiming every ${interval} ms from ${config.coreApiUrl}`);
+  for (;;) {
+    const result = await scheduler.tick();
+    if (result.fired.length + result.failed.length + result.errors.length > 0) console.log(JSON.stringify(result));
+    await new Promise((resolveTimer) => setTimeout(resolveTimer, interval));
+  }
+}
+
+async function radarScan(values: Record<string, string | boolean | string[] | undefined>): Promise<void> {
+  const repositoryKey = values['repository-key'];
+  const company = values['company'];
+  if (typeof repositoryKey !== 'string' || typeof company !== 'string') throw new Error(`--repository-key and --company are required\n\n${USAGE}`);
+  const config = loadConfig();
+  const coreApi = new CoreApiClient({ baseUrl: config.coreApiUrl, token: config.apiToken });
+  const repoDir = resolveRepositoryDir(repositoryKey, { selfRoot: config.registryRoot, repositoriesFile: config.repositoriesFile });
+  const scan = await runRadarScan({ repoDir, repositoryKey, sources: await coreApi.listRadarSources(company) });
+  const summary: Record<string, unknown> = summarizeScan(scan);
+  if (values['record'] === true) {
+    const recorded = await coreApi.recordRadarScan(company, scan);
+    summary['recorded'] = { id: recorded.id, status: recorded.status, entries_recorded: recorded.entries_recorded, ring_counts: recorded.ring_counts };
+  }
+  console.log(JSON.stringify(summary, null, 2));
+}
+
 export async function main(argv: string[]): Promise<void> {
   const [command, ...rest] = argv;
   const { values } = parseArgs({
@@ -226,6 +276,10 @@ export async function main(argv: string[]): Promise<void> {
       'experience-arm': { type: 'string' },
       'sandbox-image': { type: 'string' },
       wait: { type: 'boolean' },
+      once: { type: 'boolean' },
+      'repository-key': { type: 'string' },
+      company: { type: 'string' },
+      record: { type: 'boolean' },
       backend: { type: 'string' },
     },
   });
@@ -237,6 +291,8 @@ export async function main(argv: string[]): Promise<void> {
     return;
   }
   if (command === 'start-run') return startRun(values);
+  if (command === 'scheduler') return runScheduler(values);
+  if (command === 'radar-scan') return radarScan(values);
   console.log(USAGE);
   if (command !== undefined && command !== 'help') process.exitCode = 1;
 }

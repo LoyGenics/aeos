@@ -91,3 +91,24 @@ export type VisualStateProjection = Schemas['VisualStateProjection'];
 export type ExecutionRequest = Schemas['ExecutionRequest'];
 export type StandingApprovalPolicy = Schemas['StandingApprovalPolicy'];
 export type ExecutionRequestAgents = Schemas['ExecutionRequestAgents'];
+
+// Scheduled operations & Technology Radar (ADR-0023)
+export type ScheduleStatus = Schemas['ScheduleStatus'];
+export type ScheduleTriggerKind = Schemas['ScheduleTriggerKind'];
+export type ScheduleTargetKind = Schemas['ScheduleTargetKind'];
+export type ScheduleOverlapPolicy = Schemas['ScheduleOverlapPolicy'];
+export type ScheduleBudgetPeriod = Schemas['ScheduleBudgetPeriod'];
+export type ScheduleNotifyOn = Schemas['ScheduleNotifyOn'];
+export type ScheduleOccurrenceStatus = Schemas['ScheduleOccurrenceStatus'];
+export type ScheduleEventFilter = Schemas['ScheduleEventFilter'];
+export type ScheduleCreateRequest = Schemas['ScheduleCreateRequest'];
+export type Schedule = Schemas['Schedule'];
+export type ScheduleDetail = Schemas['ScheduleDetail'];
+export type ScheduleOccurrence = Schemas['ScheduleOccurrence'];
+export type RadarSourceKind = Schemas['RadarSourceKind'];
+export type RadarRing = Schemas['RadarRing'];
+export type RadarSource = Schemas['RadarSource'];
+export type RadarEntry = Schemas['RadarEntry'];
+export type RadarRingCounts = Schemas['RadarRingCounts'];
+export type RadarScan = Schemas['RadarScan'];
+export type RadarScanDetail = Schemas['RadarScanDetail'];

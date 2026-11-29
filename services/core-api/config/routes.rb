@@ -64,6 +64,31 @@ Rails.application.routes.draw do
         end
       end
 
+      # Scheduled operations and Technology Radar (ADR-0023)
+      resources :schedules, only: %i[index show create] do
+        member do
+          post :pause
+          post :resume
+          post :cancel
+          post :run_now
+          get :occurrences
+        end
+      end
+      resources :schedule_occurrences, only: [] do
+        post :claim, on: :collection
+        member do
+          post :work_order
+          post :fail, action: :report_failure
+        end
+      end
+      namespace :technology_radar do
+        resources :sources, only: %i[index create] do
+          post :retire, on: :member
+        end
+        resources :entries, only: :index
+        resources :scans, only: %i[index show create]
+      end
+
       # FinOps (Milestone 6)
       get "finops/summary", to: "finops#summary"
 

@@ -15,6 +15,8 @@
 | Experience | impact_predictions, experience_episodes, experience_lessons | `app/models/experience/`, `app/policies/experience/`, `lib/aeos/experience_invariants.rb` | Organizations, Work Management, Execution, Governance |
 | Evolution | organization_change_proposals, organization_change_applications | `app/models/evolution/`, `app/policies/evolution/` | Organizations, Workforce, Capabilities, Work Management (via `InterventionApplier`), Governance; reads Execution and Experience for gap detection |
 | Research | research_experiments | `app/models/research/`, `app/policies/research/` | Organizations, Governance |
+| Scheduling | schedules, schedule_occurrences | `app/models/scheduling/`, `app/policies/scheduling/` | Organizations, Identity (owner re-authorization), Work Management (via `Dispatcher`), Technology Radar (scan link), Governance (reads the outbox for event triggers) |
+| Technology Radar | radar_sources, radar_scans, radar_entries | `app/models/technology_radar/`, `app/policies/technology_radar/` | Organizations, Scheduling (completes the occurrence of a scheduled scan), Governance |
 | World | — (read-only projection over Organizations, Workforce, Execution, Work Management) | `app/models/world/`, `app/policies/world_policy.rb` | Organizations, Workforce, Execution, Work Management |
 | Governance | audit_events, outbox_events, approvals, standing_approval_policies | `app/models/governance/`, `app/policies/governance/`, `lib/aeos/contracts.rb` | none (leaf; everyone may record audit events / publish) |
 | API v1 (delivery) | — | `app/controllers/api/v1/`, `app/serializers/api/v1/` | all contexts, read-only through models/policies |
@@ -38,6 +40,11 @@ Rules
      and the responsible unit of open Work Orders. Never deletes rows.
    - `Evolution::ExpirySweeper` — retires expired temporary structure created
      by organization change (operator task).
+   - `Scheduling::Dispatcher` — creates the Work Order of a scheduled
+     occurrence through `WorkManagement::Lifecycle` (requested by the schedule
+     owner; approval still required) and completes occurrences (ADR-0023).
+   - `TechnologyRadar::ScanRecorder` — records a scan and completes the
+     schedule occurrence that asked for it, in one transaction (ADR-0023).
    - `Workforce::PerformanceReport` is read-only over Execution, Experience,
      Finance and Work Management (verified contributions, ADR-0024).
 2. Controllers never contain business rules; they authorize, call models/
