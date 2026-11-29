@@ -27,6 +27,7 @@ module Evolution
     belongs_to :company, class_name: "Organizations::Company", optional: true
     belongs_to :approval, class_name: "Governance::Approval", optional: true
     belongs_to :proposed_by, class_name: "Identity::Principal", foreign_key: :proposed_by_principal_id, optional: true
+    has_many :applications, class_name: "Evolution::ChangeApplication", foreign_key: :organization_change_proposal_id, inverse_of: :proposal
 
     validates :key, presence: true, uniqueness: { scope: :enterprise_id }, format: { with: /\AOCP-[0-9]+\z/ }
     validates :proposal_type, inclusion: { in: PROPOSAL_TYPES }
@@ -37,6 +38,19 @@ module Evolution
     validate :payload_conforms_to_contract
 
     scope :newest_first, -> { order(created_at: :desc) }
+
+    def interventions
+      Interventions.list(self)
+    end
+
+    # Requires preloaded applications for list views.
+    def apply_record
+      applications.find(&:kind_apply?)
+    end
+
+    def revert_record
+      applications.find(&:kind_revert?)
+    end
 
     private
 

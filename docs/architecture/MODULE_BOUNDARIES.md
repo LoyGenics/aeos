@@ -13,7 +13,7 @@
 | Execution | execution_backends, agent_runs, agent_interactions, execution_requests | `app/models/execution/`, `app/policies/execution/` | Work Management, Organizations, Workforce, Capabilities, Experience, Finance, Governance |
 | Finance | usage_events | `app/models/finance/`, `app/policies/finance/` | Organizations, Workforce, Work Management, Execution |
 | Experience | impact_predictions, experience_episodes, experience_lessons | `app/models/experience/`, `app/policies/experience/`, `lib/aeos/experience_invariants.rb` | Organizations, Work Management, Execution, Governance |
-| Evolution | organization_change_proposals | `app/models/evolution/`, `app/policies/evolution/` | Organizations, Governance |
+| Evolution | organization_change_proposals, organization_change_applications | `app/models/evolution/`, `app/policies/evolution/` | Organizations, Workforce, Capabilities, Work Management (via `InterventionApplier`), Governance; reads Execution and Experience for gap detection |
 | Research | research_experiments | `app/models/research/`, `app/policies/research/` | Organizations, Governance |
 | World | — (read-only projection over Organizations, Workforce, Execution, Work Management) | `app/models/world/`, `app/policies/world_policy.rb` | Organizations, Workforce, Execution, Work Management |
 | Governance | audit_events, outbox_events, approvals, standing_approval_policies | `app/models/governance/`, `app/policies/governance/`, `lib/aeos/contracts.rb` | none (leaf; everyone may record audit events / publish) |
@@ -32,6 +32,14 @@ Rules
      company-scoped grants and API tokens (operator task only).
    - `Execution::BackendRegistrar` — upserts execution backend descriptors
      (operator task only).
+   - `Evolution::InterventionApplier` — applies/reverts an authorized
+     Organization Change Proposal (ADR-0024): companies and org units, roles,
+     positions, reporting lines, agents and assignments, capability ownership,
+     and the responsible unit of open Work Orders. Never deletes rows.
+   - `Evolution::ExpirySweeper` — retires expired temporary structure created
+     by organization change (operator task).
+   - `Workforce::PerformanceReport` is read-only over Execution, Experience,
+     Finance and Work Management (verified contributions, ADR-0024).
 2. Controllers never contain business rules; they authorize, call models/
    services, and serialize.
 3. Serializers only read preloaded associations; N+1 risks are handled in controllers.

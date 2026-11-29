@@ -1,7 +1,7 @@
 import { screen, waitFor, within } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
 import { CAPABILITY_DISCLAIMER } from '../features/agents/AgentDetailPage';
-import { agentsPage, agentSummaries } from '../test/fixtures';
+import { agents, agentsPage, agentSummaries, verifiedPerformance } from '../test/fixtures';
 import { installDefaultApi, renderApp } from '../test/renderApp';
 
 describe('agents & skills', () => {
@@ -61,6 +61,36 @@ describe('agents & skills', () => {
       expect.stringContaining('Software CEO'),
       expect.stringContaining('this agent'),
     ]);
+  });
+
+  it('shows an empty verified-contribution panel for an agent without verified work', async () => {
+    installDefaultApi();
+    renderApp('/agents/software.product-requirements.business-analyst');
+
+    const panel = await screen.findByRole('region', { name: 'Verified contributions' });
+    expect(await within(panel).findByText('No verified contributions recorded')).toBeInTheDocument();
+    expect(within(panel).getByText(/Workload: 1 assignment/)).toBeInTheDocument();
+    expect(within(panel).queryByText(/%/)).not.toBeInTheDocument();
+  });
+
+  it('shows verified contributions, separate actual and estimated cost, and evidence-linked recognition', async () => {
+    const api = installDefaultApi();
+    api.on('get', '/api/v1/agents/{handle}/performance', {
+      data: { ...verifiedPerformance, agent: agents.businessAnalyst, data_origin: 'production' },
+    });
+    renderApp('/agents/software.product-requirements.business-analyst');
+
+    const panel = await screen.findByRole('region', { name: 'Verified contributions' });
+    const metrics = await within(panel).findByLabelText('Verified contribution metrics');
+    expect(within(metrics).getByText('Accepted Work Orders').nextSibling).toHaveTextContent('2');
+    expect(within(metrics).getByText('1 rejected')).toBeInTheDocument();
+    expect(within(metrics).getByText('67% / 67%')).toBeInTheDocument();
+    expect(within(metrics).getByText('0.84 USD actual · 0.3 USD estimated')).toBeInTheDocument();
+    expect(within(panel).getByRole('link', { name: 'WO-0002' })).toHaveAttribute('href', '/work-orders/WO-0002');
+    const recognition = within(panel).getByRole('list', { name: 'Recognition' });
+    expect(within(recognition).getByText(/First accepted outcome/)).toBeInTheDocument();
+    expect(within(recognition).getByRole('link', { name: 'WO-0001' })).toBeInTheDocument();
+    expect(api.calls('/api/v1/agents/{handle}/performance')).toHaveLength(1);
   });
 
   it('highlights critical roles with zero positions as capability gaps', async () => {

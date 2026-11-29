@@ -29,6 +29,17 @@ module Api
         ) }
       end
 
+      # Verified contributions only (Workforce::PerformanceReport), counted in the
+      # companies the principal can see.
+      def performance
+        agent = policy_scope(Workforce::Agent).find_by!(handle: params[:handle])
+        authorize agent, :show?
+
+        report = Workforce::PerformanceReport.for_agents(enterprise: current_principal.enterprise, agents: [ agent ],
+                                                         company_ids: visibility.company_ids).fetch(agent.id)
+        render json: { data: report.merge(agent: OrganizationSerializer.agent_ref(agent), data_origin: "production") }
+      end
+
       private
 
       def filtered(scope)

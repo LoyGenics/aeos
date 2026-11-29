@@ -5,10 +5,14 @@ module Api
         rescue_from ::Evolution::ProposalManager::Error do |error|
           render_problem(:unprocessable_content, "organization-proposal-error", "Organization change proposal rejected", detail: error.message)
         end
+        rescue_from ::Evolution::InterventionApplier::Error do |error|
+          render_problem(:unprocessable_content, "organization-change-not-applied", "Organization change could not be carried out",
+                         detail: error.message, errors: error.details ? { governance: error.details } : nil)
+        end
 
         def index
           authorize ::Evolution::OrganizationChangeProposal
-          scope = policy_scope(::Evolution::OrganizationChangeProposal).includes(:approval).newest_first
+          scope = policy_scope(::Evolution::OrganizationChangeProposal).includes(:approval, :applications).newest_first
           scope = scope.where(state: params[:state]) if params[:state].present?
 
           render json: { data: scope.map { IntelligenceSerializer.proposal(_1) } }
@@ -56,6 +60,24 @@ module Api
             reviews: body["reviews"]
           )
           render json: { data: IntelligenceSerializer.proposal(updated) }
+        end
+
+        # Carries out the authorized proposal's interventions on the organization.
+        def apply
+          proposal = policy_scope(::Evolution::OrganizationChangeProposal).includes(:approval).find(params[:id])
+          authorize proposal, :apply?
+
+          ::Evolution::InterventionApplier.apply!(proposal:, principal: current_principal)
+          render json: { data: IntelligenceSerializer.proposal(proposal.reload) }
+        end
+
+        # Restores the structure that existed before the proposal was applied.
+        def revert
+          proposal = policy_scope(::Evolution::OrganizationChangeProposal).includes(:approval).find(params[:id])
+          authorize proposal, :revert?
+
+          ::Evolution::InterventionApplier.revert!(proposal:, principal: current_principal, reason: json_body["reason"])
+          render json: { data: IntelligenceSerializer.proposal(proposal.reload) }
         end
       end
     end

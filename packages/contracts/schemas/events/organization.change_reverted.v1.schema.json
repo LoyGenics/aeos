@@ -1,0 +1,35 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:aeos:schema:events:organization.change_reverted:v1",
+  "title": "organization.change_reverted v1 — data payload",
+  "description": "An applied Organization Change Proposal was reversed (ADR-0024): the prior structure was restored by new rows and lifecycle changes; no history was deleted.",
+  "type": "object",
+  "required": [
+    "proposal_id",
+    "proposal_key",
+    "proposal_type",
+    "application_id",
+    "reverted_application_id",
+    "change_event_count"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "proposal_id": { "type": "string", "format": "uuid" },
+    "proposal_key": { "type": "string", "pattern": "^OCP-[0-9]+$" },
+    "proposal_type": {
+      "enum": [
+        "temporary_specialist",
+        "temporary_team",
+        "permanent_role",
+        "department_create",
+        "department_merge",
+        "department_retire",
+        "subsidiary_create",
+        "reassignment"
+      ]
+    },
+    "application_id": { "type": "string", "format": "uuid", "description": "The reversal record." },
+    "reverted_application_id": { "type": "string", "format": "uuid", "description": "The application that was reversed." },
+    "change_event_count": { "type": "integer", "minimum": 0, "maximum": 9007199254740991 }
+  }
+}
