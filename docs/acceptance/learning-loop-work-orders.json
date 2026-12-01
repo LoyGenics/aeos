@@ -1,0 +1,168 @@
+{
+  "schema": "aeos.acceptance-work-orders/v1",
+  "purpose": "Work Orders that follow WO-0003 in the supervised learning-loop acceptance (docs/acceptance/OWNER_ACCEPTANCE.md). They are created as drafts: the requester reviews each one, marks it ready, and a separate person approves it. Nothing here approves, runs or verifies anything.",
+  "prepared_by": "AI integration lead, 2026-12-01",
+  "company_key": "software",
+  "repository": "invoice-utils (services/workflow-worker/repositories.local.json; recovery bundle docs/acceptance/invoice-utils.bundle)",
+  "work_orders": [
+    {
+      "idempotency_key": "acceptance:learning-loop:held-out-unit-prices",
+      "role_in_acceptance": "held_out_case",
+      "title": "Reject invalid invoice line unit prices",
+      "description": "invoiceTotalCents in the invoice-utils sandbox accepts negative and fractional unitCents, which produce negative or fractional totals. Invalid unit prices must be rejected with a RangeError, like invalid quantities and discount percentages.",
+      "requirements": [
+        {
+          "id": "REQ-1",
+          "source": "requester",
+          "priority": "must",
+          "statement": "invoiceTotalCents throws a RangeError when any line unitCents is negative or not an integer."
+        },
+        {
+          "id": "REQ-2",
+          "source": "requester",
+          "priority": "must",
+          "statement": "Valid lines (integer unitCents >= 0) keep their current totals, including the discount behaviour."
+        }
+      ],
+      "acceptance_criteria": [
+        {
+          "id": "AC-1",
+          "requirement_ids": [
+            "REQ-1"
+          ],
+          "statement": "invoiceTotalCents([{ unitCents: -1, quantity: 1 }], 0) and invoiceTotalCents([{ unitCents: 1.5, quantity: 2 }], 0) throw RangeError.",
+          "verification": {
+            "method": "automated_test",
+            "evidence": "node --test test/ exits 0 with tests for both cases"
+          }
+        },
+        {
+          "id": "AC-2",
+          "requirement_ids": [
+            "REQ-2"
+          ],
+          "statement": "invoiceTotalCents([{ unitCents: 999, quantity: 1 }], 10) still returns 899 and a zero-price line adds nothing.",
+          "verification": {
+            "method": "automated_test",
+            "evidence": "node --test test/ exits 0"
+          }
+        }
+      ]
+    },
+    {
+      "idempotency_key": "acceptance:learning-loop:held-out-subtotal",
+      "role_in_acceptance": "held_out_case",
+      "title": "Reject invalid subtotals in applyDiscountCents",
+      "description": "applyDiscountCents accepts negative and fractional subtotalCents, which produce negative or fractional results. Invalid subtotals must be rejected with a RangeError before any arithmetic, like invalid discount percentages.",
+      "requirements": [
+        {
+          "id": "REQ-1",
+          "source": "requester",
+          "priority": "must",
+          "statement": "applyDiscountCents throws a RangeError when subtotalCents is negative or not an integer."
+        },
+        {
+          "id": "REQ-2",
+          "source": "requester",
+          "priority": "must",
+          "statement": "Integer subtotals >= 0 keep their current results, including rounding to the nearest cent."
+        }
+      ],
+      "acceptance_criteria": [
+        {
+          "id": "AC-1",
+          "requirement_ids": [
+            "REQ-1"
+          ],
+          "statement": "applyDiscountCents(-1, 10) and applyDiscountCents(10.5, 10) throw RangeError.",
+          "verification": {
+            "method": "automated_test",
+            "evidence": "node --test test/ exits 0 with tests for both cases"
+          }
+        },
+        {
+          "id": "AC-2",
+          "requirement_ids": [
+            "REQ-2"
+          ],
+          "statement": "applyDiscountCents(999, 10) returns 899 and applyDiscountCents(0, 50) returns 0.",
+          "verification": {
+            "method": "automated_test",
+            "evidence": "node --test test/ exits 0"
+          }
+        }
+      ]
+    },
+    {
+      "idempotency_key": "acceptance:learning-loop:related-non-finite-discount",
+      "role_in_acceptance": "related_work_order_after_verification",
+      "title": "Reject non-numeric discount percentages",
+      "description": "applyDiscountCents rejects percentages below 0 or above 100, but NaN, Infinity and non-number values pass the range comparison and produce NaN or wrong totals. They must be rejected with a RangeError. Run this only after a lesson from WO-0003 has been verified by an independent person, with experience enabled.",
+      "requirements": [
+        {
+          "id": "REQ-1",
+          "source": "requester",
+          "priority": "must",
+          "statement": "applyDiscountCents throws a RangeError when percent is NaN, Infinity, -Infinity or not of type number."
+        },
+        {
+          "id": "REQ-2",
+          "source": "requester",
+          "priority": "must",
+          "statement": "Finite percentages from 0 to 100, including fractional ones, keep their current results."
+        }
+      ],
+      "acceptance_criteria": [
+        {
+          "id": "AC-1",
+          "requirement_ids": [
+            "REQ-1"
+          ],
+          "statement": "applyDiscountCents(1000, NaN), applyDiscountCents(1000, Infinity) and applyDiscountCents(1000, '10') throw RangeError.",
+          "verification": {
+            "method": "automated_test",
+            "evidence": "node --test test/ exits 0 with tests for each case"
+          }
+        },
+        {
+          "id": "AC-2",
+          "requirement_ids": [
+            "REQ-2"
+          ],
+          "statement": "applyDiscountCents(999, 10) returns 899 and applyDiscountCents(1000, 12.5) returns 875.",
+          "verification": {
+            "method": "automated_test",
+            "evidence": "node --test test/ exits 0"
+          }
+        }
+      ]
+    }
+  ],
+  "defaults": {
+    "budget": {
+      "limit": "10",
+      "currency": "USD",
+      "token_limit": null,
+      "max_retries": 2,
+      "max_rework_cycles": 3,
+      "max_delegation_depth": 3,
+      "max_wall_clock_minutes": 60
+    },
+    "risk": {
+      "classification": "low",
+      "domains": [],
+      "rationale": "Input validation in a sandbox utility; no change for valid input."
+    },
+    "approval_policy": {
+      "key": "standard-review",
+      "required_approvals": [
+        {
+          "stage": "before_execution",
+          "approver": "company_manager",
+          "role_key": null
+        }
+      ],
+      "independent_review_required": true
+    }
+  }
+}
