@@ -106,8 +106,13 @@ module Finance
                                     company_id: company.id, actor:, occurred_at: now, data:)
         row
       end
-      # A lower limit can put month-to-date cost over a threshold at once.
-      ActiveRecord.after_all_transactions_commit { BudgetAlerts.evaluate_company!(company:, actor:, now:) }
+      # A lower limit can put month-to-date cost over a threshold at once. The
+      # budget version is already recorded; a failed evaluation is reported, not raised.
+      ActiveRecord.after_all_transactions_commit do
+        BudgetAlerts.evaluate_company!(company:, actor:, now:)
+      rescue StandardError => error
+        Rails.error.report(error, handled: true, context: { company_id: company.id, operation: "budget_alerts" })
+      end
       budget
     end
 
