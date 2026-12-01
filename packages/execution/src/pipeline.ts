@@ -13,6 +13,18 @@ import {
 } from './adapters.ts';
 import { distillCandidateLessons, distillUnsuccessfulRunLessons, type DistillComparison } from './distill.ts';
 import { harnessContextFields, type SuppliedModelContext } from './modelContext.ts';
+import {
+  analyzeStaticDependencies,
+  buildConsequenceChain,
+  checkFiles,
+  consequenceClaims,
+  dependencyPath,
+  runPatchReversals,
+  type ConsequenceComparison,
+  type DependencyAnalysis,
+  type PatchReversalRun,
+  type RecordedReversal,
+} from './consequence.ts';
 import { REDACTOR_VERSION, redactSecrets, redactSecretsWithReport } from './redactor.ts';
 import {
   InMemoryPredictionReceiptStore,
@@ -46,6 +58,7 @@ import {
   type AgentRunRequest,
   type DataOrigin,
   type EpisodeEvidenceItem,
+  type ConsequenceChainRecord,
   type EpisodePairedRun,
   type EpisodePredictionAssessment,
   type EpisodeRegression,
@@ -1029,6 +1042,56 @@ export async function runSoftwareCompanyVerticalSlice(
   }
   const qaMetadataDigest = digestOf(qaMetadata);
 
+  // ---------------------------------------------------------------- Stage 4b: consequence tracing (ADR-0031)
+  // Static import scan of the changed revision and, for regressed checks, controlled patch
+  // reversal of one changed file at a time. Tool steps only; the chain is built with the episode.
+  const changedForTrace = engineerRun.worktreeOutcome.changedFiles;
+  let dependencyAnalysis: DependencyAnalysis | null = null;
+  let dependencyAnalysisAt: string | null = null;
+  let dependencyAnalysisProblem: string | null = null;
+  let patchReversals: PatchReversalRun[] = [];
+  const regressionArgv = new Map<string, ReadonlyArray<string>>(
+    regressionReport.comparisons.map((comparison, index) => [comparison.command, regressionCommands[index] ?? []]),
+  );
+  if (changedForTrace.length > 0 && regressionReport.comparisons.length > 0) {
+    const scanLease = createIsolatedWorktree(input.scope.repoDir, `consequence-scan-${randomUUID()}`, headRevision, {
+      readOnly: true,
+      worktreeParentDir: input.worktreeOptions?.worktreeParentDir,
+    });
+    try {
+      dependencyAnalysis = analyzeStaticDependencies(scanLease.worktreeDir, headRevision);
+      dependencyAnalysisAt = toUtcSecondTimestamp(clock());
+    } catch (error) {
+      dependencyAnalysisProblem = error instanceof Error ? error.message : String(error);
+    } finally {
+      scanLease.release();
+    }
+    const regressed = regressionReport.comparisons.filter((comparison) => comparison.regressionDetected);
+    if (regressed.length > 0 && !input.signal?.aborted) {
+      // Files on an import path from a regressed check first: those are the reversals that can isolate the effect.
+      const known = new Set(dependencyAnalysis ? [...dependencyAnalysis.edges.flatMap((e) => [e.dependent, e.dependency]), ...Object.keys(dependencyAnalysis.exports)] : []);
+      const onPath = new Set(
+        dependencyAnalysis
+          ? regressed.flatMap((comparison) =>
+              checkFiles(regressionArgv.get(comparison.command) ?? [], known).flatMap((file) => dependencyPath(dependencyAnalysis?.edges ?? [], file, changedForTrace)?.slice(-1) ?? []),
+            )
+          : [],
+      );
+      const files = [...changedForTrace.filter((file) => onPath.has(file)), ...changedForTrace.filter((file) => !onPath.has(file))];
+      patchReversals = await runPatchReversals({
+        repoDir: input.scope.repoDir,
+        baseRevision,
+        headRevision,
+        files,
+        checks: regressed.map((comparison) => ({ argv: regressionArgv.get(comparison.command) ?? [] })),
+        sandbox: input.commandSandbox,
+        ...(input.signal ? { signal: input.signal } : {}),
+        clock,
+        ...(input.worktreeOptions?.worktreeParentDir ? { worktreeParentDir: input.worktreeOptions.worktreeParentDir } : {}),
+      });
+    }
+  }
+
   const findings: VerificationReport['findings'] = [];
   const reportCriteria: VerificationReport['criteria'] = requirementsAnalysis.acceptance_criteria.map((ac) => {
     const runs = qaCommandResults.get(ac.id) ?? [];
@@ -1396,6 +1459,100 @@ export async function runSoftwareCompanyVerticalSlice(
     }
   }
 
+  // Consequence chain (ADR-0031): dependency analysis and patch reversal evidence, then the chain.
+  let consequenceChain: ConsequenceChainRecord | null = null;
+  const recordedReversals: RecordedReversal[] = [];
+  if (changedForTrace.length > 0 && distillComparisons.length > 0) {
+    let analysisEvidenceId: string | null = null;
+    if (dependencyAnalysis && dependencyAnalysisAt) {
+      analysisEvidenceId = allocEvidenceId();
+      evidence.push({
+        id: analysisEvidenceId,
+        kind: 'dependency_analysis',
+        ref: `artifact://${input.scope.workOrderId}/dependency-analysis-${analysisEvidenceId.toLowerCase()}.json`,
+        digest: dependencyAnalysis.digest,
+        command: null,
+        exit_code: null,
+        summary: `Static import scan of ${dependencyAnalysis.files} source file(s) at ${headRevision.slice(0, 7)}: ${dependencyAnalysis.edges.length} import edge(s)${dependencyAnalysis.truncated ? '; file limit reached, the graph is incomplete' : ''}.`,
+        captured_at: maxTimestamp([latestStepAt, dependencyAnalysisAt]),
+        produced_by: { type: 'tool', execution_id: engineerExecutionId, tool: 'aeos-dependency-scanner' },
+      });
+    }
+    const headRuns = new Map(regressionReport.comparisons.map((comparison) => [comparison.command, comparison.headRun]));
+    for (const reversal of patchReversals) {
+      const headRun = headRuns.get(reversal.result.command);
+      const evidenceId = allocEvidenceId();
+      const restored = headRun !== undefined && !headRun.passed && reversal.result.passed;
+      const capturedAt = maxTimestamp([latestStepAt, reversal.result.capturedAt]);
+      if (restored && headRun) {
+        const pairedRuns: EpisodePairedRun[] = [
+          { revision: headRevision, command: headRun.command, exit_code: headRun.exitCode, output_digest: headRun.outputDigest },
+          { revision: reversal.revertedRevision, command: reversal.result.command, exit_code: reversal.result.exitCode, output_digest: reversal.result.outputDigest },
+        ];
+        evidence.push({
+          id: evidenceId,
+          kind: 'patch_reversal',
+          ref: `artifact://${input.scope.workOrderId}/patch-reversal-${evidenceId.toLowerCase()}.json`,
+          digest: digestOf({ kind: 'patch_reversal', reverted_file: reversal.file, paired_runs: pairedRuns }),
+          command: null,
+          exit_code: null,
+          summary: `With only ${reversal.file} reverted on ${headRevision.slice(0, 7)} (revision ${reversal.revertedRevision.slice(0, 7)}), "${reversal.result.command}" passed again (exit ${headRun.exitCode} with the change, ${reversal.result.exitCode} without it).`,
+          captured_at: capturedAt,
+          produced_by: { type: 'tool', execution_id: engineerExecutionId, tool: 'aeos-patch-reversal' },
+          paired_runs: pairedRuns,
+        });
+      } else {
+        evidence.push({
+          id: evidenceId,
+          kind: 'test_run',
+          ref: `artifact://${input.scope.workOrderId}/patch-reversal-${evidenceId.toLowerCase()}.log`,
+          digest: reversal.result.outputDigest,
+          command: reversal.result.command,
+          exit_code: reversal.result.exitCode,
+          summary: `With only ${reversal.file} reverted on ${headRevision.slice(0, 7)}, "${reversal.result.command}" still exited ${reversal.result.exitCode}: reverting this file alone did not restore the check.`,
+          captured_at: capturedAt,
+          produced_by: { type: 'tool', execution_id: engineerExecutionId, tool: reversal.result.binary },
+        });
+      }
+      recordedReversals.push({ file: reversal.file, command: reversal.result.command, restored, evidenceId });
+    }
+    const consequenceComparisons: ConsequenceComparison[] = distillComparisons.map((comparison) => ({
+      command: comparison.command,
+      argv: regressionArgv.get(comparison.command) ?? [],
+      outcome: comparison.outcome,
+      basePassed: comparison.baseExitCode === 0,
+      headPassed: comparison.headExitCode === 0,
+      evidenceIds: [...comparison.evidenceIds],
+    }));
+    const assessments = new Map(predictionAssessments.map((assessment) => [assessment.ref, assessment.result]));
+    const commandIsolation = input.commandSandbox.describe('read_only').isolation;
+    consequenceChain = buildConsequenceChain({
+      chainId: 'CC-1',
+      repositoryRef: redactSecrets(input.scope.repositoryRef),
+      baseRevision,
+      headRevision,
+      actionStepId: engineerActionStepId,
+      diffEvidenceId,
+      changedFiles: changedForTrace,
+      comparisons: consequenceComparisons,
+      analysis: analysisEvidenceId ? dependencyAnalysis : null,
+      analysisEvidenceId,
+      reversals: recordedReversals,
+      predictedEffects: (predictionReceipt?.prediction.predicted_effects ?? []).map((effect) => {
+        const ref = `${predictionReceipt?.predictionId}#${effect.id}`;
+        const result = assessments.get(ref);
+        return { ref, target: effect.target.ref, assessment: result === 'materialized' || result === 'partially_materialized' || result === 'not_materialized' ? result : 'not_assessed' };
+      }),
+      environmentalAssumptions: [
+        `Checks ran through the run's command sandbox (${commandIsolation}, read-only workspace), once per revision.`,
+        dependencyAnalysis
+          ? 'Dependencies come from static relative imports (JavaScript/TypeScript import, export-from, import(), require; Ruby require_relative); dynamic module names and runtime data flow are not seen.'
+          : `No dependency analysis is available${dependencyAnalysisProblem ? ` (${clipText(dependencyAnalysisProblem, 200)})` : ''}; affected components are unknown.`,
+        ...environmentEntriesOf(detectedFacts.technologies).map((entry) => `Detected ${entry.name}${entry.version ? ` ${entry.version}` : ''}.`),
+      ],
+    });
+  }
+
   // Agents list (deduplicated by handle; engineer = author, qa = reviewer)
   const agentsMap = new Map<string, ExperienceEpisode['agents'][number]>();
   agentsMap.set(input.engineer.identity.handle, {
@@ -1447,6 +1604,7 @@ export async function runSoftwareCompanyVerticalSlice(
     prediction: predictionReceipt
       ? { targets: predictionReceipt.prediction.targets, unpredictedRegressions: regressions.length }
       : null,
+    consequence: consequenceChain ? { chain: consequenceChain, claims: consequenceClaims(consequenceChain, redactSecrets(input.scope.repositoryRef)) } : null,
   });
   const supplied = input.suppliedContext ? harnessContextFields(input.suppliedContext) : null;
 
@@ -1521,6 +1679,7 @@ export async function runSoftwareCompanyVerticalSlice(
       verified_by: input.qa.identity.handle,
     },
     candidate_lessons: candidateLessons,
+    ...(consequenceChain ? { consequence_chains: [consequenceChain] } : {}),
     ...(supplied && supplied.context_supply
       ? {
           applied_experience: [
@@ -1538,7 +1697,11 @@ export async function runSoftwareCompanyVerticalSlice(
     known_limitations: [
       ...(regressionReport.regressionsDetected > 0
         ? [
-            'Detected regressions are recorded as observed_after observations; causal isolation via patch reversal has not yet been performed.',
+            recordedReversals.some((reversal) => reversal.restored)
+              ? `Detected regressions are recorded as observed_after observations. Reverting single changed files restored ${new Set(recordedReversals.filter((r) => r.restored).map((r) => r.command)).size} of ${regressionReport.regressionsDetected} regressed check(s) on this revision (consequence chain, experimentally_supported); propagation through imports remains an inferred mechanism.`
+              : recordedReversals.length > 0
+                ? 'Detected regressions are recorded as observed_after observations; reverting single changed files did not restore the regressed checks, so causes remain correlated.'
+                : 'Detected regressions are recorded as observed_after observations; causal isolation via patch reversal has not yet been performed.',
           ]
         : []),
       ...(qaDeadlineReached

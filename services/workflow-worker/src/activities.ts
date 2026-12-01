@@ -22,6 +22,7 @@ import {
   ModelCallError,
   PipelineStageError,
   runSoftwareCompanyVerticalSlice,
+  withDisclosureCheck,
   type ClaudeStructuredCallOptions,
   type CommandSandbox,
   type ExecutionBackend,
@@ -49,7 +50,8 @@ import {
   type WorkOrderDetail,
 } from './coreApi.ts';
 import { candidateLessonBodies, recordCandidateLessons, reportLessonOutcomes, type CandidateRecordResult } from './lessonRecorder.ts';
-import { decideMemory, lessonAvailabilityProblem, screenLessons, type MemoryPolicyInput } from './memoryPolicy.ts';
+import { createLessonDisclosureCheck } from './lessonDisclosure.ts';
+import { decideMemory, screenLessons, type MemoryPolicyInput } from './memoryPolicy.ts';
 import { startRunHeartbeat } from './runHeartbeat.ts';
 import type {
   AgentIdentityRef,
@@ -457,22 +459,19 @@ export function createActivities(deps: ActivityDeps) {
       // Validate the packet digest, scope and every supplied content digest before any model sees it.
       let suppliedContext: SuppliedModelContext;
       let descriptor: ExecutionBackend | undefined;
+      // Lesson eligibility is rechecked at slice start and again before every model call (ADR-0031).
+      let disclosureCheck: ReturnType<typeof createLessonDisclosureCheck>;
       try {
         suppliedContext = suppliedContextFor(prepared);
         const backends = await coreApi.listExecutionBackends().catch(rethrowCoreApi);
         descriptor = backends.find((b) => b.key === engineerKey)?.descriptor as ExecutionBackend | undefined;
         if (!descriptor) throw permanent(`Execution backend "${engineerKey}" disappeared`, 'BackendNotRegistered');
-        const pins = suppliedContext.experience_refs.filter((ref) => ref.kind === 'lesson');
-        if (pins.length > 0) {
-          const lessons = new Map((await coreApi.listLessons().catch(rethrowCoreApi)).map((lesson) => [lesson.id, lesson]));
-          for (const pin of pins) {
-            const lesson = lessons.get(pin.id);
-            const problem = lesson && lessonAvailabilityProblem(lesson, { companyId: prepared.company.id, dataOrigin: prepared.dataOrigin });
-            if (!lesson || problem || pin.version !== lesson.version || pin.digest !== lesson.digest) {
-              throw permanent(`Prepared lesson ${pin.id}@${pin.version} is no longer eligible for disclosure. Start a fresh run to rebuild context.`, 'LessonPinUnavailable');
-            }
-          }
-        }
+        disclosureCheck = createLessonDisclosureCheck({
+          coreApi,
+          pins: suppliedContext.experience_refs,
+          scope: { companyId: prepared.company.id, dataOrigin: prepared.dataOrigin },
+        });
+        await disclosureCheck('slice_start');
       } catch (error) {
         clearInterval(heartbeat);
         runHeartbeat.stop();
@@ -525,7 +524,7 @@ export function createActivities(deps: ActivityDeps) {
         ...(deps.spawnFn ? { spawnFn: deps.spawnFn } : {}),
       };
       const brief = prepared.workOrder;
-      const planningOptions = { modelContext: suppliedContext, ...(planningCaller ? { caller: planningCaller } : {}) };
+      const planningOptions = { modelContext: suppliedContext, beforeModelCall: disclosureCheck, ...(planningCaller ? { caller: planningCaller } : {}) };
       const ba = new ClaudeBusinessAnalyst(prepared.agents.businessAnalyst, brief, callOptions, planningOptions);
       const architect = new ClaudeSolutionArchitect(prepared.agents.architect, input.verificationCommands, callOptions, planningOptions);
       const isolationConfig = deps.isolation ?? DEFAULT_COMMAND_ISOLATION;
@@ -543,7 +542,7 @@ export function createActivities(deps: ActivityDeps) {
       }
       // Read-only prediction inside the engineer's worktree, before any change, on the engineer's backend (same context).
       // The routed adapter keeps ADR-0021's session boundary (Claude native Bash sandbox, Codex OS sandbox, Gemini without shell).
-      const engineerAdapter = engineerAdapterFor(engineerKey, descriptor, runnerDeps, {
+      const engineerAdapter = withDisclosureCheck(engineerAdapterFor(engineerKey, descriptor, runnerDeps, {
         ...(engineerModel ? { model: engineerModel } : {}),
         maxTurns: input.claude?.maxTurns ?? DEFAULT_MAX_TURNS,
         prediction: { ...(engineerModel ? { model: engineerModel } : {}), maxTurns: PLANNING_MAX_TURNS, timeoutMs: PLANNING_TIMEOUT_MS },
@@ -551,7 +550,7 @@ export function createActivities(deps: ActivityDeps) {
         onPredicting: () => {
           phase = 'impact_prediction';
         },
-      });
+      }), disclosureCheck);
       const record = (stage: PlanningCallRecord['stage'], handle: string) => (c: (typeof ba.calls)[number] | (typeof architect.calls)[number]): PlanningCallRecord => ({
         stage,
         handle,

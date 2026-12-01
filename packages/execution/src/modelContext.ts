@@ -1,4 +1,5 @@
 import { sha256Hex } from '@aeos/contracts';
+import type { AgentSessionAdapter } from './adapters.ts';
 import type { AgentRunRequest, ExecutionMetadata } from './types.ts';
 
 /**
@@ -68,6 +69,41 @@ export function assertModelContextForRequest(context: SuppliedModelContext, requ
   if (context.scope.work_order_id !== null && context.scope.work_order_id !== request.scope.work_order_id) {
     throw new ModelContextError('Supplied context belongs to another work order than the run request');
   }
+}
+
+/** A model call that places the supplied context (and so any lesson in it) in a model input. */
+export type ModelDisclosureStage = 'business_analyst' | 'solution_architect' | 'impact_prediction' | 'engineer_session';
+
+/**
+ * Runs immediately before a model call that discloses the supplied context, e.g. to
+ * re-check that every pinned lesson may still be disclosed (ADR-0031). A rejection
+ * stops the call: nothing is sent to the model.
+ */
+export type DisclosureCheck = (stage: ModelDisclosureStage) => Promise<void>;
+
+/**
+ * An agent-session adapter whose prediction call and session start each run `check`
+ * first. Every other property delegates to `adapter`.
+ */
+export function withDisclosureCheck(adapter: AgentSessionAdapter, check: DisclosureCheck): AgentSessionAdapter {
+  const guarded: AgentSessionAdapter = {
+    contract: adapter.contract,
+    descriptor: adapter.descriptor,
+    async execute(context) {
+      await check('engineer_session');
+      return adapter.execute(context);
+    },
+  };
+  if (adapter.preparePrediction) {
+    guarded.preparePrediction = async (input) => {
+      await check('impact_prediction');
+      return (adapter.preparePrediction as NonNullable<AgentSessionAdapter['preparePrediction']>).call(adapter, input);
+    };
+  }
+  if (adapter.describeEnforcement) {
+    guarded.describeEnforcement = (context) => (adapter.describeEnforcement as NonNullable<AgentSessionAdapter['describeEnforcement']>).call(adapter, context);
+  }
+  return guarded;
 }
 
 /** Harness fields of execution-metadata.v1 for what was supplied (memory none when nothing was). */

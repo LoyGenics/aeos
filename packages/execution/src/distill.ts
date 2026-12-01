@@ -1,4 +1,13 @@
-import type { ExperienceEpisode, LessonRecommendation, PredictionTarget, RiskLevel, RunStatus } from './types.ts';
+import type {
+  ConsequenceChainRecord,
+  ConsequenceClaimRecord,
+  ConsequenceLinkRecord,
+  ExperienceEpisode,
+  LessonRecommendation,
+  PredictionTarget,
+  RiskLevel,
+  RunStatus,
+} from './types.ts';
 
 /**
  * Deterministic distillation of candidate lessons from one episode's real
@@ -41,6 +50,8 @@ export interface DistillationInput {
   diffEvidenceId: string;
   /** The sealed pre-action prediction, when one was receipted. */
   prediction: { targets: ReadonlyArray<PredictionTarget>; unpredictedRegressions: number } | null;
+  /** The episode's consequence chain and the claims it supports (ADR-0031). */
+  consequence?: { chain: ConsequenceChainRecord; claims: ReadonlyArray<ConsequenceClaimRecord> } | null;
 }
 
 const MAX_LIST = 5;
@@ -210,11 +221,92 @@ function predictionMissLesson(input: DistillationInput): Omit<CandidateLesson, '
   };
 }
 
+const STATIC_SCAN_LIMITATION = 'The dependency path comes from a static import scan; dynamic imports and runtime data flow are not seen.';
+const STATUS_WORDS: Record<ConsequenceClaimRecord['epistemic_status'], string> = {
+  experimentally_supported: 'experimentally supported: reverting the changed file alone on the same revision restored the check',
+  correlated: 'correlated: paired before/after runs of the whole patch, no single-file reversal isolated it',
+  observed: 'observed: check results only, no causal claim',
+  inferred_mechanism: 'inferred: not tested',
+};
+
+function chainEvidence(chain: ConsequenceChainRecord, claim: ConsequenceClaimRecord): string[] {
+  const byId = new Map(chain.links.map((link) => [link.id, link]));
+  const cited = claim.link_refs.map((ref) => byId.get(ref)).filter((link): link is ConsequenceLinkRecord => link !== undefined);
+  const path = cited.flatMap((link) => (link.via ?? []).map((ref) => byId.get(ref))).filter((link): link is ConsequenceLinkRecord => link !== undefined);
+  return unique([...cited.flatMap((link) => link.evidence_refs), ...path.flatMap((link) => link.evidence_refs), ...chain.action.evidence_refs]);
+}
+
+/**
+ * A candidate from a consequence chain (ADR-0031): "when changing A, also run C's check,
+ * because C depends on A (via B)". Statement and status come from the chain's links; the
+ * candidate stays a hypothesis, and its claim never exceeds the weakest cited link.
+ */
+function consequenceLesson(input: DistillationInput, chain: ConsequenceChainRecord, claim: ConsequenceClaimRecord): Omit<CandidateLesson, 'id'> {
+  const changed = list(claim.action_components);
+  const affected = list(claim.affected_components);
+  const via = claim.via_components.length > 0 ? ` through ${list(claim.via_components)}` : '';
+  const checks = quoted(claim.checks);
+  const status = STATUS_WORDS[claim.epistemic_status];
+  const symbols = chain.action.symbols.length > 0 ? ` (exports ${list(chain.action.symbols)})` : '';
+  if (claim.effect === 'unaffected') {
+    const uncertainty = `Other changes to ${changed} may still affect ${affected}; this run only shows that this change did not break ${checks}.`;
+    return {
+      status: 'candidate',
+      statement: clip(`In ${input.repositoryRef}, changing ${changed}${symbols} left ${checks} passing, although ${affected} depends on it${via} (static imports).`, 1000),
+      mechanism: clip(`Static imports at ${short(input.headRevision)}: ${affected} reaches ${changed}${via}. Paired runs: ${checks} passed at ${short(input.baseRevision)} and at ${short(input.headRevision)} (${status}).`, 2000),
+      evidence_level: 'hypothesis',
+      supporting_relations: [],
+      applicability: {
+        technologies: technologies(input),
+        conditions: [`repository ${input.repositoryRef}`, `changes to ${changed}`, `${affected} depends on ${changed}${via}`],
+        not_applicable_when: [`the change alters what ${affected} reads from ${changed}`],
+      },
+      limitations: [SINGLE_EPISODE, uncertainty, STATIC_SCAN_LIMITATION],
+      context: contextOf(input),
+      consequence: `${checks} stayed passing after the change to ${changed}.`,
+      uncertainty,
+      evidence_refs: chainEvidence(chain, claim),
+      consequence_chain: { ...claim },
+    };
+  }
+  const uncertainty = `The claim is ${status}. That the change reached ${affected}${via} is an inferred mechanism; it is not known which other changes to ${changed} would do the same.`;
+  return {
+    status: 'candidate',
+    statement: clip(
+      `In ${input.repositoryRef}, a change to ${changed}${symbols} was followed by ${checks} failing (passing at ${short(input.baseRevision)}, failing at ${short(input.headRevision)}); ${affected} depends on ${changed}${via}. When changing ${changed}, also run ${checks}.`,
+      1000,
+    ),
+    mechanism: clip(
+      `Static imports at ${short(input.headRevision)}: ${affected} reaches ${changed}${via}. Paired before/after runs: ${checks} passed before the change and failed after it. Epistemic status: ${status}. The change was locally correct for its own checks; the consequence appeared downstream.`,
+      2000,
+    ),
+    evidence_level: 'hypothesis',
+    supporting_relations: [],
+    applicability: {
+      technologies: technologies(input),
+      conditions: [`repository ${input.repositoryRef}`, `changes to ${changed}`, `${affected} depends on ${changed}${via}`],
+      not_applicable_when: [`${affected} no longer depends on ${changed}`, `${checks} no longer exercises ${affected}`],
+    },
+    limitations: [SINGLE_EPISODE, uncertainty, RECOMMENDATION_IS_HYPOTHESIS, STATIC_SCAN_LIMITATION],
+    context: contextOf(input),
+    consequence: `${checks} regressed downstream in ${affected}; independent QA verdict ${input.verdict}.`,
+    uncertainty,
+    evidence_refs: chainEvidence(chain, claim),
+    // The downstream check discriminated the change (pass before, fail after): run it when changing the component.
+    recommendation: recommend('require', `running ${checks} when changing ${changed}`),
+    consequence_chain: { ...claim },
+  };
+}
+
 /** Candidate lessons (at most one per outcome kind), ids L-1, L-2… in a stable order. */
 export function distillCandidateLessons(input: DistillationInput): CandidateLesson[] {
   const byOutcome = (outcome: DistillComparison['outcome']) => input.comparisons.filter((c) => c.outcome === outcome);
   const drafts: Array<Omit<CandidateLesson, 'id'>> = [];
-  const regressed = byOutcome('regressed');
+  const claims = input.consequence?.claims ?? [];
+  // A regressed check explained by a consequence chain gets the consequence candidate instead of the generic one.
+  const explained = new Set(claims.filter((claim) => claim.effect === 'regressed').flatMap((claim) => claim.checks));
+  if (input.consequence) for (const claim of claims) drafts.push(consequenceLesson(input, input.consequence.chain, claim));
+  const regressed = byOutcome('regressed').filter((c) => !explained.has(c.command));
   const recovered = byOutcome('recovered');
   const persistent = byOutcome('persistent_failure');
   if (regressed.length > 0) drafts.push(regressionLesson(input, regressed));

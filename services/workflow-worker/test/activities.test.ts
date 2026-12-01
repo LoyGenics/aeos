@@ -251,6 +251,52 @@ describe('workflow-worker activities', () => {
     expect(api.lessons).toHaveLength(1);
   });
 
+  // ADR-0031: the recheck runs before every model call that discloses the context, not only at slice start.
+  it.each([
+    { after: 'business_analyst', change: 'retired', reached: ['business_analyst'], next: 'solution architect' },
+    { after: 'solution_architect', change: 'expired', reached: ['business_analyst', 'solution_architect'], next: 'impact prediction' },
+    { after: 'impact_prediction', change: 'contradicted', reached: ['business_analyst', 'solution_architect', 'impact_prediction'], next: 'engineer session' },
+  ] as const)('stops before the $next call when the pinned lesson is $change during the $after call', async ({ after, change, reached, next }) => {
+    const repo = createRepo();
+    const claude = fakeClaude();
+    cleanups.push(repo.cleanup, claude.cleanup);
+    const api = fakeCoreApi({ risk: 'medium' });
+    const lesson = api.addLesson({
+      key: 'math-add-lesson', title: 'add() in the math module must sum its arguments',
+      applicability: { technologies: [], conditions: [], not_applicable_when: [], repository_refs: ['github.com/aeos-test/math'], tags: ['add', 'math', 'sum'] },
+    });
+    api.fixtureVerifyLesson(lesson.id);
+    const stageOf = (args: ReadonlyArray<string>) => {
+      const prompt = args[args.indexOf('-p') + 1] ?? '';
+      if (!args.includes('--json-schema')) return 'engineer_session';
+      return prompt.includes('predict the impact') ? 'impact_prediction' : prompt.includes('Business Analyst') ? 'business_analyst' : 'solution_architect';
+    };
+    const activities = createActivities({
+      coreApi: new CoreApiClient({ baseUrl: 'http://core-api.test', token: 'aeos_test', fetchFn: api.fetchFn }),
+      claude: { binary: 'claude', env: {}, bare: false },
+      registryRoot: new URL('../../..', import.meta.url).pathname,
+      isolation: SUPERVISED_HOST,
+      // A person changes the lesson while the `after` call is running.
+      spawnFn: (command, args, options) => {
+        if (stageOf(args) === after) {
+          const stored = api.lessons.find((record) => record.id === lesson.id);
+          if (stored && change === 'retired') stored.status = 'retired';
+          if (stored && change === 'expired') stored.review_by = '2026-01-01T00:00:00Z';
+          if (stored && change === 'contradicted') stored.open_contradiction_count = 1;
+        }
+        return claude.spawnFn(command, args, options);
+      },
+    });
+    const env = new MockActivityEnvironment();
+    const input = startInput(repo.dir);
+    const prepared = await env.run(activities.prepareSoftwareWorkOrder, input);
+    await expect(env.run(activities.executeVerticalSlice, input, prepared)).rejects.toMatchObject({
+      type: 'LessonPinUnavailable', nonRetryable: true, message: expect.stringContaining(`before the ${next} call`),
+    });
+    // Every call before the change received the lesson; no call after it did.
+    expect(claude.takeInvocations().map((invocation) => invocation.kind)).toEqual(reached);
+  });
+
   it.each(['retired', 'revised', 'contradicted', 'hidden'] as const)('refuses a prepared lesson made %s before any model receives it', async (change) => {
     const { repo, api, activities, claude, env } = setup({ risk: 'medium' });
     const lesson = api.addLesson({
