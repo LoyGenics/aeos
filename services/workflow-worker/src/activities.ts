@@ -37,7 +37,7 @@ import {
   runBudgetsFromWorkOrder,
 } from './executionPolicy.ts';
 import { assertRoutedBackendIsolation, engineerAdapterFor, harnessNameFor, routeWorkOrderBackends, structuredCallerFor } from './routing.ts';
-import { ANTHROPIC_PLANNING_BACKEND, createAnthropicPlanningCaller, routeAnthropicPlanning } from './httpPlanning.ts';
+import { ANTHROPIC_PLANNING_BACKEND, assertAnthropicPlanningBudget, createAnthropicPlanningCaller, routeAnthropicPlanning } from './httpPlanning.ts';
 import { CoreApiReceiptStore } from './receiptStore.ts';
 import {
   CoreApiError,
@@ -199,6 +199,9 @@ export function createActivities(deps: ActivityDeps) {
      */
     async prepareSoftwareWorkOrder(input: SoftwareWorkOrderInput): Promise<PreparedWorkOrder> {
       validateInput(input);
+      if (input.preferredBackendKey === ANTHROPIC_PLANNING_BACKEND && input.dataOrigin !== 'production') {
+        throw permanent('HTTP planning is available for operational Work Orders only. Research runs require a locked experiment manifest.', 'PlanningBackendUnavailable');
+      }
 
       let enterprise: Awaited<ReturnType<CoreApiClient['getEnterprise']>>;
       let workOrder: WorkOrderDetail;
@@ -253,6 +256,7 @@ export function createActivities(deps: ActivityDeps) {
       if (!registry.digest) {
         throw permanent('No standards registry snapshot is imported in core-api (run bin/rails aeos:standards:import)', 'StandardsMissing');
       }
+      if (input.preferredBackendKey === ANTHROPIC_PLANNING_BACKEND) assertAnthropicPlanningBudget(workOrder.budget);
       // Capability routing (ADR-0022) replaces the fixed Claude Code choice; unattended runs
       // still need an available backend with permitted unattended-use terms.
       const connections = await coreApi.listAiConnections().catch(rethrowCoreApi);
@@ -487,7 +491,8 @@ export function createActivities(deps: ActivityDeps) {
             timeoutMs: PLANNING_TIMEOUT_MS,
             authorize: async () => {
               const planned = prepared.planningBackend;
-              if (!input.supervised || input.preferredBackendKey !== ANTHROPIC_PLANNING_BACKEND || !planned?.connectionKey) {
+              if (!input.supervised || input.preferredBackendKey !== ANTHROPIC_PLANNING_BACKEND ||
+                  input.dataOrigin !== 'production' || prepared.dataOrigin !== 'production' || !planned?.connectionKey) {
                 throw permanent('HTTP planning was not explicitly routed and supervised.', 'PlanningBackendUnavailable');
               }
               const [workOrder, backends, connections] = await Promise.all([
@@ -498,6 +503,7 @@ export function createActivities(deps: ActivityDeps) {
               if (workOrder.id !== prepared.workOrder.id || workOrder.state !== 'running' || workOrder.risk_classification !== prepared.governingRisk) {
                 throw permanent('The Work Order is no longer authorized for the prepared HTTP planning route.', 'PlanningBackendUnavailable');
               }
+              assertAnthropicPlanningBudget(workOrder.budget);
               const routed = routeAnthropicPlanning({ backends, connections, risk: prepared.governingRisk }, planned.connectionKey);
               if (routed.model !== planned.model) throw permanent('The HTTP planning connection model changed after preparation.', 'PlanningBackendUnavailable');
               return routed;

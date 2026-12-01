@@ -16,6 +16,7 @@ import {
   type StructuredCallResult,
 } from '@aeos/execution';
 import type { ExecutionBackendSummary } from './coreApi.ts';
+import { runBudgetsFromWorkOrder } from './executionPolicy.ts';
 import type { RoutedBackend } from './types.ts';
 
 export const ANTHROPIC_PLANNING_BACKEND = 'anthropic-messages-api';
@@ -25,6 +26,13 @@ const MESSAGES_ENDPOINT = `${ANTHROPIC_ORIGIN}/v1/messages`;
 const MAX_REQUEST_CONTENT_BYTES = 64 * 1024;
 const MAX_OUTPUT_TOKENS = 4096;
 const SYSTEM_MESSAGE = 'Use only the supplied context. No repository tools are available. State uncertainty when evidence is missing.';
+
+export function assertAnthropicPlanningBudget(budget: Record<string, unknown> | null | undefined): void {
+  const limits = runBudgetsFromWorkOrder(budget);
+  if (limits.currency !== 'USD' || !limits.cost_limit || limits.cost_limit === '0' || limits.token_limit === 0) {
+    throw ApplicationFailure.nonRetryable('HTTP planning requires a positive USD Work Order budget and a nonzero token budget when configured.', 'PlanningBackendUnavailable');
+  }
+}
 
 export function anthropicPlanningDescriptor(keyConfigured: boolean): ExecutionBackend {
   return {
@@ -75,14 +83,14 @@ export function routeAnthropicPlanning(
   }
   const connections = input.connections.filter((c) =>
     c.execution_backend_key === ANTHROPIC_PLANNING_BACKEND && c.provider === 'anthropic' &&
-    c.auth_method === 'api_key_env' && c.credential_ref === `env:${ANTHROPIC_PLANNING_KEY_ENV}` &&
+    c.auth_method === 'api_key_env' && c.billing_mode === 'metered_api' && c.credential_ref === `env:${ANTHROPIC_PLANNING_KEY_ENV}` &&
     Boolean(c.model_defaults.structured_text) && (!expectedConnectionKey || c.key === expectedConnectionKey),
   );
   const decision = routeTask(candidatesFromRecords([record], connections, 'structured_text'), {
     capability: 'structured_text', risk: input.risk, dataClassification: 'internal', unattended: false,
   });
   if (decision.kind === 'refused') {
-    throw reject(`Anthropic HTTP planning requires an eligible connection with a structured_text model and env:${ANTHROPIC_PLANNING_KEY_ENV}. ${decision.reasons.join(' | ')}`);
+    throw reject(`Anthropic HTTP planning requires an eligible metered API connection with a structured_text model and env:${ANTHROPIC_PLANNING_KEY_ENV}. ${decision.reasons.join(' | ')}`);
   }
   const { candidate, rationale } = decision.primary;
   if (!candidate.connectionKey || !candidate.model) throw reject('Anthropic HTTP planning requires a bound connection and model.');

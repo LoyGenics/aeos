@@ -141,6 +141,7 @@ describe('supervised Anthropic Messages planning', () => {
       key: 'anthropic-planning',
       provider: 'anthropic',
       auth_method: 'api_key_env',
+      billing_mode: 'metered_api',
       credential_ref: options.connectionRef ?? `env:${ANTHROPIC_PLANNING_KEY_ENV}`,
       execution_backend_key: ANTHROPIC_PLANNING_BACKEND,
       capabilities: ['structured_text'],
@@ -227,6 +228,25 @@ describe('supervised Anthropic Messages planning', () => {
     const { api, activities, input, requests, env } = setup(options);
     await expect(env.run(activities.prepareSoftwareWorkOrder, { ...input, supervised })).rejects.toMatchObject({
       type: 'PlanningBackendUnavailable', nonRetryable: true,
+    });
+    expect(api.runs.size).toBe(0);
+    expect(requests).toEqual([]);
+  });
+
+  it('refuses research work before registering runs or contacting the provider', async () => {
+    const { api, activities, input, requests, env } = setup();
+    await expect(env.run(activities.prepareSoftwareWorkOrder, { ...input, dataOrigin: 'research' })).rejects.toMatchObject({
+      type: 'PlanningBackendUnavailable', nonRetryable: true, message: expect.stringContaining('experiment manifest'),
+    });
+    expect(api.runs.size).toBe(0);
+    expect(requests).toEqual([]);
+  });
+
+  it('refuses a zero Work Order budget before registering runs or contacting the provider', async () => {
+    const { api, activities, input, requests, env } = setup();
+    api.workOrder.budget['limit'] = '0.00';
+    await expect(env.run(activities.prepareSoftwareWorkOrder, input)).rejects.toMatchObject({
+      type: 'PlanningBackendUnavailable', nonRetryable: true, message: expect.stringContaining('positive USD Work Order budget'),
     });
     expect(api.runs.size).toBe(0);
     expect(requests).toEqual([]);
