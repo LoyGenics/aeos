@@ -16,10 +16,15 @@ module Aeos
     Problem = Data.define(:code, :message)
 
     LEVELS = %w[L0 L1 L2 L3].freeze
-    STATUSES = %w[candidate evaluated verified promoted monitored deprecated retired rejected].freeze
+    STATUSES = %w[candidate evaluated verified promoted monitored stale deprecated retired rejected].freeze
     RETRIEVABLE_STATUSES = %w[verified promoted monitored].freeze
     PROMOTABLE_STATUSES = %w[verified promoted monitored].freeze
-    MONITORABLE_STATUSES = %w[verified promoted monitored deprecated].freeze
+    # A stale lesson still records outcomes of runs that pinned it before it went stale.
+    MONITORABLE_STATUSES = %w[verified promoted monitored stale deprecated].freeze
+    # Lessons in these statuses reach agents as experience, so their review date applies (ADR-0031).
+    REVIEWED_STATUSES = %w[verified monitored].freeze
+    REVIEW_DEFAULT_DAYS = 90
+    REVIEW_MAX_DAYS = 365
     DATA_ORIGINS = %w[production research].freeze
     RECOMMENDATION_ACTIONS = %w[prefer require avoid forbid].freeze
 
@@ -40,9 +45,11 @@ module Aeos
     ALLOWED_TRANSITIONS = {
       "candidate" => %w[evaluated rejected deprecated retired],
       "evaluated" => %w[evaluated verified rejected deprecated retired],
-      "verified" => %w[promoted monitored deprecated retired],
+      "verified" => %w[promoted monitored stale deprecated retired],
       "promoted" => %w[promoted monitored deprecated retired],
-      "monitored" => %w[promoted deprecated retired],
+      "monitored" => %w[promoted stale deprecated retired],
+      # Past its review date: re-verified through a fresh held-out evaluation, or retired.
+      "stale" => %w[evaluated deprecated retired],
       "deprecated" => %w[retired],
       "rejected" => %w[retired],
       "retired" => []
@@ -303,14 +310,41 @@ module Aeos
       end
     end
 
+    # ----------------------------------------------------------- review dates
+
+    # Evaluation at read (ADR-0031): a lesson is stale when its status is `stale`, or
+    # when it reaches agents as experience (verified or monitored, not carried by the
+    # registry) and its review date has passed or is missing. Same rule as
+    # @aeos/contracts `lessonReviewDecision` (vectors: lesson-gates.json `review`).
+    def review_decision(facts)
+      return { "stale" => true, "reason" => "status_stale" } if facts["status"] == "stale"
+      return { "stale" => false, "reason" => nil } if !REVIEWED_STATUSES.include?(facts["status"]) || facts["registry_ref"]
+
+      review_by = parse_time(facts["review_by"])
+      return { "stale" => true, "reason" => "review_date_missing" } if review_by.nil?
+
+      review_by <= parse_time(facts["now"]) ? { "stale" => true, "reason" => "review_due" } : { "stale" => false, "reason" => nil }
+    end
+
+    def parse_time(value)
+      return value if value.is_a?(Time) || value.nil?
+
+      Time.iso8601(value.to_s)
+    rescue ArgumentError
+      nil
+    end
+
     # ----------------------------------------------------------- contradictions
 
     # Returns the ids (sorted) of active lessons whose applicability overlaps the
-    # lesson's and whose recommendation conflicts with it.
+    # lesson's and whose recommendation conflicts with it, or whose consequence claim
+    # conflicts with the lesson's (same component and check, conflicting observed
+    # effects; Aeos::ConsequenceChains.claims_conflict?, ADR-0031).
     def detect_contradictions(facts)
       lesson = facts.fetch("lesson")
       mine = normalized_recommendation(lesson["recommendation"])
-      return [] unless mine
+      my_claim = lesson["consequence_chain"]
+      return [] unless mine || my_claim
 
       Array(facts["others"]).filter_map do |other|
         next if other["id"] == lesson["id"]
@@ -320,8 +354,9 @@ module Aeos
         next unless technologies_overlap?(lesson["technologies"], other["technologies"])
 
         theirs = normalized_recommendation(other["recommendation"])
-        next unless theirs && theirs["subject"] == mine["subject"]
-        next unless CONFLICTING_ACTIONS.include?([ mine["action"], theirs["action"] ].sort)
+        recommendation_conflict = mine && theirs && theirs["subject"] == mine["subject"] &&
+                                  CONFLICTING_ACTIONS.include?([ mine["action"], theirs["action"] ].sort)
+        next unless recommendation_conflict || Aeos::ConsequenceChains.claims_conflict?(my_claim, other["consequence_chain"])
 
         other["id"]
       end.sort
@@ -376,8 +411,15 @@ module Aeos
           problems << problem("outcome.lesson_not_applied", "the run's execution metadata does not pin this lesson")
         else
           versions = Array(lesson["versions"]).to_h { [ _1["version"], _1["digest"] ] }
-          if pins.none? { versions[_1["version"]] == _1["digest"] }
+          valid_pins = pins.select { versions[_1["version"]] == _1["digest"] }
+          if valid_pins.empty?
             problems << problem("outcome.pin_mismatch", "the run pinned a lesson version/digest that this lesson never had")
+          elsif episode && episode["found"] && Array(episode["execution_ids"]).include?(run["id"])
+            # The episode must say this exact version was supplied to the run (attribution, ADR-0031).
+            applied = Array(episode.dig("applied_refs", run["id"])).select { _1["kind"] == "lesson" && _1["id"] == lesson["id"] }
+            unless valid_pins.any? { |pin| applied.any? { _1["version"] == pin["version"] && _1["digest"] == pin["digest"] } }
+              problems << problem("outcome.applied_experience_mismatch", "the episode does not record the pinned lesson version as applied to the run")
+            end
           end
         end
       end

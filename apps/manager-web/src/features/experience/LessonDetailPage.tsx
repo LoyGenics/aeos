@@ -254,6 +254,13 @@ function FactsPanel({ lesson, viewer }: { lesson: ExperienceLessonDetail; viewer
             ? `${principalLabel(lesson.verified_by_principal_id, viewer)} · ${formatDateTime(lesson.verified_at)}`
             : 'Not verified'}
         </Fact>
+        <Fact label="Review by">
+          {lesson.review_by
+            ? `${formatDateTime(lesson.review_by)}${lesson.stale ? ' · stale: not supplied to agents until re-verified' : ''}`
+            : lesson.stale
+              ? 'No review date · stale: not supplied to agents until re-verified'
+              : 'Not set'}
+        </Fact>
         <Fact label="Standards Registry version">
           {lesson.registry_ref ? (
             <KeyText>{`${lesson.registry_ref.item_type} ${lesson.registry_ref.key}@${lesson.registry_ref.version}`}</KeyText>

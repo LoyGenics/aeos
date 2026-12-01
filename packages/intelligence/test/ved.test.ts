@@ -13,6 +13,7 @@ import {
   LESSON_GATE_CONSTANTS,
   LessonLifecycleError,
   LessonLifecycleStore,
+  lessonReviewDecision,
   monitorDecision,
   summarizeUsage,
   type ContradictionFacts,
@@ -155,6 +156,8 @@ function recordEpisode(evidence: InMemoryLessonEvidence, id: string, options: Ca
       ],
       actorHandles: [engineer],
       executionIds: [`${id}-eng`, `${id}-qa`],
+      // What the episode's applied_experience records: the engineer run received exactly its pins.
+      appliedRefs: { [`${id}-eng`]: options.pins ?? [] },
       regressionCount: options.regressionCount ?? 0,
       recordedByPrincipalId: options.recordedBy ?? 'P-worker',
       usage: [{ kind: 'cost', unit: 'USD', measurement: 'estimated', amount: '0.01', phase: 'learning' }],
@@ -215,6 +218,8 @@ interface Vectors {
     monitor_min_observations: number;
     registry_types_by_level: Record<string, string[]>;
     retrievable_statuses: string[];
+    review_default_days: number;
+    review_max_days: number;
   };
   allowed_transitions: Record<string, string[]>;
   held_out_evaluation: { name: string; facts: HeldOutEvaluationFacts; expected: { problems: string[]; outcome_problems: string[]; passed: boolean } }[];
@@ -224,6 +229,7 @@ interface Vectors {
   outcome_observation: { name: string; facts: OutcomeObservationFacts; expected: { problems: string[] } }[];
   monitor_decision: { name: string; regressed: boolean[]; expected: unknown }[];
   usage_summary: { name: string; entries: UsageEntry[]; expected: unknown }[];
+  review: { name: string; facts: { status: string; registry_ref: boolean; review_by: string | null; now: string }; expected: unknown }[];
 }
 
 const vectors = JSON.parse(readFileSync(new URL('../../contracts/test-vectors/lesson-gates.json', import.meta.url), 'utf8')) as Vectors;
@@ -238,6 +244,8 @@ describe('lesson gates match the shared Ruby/TypeScript vectors (ADR-0020)', () 
     expect(LESSON_GATE_CONSTANTS.monitorMinObservations).toBe(vectors.constants.monitor_min_observations);
     expect(LESSON_GATE_CONSTANTS.registryTypesByLevel).toEqual(vectors.constants.registry_types_by_level);
     expect([...LESSON_GATE_CONSTANTS.retrievableStatuses]).toEqual(vectors.constants.retrievable_statuses);
+    expect(LESSON_GATE_CONSTANTS.reviewDefaultDays).toBe(vectors.constants.review_default_days);
+    expect(LESSON_GATE_CONSTANTS.reviewMaxDays).toBe(vectors.constants.review_max_days);
     expect(ALLOWED_LESSON_TRANSITIONS).toEqual(vectors.allowed_transitions);
   });
 
@@ -270,6 +278,10 @@ describe('lesson gates match the shared Ruby/TypeScript vectors (ADR-0020)', () 
 
   it.each(vectors.usage_summary.map((v) => [v.name, v] as const))('usage summary: %s', (_name, vector) => {
     expect(summarizeUsage(vector.entries)).toEqual(vector.expected);
+  });
+
+  it.each(vectors.review.map((v) => [v.name, v] as const))('review date: %s', (_name, vector) => {
+    expect(lessonReviewDecision(vector.facts)).toEqual(vector.expected);
   });
 });
 

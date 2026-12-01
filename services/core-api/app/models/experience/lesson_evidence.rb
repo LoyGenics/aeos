@@ -116,7 +116,7 @@ module Experience
         },
         "episode" => episode && {
           "found" => true, "data_origin" => episode.data_origin, "execution_ids" => execution_ids(episode),
-          "regression_count" => Array(episode.payload["regressions"]).size
+          "regression_count" => Array(episode.payload["regressions"]).size, "applied_refs" => applied_refs(episode)
         },
         "already_recorded" => run.present? && LessonOutcome.exists?(lesson_id: lesson.id, agent_run_id: run.id)
       }
@@ -131,8 +131,19 @@ module Experience
         "company_id" => lesson.company_id,
         "data_origin" => lesson.data_origin,
         "technologies" => Array(lesson.applicability["technologies"]),
-        "recommendation" => lesson.recommendation
+        "recommendation" => lesson.recommendation,
+        "consequence_chain" => lesson.applicability["consequence_chain"]
       }
+    end
+
+    # What the episode's applied_experience says each execution received: { execution_id => refs }.
+    def applied_refs(episode)
+      Array(episode.payload["applied_experience"]).to_h { [ _1["execution_id"], Array(_1["refs"]) ] }
+    end
+
+    # The supplied context recorded in the run's finalized metadata (packet and digest of the text).
+    def context_supply(run)
+      run&.execution_metadata&.dig("harness", "context_supply")
     end
 
     def experience_refs(run)

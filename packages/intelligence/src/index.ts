@@ -73,6 +73,7 @@ export {
   LESSON_STATUSES,
   LessonLifecycleError,
   LessonLifecycleStore,
+  lessonReviewDecision,
   lessonTransitionAllowed,
   monitorDecision,
   RECOMMENDATION_ACTIONS,

@@ -148,6 +148,7 @@ module Aeos
       check_references(episode, steps, evidence, relations, regressions, executions, referenced_predictions, add)
       check_causal_evidence(episode, steps, evidence, add)
       check_lessons(episode, evidence, relations, add)
+      check_consequence_chains(episode, problems)
       check_applied_experience(episode, metadata, executions, add)
       check_regressions(episode, add)
       check_verification(episode, evidence, executions, change_steps, add)
@@ -442,6 +443,16 @@ module Aeos
             add.call("lesson.overstated", "#{lesson['id']} is labelled supported but no supporting relation is a supported cause or a test-backed prevention")
           end
         end
+      end
+
+      # Consequence chains (ADR-0031): every link's epistemic status needs its evidence.
+      def check_consequence_chains(episode, problems)
+        return unless episode.key?("consequence_chains") || episode["candidate_lessons"].any? { _1["consequence_chain"] }
+
+        Aeos::ConsequenceChains.check(
+          chains: episode["consequence_chains"] || [], evidence: episode["evidence"], steps: episode["timeline"],
+          candidate_lessons: episode["candidate_lessons"]
+        ).each { problems << Problem.new(code: _1.code, message: _1.message) }
       end
 
       # What the episode says its executions were given must equal what their

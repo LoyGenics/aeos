@@ -61,6 +61,7 @@ module Experience
       if Lesson.where(enterprise:, key: attrs["key"]).where.not(status: "retired").exists?
         raise Error, "lesson #{attrs['key']} already exists; new content is appended with revise"
       end
+      check_consequence_claim!(attrs["applicability"], sources)
 
       actor = Governance::Actor.for_principal(principal)
       now = Time.current.utc.change(usec: 0)
@@ -86,7 +87,8 @@ module Experience
 
     # ------------------------------------------------------------ transition
 
-    def transition!(lesson:, to_status:, principal:, held_out_episode_ids: nil, registry_ref: nil, target_level: nil, reason: nil, evaluation_evidence: nil, promoted_registry_item_key: nil)
+    def transition!(lesson:, to_status:, principal:, held_out_episode_ids: nil, registry_ref: nil, target_level: nil, reason: nil, evaluation_evidence: nil,
+                    promoted_registry_item_key: nil, review_after_days: nil)
       target = to_status.to_s
       if evaluation_evidence.present? && held_out_episode_ids.nil?
         raise Error, "claimed evaluation metadata (held-out counts, digests) is not evidence: pass held_out_episode_ids of recorded episodes from other Work Orders"
@@ -105,7 +107,7 @@ module Experience
         lesson.lock!
         case target
         when "evaluated" then evaluate!(lesson, principal, actor, held_out_episode_ids, now)
-        when "verified" then verify!(lesson, principal, actor, now)
+        when "verified" then verify!(lesson, principal, actor, now, review_after_days)
         when "promoted" then promote!(lesson, principal, actor, registry_ref, target_level, reason, now)
         else
           ensure_transition!(lesson, target)
@@ -161,7 +163,8 @@ module Experience
       audit!(lesson, "experience.lesson_evaluated", actor, now, evaluation_id: evaluation.id, passed: evaluation.passed, digest: evaluation.digest)
     end
 
-    def verify!(lesson, principal, actor, now)
+    def verify!(lesson, principal, actor, now, review_after_days = nil)
+      review_by = review_date(now, review_after_days)
       evaluation = lesson.latest_evaluation
       problems = Aeos::LessonGates.check_verification(
         "lesson" => {
@@ -176,8 +179,20 @@ module Experience
       )
       raise gate_error("verification rejected", problems) if problems.any?
 
-      lesson.update!(verified_by_principal: principal, verified_at: now)
-      change_status!(lesson, "verified", actor, now, reason: "independent_verification_passed", data: { "evaluation_id" => evaluation.id })
+      lesson.update!(verified_by_principal: principal, verified_at: now, review_by:)
+      change_status!(lesson, "verified", actor, now, reason: "independent_verification_passed",
+                     data: { "evaluation_id" => evaluation.id, "review_by" => review_by.iso8601 })
+    end
+
+    # Verified knowledge is reviewed again by a bounded date (ADR-0031): default
+    # REVIEW_DEFAULT_DAYS, at most REVIEW_MAX_DAYS.
+    def review_date(now, days)
+      days = Aeos::LessonGates::REVIEW_DEFAULT_DAYS if days.nil?
+      unless days.is_a?(Integer) && days.between?(1, Aeos::LessonGates::REVIEW_MAX_DAYS)
+        raise Error.new("review_after_days must be an integer from 1 to #{Aeos::LessonGates::REVIEW_MAX_DAYS}", problems: [ "verification.review_period_invalid" ])
+      end
+
+      now + days.days
     end
 
     def promote!(lesson, principal, actor, registry_ref, target_level, reason, now)
@@ -213,6 +228,7 @@ module Experience
       raise Error, "nothing to revise: send at least one of #{CONTENT_FIELDS.join(', ')}" if attrs.empty?
 
       reject_secrets!(attrs, "lesson #{lesson.key} revision")
+      check_consequence_claim!(attrs["applicability"], lesson.source_episodes.to_a) if attrs.key?("applicability")
       actor = Governance::Actor.for_principal(principal)
       now = Time.current.utc.change(usec: 0)
       Lesson.transaction do
@@ -228,7 +244,7 @@ module Experience
         end
 
         resolve_open_contradictions!(lesson, "superseded_by_revision", actor, now, own_only: true)
-        lesson.assign_attributes(verified_by_principal: nil, verified_at: nil)
+        lesson.assign_attributes(verified_by_principal: nil, verified_at: nil, review_by: nil)
         append_version!(lesson, change_kind: "revised", status: "candidate", principal:, actor:, now:, level:, registry_version: nil,
                                 content: attrs, reason: reason.presence || "revised")
         detect_contradictions!(lesson, actor, now)
@@ -262,7 +278,10 @@ module Experience
           raise Error, "version #{target.version} is carried by a retired registry item"
         end
 
-        append_version!(lesson, change_kind: "rolled_back", status: target.registry_item_version_id ? "promoted" : "verified",
+        restored_status = target.registry_item_version_id ? "promoted" : "verified"
+        # A person restored verified content: it is reviewed again from today (ADR-0031).
+        lesson.review_by = review_date(now, nil) if restored_status == "verified"
+        append_version!(lesson, change_kind: "rolled_back", status: restored_status,
                                 principal:, actor:, now:, level: target.distillation_level, registry_version: target.registry_item_version,
                                 content: content_from_document(target.document), rolled_back_to: target.version, reason:)
         lesson.update!(promoted_registry_item_key: target.registry_item_version&.registry_item&.key)
@@ -286,26 +305,67 @@ module Experience
         problems = Aeos::LessonGates.check_outcome_observation(facts)
         raise gate_error("outcome rejected", problems) if problems.any?
 
-        versions = lesson.versions.to_h { [ _1.version, _1.digest ] }
-        pin = LessonEvidence.experience_refs(run).find { _1["kind"] == "lesson" && _1["id"] == lesson.id && versions[_1["version"]] == _1["digest"] }
+        versions = lesson.versions.index_by(&:version)
+        pin = LessonEvidence.experience_refs(run).find { _1["kind"] == "lesson" && _1["id"] == lesson.id && versions[_1["version"]]&.digest == _1["digest"] }
         pinned_version = pin.fetch("version")
         current = pinned_version == lesson.version
         change_status!(lesson, "monitored", actor, now, reason: "auto_enter_monitoring") if current && %w[verified promoted].include?(lesson.status)
         regression_count = Array(episode.payload["regressions"]).size
         prior_regressions = lesson.outcomes.where(pinned_version:).order(:id).pluck(:regressed)
         decision = Aeos::LessonGates.monitor_decision(prior_regressions + [ regression_count.positive? ])
-        deprecate = current && decision["flagged"] && lesson.retrievable?
+        deprecate = current && decision["flagged"] && (lesson.retrievable? || lesson.status_stale?)
+        attribution = outcome_attribution(versions.fetch(pinned_version), pin, run, episode, regression_count)
         outcome = LessonOutcome.create!(
-          enterprise_id: lesson.enterprise_id, lesson:, pinned_version:, agent_run: run, episode:,
+          enterprise_id: lesson.enterprise_id, lesson:, pinned_version:, pinned_digest: pin["digest"], attribution:, agent_run: run, episode:,
           regressed: regression_count.positive?, regression_count:, action: deprecate ? "deprecated" : "none",
           recorded_by_principal: principal, observed_at: now, created_at: now
         )
         LessonEvent.record!(lesson:, event_type: "outcome_recorded", actor:, occurred_at: now,
                             data: { "outcome_id" => outcome.id, "agent_run_id" => run.id, "episode_id" => episode.id, "pinned_version" => pinned_version,
-                                    "regressed" => outcome.regressed, "decision" => decision })
+                                    "pinned_digest" => pin["digest"], "regressed" => outcome.regressed, "association" => attribution["association"],
+                                    "decision" => decision })
         change_status!(lesson, "deprecated", actor, now, reason: decision["reason"], data: { "outcome_id" => outcome.id }) if deprecate
         audit!(lesson, "experience.lesson_outcome_recorded", actor, now, outcome_id: outcome.id, regressed: outcome.regressed, action: outcome.action)
         [ lesson, outcome, decision ]
+      end
+    end
+
+    # What the run received and what was observed afterwards, from records only
+    # (ADR-0031): the exact pinned version and digest, the supplied context recorded
+    # in the run's metadata, the applicability evaluation of the version's consequence
+    # claim against the episode, and an association label that is never causal.
+    def outcome_attribution(version, pin, run, episode, regression_count)
+      claim = version.document.dig("applicability", "consequence_chain")
+      applicability = Aeos::ConsequenceChains.evaluate_applicability(claim, episode.payload)
+      association = Aeos::ConsequenceChains.outcome_association(regression_count:, outcome_status: episode.outcome_status, applicability:)
+      supply = LessonEvidence.context_supply(run)
+      {
+        "lesson_version" => version.version,
+        "lesson_digest" => version.digest,
+        "disclosure_level" => pin["disclosure_level"],
+        "context_packet" => supply&.dig("context_packet"),
+        "supplied_digest" => supply&.dig("supplied_digest"),
+        "episode_digest" => episode.digest,
+        "outcome_status" => episode.outcome_status,
+        "consequence" => applicability
+      }.merge(association)
+    end
+
+    # ---------------------------------------------------------- review dates
+
+    # Records `stale` for a lesson past its review date (or without one) that still
+    # reaches agents (ADR-0031). Retrieval already excludes it at read; the status
+    # makes it visible for a person to re-verify (stale → evaluated → verified) or retire.
+    def mark_stale!(lesson:, actor:, now:, context: {})
+      Lesson.transaction do
+        lesson.lock!
+        decision = lesson.review_decision(now:)
+        next false unless decision["stale"] && !lesson.status_stale?
+
+        ensure_transition!(lesson, "stale")
+        change_status!(lesson, "stale", actor, now, reason: decision["reason"],
+                       data: { "review_by" => lesson.review_by&.utc&.iso8601 }.merge(context.to_h.stringify_keys))
+        true
       end
     end
 
@@ -464,6 +524,28 @@ module Experience
 
     def gate_error(context, problems)
       Error.new("#{context}: #{problems.map(&:message).join('; ')}", problems: problems.map(&:code).uniq)
+    end
+
+    # A consequence claim (applicability.consequence_chain, ADR-0031) must name a chain
+    # of one of the lesson's recorded source episodes and never claim a stronger
+    # epistemic status than the links it cites: the same rule the episode recorder
+    # applies to candidates (Aeos::ConsequenceChains), so a revision cannot upgrade it.
+    def check_consequence_claim!(applicability, sources)
+      claim = applicability.is_a?(Hash) ? applicability.deep_stringify_keys["consequence_chain"] : nil
+      return if claim.nil?
+      raise Error.new("applicability.consequence_chain must be an object", problems: [ "chain.unknown_reference" ]) unless claim.is_a?(Hash)
+
+      record_id, chain_id = claim["chain_ref"].to_s.split("#", 2)
+      episode = sources.find { _1.id == record_id }
+      unless episode && chain_id
+        raise Error.new("consequence claim #{claim['chain_ref']} does not name a chain of a source episode of this lesson", problems: [ "chain.unknown_reference" ])
+      end
+
+      problems = Aeos::ConsequenceChains.check(
+        chains: Array(episode.payload["consequence_chains"]).select { _1["id"] == chain_id }, evidence: episode.payload["evidence"],
+        steps: episode.payload["timeline"], candidate_lessons: [ { "id" => "lesson", "consequence_chain" => claim.merge("chain_ref" => chain_id) } ]
+      )
+      raise Error.new("consequence claim rejected: #{problems.map(&:message).join('; ')}", problems: problems.map(&:code).uniq) if problems.any?
     end
 
     def reject_secrets!(attrs, label)

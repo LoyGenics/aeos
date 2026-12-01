@@ -10,7 +10,7 @@
 #
 # It's strongly recommended that you check this file into your version control system.
 
-ActiveRecord::Schema[8.1].define(version: 2026_12_01_000102) do
+ActiveRecord::Schema[8.1].define(version: 2026_12_01_200002) do
   # These are extensions that must be enabled in order to support this database
   enable_extension "pg_catalog.plpgsql"
 
@@ -587,9 +587,12 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_01_000102) do
     t.uuid "recorded_by_principal_id"
     t.datetime "observed_at", null: false
     t.datetime "created_at", null: false
+    t.string "pinned_digest"
+    t.jsonb "attribution", default: {}, null: false
     t.index ["lesson_id", "agent_run_id"], name: "index_experience_lesson_outcomes_on_lesson_id_and_agent_run_id", unique: true
     t.index ["lesson_id", "observed_at"], name: "index_experience_lesson_outcomes_on_lesson_id_and_observed_at"
     t.check_constraint "action::text = ANY (ARRAY['none'::character varying, 'deprecated'::character varying]::text[])", name: "experience_lesson_outcomes_action_check"
+    t.check_constraint "pinned_digest IS NULL OR pinned_digest::text ~ '^sha256:[0-9a-f]{64}$'::text", name: "experience_lesson_outcomes_pinned_digest_format"
     t.check_constraint "regressed = (regression_count > 0)", name: "experience_lesson_outcomes_regressed_matches_count"
   end
 
@@ -646,8 +649,10 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_01_000102) do
     t.uuid "registry_item_version_id"
     t.uuid "verified_by_principal_id"
     t.datetime "verified_at"
+    t.datetime "review_by"
     t.index ["enterprise_id", "key", "version"], name: "index_experience_lessons_on_enterprise_id_and_key_and_version", unique: true
     t.index ["enterprise_id", "key"], name: "index_experience_lessons_one_live_row_per_key", unique: true, where: "((status)::text <> 'retired'::text)"
+    t.index ["enterprise_id", "review_by"], name: "index_experience_lessons_on_enterprise_id_and_review_by", where: "((status)::text = ANY ((ARRAY['verified'::character varying, 'monitored'::character varying])::text[]))"
     t.index ["enterprise_id", "status"], name: "index_experience_lessons_on_enterprise_id_and_status"
     t.index ["id", "enterprise_id"], name: "index_experience_lessons_on_id_and_enterprise_id", unique: true
     t.check_constraint "(distillation_level::text <> ALL (ARRAY['L2'::character varying, 'L3'::character varying]::text[])) OR registry_item_version_id IS NOT NULL OR status::text = 'retired'::text", name: "experience_lessons_registry_backed_levels"
@@ -655,7 +660,7 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_01_000102) do
     t.check_constraint "digest::text ~ '^sha256:[0-9a-f]{64}$'::text", name: "experience_lessons_digest_format"
     t.check_constraint "distillation_level::text = ANY (ARRAY['L0'::character varying, 'L1'::character varying, 'L2'::character varying, 'L3'::character varying]::text[])", name: "experience_lessons_distillation_level_check"
     t.check_constraint "evidence_level::text = ANY (ARRAY['hypothesis'::character varying, 'supported'::character varying]::text[])", name: "experience_lessons_evidence_level_check"
-    t.check_constraint "status::text = ANY (ARRAY['candidate'::character varying, 'evaluated'::character varying, 'verified'::character varying, 'promoted'::character varying, 'monitored'::character varying, 'deprecated'::character varying, 'retired'::character varying, 'rejected'::character varying]::text[])", name: "experience_lessons_status_check"
+    t.check_constraint "status::text = ANY (ARRAY['candidate'::character varying, 'evaluated'::character varying, 'verified'::character varying, 'promoted'::character varying, 'monitored'::character varying, 'stale'::character varying, 'deprecated'::character varying, 'retired'::character varying, 'rejected'::character varying]::text[])", name: "experience_lessons_status_check"
   end
 
   create_table "identity_sessions", id: :uuid, default: -> { "uuidv7()" }, force: :cascade do |t|

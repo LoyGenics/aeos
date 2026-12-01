@@ -4356,7 +4356,7 @@ export interface paths {
         put?: never;
         /**
          * Move a lesson through the evidence-gated lifecycle
-         * @description `evaluated` records an independent held-out evaluation of recorded episodes from other Work Orders (`held_out_episode_ids`); integrity problems are rejected, real negative results are kept as a failed evaluation. `verified` needs a passed evaluation of the current version, a structured recommendation, no open contradiction and an independent person. `promoted` (L2/L3) needs `registry_ref` resolving to a released Standards registry version with the same digest; it appends a version. `monitored`, `deprecated`, `retired` and `rejected` follow the transition table. Claimed metadata (`evaluation_evidence`) and a bare `promoted_registry_item_key` are refused. Rejections list problem codes in `errors.problems` (ADR-0020).
+         * @description `evaluated` records an independent held-out evaluation of recorded episodes from other Work Orders (`held_out_episode_ids`); integrity problems are rejected, real negative results are kept as a failed evaluation. `verified` needs a passed evaluation of the current version, a structured recommendation, no open contradiction and an independent person. `promoted` (L2/L3) needs `registry_ref` resolving to a released Standards registry version with the same digest; it appends a version. `monitored`, `deprecated`, `retired` and `rejected` follow the transition table. Claimed metadata (`evaluation_evidence`) and a bare `promoted_registry_item_key` are refused. Rejections list problem codes in `errors.problems` (ADR-0020). Verification sets `review_by` (default 90 days, `review_after_days` 1–365); past it the lesson is `stale` and is no longer supplied to agents. A stale lesson returns to `verified` only through a fresh held-out evaluation (ADR-0031).
          */
         post: {
             parameters: {
@@ -4385,6 +4385,8 @@ export interface paths {
                         } | null;
                         /** @deprecated */
                         promoted_registry_item_key?: string | null;
+                        /** @description Only with to_status verified: days until the lesson must be re-verified (default 90). */
+                        review_after_days?: number;
                     };
                 };
             };
@@ -4531,7 +4533,7 @@ export interface paths {
         put?: never;
         /**
          * Record the outcome of a completed run that pinned this lesson
-         * @description The run's finalized execution metadata must pin this lesson (id, version, digest) and the episode must include the run. Whether the outcome regressed is read from the recorded episode. Two consecutive regressions, or more than 1 in 4 over at least 3 outcomes, deprecate a verified, promoted or monitored lesson.
+         * @description The run's finalized execution metadata must pin this lesson (id, version, digest) and the episode must include the run. Whether the outcome regressed is read from the recorded episode. Two consecutive regressions, or more than 1 in 4 over at least 3 outcomes, deprecate a verified, promoted, monitored or stale lesson. The episode's `applied_experience` must record the pinned version as supplied to the run (`outcome.applied_experience_mismatch` otherwise). The outcome's `attribution` names the exact version, digest and supplied context, evaluates the version's consequence claim against the episode and labels the association (helped, harmed, no observable effect); it is never a causal claim (ADR-0031).
          */
         post: {
             parameters: {
@@ -6085,8 +6087,11 @@ export interface components {
         WorkOrderState: "draft" | "clarifying" | "ready" | "approved" | "queued" | "running" | "review" | "rework_required" | "accepted" | "delivered" | "blocked" | "failed" | "rejected" | "cancelled";
         /** @enum {string} */
         AgentRunStatus: "queued" | "running" | "completed" | "failed" | "cancelled" | "timed_out" | "blocked";
-        /** @enum {string} */
-        LessonStatus: "candidate" | "evaluated" | "verified" | "promoted" | "monitored" | "deprecated" | "retired" | "rejected";
+        /**
+         * @description `stale`: past its review date, never supplied to agents until re-verified (stale → evaluated → verified) or retired (ADR-0031).
+         * @enum {string}
+         */
+        LessonStatus: "candidate" | "evaluated" | "verified" | "promoted" | "monitored" | "stale" | "deprecated" | "retired" | "rejected";
         /**
          * @description L0 raw episode pointer, L1 verified insight, L2 procedure, L3 executable capability (L2/L3 carried by a released registry version).
          * @enum {string}
@@ -7540,6 +7545,13 @@ export interface components {
             verified_by_principal_id: string | null;
             /** Format: date-time */
             verified_at: string | null;
+            /**
+             * Format: date-time
+             * @description Set at verification; past it the lesson is stale (ADR-0031).
+             */
+            review_by: string | null;
+            /** @description Evaluated at read: status stale, or a verified/monitored lesson not carried by the registry whose review date passed or is missing. Stale lessons are never supplied to agents. */
+            stale: boolean;
             open_contradiction_count: number;
             /** Format: date-time */
             created_at: string;
@@ -7625,6 +7637,9 @@ export interface components {
             /** Format: uuid */
             id: string;
             pinned_version: number;
+            /** @description Digest of the pinned version the run received (null for outcomes recorded before ADR-0031). */
+            pinned_digest: string | null;
+            attribution: components["schemas"]["LessonOutcomeAttribution"];
             /** Format: uuid */
             agent_run_id: string;
             /** Format: uuid */
@@ -7637,6 +7652,35 @@ export interface components {
             recorded_by_principal_id: string | null;
             /** Format: date-time */
             observed_at: string;
+        };
+        /** @description What the run received and what was observed afterwards, built from records (ADR-0031): the pinned version and digest, the supplied context recorded in the run's metadata, the applicability evaluation of the version's consequence claim against the episode and an association label. `causal` is always false: there is no counterfactual run. Empty for outcomes recorded before ADR-0031. */
+        LessonOutcomeAttribution: {
+            lesson_version?: number;
+            lesson_digest?: string;
+            disclosure_level?: string | null;
+            context_packet?: {
+                id?: string;
+                digest?: string;
+            } | null;
+            supplied_digest?: string | null;
+            episode_digest?: string;
+            outcome_status?: string;
+            consequence?: {
+                touched_action_components?: string[];
+                touched_downstream_components?: string[];
+                same_dependency_touched?: boolean;
+                downstream_checks?: {
+                    check?: string;
+                    /** @enum {string} */
+                    observed?: "regressed" | "recovered" | "unaffected" | "persistent_failure" | "not_run";
+                }[];
+                downstream_failure_avoided?: boolean | null;
+            } | null;
+            /** @enum {string} */
+            association?: "helped" | "harmed" | "no_observable_effect";
+            basis?: string[];
+            /** @enum {boolean} */
+            causal?: false;
         };
         OrganizationChangeProposalRecord: {
             /** Format: uuid */

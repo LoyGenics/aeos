@@ -73,6 +73,8 @@ function lessonDetail(overrides: Partial<ExperienceLessonDetail> = {}): Experien
     author_principal_id: '76000000-0000-4000-8000-000000000001',
     verified_by_principal_id: personSession.principal.id,
     verified_at: T,
+    review_by: '2027-02-24T12:00:00Z',
+    stale: false,
     open_contradiction_count: 1,
     created_at: '2026-11-26T09:00:00Z',
     updated_at: T,
@@ -115,7 +117,7 @@ function lessonDetail(overrides: Partial<ExperienceLessonDetail> = {}): Experien
       { id: CONTRADICTION_ID, lesson_id: LESSON_ID, conflicting_lesson_id: COUNTERPART_ID, lesson_version: 3, status: 'open', resolution: null, note: null, resolved_by_principal_id: null, detected_at: T, resolved_at: null },
     ],
     outcomes: [
-      { id: '79000000-0000-4000-8000-000000000001', pinned_version: 2, agent_run_id: '7a000000-0000-4000-8000-000000000001', episode_id: episodes[3]!.id, regressed: true, regression_count: 1, action: 'none', recorded_by_principal_id: null, observed_at: '2026-11-27T18:00:00Z' },
+      { id: '79000000-0000-4000-8000-000000000001', pinned_version: 2, agent_run_id: '7a000000-0000-4000-8000-000000000001', episode_id: episodes[3]!.id, regressed: true, regression_count: 1, action: 'none', recorded_by_principal_id: null, observed_at: '2026-11-27T18:00:00Z', pinned_digest: null, attribution: {} },
     ],
     ...overrides,
   };

@@ -1090,6 +1090,277 @@
               "action": { "enum": ["prefer", "require", "avoid", "forbid"] },
               "subject": { "type": "string", "minLength": 1, "maxLength": 200 }
             }
+          },
+          "consequence_chain": {
+            "description": "Optional. The consequence claim of a candidate distilled from a chain of this episode (ADR-0031): which change was followed by which effect on which check, through which components, at the epistemic status of the weakest cited link (checkEpisode `chain.claim_overstated`). Carried into aeos.experience-lesson-version/v1 `applicability.consequence_chain`.",
+            "type": "object",
+            "required": [
+              "chain_ref",
+              "repository_ref",
+              "action_components",
+              "affected_components",
+              "via_components",
+              "checks",
+              "effect",
+              "epistemic_status",
+              "link_refs"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "chain_ref": {
+                "type": "string",
+                "pattern": "^CC-[0-9]+$"
+              },
+              "repository_ref": {
+                "$ref": "#/$defs/repositoryRef"
+              },
+              "action_components": {
+                "type": "array",
+                "minItems": 1,
+                "items": {
+                  "$ref": "#/$defs/componentPath"
+                }
+              },
+              "affected_components": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/$defs/componentPath"
+                }
+              },
+              "via_components": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/$defs/componentPath"
+                }
+              },
+              "checks": {
+                "type": "array",
+                "minItems": 1,
+                "items": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 1000
+                }
+              },
+              "effect": {
+                "enum": [
+                  "regressed",
+                  "recovered",
+                  "unaffected"
+                ]
+              },
+              "epistemic_status": {
+                "$ref": "#/$defs/epistemicStatus"
+              },
+              "link_refs": {
+                "type": "array",
+                "minItems": 1,
+                "items": {
+                  "type": "string",
+                  "pattern": "^CL-[0-9]+$"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "consequence_chains": {
+      "description": "Optional. Multi-step consequence chains of the episode's changes (ADR-0031): initial conditions, the action (components changed), dependency edges, observed check results, effects on components, the propagation mechanism, the sealed prediction's effects, a corrective action and environmental assumptions. Every link carries an epistemic status that is valid only with the evidence it needs (checkEpisode `chain.*`): `observed` needs tool-produced evidence (dependency links: tool dependency_analysis), `correlated` tool-produced paired evidence, `experimentally_supported` a tool-produced patch reversal whose paired runs differ in outcome; mechanisms never exceed `inferred_mechanism`. A chain is evidence, never an instruction.",
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "id",
+          "initial_conditions",
+          "action",
+          "links",
+          "predicted_effects",
+          "corrective_action",
+          "environmental_assumptions"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "type": "string",
+            "pattern": "^CC-[0-9]+$"
+          },
+          "initial_conditions": {
+            "description": "State before the action, as tool-observed on the base revision.",
+            "type": "object",
+            "required": [
+              "repository_ref",
+              "base_revision",
+              "checks"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "repository_ref": {
+                "$ref": "#/$defs/repositoryRef"
+              },
+              "base_revision": {
+                "$ref": "#/$defs/revision"
+              },
+              "checks": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "required": [
+                    "check",
+                    "result",
+                    "evidence_refs"
+                  ],
+                  "additionalProperties": false,
+                  "properties": {
+                    "check": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 1000
+                    },
+                    "result": {
+                      "enum": [
+                        "pass",
+                        "fail"
+                      ]
+                    },
+                    "evidence_refs": {
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/$defs/evidenceId"
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "action": {
+            "description": "The change (decision/action step) whose consequences the chain follows.",
+            "type": "object",
+            "required": [
+              "step_ref",
+              "components",
+              "symbols",
+              "head_revision",
+              "evidence_refs"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "step_ref": {
+                "type": "string",
+                "pattern": "^S-[0-9]+$"
+              },
+              "components": {
+                "type": "array",
+                "minItems": 1,
+                "items": {
+                  "$ref": "#/$defs/componentPath"
+                }
+              },
+              "symbols": {
+                "description": "Identifiers the changed components export (tool-extracted), used to match later Work Orders.",
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 200
+                }
+              },
+              "head_revision": {
+                "$ref": "#/$defs/revision"
+              },
+              "evidence_refs": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/$defs/evidenceId"
+                }
+              }
+            }
+          },
+          "links": {
+            "type": "array",
+            "items": {
+              "$ref": "#/$defs/consequenceLink"
+            }
+          },
+          "predicted_effects": {
+            "description": "Effects the sealed prediction named, with their assessment.",
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": [
+                "ref",
+                "target",
+                "assessment"
+              ],
+              "additionalProperties": false,
+              "properties": {
+                "ref": {
+                  "$ref": "#/$defs/qualifiedEffect"
+                },
+                "target": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 500
+                },
+                "assessment": {
+                  "enum": [
+                    "materialized",
+                    "partially_materialized",
+                    "not_materialized",
+                    "not_assessed"
+                  ]
+                }
+              }
+            }
+          },
+          "corrective_action": {
+            "anyOf": [
+              {
+                "type": "null"
+              },
+              {
+                "type": "object",
+                "required": [
+                  "step_ref",
+                  "summary",
+                  "evidence_refs"
+                ],
+                "additionalProperties": false,
+                "properties": {
+                  "step_ref": {
+                    "anyOf": [
+                      {
+                        "type": "null"
+                      },
+                      {
+                        "type": "string",
+                        "pattern": "^S-[0-9]+$"
+                      }
+                    ]
+                  },
+                  "summary": {
+                    "type": "string",
+                    "minLength": 5,
+                    "maxLength": 2000
+                  },
+                  "evidence_refs": {
+                    "type": "array",
+                    "items": {
+                      "$ref": "#/$defs/evidenceId"
+                    }
+                  }
+                }
+              }
+            ]
+          },
+          "environmental_assumptions": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 500
+            }
           }
         }
       }
@@ -1728,6 +1999,156 @@
     }
   ],
   "$defs": {
+    "componentPath": {
+      "description": "Repository-relative path of a component (module or file).",
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 500
+    },
+    "epistemicStatus": {
+      "description": "inferred_mechanism < observed < correlated < experimentally_supported (ADR-0031).",
+      "enum": [
+        "observed",
+        "correlated",
+        "inferred_mechanism",
+        "experimentally_supported"
+      ]
+    },
+    "consequenceLink": {
+      "description": "One link of a consequence chain. dependency: `from` (dependent component) depends on `to` (dependency). observation: a check's result on the base and changed revisions (`from` = `to` = the check). effect: the action (`from` = \"action\") and an affected component or check (`to`). mechanism: how the effect propagated, through the dependency links in `via` (ordered from the changed component outward).",
+      "type": "object",
+      "required": [
+        "id",
+        "kind",
+        "from",
+        "to",
+        "epistemic_status",
+        "evidence_refs",
+        "alternative_explanations",
+        "uncertainty",
+        "asserted_by"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "type": "string",
+          "pattern": "^CL-[0-9]+$"
+        },
+        "kind": {
+          "enum": [
+            "dependency",
+            "observation",
+            "effect",
+            "mechanism"
+          ]
+        },
+        "from": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 1000
+        },
+        "to": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 1000
+        },
+        "check": {
+          "anyOf": [
+            {
+              "type": "null"
+            },
+            {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 1000
+            }
+          ]
+        },
+        "before": {
+          "enum": [
+            "pass",
+            "fail",
+            null
+          ]
+        },
+        "after": {
+          "enum": [
+            "pass",
+            "fail",
+            null
+          ]
+        },
+        "effect": {
+          "enum": [
+            "regressed",
+            "recovered",
+            "unaffected",
+            "persistent_failure",
+            null
+          ]
+        },
+        "consequence": {
+          "description": "direct: the affected component depends on a changed component itself (or is the check of one); indirect: only through other components.",
+          "enum": [
+            "direct",
+            "indirect",
+            "unknown",
+            null
+          ]
+        },
+        "via": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "pattern": "^CL-[0-9]+$"
+          }
+        },
+        "epistemic_status": {
+          "$ref": "#/$defs/epistemicStatus"
+        },
+        "evidence_refs": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/evidenceId"
+          }
+        },
+        "alternative_explanations": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 500
+          }
+        },
+        "uncertainty": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 1000
+        },
+        "asserted_by": {
+          "type": "object",
+          "required": [
+            "type",
+            "id"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "type": {
+              "enum": [
+                "agent",
+                "human",
+                "tool",
+                "system"
+              ]
+            },
+            "id": {
+              "type": "string",
+              "minLength": 1
+            }
+          }
+        }
+      }
+    },
     "uuid": {
       "type": "string",
       "format": "uuid"
