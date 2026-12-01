@@ -29,7 +29,8 @@ module Capabilities
         problems = Aeos::CapabilityGates.check_export(status: skill.status, exporter_kind: principal.kind, scope: scope.to_s, passed_assessment: passed)
         raise SkillManager.gate_error("export rejected", problems) if problems.any?
 
-        document = build(skill, passed, principal:, scope: scope.to_s, now:)
+        withheld = []
+        document = build(skill, passed, principal:, scope: scope.to_s, now:, withheld:)
         screened = ContentScreen.problems(document, "package")
         if screened.any?
           codes = screened.map { |code, _| code == "secret.detected" ? "export.secret_detected" : "export.private_data" }.uniq
@@ -45,15 +46,17 @@ module Capabilities
           data: { package_record_id: package.id, package_id: package.package_id, digest: package.digest, skill_id: skill.id,
                   skill_key: skill.skill_key, scope: package.scope }
         )
-        SkillManager.audit!(skill, "capabilities.package_exported", actor, now, package_record_id: package.id, digest: package.digest, scope: package.scope)
+        # Lessons left out for data rights (ADR-0040) are recorded with the export.
+        SkillManager.audit!(skill, "capabilities.package_exported", actor, now, package_record_id: package.id, digest: package.digest, scope: package.scope,
+                                                                                 withheld_lessons: withheld)
         package
       end
     end
 
-    def build(skill, passed, principal:, scope:, now:)
+    def build(skill, passed, principal:, scope:, now:, withheld: [])
       assessments = skill.assessments.select(&:passed)
       case_runs = Execution::AgentRun.where(enterprise_id: skill.enterprise_id, id: passed.cases.flat_map(&:agent_run_ids)).to_a
-      lesson_entries = lessons(skill)
+      lesson_entries = lessons(skill, today: Experience::Episode.today(now), withheld:)
       document = {
         "schema" => "aeos.capability-package/v1",
         "package_id" => SecureRandom.uuid_v7,
@@ -105,15 +108,22 @@ module Capabilities
     end
 
     # [[package lesson entry, registry ref or nil], …] for lesson-version
-    # evidence whose lesson is still verified, promoted or monitored and not
-    # past its review date.
-    def lessons(skill)
+    # evidence whose lesson is still verified, promoted or monitored, not past
+    # its review date, and whose source episodes may leave (ADR-0040: none past
+    # its retention date, each production episode with a person's reuse consent).
+    # Lessons left out for data rights are appended to `withheld`.
+    def lessons(skill, today: Experience::Episode.today, withheld: [])
       versions = skill.evidence.select { _1.kind == "lesson_version" }.filter_map(&:lesson_version_id)
       Experience::LessonVersion.where(enterprise_id: skill.enterprise_id, id: versions).includes(:lesson, registry_item_version: :registry_item)
                                .order(:lesson_id, :version).filter_map do |version|
         lesson = version.lesson
         # Stale lessons (past their review date, ADR-0031) are never exported, swept or not.
         next unless Aeos::LessonGates::RETRIEVABLE_STATUSES.include?(lesson.status) && !lesson.stale? && version.distillation_level != "L0"
+
+        if (refusal = Experience::LessonReuse.export_refusal(lesson, today:))
+          withheld << { "lesson_key" => lesson.key, "version" => version.version, "reason" => refusal }
+          next
+        end
 
         content = lesson_content(version)
         entry = {

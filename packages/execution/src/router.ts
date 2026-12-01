@@ -126,7 +126,19 @@ export type RoutingDecision =
   | { kind: 'routed'; primary: RankedCandidate; fallbacks: RankedCandidate[]; rejected: CandidateRejection[] }
   | { kind: 'refused'; reasons: string[]; rejected: CandidateRejection[] };
 
-const CLASSIFICATION_ORDER: ReadonlyArray<DataSensitivity> = ['internal', 'confidential', 'restricted'];
+/** Data classifications, lowest first (ADR-0022; Work Orders and episodes use the same vocabulary, ADR-0040). */
+export const DATA_CLASSIFICATIONS: ReadonlyArray<DataSensitivity> = ['internal', 'confidential', 'restricted'];
+const CLASSIFICATION_ORDER = DATA_CLASSIFICATIONS;
+
+export function isDataClassification(value: unknown): value is DataSensitivity {
+  return typeof value === 'string' && (DATA_CLASSIFICATIONS as ReadonlyArray<string>).includes(value);
+}
+
+/** True when `level` is above `ceiling`; an unknown level always exceeds (fails closed). */
+export function exceedsDataClassification(level: unknown, ceiling: DataSensitivity): boolean {
+  if (!isDataClassification(level)) return true;
+  return CLASSIFICATION_ORDER.indexOf(level) > CLASSIFICATION_ORDER.indexOf(ceiling);
+}
 const LOCAL_KINDS = new Set<ExecutionBackend['integration']['kind']>(['internal_runtime', 'local_model']);
 const HEALTH_RANK: Readonly<Record<ConnectionHealth, number>> = { healthy: 3, unknown: 2, degraded: 1, unhealthy: 0 };
 const QUOTA_RANK: Readonly<Record<ConnectionQuota, number>> = { available: 3, unknown: 2, limited: 1, exhausted: 0 };

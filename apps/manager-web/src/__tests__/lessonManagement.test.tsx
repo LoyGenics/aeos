@@ -37,6 +37,7 @@ function episode(n: number, overrides: Partial<ExperienceEpisodeRecord> = {}): E
     classification: 'internal',
     digest: D(String(n)),
     recorded_at: T,
+    data_rights: { retain_until: '2029-11-24', legal_hold: false, retention_expired: false, retention_expiry_recorded_at: null, reuse_consent_required: true, reuse_consent: false, consent_basis: null, consent_decided_by_principal_id: null, consent_decided_at: null },
     payload: {},
     ...overrides,
   };
@@ -75,6 +76,9 @@ function lessonDetail(overrides: Partial<ExperienceLessonDetail> = {}): Experien
     verified_at: T,
     review_by: '2027-02-24T12:00:00Z',
     stale: false,
+    source_classification: 'internal',
+    evidence_retain_until: null,
+    evidence_expired: false,
     open_contradiction_count: 1,
     created_at: '2026-11-26T09:00:00Z',
     updated_at: T,

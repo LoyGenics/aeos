@@ -120,7 +120,8 @@ module Api
       assert_response :ok
       assert_equal "succeeded", json.dig("data", "status")
       assert_equal({ "operation" => "evolution_expire_temporary", "assignments_ended" => 0, "positions_retired" => 0, "units_retired" => 0,
-                     "agents_retired" => 0, "lessons_marked_stale" => 0 }, json.dig("data", "result"))
+                     "agents_retired" => 0, "lessons_marked_stale" => 0, "episodes_marked_expired" => 0, "lesson_briefs_retired" => 0 },
+                   json.dig("data", "result"))
       assert Organizations::OrgUnit.find_by!(enterprise: @enterprise, key: "software.temp-burst").lifecycle_active?
 
       travel 4.days do

@@ -27,6 +27,12 @@ module WorkManagement
       principal.human? && transition?
     end
 
+    # Changing the data classification is a person's decision (ADR-0040): agents
+    # and services keep their transitions but never reclassify work.
+    def classify?
+      principal.human? && transition?
+    end
+
     class Scope < ApplicationPolicy::Scope
       def resolve
         scope.where(enterprise_id: principal.enterprise_id, company_id: visibility.company_ids)

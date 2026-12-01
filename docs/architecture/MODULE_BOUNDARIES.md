@@ -14,6 +14,8 @@
 | Execution | execution_backends, agent_runs, agent_interactions, execution_requests, ai_connections (ADR-0022) | `app/models/execution/`, `app/policies/execution/` | Work Management, Organizations, Workforce, Capabilities, Experience, Finance, Governance |
 | Finance | usage_events, company_budgets, budget_alerts (ADR-0037) | `app/models/finance/`, `app/policies/finance/` | Organizations, Workforce, Work Management, Execution, Scheduling (schedule budgets for alerts), Governance |
 | Experience | impact_predictions, experience_episodes, experience_lessons, experience_lesson_versions, experience_lesson_sources, experience_lesson_evaluations, experience_lesson_evaluation_cases, experience_lesson_events, experience_lesson_outcomes, experience_lesson_contradictions | `app/models/experience/`, `app/policies/experience/`, `lib/aeos/experience_invariants.rb`, `lib/aeos/lesson_gates.rb` | Organizations, Work Management, Execution, Finance (learning cost), Standards (registry refs), Governance (audit log) |
+| Finance | usage_events | `app/models/finance/`, `app/policies/finance/` | Organizations, Workforce, Work Management, Execution |
+| Experience | impact_predictions, experience_episodes, experience_episode_rights (ADR-0040), experience_lessons, experience_lesson_versions, experience_lesson_sources, experience_lesson_evaluations, experience_lesson_evaluation_cases, experience_lesson_events, experience_lesson_outcomes, experience_lesson_contradictions | `app/models/experience/`, `app/policies/experience/`, `lib/aeos/experience_invariants.rb`, `lib/aeos/lesson_gates.rb` | Organizations, Work Management, Execution, Finance (learning cost), Standards (registry refs), Governance (audit log) |
 | Evolution | organization_change_proposals, organization_change_applications | `app/models/evolution/`, `app/policies/evolution/` | Organizations, Workforce, Capabilities, Work Management (via `InterventionApplier`), Governance; reads Execution and Experience for gap detection |
 | Research | research_experiments (manifest and write-once, validated result) | `app/models/research/`, `app/policies/research/` | Organizations, Governance |
 | Scheduling | schedules, schedule_occurrences | `app/models/scheduling/`, `app/policies/scheduling/` | Organizations, Identity (owner re-authorization), Work Management (via `Dispatcher`), Technology Radar (scan link), Finance (company budget check, schedule budget alerts; ADR-0037), Governance (reads the outbox for event triggers) |
@@ -55,6 +57,15 @@ Rules
      through `Experience::LessonManager`; `Scheduling::Dispatcher` runs it in the same
      daily expiry operation (result key `lessons_marked_stale`), or by hand with
      `bin/rails aeos:experience:mark_stale_lessons` (ADR-0031).
+   - `Experience::RetentionSweeper` — records retention expiry of episodes on
+     `experience_episode_rights` and asks `Academy::BriefBuilder.retire_lesson_topics!` to retire
+     the current briefs of lessons relying only on expired episodes; run in the same daily expiry
+     operation (result keys `episodes_marked_expired`, `lesson_briefs_retired`) or with
+     `bin/rails aeos:experience:mark_expired_episodes` (ADR-0040).
+   - `Experience::EpisodeRightsRecorder` — records a person's reuse-consent decision on
+     `experience_episode_rights`; episodes themselves stay immutable (ADR-0040).
+   - `WorkManagement::DataClassificationChange` — changes a Work Order's data classification
+     for a person before execution is approved, with an audit event (ADR-0040).
    - `Experience::LessonManager` — creates, revises, evaluates, transitions, promotes,
      rolls back and monitors lessons; reads episodes, runs, usage, the audit log and
      released registry versions as facts (`Experience::LessonEvidence`) and writes only

@@ -14,8 +14,8 @@ function served(overrides: Partial<LessonRecord> = {}): { lesson: LessonRecord; 
     evidence_level: 'hypothesis', data_origin: 'production', title: 'Rounding discounts', mechanism: 'Truncation drops half cents.',
     applicability: { technologies: [], conditions: [], not_applicable_when: [] }, limitations: [], recommendation: null, evaluation_evidence: {}, evaluation: null,
     promoted_registry_item_key: null, registry_ref: null, author_principal_id: null, verified_by_principal_id: null, verified_at: null,
-    review_by: '2099-01-01T00:00:00Z', stale: false, open_contradiction_count: 0,
-    created_at: '2026-11-29T00:00:00Z', updated_at: '2026-11-29T00:00:00Z', ...overrides,
+    review_by: '2099-01-01T00:00:00Z', stale: false, source_classification: 'internal', evidence_retain_until: null, evidence_expired: false,
+    open_contradiction_count: 0, created_at: '2026-11-29T00:00:00Z', updated_at: '2026-11-29T00:00:00Z', ...overrides,
   };
   const document: LessonVersionDocument = {
     schema: 'aeos.experience-lesson-version/v1', lesson_id: base.id, enterprise_id: ENTERPRISE, company_id: base.company_id, key: base.key, version: base.version,
@@ -27,7 +27,7 @@ function served(overrides: Partial<LessonRecord> = {}): { lesson: LessonRecord; 
 }
 
 const input = (overrides: Partial<MemoryPolicyInput> = {}): MemoryPolicyInput => ({
-  skipExperience: false, experienceArm: null, dataOrigin: 'production', enterpriseId: ENTERPRISE, companyId: COMPANY, companyKey: 'software',
+  skipExperience: false, experienceArm: null, dataOrigin: 'production', dataClassification: 'internal', enterpriseId: ENTERPRISE, companyId: COMPANY, companyKey: 'software',
   task: { title: 'Round invoice discounts', description: 'Discounts truncate half cents.', requirements: ['Discounts round half up.'], acceptanceCriteria: [], risk: 'medium', repositoryRef: 'github.com/a/invoices', capabilities: ['billing'] },
   lessons: [],
   ...overrides,
@@ -126,7 +126,7 @@ describe('memory policy', () => {
       missing: 'stale (review_date_missing): needs re-verification by a person',
     });
     // The worker's clock decides even when core-api has not swept yet.
-    expect(lessonAvailabilityProblem(fresh.lesson, { companyId: COMPANY, dataOrigin: 'production', now: '2099-01-01T00:00:00Z' })).toMatch(/review_due/);
+    expect(lessonAvailabilityProblem(fresh.lesson, { companyId: COMPANY, dataOrigin: 'production', dataClassification: 'internal', now: '2099-01-01T00:00:00Z' })).toMatch(/review_due/);
   });
 
   it('applies the shared review-date vectors exactly like core-api and @aeos/contracts', () => {
@@ -138,7 +138,7 @@ describe('memory policy', () => {
         status: vector.facts.status, review_by: vector.facts.review_by,
         ...(vector.facts.registry_ref ? { registry_ref: { registry_item_version_id: crypto.randomUUID(), item_type: 'skill', key: 'k', version: '1', digest: `sha256:${'c'.repeat(64)}` } } : {}),
       });
-      const problem = lessonAvailabilityProblem(lesson, { companyId: COMPANY, dataOrigin: 'production', now: vector.facts.now });
+      const problem = lessonAvailabilityProblem(lesson, { companyId: COMPANY, dataOrigin: 'production', dataClassification: 'internal', now: vector.facts.now });
       // Retrievable statuses and registry rules are checked first; staleness must never let a lesson through.
       if (vector.expected.stale) expect(problem, vector.name).not.toBeNull();
       if (!vector.expected.stale && ['verified', 'monitored'].includes(vector.facts.status) && !vector.facts.registry_ref) expect(problem, vector.name).toBeNull();
@@ -167,5 +167,35 @@ describe('memory policy', () => {
   it('turns memory off when no verified lesson applies', () => {
     const decision = decideMemory(input({ lessons: [served({ status: 'candidate' }).lesson] }));
     expect(decision).toMatchObject({ memoryMode: 'none', candidates: [], reason: expect.stringMatching(/No applicable verified lesson/) });
+  });
+
+  it('never supplies a lesson classified above the Work Order or relying only on expired evidence (ADR-0040)', () => {
+    const internal = served({ key: 'internal', applicability: APPLICABLE });
+    const confidential = served({ key: 'confidential', applicability: APPLICABLE, source_classification: 'confidential' });
+    const unknown = served({ key: 'unknown', applicability: APPLICABLE, source_classification: 'secret' });
+    const expired = served({ key: 'expired', applicability: APPLICABLE, evidence_expired: true, evidence_retain_until: '2026-01-01' });
+    const pastByWorkerClock = served({ key: 'past', applicability: APPLICABLE, evidence_retain_until: '2026-11-30' });
+    const missingFacts = served({ key: 'missing', applicability: APPLICABLE });
+    delete (missingFacts.lesson as Partial<LessonRecord>).evidence_expired;
+    const all = [internal, confidential, unknown, expired, pastByWorkerClock, missingFacts];
+
+    const forInternal = decideMemory(input({ lessons: all.map((e) => e.lesson), documents: documentsOf(...all), now: '2026-12-01T10:00:00Z' }));
+    expect(forInternal.candidates.map((c) => c.id)).toEqual([internal.lesson.id]);
+    expect(Object.fromEntries(forInternal.excluded.map((e) => [e.key, e.reason]))).toEqual({
+      confidential: "source episodes classified confidential, above this Work Order's internal",
+      unknown: "source episodes classified secret, above this Work Order's internal",
+      expired: 'source evidence past its retention date (or retention unknown): never reused',
+      past: 'source evidence retained until 2026-11-30: never reused',
+      missing: 'source evidence past its retention date (or retention unknown): never reused',
+    });
+
+    // A confidential Work Order may receive internal and confidential lessons, never restricted ones.
+    const restricted = served({ key: 'restricted', applicability: APPLICABLE, source_classification: 'restricted' });
+    const forConfidential = decideMemory(input({
+      dataClassification: 'confidential', lessons: [internal.lesson, confidential.lesson, restricted.lesson],
+      documents: documentsOf(internal, confidential, restricted), now: '2026-12-01T10:00:00Z',
+    }));
+    expect(forConfidential.candidates.map((c) => c.id).sort()).toEqual([internal.lesson.id, confidential.lesson.id].sort());
+    expect(forConfidential.excluded.map((e) => e.key)).toEqual(['restricted']);
   });
 });

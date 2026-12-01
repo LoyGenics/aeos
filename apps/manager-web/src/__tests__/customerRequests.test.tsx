@@ -62,6 +62,7 @@ function workOrder(key: string, title: string, state: WorkOrderState, overrides:
     responsible_agent: null,
     required_capabilities: ['software.product'],
     risk_classification: 'low',
+    data_classification: 'internal',
     retries_used: 0,
     rework_cycles_used: 0,
     delegation_depth: 1,

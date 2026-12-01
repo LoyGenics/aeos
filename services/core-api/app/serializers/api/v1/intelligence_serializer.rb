@@ -5,7 +5,7 @@ module Api
     module IntelligenceSerializer
       module_function
 
-      def episode(ep)
+      def episode(ep, today: ::Experience::Episode.today)
         {
           id: ep.id,
           episode_id: ep.episode_id,
@@ -19,14 +19,32 @@ module Api
           classification: ep.classification,
           digest: ep.digest,
           recorded_at: ep.recorded_at.utc.iso8601,
+          data_rights: episode_data_rights(ep, today:),
           payload: ep.payload
+        }
+      end
+
+      # Retention evaluated at read and the recorded rights (ADR-0040).
+      def episode_data_rights(ep, today:)
+        rights = ep.rights
+        {
+          retain_until: ep.retain_until&.iso8601,
+          legal_hold: ep.legal_hold?,
+          retention_expired: ep.retention_expired?(today:),
+          retention_expiry_recorded_at: rights&.retention_expired_at&.utc&.iso8601,
+          reuse_consent_required: ep.reuse_consent_required?,
+          reuse_consent: rights&.reuse_consent == true,
+          consent_basis: rights&.consent_basis,
+          consent_decided_by_principal_id: rights&.consent_decided_by_principal_id,
+          consent_decided_at: rights&.consent_decided_at&.utc&.iso8601
         }
       end
 
       # `version` and `digest` identify the current immutable lesson version;
       # executions pin exactly these in harness.experience_refs (ADR-0020).
-      def lesson(lesson, open_contradiction_count:, latest_evaluation:)
+      def lesson(lesson, open_contradiction_count:, latest_evaluation:, reuse: nil)
         registry = lesson.registry_item_version
+        reuse ||= ::Experience::LessonReuse.facts_for(lesson)
         {
           id: lesson.id,
           company_id: lesson.company_id,
@@ -59,6 +77,11 @@ module Api
           review_by: lesson.review_by&.utc&.iso8601,
           # Evaluation at read (ADR-0031): stale lessons are never supplied to agents.
           stale: lesson.stale?,
+          # Evaluation at read (ADR-0040): a Work Order classified below source_classification,
+          # or any reuse once evidence_expired, never receives the lesson.
+          source_classification: reuse["source_classification"],
+          evidence_retain_until: reuse["evidence_retain_until"],
+          evidence_expired: reuse["evidence_expired"],
           open_contradiction_count:,
           created_at: lesson.created_at.utc.iso8601,
           updated_at: lesson.updated_at.utc.iso8601

@@ -22,6 +22,7 @@
   "budget": { "currency": "USD", "limit": "25.00", "token_limit": null, "max_retries": 2, "max_rework_cycles": 2, "max_delegation_depth": 2, "max_wall_clock_minutes": 120 },
   "deadline": null,
   "risk": { "classification": "low", "domains": [], "rationale": "Read-only export of existing data." },
+  "data_classification": "internal",
   "approval_policy": { "key": "standard-software-change", "required_approvals": [ { "stage": "before_delivery", "approver": "company_manager", "role_key": null } ], "independent_review_required": true },
   "responsible": { "company_key": "software", "org_unit_key": "software.product-requirements", "position_key": null, "agent_handle": null },
   "execution_refs": [],

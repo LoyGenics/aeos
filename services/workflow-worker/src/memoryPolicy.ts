@@ -1,5 +1,6 @@
 import type { ExperienceCandidate, MemoryMode, RiskLevel } from '@aeos/context-intelligence';
 import { digestOf, lessonReviewDecision } from '@aeos/contracts';
+import { exceedsDataClassification, type DataSensitivity } from '@aeos/execution';
 import type { LessonRecord, LessonVersionDocument } from './coreApi.ts';
 
 /**
@@ -25,6 +26,11 @@ import type { LessonRecord, LessonVersionDocument } from './coreApi.ts';
  * is never retrieved or disclosed, whether core-api says so (`stale`, status `stale`) or
  * the worker's own clock does (evaluation at read, `lessonReviewDecision`).
  *
+ * Data rights (ADR-0040): a lesson whose source episodes are classified above the Work
+ * Order's data classification, or whose evidence relies only on episodes past their
+ * retention date (core-api's `evidence_expired`, or the worker's UTC date past
+ * `evidence_retain_until`), is never retrieved or disclosed. Missing facts fail closed.
+ *
  * Components (ADR-0031): a lesson distilled from a consequence chain names the files it
  * is about (`applicability.components`) and their exported identifiers
  * (`applicability.symbols`); a Work Order that mentions one of them matches on that axis.
@@ -43,6 +49,8 @@ export interface MemoryPolicyInput {
   skipExperience: boolean;
   experienceArm: ExperienceArm | null;
   dataOrigin: 'production' | 'research';
+  /** The requesting Work Order's data classification (ADR-0040). */
+  dataClassification: DataSensitivity;
   enterpriseId: string;
   companyId: string;
   companyKey: string;
@@ -86,17 +94,26 @@ const SERVED_DIGEST = /^sha256:[0-9a-f]{64}$/;
 /** Eligibility that can change between packet preparation and disclosure; `now` defaults to the worker clock. */
 export function lessonAvailabilityProblem(
   lesson: LessonRecord,
-  scope: Pick<MemoryPolicyInput, 'companyId' | 'dataOrigin'> & { now?: string },
+  scope: Pick<MemoryPolicyInput, 'companyId' | 'dataOrigin' | 'dataClassification'> & { now?: string },
 ): string | null {
   if (!EXPERIENCE_STATUSES.includes(lesson.status)) return `status ${lesson.status}`;
   if (lesson.stale === true) return 'stale: past its review date, needs re-verification by a person';
+  const now = scope.now ?? new Date().toISOString();
   const review = lessonReviewDecision({
     status: lesson.status,
     registry_ref: Boolean(lesson.registry_ref),
     review_by: typeof lesson.review_by === 'string' ? lesson.review_by : null,
-    now: scope.now ?? new Date().toISOString(),
+    now,
   });
   if (review.stale) return `stale (${String(review.reason)}): needs re-verification by a person`;
+  // ADR-0040: retention (core-api's evaluation or the worker's own UTC date) and classification; missing facts fail closed.
+  if (lesson.evidence_expired !== false) return 'source evidence past its retention date (or retention unknown): never reused';
+  if (typeof lesson.evidence_retain_until === 'string' && now.slice(0, 10) > lesson.evidence_retain_until) {
+    return `source evidence retained until ${lesson.evidence_retain_until}: never reused`;
+  }
+  if (exceedsDataClassification(lesson.source_classification, scope.dataClassification)) {
+    return `source episodes classified ${String(lesson.source_classification ?? 'unknown')}, above this Work Order's ${scope.dataClassification}`;
+  }
   if (lesson.registry_ref) return 'carried by the standards registry (reaches agents as a standard or skill)';
   if (lesson.distillation_level !== 'L1') return `distillation level ${lesson.distillation_level}`;
   if (lesson.company_id !== scope.companyId) return 'another company';

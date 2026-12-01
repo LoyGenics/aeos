@@ -186,7 +186,7 @@ describe('AI Academy page', () => {
       work_order: {
         id: 'cccccccc-cccc-4ccc-8ccc-cccccccccc02', key: 'WO-0042', title: 'Practice verifying totals', description: 'Check invoice totals in a sample file.',
         state: 'draft', parent_work_order_id: null, company: lessonBrief.company, requesting_company: null, requester_principal_id: fx.session.principal.id,
-        responsible_org_unit: null, responsible_agent: learner, required_capabilities: [], risk_classification: 'low',
+        responsible_org_unit: null, responsible_agent: learner, required_capabilities: [], risk_classification: 'low', data_classification: 'internal',
         retries_used: 0, rework_cycles_used: 0, delegation_depth: 0, deadline_at: null, deadline_overdue: false, created_at: T1, updated_at: T1,
       },
     };

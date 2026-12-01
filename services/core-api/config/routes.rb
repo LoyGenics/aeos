@@ -54,6 +54,7 @@ Rails.application.routes.draw do
       # Work Management & Governance Approvals (Milestone 3)
       resources :work_orders, only: %i[index show create], param: :key, format: false, constraints: { key: %r{[^/]+} } do
         post :transitions, on: :member
+        post :data_classification, on: :member
         resources :execution_requests, only: :create
         resources :dependencies, only: %i[index create], controller: "work_order_dependencies"
         # Business Analyst questions and the requester's answers (ADR-0032)
@@ -157,7 +158,9 @@ Rails.application.routes.draw do
 
       # Experience & Continuous Improvement (Milestone 7)
       namespace :experience do
-        resources :episodes, only: %i[index create]
+        resources :episodes, only: %i[index create] do
+          post :reuse_consent, on: :member
+        end
         resources :lessons, only: %i[index show create] do
           member do
             post :transition

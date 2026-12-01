@@ -114,6 +114,10 @@
         "rationale": { "type": "string" }
       }
     },
+    "data_classification": {
+      "enum": ["internal", "confidential", "restricted"],
+      "description": "Highest sensitivity of the data the Work Order's execution may handle, lowest first (ADR-0040). Every routing decision for its model calls uses it against an AI connection's max_data_classification; its episodes record it in access.classification. Defaults to internal (or the parent's classification); never below the parent's; changed only by a person before execution is approved."
+    },
     "approval_policy": {
       "type": "object",
       "required": ["key", "required_approvals", "independent_review_required"],

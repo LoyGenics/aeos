@@ -24,6 +24,7 @@ import {
   ClaudeSolutionArchitect,
   DETERMINISTIC_LOCAL_RUNNER_DESCRIPTOR,
   estimateTokenCount,
+  isDataClassification,
   loadSkillOutputEvaluator,
   MeteredSessionAdapter,
   meterStructuredCaller,
@@ -472,6 +473,14 @@ export function createActivities(deps: ActivityDeps) {
           'RiskNotSupported',
         );
       }
+      // ADR-0040: every routing decision for this Work Order's model calls uses its data classification.
+      const dataClassification = workOrder.data_classification;
+      if (!isDataClassification(dataClassification)) {
+        throw permanent(
+          `Work order ${workOrder.key} has no valid data classification (${JSON.stringify(dataClassification ?? null)}); the worker routes only classified Work Orders.`,
+          'DataClassificationInvalid',
+        );
+      }
       if (!registry.digest) {
         throw permanent('No standards registry snapshot is imported in core-api (run bin/rails aeos:standards:import)', 'StandardsMissing');
       }
@@ -480,7 +489,7 @@ export function createActivities(deps: ActivityDeps) {
       // still need an available backend with permitted unattended-use terms.
       const connections = await coreApi.listAiConnections().catch(rethrowCoreApi);
       const routing = routeWorkOrderBackends({
-        backends, connections, risk: governingRisk, supervised: input.supervised, preferredBackendKey: input.preferredBackendKey ?? null,
+        backends, connections, risk: governingRisk, dataClassification, supervised: input.supervised, preferredBackendKey: input.preferredBackendKey ?? null,
         httpPlanningKeysConfigured: Object.entries(deps.httpPlanningKeys ?? {}).filter(([, key]) => Boolean(key?.trim())).map(([backend]) => backend),
       });
       assertRoutedBackendIsolation(routing, deps);
@@ -526,6 +535,7 @@ export function createActivities(deps: ActivityDeps) {
         skipExperience: input.skipExperience === true,
         experienceArm,
         dataOrigin: input.dataOrigin,
+        dataClassification,
         enterpriseId: enterprise.id,
         companyId: company.id,
         companyKey: company.key,
@@ -543,7 +553,8 @@ export function createActivities(deps: ActivityDeps) {
       let lessons: LessonRecord[] | null = null;
       let documents: Map<string, LessonVersionDocument> | null = null;
       if (mayUseMemory) {
-        lessons = await coreApi.listLessons().catch(rethrowCoreApi);
+        // Only lessons this Work Order may receive (ADR-0040); screened again below.
+        lessons = await coreApi.listLessons(workOrder.key).catch(rethrowCoreApi);
         // Pins use the served version and digest; the supplied content is that version's verbatim document.
         documents = new Map();
         for (const { lesson } of screenLessons({ ...policyInput, lessons }).eligible) {
@@ -690,6 +701,7 @@ export function createActivities(deps: ActivityDeps) {
           ...(clarifications.length > 0 ? { clarifications } : {}),
         },
         governingRisk,
+        dataClassification,
         standardsLockDigest: engineerRun.standardsLockDigest,
         baseRevision,
         contextPacketRef: { id: storedPacket.id, digest: storedDigest },
@@ -722,6 +734,8 @@ export function createActivities(deps: ActivityDeps) {
       const engineerKey = prepared.engineerBackend.key;
       const planningBackend = prepared.planningBackend;
       const planningKey = planningBackend?.key ?? CLAUDE_CODE_BACKEND_KEY;
+      // ADR-0040: the classification every model call of this run was routed with (a workflow prepared before ADR-0040 routed as internal).
+      const dataClassification = prepared.dataClassification ?? 'internal';
       // Workflow budget (ADR-0030): one ledger for every model call, carried in Temporal history.
       const limits = workflowLimits(prepared.budgets);
       const ledger = prepared.workflowBudget
@@ -793,7 +807,7 @@ export function createActivities(deps: ActivityDeps) {
         disclosureCheck = createLessonDisclosureCheck({
           coreApi,
           pins: suppliedContext.experience_refs,
-          scope: { companyId: prepared.company.id, dataOrigin: prepared.dataOrigin },
+          scope: { companyId: prepared.company.id, dataOrigin: prepared.dataOrigin, workOrderKey: prepared.workOrder.key, dataClassification },
         });
         await disclosureCheck('slice_start');
       } catch (error) {
@@ -833,11 +847,12 @@ export function createActivities(deps: ActivityDeps) {
                 coreApi.listExecutionBackends(),
                 coreApi.listAiConnections(),
               ]).catch(rethrowCoreApi);
-              if (workOrder.id !== prepared.workOrder.id || workOrder.state !== 'running' || workOrder.risk_classification !== prepared.governingRisk) {
+              if (workOrder.id !== prepared.workOrder.id || workOrder.state !== 'running' || workOrder.risk_classification !== prepared.governingRisk ||
+                  workOrder.data_classification !== dataClassification) {
                 throw permanent('The Work Order is no longer authorized for the prepared HTTP planning route.', 'PlanningBackendUnavailable');
               }
               assertHttpPlanningBudget(workOrder.budget);
-              const routed = routeHttpPlanning({ backends, connections, risk: prepared.governingRisk }, planningKey, planned.connectionKey);
+              const routed = routeHttpPlanning({ backends, connections, risk: prepared.governingRisk, dataClassification }, planningKey, planned.connectionKey);
               if (routed.model !== planned.model) throw permanent('The HTTP planning connection model changed after preparation.', 'PlanningBackendUnavailable');
               return routed;
             },
@@ -966,6 +981,8 @@ export function createActivities(deps: ActivityDeps) {
           },
           dataOrigin: input.dataOrigin,
           governingRisk: prepared.governingRisk,
+          // ADR-0040: the episode takes the Work Order's classification (confidential and restricted never cross companies).
+          access: { classification: dataClassification, visibility: 'company', shareable_across_companies: false },
           problemStatement: input.problemStatement ?? prepared.workOrder.description ?? prepared.workOrder.title,
           constraints: input.constraints ?? [],
           standardsLockDigest: registeredLockDigest,

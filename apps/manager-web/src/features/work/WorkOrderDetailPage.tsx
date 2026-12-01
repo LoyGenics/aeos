@@ -3,12 +3,13 @@ import { useId, useState, type FormEvent } from 'react';
 import { Link, useParams } from 'react-router';
 import {
   useCancelAgentRun,
+  useClassifyWorkOrder,
   useCreateAgentRun,
   useExecutionBackends,
   useTransitionWorkOrder,
   useWorkOrder,
 } from '../../api/queries';
-import type { AgentRunSummary, Approval, WorkOrderDetail, WorkOrderTransition } from '../../api/types';
+import type { AgentRunSummary, Approval, DataClassification, WorkOrderDetail, WorkOrderTransition } from '../../api/types';
 import { Badge } from '../../components/Badge';
 import { Breadcrumbs } from '../../components/Breadcrumbs';
 import { Button } from '../../components/Button';
@@ -25,6 +26,9 @@ import { useDocumentTitle } from '../../lib/useDocumentTitle';
 import {
   agentRunStatusLabel,
   agentRunStatusTone,
+  DATA_CLASSIFICATIONS,
+  dataClassificationLabel,
+  dataClassificationTone,
   formatProblemError,
   isTerminalWorkOrderState,
   parseAcceptanceCriterion,
@@ -99,6 +103,9 @@ function WorkOrderDetailView({ workOrder }: { workOrder: WorkOrderDetail }) {
           <Badge tone={workOrderStateTone(workOrder.state)}>{workOrderStateLabel[workOrder.state]}</Badge>
           <Badge tone={riskLevelTone(workOrder.risk_classification)}>
             {riskLevelLabel[workOrder.risk_classification]}
+          </Badge>
+          <Badge tone={dataClassificationTone(workOrder.data_classification)}>
+            {dataClassificationLabel[workOrder.data_classification]} data
           </Badge>
           <Link to={paths.company(workOrder.company.key)} className={styles.companyLink}>
             <CompanySwatch color={workOrder.company.color} />
@@ -204,10 +211,82 @@ function WorkOrderDetailView({ workOrder }: { workOrder: WorkOrderDetail }) {
             </div>
           </Panel>
 
+          <DataClassificationPanel workOrder={workOrder} />
           <LinkedApprovalsPanel approvals={workOrder.approvals} />
         </aside>
       </div>
     </>
+  );
+}
+
+/**
+ * ADR-0040: the classification every routing decision of the run uses. A person with manage
+ * rights changes it, with a reason, until execution is approved; the Control Plane refuses
+ * services, agents and later changes.
+ */
+function DataClassificationPanel({ workOrder }: { workOrder: WorkOrderDetail }) {
+  const classify = useClassifyWorkOrder(workOrder.key);
+  const [selected, setSelected] = useState<DataClassification>(workOrder.data_classification);
+  const [reason, setReason] = useState('');
+  const [validationError, setValidationError] = useState<string | null>(null);
+  const reasonId = useId();
+
+  const onSubmit = (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    if (classify.isPending) return;
+    if (reason.trim().length < 3) {
+      setValidationError('Give a reason of at least 3 characters for the audit trail.');
+      return;
+    }
+    setValidationError(null);
+    classify.mutate({ data_classification: selected, reason: reason.trim() }, { onSuccess: () => setReason('') });
+  };
+
+  return (
+    <Panel
+      title="Data classification"
+      description="Only AI connections allowed this classification receive the Work Order's model calls; its episodes record it."
+    >
+      <p>
+        <Badge tone={dataClassificationTone(workOrder.data_classification)}>{dataClassificationLabel[workOrder.data_classification]}</Badge>
+      </p>
+      {workOrder.data_classification_locked ? (
+        <p className={styles.muted}>Locked: execution was approved under this classification. Create a new Work Order to run under another.</p>
+      ) : (
+        <form className={styles.transitionBody} onSubmit={onSubmit} noValidate>
+          {validationError ? (
+            <div className={styles.alert} role="alert">
+              <CircleAlert aria-hidden size={16} />
+              <span>{validationError}</span>
+            </div>
+          ) : null}
+          {classify.isError ? <ProblemAlert problem={formatProblemError(classify.error)} /> : null}
+          <SelectField label="New classification" value={selected} onChange={(event) => setSelected(event.target.value as DataClassification)}>
+            {DATA_CLASSIFICATIONS.map((level) => (
+              <option key={level} value={level}>
+                {dataClassificationLabel[level]}
+              </option>
+            ))}
+          </SelectField>
+          <div className={fieldStyles.field}>
+            <label htmlFor={reasonId} className={fieldStyles.label}>
+              Reason
+            </label>
+            <input
+              id={reasonId}
+              className={fieldStyles.input}
+              type="text"
+              placeholder="Why this classification applies"
+              value={reason}
+              onChange={(event) => setReason(event.target.value)}
+            />
+          </div>
+          <Button type="submit" variant="secondary" disabled={classify.isPending || selected === workOrder.data_classification}>
+            {classify.isPending ? 'Saving…' : 'Change classification'}
+          </Button>
+        </form>
+      )}
+    </Panel>
   );
 }
 

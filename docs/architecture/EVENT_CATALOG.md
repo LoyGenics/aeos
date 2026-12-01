@@ -71,7 +71,12 @@ action per content change such as revise, promote and rollback), `customer_reque
 `schedule.*` (created, paused, resumed, cancelled, completed, `occurrence_*`,
 notification, `operation_executed`), `technology_radar.*` (source authorized/retired,
 scan recorded), `research.experiment_created`, `research.results_recorded`, `academy.briefs_built`,
-`ai_connection.*` (created, updated, health changed, retired).
+`ai_connection.*` (created, updated, health changed, retired). Data rights (ADR-0040):
+`work_order.data_classification_changed` (from, to, state, reason; `work_order.created` also
+records `data_classification`), `experience.episode_reuse_consent_recorded` (granted, previous,
+basis) and `experience.episode_retention_expired` (written by the retention sweep);
+`capabilities.package_exported` lists the lessons withheld for data rights. These are audit
+records only; no new integration event.
 
 ## Not implemented (no schema, no producer)
 

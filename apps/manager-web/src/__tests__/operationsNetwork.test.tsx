@@ -85,6 +85,7 @@ function workOrder(id: string, key: string, title: string, state: WorkOrderSumma
     responsible_agent: null,
     required_capabilities: [],
     risk_classification: 'medium',
+    data_classification: 'internal',
     retries_used: 0,
     rework_cycles_used: 0,
     delegation_depth: parent ? 1 : 0,

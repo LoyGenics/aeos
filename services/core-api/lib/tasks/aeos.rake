@@ -56,6 +56,12 @@ namespace :aeos do
       count = Experience::LessonReviewSweeper.call(enterprise: aeos_enterprise, actor: aeos_actor("lesson-review-sweep"))
       puts "Lessons marked stale: #{count}"
     end
+
+    desc "Record episodes whose retention date passed and retire lesson briefs relying only on them (ADR-0040); safe to run repeatedly"
+    task mark_expired_episodes: :environment do
+      result = Experience::RetentionSweeper.call(enterprise: aeos_enterprise, actor: aeos_actor("episode-retention-sweep"))
+      puts "Episodes marked expired: #{result.episodes_marked_expired}; lesson briefs retired: #{result.lesson_briefs_retired}"
+    end
   end
 
   namespace :principals do

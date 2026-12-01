@@ -3,6 +3,7 @@ import type {
   AgentRunRequest,
   AgentRunResult,
   BillingMode,
+  DataSensitivity,
   ExecutionMetadata,
   ExperienceEpisode,
   RequirementsAnalysis,
@@ -117,6 +118,11 @@ export interface PreparedWorkOrder {
     clarifications?: Array<{ id: string; question: string; answer: string }>;
   };
   governingRisk: 'low' | 'medium' | 'high' | 'critical';
+  /**
+   * The Work Order's data classification (ADR-0040): every model call of the run was routed with it
+   * and the episode records it. Absent only in workflows prepared before ADR-0040, which routed as internal.
+   */
+  dataClassification?: DataSensitivity;
   standardsLockDigest: string;
   baseRevision: string;
   contextPacketRef: { id: string; digest: string };

@@ -2,7 +2,7 @@ import { CircleAlert, ClipboardList, Plus, X } from 'lucide-react';
 import { useId, useState, type FormEvent } from 'react';
 import { Link, useSearchParams } from 'react-router';
 import { useCompanies, useCreateWorkOrder, useWorkOrders } from '../../api/queries';
-import type { RiskLevel, WorkOrderState, WorkOrderSummary } from '../../api/types';
+import type { DataClassification, RiskLevel, WorkOrderState, WorkOrderSummary } from '../../api/types';
 import { Badge } from '../../components/Badge';
 import { Button } from '../../components/Button';
 import { CompanySwatch } from '../../components/CompanySwatch';
@@ -19,6 +19,8 @@ import { paths } from '../../lib/routes';
 import { useDocumentTitle } from '../../lib/useDocumentTitle';
 import { useSearchParamSetter } from '../../lib/useSearchParamState';
 import {
+  DATA_CLASSIFICATIONS,
+  dataClassificationLabel,
   formatProblemError,
   isWorkOrderState,
   RISK_LEVELS,
@@ -192,6 +194,7 @@ function CreateWorkOrderPanel({ companies, defaultCompanyKey, onCreated, onCance
   const [title, setTitle] = useState('');
   const [selectedCompanyKey, setSelectedCompanyKey] = useState(defaultCompanyKey);
   const [riskClassification, setRiskClassification] = useState<RiskLevel>('low');
+  const [dataClassification, setDataClassification] = useState<DataClassification>('internal');
   const [budgetLimit, setBudgetLimit] = useState('50');
   const [description, setDescription] = useState('');
   const [capabilitiesInput, setCapabilitiesInput] = useState('');
@@ -239,6 +242,7 @@ function CreateWorkOrderPanel({ companies, defaultCompanyKey, onCreated, onCance
         title: trimmedTitle,
         description: description.trim() || undefined,
         risk: { classification: riskClassification, domains: [] },
+        data_classification: dataClassification,
         budget: trimmedBudget ? { currency: 'USD', limit: trimmedBudget } : undefined,
         required_capabilities: requiredCapabilities.length > 0 ? requiredCapabilities : undefined,
       },
@@ -249,6 +253,7 @@ function CreateWorkOrderPanel({ companies, defaultCompanyKey, onCreated, onCance
           setCapabilitiesInput('');
           setBudgetLimit('50');
           setRiskClassification('low');
+          setDataClassification('internal');
           onCreated();
         },
       },
@@ -325,6 +330,18 @@ function CreateWorkOrderPanel({ companies, defaultCompanyKey, onCreated, onCance
             {RISK_LEVELS.map((level) => (
               <option key={level} value={level}>
                 {riskLevelLabel[level]}
+              </option>
+            ))}
+          </SelectField>
+
+          <SelectField
+            label="Data classification"
+            value={dataClassification}
+            onChange={(event) => setDataClassification(event.target.value as DataClassification)}
+          >
+            {DATA_CLASSIFICATIONS.map((level) => (
+              <option key={level} value={level}>
+                {dataClassificationLabel[level]}
               </option>
             ))}
           </SelectField>

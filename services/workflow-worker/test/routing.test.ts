@@ -325,6 +325,17 @@ describe('supervised Anthropic Messages planning', () => {
     expect(requests).toEqual([]);
   });
 
+  it('does not send model context when the Work Order classification no longer matches the prepared route (ADR-0040)', async () => {
+    const { api, activities, input, requests, env } = setup();
+    const prepared = await env.run(activities.prepareSoftwareWorkOrder, input);
+    expect(prepared.dataClassification).toBe('internal');
+    api.workOrder.data_classification = 'confidential';
+    await expect(env.run(activities.executeVerticalSlice, input, prepared)).rejects.toMatchObject({
+      type: 'PlanningBackendUnavailable', nonRetryable: true,
+    });
+    expect(requests).toEqual([]);
+  });
+
   it('reports a provider failure without retrying, falling back or recording echoed content', async () => {
     const { activities, claude, input, requests, failProvider, env } = setup();
     const prepared = await env.run(activities.prepareSoftwareWorkOrder, input);

@@ -46,6 +46,10 @@ module Experience
       missing = source_ids - sources.map(&:id)
       raise Error, "source episode(s) #{missing.join(', ')} are not recorded episodes of this enterprise" if missing.any?
 
+      # ADR-0040: distilling is reuse; an episode past its retention date is kept, never reused.
+      expired = sources.select(&:retention_expired?)
+      raise Error, "source episode(s) #{expired.map(&:id).join(', ')} are past their retention date and are not reused" if expired.any?
+
       resolved_company = company || sources.first&.company
       if resolved_company && sources.any? { _1.company_id != resolved_company.id }
         raise Error, "every source episode must belong to the lesson's company"

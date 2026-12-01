@@ -12,6 +12,7 @@ import {
   toUtcSecondTimestamp,
   usageFromModelTelemetry,
   type ConnectionRecord,
+  type DataSensitivity,
   type ExecutionBackend,
   type FetchLike,
   type ModelExecutionAdapter,
@@ -159,6 +160,8 @@ interface HttpPlanningRouteInput {
   backends: ReadonlyArray<ExecutionBackendSummary>;
   connections: ReadonlyArray<ConnectionRecord>;
   risk: RiskLevel;
+  /** The Work Order's data classification (ADR-0040), checked against the connection's ceiling. */
+  dataClassification: DataSensitivity;
 }
 
 export function routeHttpPlanning(
@@ -180,7 +183,7 @@ export function routeHttpPlanning(
     Boolean(c.model_defaults.structured_text) && (!expectedConnectionKey || c.key === expectedConnectionKey),
   );
   const decision = routeTask(candidatesFromRecords([record], connections, 'structured_text'), {
-    capability: 'structured_text', risk: input.risk, dataClassification: 'internal', unattended: false,
+    capability: 'structured_text', risk: input.risk, dataClassification: input.dataClassification, unattended: false,
   });
   if (decision.kind === 'refused') {
     throw reject(`HTTP planning on "${provider.backendKey}" requires an eligible metered API connection with a structured_text model and env:${provider.keyEnv}. ${decision.reasons.join(' | ')}`);

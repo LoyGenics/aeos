@@ -259,4 +259,14 @@ describe("OpenAPI document", () => {
       expect(Object.keys(response.content ?? {}), name).toEqual(["application/problem+json"]);
     }
   });
+
+  it("shares one data classification vocabulary across Work Orders, AI connections and episodes (ADR-0040)", () => {
+    const vocabulary = ["internal", "confidential", "restricted"];
+    expect(doc.components.schemas.DataClassification.enum).toEqual(vocabulary);
+    expect(doc.components.schemas.AiConnection.properties.max_data_classification.enum).toEqual(vocabulary);
+    expect(schemaFor("work-order.v1").properties.data_classification.enum).toEqual(vocabulary);
+    expect(schemaFor("experience-episode.v1").properties.access.properties.classification.enum).toEqual(vocabulary);
+    expect(doc.components.schemas.WorkOrderSummary.required).toContain("data_classification");
+    expect(doc.components.schemas.ExperienceLesson.required).toEqual(expect.arrayContaining(["source_classification", "evidence_retain_until", "evidence_expired"]));
+  });
 });

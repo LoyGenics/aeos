@@ -1011,6 +1011,8 @@ paths:
         `parent_work_order_id` and `responsible_agent_handle` must name records the caller can see
         (otherwise they are unknown, 422); the agent must hold a position in the Work Order's company.
         `approval_policy.independent_review_required: false` is accepted for low-risk work only.
+        `data_classification` (ADR-0040) defaults to the parent Work Order's classification, else
+        `internal`; a child is never classified below its parent (422).
       parameters:
         - $ref: "#/components/parameters/CsrfHeader"
       requestBody:
@@ -1058,6 +1060,40 @@ paths:
                   data: { $ref: "#/components/schemas/WorkOrderDetail" }
         "401": { $ref: "#/components/responses/Unauthorized" }
         "404": { $ref: "#/components/responses/NotFound" }
+  /api/v1/work_orders/{key}/data_classification:
+    post:
+      tags: [WorkManagement]
+      summary: Change a Work Order's data classification (people only, before execution is approved)
+      description: |
+        ADR-0040. Every routing decision for the Work Order's model calls uses this classification
+        against each AI connection's `max_data_classification`, and its episodes take it. Only a
+        person with manage rights on the company may change it (agents and services: 403), only
+        while the Work Order is `draft`, `clarifying` or `ready` and no before_execution approval
+        was granted; afterwards the change is refused (422,
+        `urn:aeos:problem:work-order-classification-locked`). A child is never classified below its
+        parent (422). Each change is audited with its reason; an unchanged value is a no-op.
+      parameters:
+        - $ref: "#/components/parameters/CsrfHeader"
+        - { name: key, in: path, required: true, schema: { type: string }, example: WO-0001 }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/WorkOrderDataClassificationRequest" }
+      responses:
+        "200":
+          description: Classification recorded
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data: { $ref: "#/components/schemas/WorkOrderSummary" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "422": { $ref: "#/components/responses/UnprocessableContent" }
   /api/v1/work_orders/{key}/transitions:
     post:
       tags: [WorkManagement]
@@ -3126,13 +3162,59 @@ paths:
         "401": { $ref: "#/components/responses/Unauthorized" }
         "403": { $ref: "#/components/responses/Forbidden" }
         "422": { $ref: "#/components/responses/UnprocessableContent" }
+  /api/v1/experience/episodes/{id}/reuse_consent:
+    post:
+      tags: [Experience]
+      summary: Record a person's reuse-consent decision for an episode (ADR-0040)
+      description: |
+        Consent (ownership, consent and licensing basis) is required before a production episode
+        feeds a capability package export or a benchmark export. Only a person with manage rights
+        on the episode's company decides (an enterprise admin for an episode without a company);
+        agents and services get 403. `granted: false` withdraws an earlier consent; packages
+        already exported are not recalled. Every decision is audited. Consent never extends
+        reuse past the episode's retention date.
+      parameters:
+        - $ref: "#/components/parameters/CsrfHeader"
+        - { name: id, in: path, required: true, schema: { type: string, format: uuid }, description: core-api record id of the episode }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [granted, basis]
+              additionalProperties: false
+              properties:
+                granted: { type: boolean }
+                basis: { type: string, minLength: 10, maxLength: 2000, description: Ownership, consent and licensing basis (or the reason for withdrawal) }
+      responses:
+        "200":
+          description: Decision recorded
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data: { $ref: "#/components/schemas/ExperienceEpisodeRecord" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "422": { $ref: "#/components/responses/UnprocessableContent" }
   /api/v1/experience/lessons:
     get:
       tags: [Experience]
       summary: List distilled experience lessons (each with its current version and digest)
+      description: |
+        With `for_work_order`, only lessons that Work Order may receive (ADR-0040): lessons whose
+        source episodes are classified above the Work Order's `data_classification`, and lessons
+        whose evidence relies only on episodes past their retention date, are left out. An
+        unknown or invisible Work Order is 404. Status, company and review-date screening stay
+        with the caller (ADR-0019, ADR-0031).
       parameters:
         - { name: status, in: query, schema: { $ref: "#/components/schemas/LessonStatus" } }
         - { name: distillation_level, in: query, schema: { $ref: "#/components/schemas/DistillationLevel" } }
+        - { name: for_work_order, in: query, schema: { type: string }, example: WO-0001, description: Key of the requesting Work Order }
       responses:
         "200":
           description: Experience lessons
@@ -3147,13 +3229,14 @@ paths:
                     items: { $ref: "#/components/schemas/ExperienceLesson" }
         "401": { $ref: "#/components/responses/Unauthorized" }
         "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
     post:
       tags: [Experience]
       summary: Create a candidate lesson (L0 or L1) distilled from recorded episodes
       description: >-
         The lesson starts as `candidate` at version 1. Source episodes must be recorded
         episodes of the same enterprise (and the lesson's company), all production or all
-        research. Submitted evaluation evidence is rejected: evaluation is recorded only by
+        research, none past its retention date (ADR-0040). Submitted evaluation evidence is rejected: evaluation is recorded only by
         a held-out evaluation of recorded episodes (ADR-0020).
       parameters:
         - $ref: "#/components/parameters/CsrfHeader"
@@ -4673,8 +4756,26 @@ components:
         budget: { type: object, additionalProperties: true }
         risk: { type: object, additionalProperties: true }
         approval_policy: { type: object, additionalProperties: true }
+        data_classification:
+          oneOf:
+            - $ref: "#/components/schemas/DataClassification"
+            - type: "null"
         deadline_at: { type: [string, "null"], format: date-time }
         idempotency_key: { type: [string, "null"] }
+    DataClassification:
+      type: string
+      enum: [internal, confidential, restricted]
+      description: |
+        Highest sensitivity of the data a Work Order's execution may handle, lowest first (ADR-0040).
+        Same vocabulary as an AI connection's `max_data_classification` and an episode's
+        `access.classification`.
+    WorkOrderDataClassificationRequest:
+      type: object
+      required: [data_classification, reason]
+      additionalProperties: false
+      properties:
+        data_classification: { $ref: "#/components/schemas/DataClassification" }
+        reason: { type: string, minLength: 3, maxLength: 500 }
     WorkOrderTransitionRequest:
       type: object
       required: [event]
@@ -4776,7 +4877,7 @@ components:
             analysis_digest: { type: string, pattern: "^sha256:[0-9a-f]{64}$" }
     WorkOrderSummary:
       type: object
-      required: [id, key, title, description, state, parent_work_order_id, company, requesting_company, requester_principal_id, responsible_org_unit, responsible_agent, required_capabilities, risk_classification, retries_used, rework_cycles_used, delegation_depth, deadline_at, deadline_overdue, created_at, updated_at]
+      required: [id, key, title, description, state, parent_work_order_id, company, requesting_company, requester_principal_id, responsible_org_unit, responsible_agent, required_capabilities, risk_classification, data_classification, retries_used, rework_cycles_used, delegation_depth, deadline_at, deadline_overdue, created_at, updated_at]
       properties:
         id: { type: string, format: uuid }
         key: { type: string }
@@ -4800,6 +4901,7 @@ components:
             - type: "null"
         required_capabilities: { type: array, items: { type: string } }
         risk_classification: { $ref: "#/components/schemas/RiskLevel" }
+        data_classification: { $ref: "#/components/schemas/DataClassification" }
         retries_used: { type: integer }
         rework_cycles_used: { type: integer }
         delegation_depth: { type: integer }
@@ -5377,12 +5479,15 @@ components:
       allOf:
         - $ref: "#/components/schemas/WorkOrderSummary"
         - type: object
-          required: [requirements, acceptance_criteria, deliverables, dependencies, budget, risk, approval_policy, blocked_reason_code, transitions, approvals, agent_runs]
+          required: [requirements, acceptance_criteria, deliverables, dependencies, budget, risk, approval_policy, data_classification_locked, blocked_reason_code, transitions, approvals, agent_runs]
           properties:
             blocked_reason_code:
               description: Reason code of the current block (`clarification_required`, ADR-0032); null when not blocked or blocked without a code.
               type: [string, "null"]
               enum: [clarification_required, null]
+            data_classification_locked:
+              type: boolean
+              description: True once the Work Order left draft, clarifying or ready, or a before_execution approval was granted (ADR-0040).
             requirements: { type: array, items: { type: object, additionalProperties: true } }
             acceptance_criteria: { type: array, items: { type: object, additionalProperties: true } }
             deliverables: { type: array, items: { type: object, additionalProperties: true } }
@@ -6147,7 +6252,7 @@ components:
         raised_at: { type: string, format: date-time }
     ExperienceEpisodeRecord:
       type: object
-      required: [id, episode_id, version, company_id, work_order_id, data_origin, governing_risk, outcome_status, visibility, classification, digest, recorded_at, payload]
+      required: [id, episode_id, version, company_id, work_order_id, data_origin, governing_risk, outcome_status, visibility, classification, digest, recorded_at, data_rights, payload]
       properties:
         id: { type: string, format: uuid }
         episode_id: { type: string, format: uuid }
@@ -6161,7 +6266,26 @@ components:
         classification: { type: string }
         digest: { type: string }
         recorded_at: { type: string, format: date-time }
+        data_rights: { $ref: "#/components/schemas/EpisodeDataRights" }
         payload: { type: object, additionalProperties: true }
+    EpisodeDataRights:
+      type: object
+      description: |
+        ADR-0040. Retention is read from the sealed payload and evaluated at read (UTC dates): an
+        episode past `retain_until` is never reused (lesson retrieval, Academy briefs, capability
+        package export, benchmark export), whether or not the sweep recorded it. Production
+        episodes also need a person's reuse consent before they feed an export.
+      required: [retain_until, legal_hold, retention_expired, retention_expiry_recorded_at, reuse_consent_required, reuse_consent, consent_basis, consent_decided_by_principal_id, consent_decided_at]
+      properties:
+        retain_until: { type: [string, "null"], format: date, description: "null: retained indefinitely (legal hold or approved policy)" }
+        legal_hold: { type: boolean, description: A legal hold keeps the record; it never extends reuse past retain_until }
+        retention_expired: { type: boolean }
+        retention_expiry_recorded_at: { type: [string, "null"], format: date-time, description: When the retention sweep recorded the expiry }
+        reuse_consent_required: { type: boolean, description: "False only for research episodes (AEOS-owned benchmark datasets, ADR-0027)" }
+        reuse_consent: { type: boolean }
+        consent_basis: { type: [string, "null"] }
+        consent_decided_by_principal_id: { type: [string, "null"], format: uuid }
+        consent_decided_at: { type: [string, "null"], format: date-time }
     LessonCreateRequest:
       type: object
       required: [key, distillation_level, evidence_level, title, mechanism]
@@ -6242,7 +6366,7 @@ components:
         evaluated_at: { type: string, format: date-time }
     ExperienceLesson:
       type: object
-      required: [id, company_id, source_episode_id, key, version, digest, distillation_level, status, evidence_level, data_origin, title, mechanism, applicability, limitations, recommendation, evaluation_evidence, evaluation, promoted_registry_item_key, registry_ref, author_principal_id, verified_by_principal_id, verified_at, review_by, stale, open_contradiction_count, created_at, updated_at]
+      required: [id, company_id, source_episode_id, key, version, digest, distillation_level, status, evidence_level, data_origin, title, mechanism, applicability, limitations, recommendation, evaluation_evidence, evaluation, promoted_registry_item_key, registry_ref, author_principal_id, verified_by_principal_id, verified_at, review_by, stale, source_classification, evidence_retain_until, evidence_expired, open_contradiction_count, created_at, updated_at]
       properties:
         id: { type: string, format: uuid }
         company_id: { type: [string, "null"], format: uuid }
@@ -6274,6 +6398,11 @@ components:
         verified_at: { type: [string, "null"], format: date-time }
         review_by: { type: [string, "null"], format: date-time, description: "Set at verification; past it the lesson is stale (ADR-0031)." }
         stale: { type: boolean, description: "Evaluated at read: status stale, or a verified/monitored lesson not carried by the registry whose review date passed or is missing. Stale lessons are never supplied to agents." }
+        source_classification:
+          allOf: [{ $ref: "#/components/schemas/DataClassification" }]
+          description: "Highest access.classification of the source episodes (internal without sources); a Work Order classified lower never receives the lesson (ADR-0040)."
+        evidence_retain_until: { type: [string, "null"], format: date, description: "Latest retention date of the source episodes; null without sources or when one is retained indefinitely." }
+        evidence_expired: { type: boolean, description: "Every source episode is past its retention date: the lesson is never reused (ADR-0040)." }
         open_contradiction_count: { type: integer }
         created_at: { type: string, format: date-time }
         updated_at: { type: string, format: date-time }

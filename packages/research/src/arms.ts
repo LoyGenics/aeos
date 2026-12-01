@@ -104,6 +104,10 @@ function researchLesson(
     // evaluates them at that reference time, so a locked manifest replays the same regardless of the wall clock.
     review_by: new Date(Date.parse(recordedAt) + LESSON_REVIEW_DEFAULT_DAYS * 86_400_000).toISOString().replace(/\.\d{3}Z$/, 'Z'),
     stale: false,
+    // In-memory research lessons (ADR-0040): internal dataset content, retention not modelled within an experiment.
+    source_classification: 'internal',
+    evidence_retain_until: null,
+    evidence_expired: false,
     open_contradiction_count: 0,
     created_at: recordedAt,
     updated_at: recordedAt,
@@ -260,6 +264,8 @@ export function prepareArmContext(params: {
       skipExperience: skip,
       experienceArm,
       dataOrigin: 'research',
+      // AEOS-owned benchmark data (ADR-0027): research Work Orders are internal (ADR-0040).
+      dataClassification: 'internal',
       enterpriseId: tenant.enterprise_id,
       companyId: tenant.company_id,
       companyKey: tenant.company_key,
