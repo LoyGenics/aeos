@@ -3377,6 +3377,28 @@ paths:
                       thresholds: { type: object, additionalProperties: { type: integer } }
         "401": { $ref: "#/components/responses/Unauthorized" }
         "403": { $ref: "#/components/responses/Forbidden" }
+  /api/v1/evolution/sprawl_report:
+    get:
+      tags: [Evolution]
+      summary: Anti-sprawl report over the visible companies' organization (read-only; ADR-0037)
+      description: |
+        Port of @aeos/intelligence detectSprawl run on a snapshot of the organization tables of the
+        companies the principal can see. Findings are measurements; acting on one is an Organization
+        Change Proposal. `inputs` states how every input was derived.
+      parameters:
+        - { name: company, in: query, schema: { type: string } }
+      responses:
+        "200":
+          description: Sprawl report
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data: { $ref: "#/components/schemas/SprawlReport" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
   /api/v1/evolution/performance:
     get:
       tags: [Evolution]
@@ -6153,6 +6175,50 @@ components:
           required: [key, name]
           properties: { key: { type: string }, name: { type: string } }
         active_runs: { type: integer }
+    SprawlFindingType:
+      type: string
+      enum: [duplicate_capability, overlapping_role, underutilized_agent, expired_temporary_team, excessive_management_layers]
+    SprawlFinding:
+      type: object
+      required: [type, severity, company, affected_ids, detail, recommended_action, metrics]
+      properties:
+        type: { $ref: "#/components/schemas/SprawlFindingType" }
+        severity: { type: string, enum: [low, medium, high] }
+        company: { $ref: "#/components/schemas/CompanyRef" }
+        affected_ids: { type: array, items: { type: string, format: uuid } }
+        detail: { type: string }
+        recommended_action: { type: string, enum: [merge, reassign, retire, flatten_hierarchy, dissolve_team] }
+        metrics:
+          type: object
+          additionalProperties: { type: [number, string] }
+    SprawlReport:
+      type: object
+      required: [enterprise_id, captured_at, findings, summary, thresholds, window_days, inputs]
+      properties:
+        enterprise_id: { type: string, format: uuid }
+        captured_at: { type: string, format: date-time }
+        findings: { type: array, items: { $ref: "#/components/schemas/SprawlFinding" } }
+        summary:
+          type: object
+          required: [total_findings, counts_by_type, active_agent_count, average_utilization]
+          properties:
+            total_findings: { type: integer }
+            counts_by_type:
+              type: object
+              required: [duplicate_capability, overlapping_role, underutilized_agent, expired_temporary_team, excessive_management_layers]
+              additionalProperties: { type: integer }
+            active_agent_count: { type: integer }
+            average_utilization: { type: [number, "null"] }
+        thresholds:
+          type: object
+          required: [underutilization_threshold, role_overlap_threshold, max_management_layers, duplicate_capability_utilization_cap]
+          properties:
+            underutilization_threshold: { type: number }
+            role_overlap_threshold: { type: number }
+            max_management_layers: { type: integer }
+            duplicate_capability_utilization_cap: { type: number }
+        window_days: { type: integer }
+        inputs: { type: object, additionalProperties: { type: string } }
     CapabilityGap:
       type: object
       required: [id, capability, company, kinds, signals, owning_units, evidence, ladder, recommendation]

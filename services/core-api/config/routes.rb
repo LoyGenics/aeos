@@ -168,6 +168,7 @@ Rails.application.routes.draw do
           end
         end
         get "capability_gaps", to: "capability_gaps#index"
+        get "sprawl_report", to: "sprawl_reports#show"
         get "performance", to: "performance#index"
       end
 
