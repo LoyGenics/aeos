@@ -12,7 +12,7 @@ import type {
 import { assertModelContextForRequest, quoteRequestText, type SuppliedModelContext } from './modelContext.ts';
 import { assertCodeContextIntegrity } from './codeContext.ts';
 import { redactSecrets } from './redactor.ts';
-import { advisoryLimit, buildClaudeSandboxSettings, runtimeLimit } from './sandbox.ts';
+import { advisoryLimit, buildClaudeSandboxSettings, CLAUDE_SANDBOX_CREDENTIAL_PATHS, runtimeLimit } from './sandbox.ts';
 import { assertExecutionBackend } from './schemas.ts';
 import {
   formatNormalizedDecimal,
@@ -193,6 +193,59 @@ const isShellRule = (rule: string): boolean => rule === 'Bash' || rule.startsWit
 export function claudeGitPointerDenyRules(workspaceDir: string): string[] {
   const absolute = `/${join(workspaceDir, '.git')}`;
   return [`Edit(${absolute})`, `Edit(${absolute}/**)`, 'Edit(./.git)', 'Edit(./.git/**)'];
+}
+
+/**
+ * Permission deny rules keeping the read tools (Read rules also cover Glob and Grep) off
+ * each path and everything below it: `~/…` stays home-relative, absolute paths use the
+ * `//path` form. Relative paths are ignored (they would resolve against the worktree).
+ */
+export function claudeReadDenyRules(paths: ReadonlyArray<string>): string[] {
+  const rules: string[] = [];
+  for (const path of paths) {
+    const pattern = path.startsWith('~/') ? path.replace(/\/+$/, '') : isAbsolute(path) ? `/${path.replace(/\/+$/, '')}` : null;
+    if (!pattern || pattern === '~' || pattern === '/') continue;
+    rules.push(`Read(${pattern})`, `Read(${pattern}/**)`);
+  }
+  return [...new Set(rules)];
+}
+
+/**
+ * Read confinement of a read-only structured call that runs inside an agent worktree
+ * (the impact prediction, GAP E6): the same mechanisms as the engineer session.
+ */
+export interface ClaudeReadConfinement {
+  /** The worktree the call runs in; the call's working directory must be this directory. */
+  workspaceDir: string;
+  /** Extra paths the call may not read (the worker's secrets), besides the built-in credential list. */
+  denyReadPaths?: ReadonlyArray<string>;
+  /** `native` (default): Claude Code's sandbox settings, failing closed; `remove`: hosts without the sandbox. */
+  bashSandbox?: ClaudeBashSandboxMode;
+}
+
+export interface ClaudeReadConfinementPlan {
+  /** `--settings` with the native sandbox (no network, worktree write-denied, credentials unreadable), or null. */
+  settings: { sandbox: Record<string, unknown> } | null;
+  /** `--disallowedTools` Read rules for the credential paths and the worker's secrets. */
+  disallowed: string[];
+}
+
+/**
+ * The call keeps `--restricted` (file tools confined to the working directory, which is the
+ * worktree) and gains: Read deny rules for the built-in credential paths and `denyReadPaths`,
+ * and, unless the host has no sandbox, the engineer's native sandbox settings with egress
+ * denied and the whole worktree write-denied (the call is read-only). The Read rules and the
+ * sandbox keys are documented Claude Code behaviour, not proven by a real session here.
+ */
+export function planClaudeReadConfinement(input: ClaudeReadConfinement): ClaudeReadConfinementPlan {
+  const denyReadPaths = [...(input.denyReadPaths ?? [])];
+  return {
+    settings:
+      input.bashSandbox === 'remove'
+        ? null
+        : buildClaudeSandboxSettings({ networkEgress: 'denied', denyReadPaths, denyWritePaths: [input.workspaceDir] }),
+    disallowed: claudeReadDenyRules([...CLAUDE_SANDBOX_CREDENTIAL_PATHS, ...denyReadPaths]),
+  };
 }
 
 export function planClaudeSession(input: ClaudeSessionPlanInput): ClaudeSessionPlan {

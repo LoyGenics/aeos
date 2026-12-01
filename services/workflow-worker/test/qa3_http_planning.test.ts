@@ -69,7 +69,8 @@ describe('QA3 HTTP planning budget', () => {
       registryRoot: new URL('../../..', import.meta.url).pathname,
       spawnFn: claude.spawnFn,
       isolation: { ...DEFAULT_COMMAND_ISOLATION, dockerBinary: '/nonexistent/aeos-docker', allowSupervisedHost: true },
-      anthropicPlanningKey: 'test-only-planning-credential',
+      // Adapted to the generalized route (ADR-0038): planning keys are per HTTP planning backend.
+      httpPlanningKeys: { [ANTHROPIC_PLANNING_BACKEND]: 'test-only-planning-credential' },
       planningFetchFn: async (url) => {
         providerRequests.push(url);
         throw new Error('the provider must not be contacted in this test');

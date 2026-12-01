@@ -24,7 +24,7 @@ import {
 } from '@aeos/execution';
 import type { ClaudeRunnerConfig, CliRunnerConfig } from './config.ts';
 import type { ExecutionBackendSummary } from './coreApi.ts';
-import { ANTHROPIC_PLANNING_BACKEND, routeAnthropicPlanning } from './httpPlanning.ts';
+import { HTTP_PLANNING_PROVIDERS, isHttpPlanningBackend, routeHttpPlanning } from './httpPlanning.ts';
 import type { RoutedBackend } from './types.ts';
 
 /**
@@ -43,7 +43,8 @@ export interface RouteWorkOrderInput {
   risk: 'low' | 'medium' | 'high' | 'critical';
   supervised: boolean;
   preferredBackendKey?: string | null;
-  anthropicPlanningKeyConfigured?: boolean;
+  /** HTTP planning backends whose dedicated worker-only key is configured (ADR-0022 amendment, ADR-0038). */
+  httpPlanningKeysConfigured?: ReadonlyArray<string>;
 }
 
 function refusal(capability: TaskCapability, decision: Extract<RoutingDecision, { kind: 'refused' }>): ApplicationFailure {
@@ -105,11 +106,15 @@ export function assertRoutedBackendIsolation(routing: { engineer: RoutedBackend;
 
 /** Routes the engineer session (`coding_agent_session`) and planning calls (`structured_text`). */
 export function routeWorkOrderBackends(input: RouteWorkOrderInput): { engineer: RoutedBackend; planning: RoutedBackend } {
-  if (input.preferredBackendKey === ANTHROPIC_PLANNING_BACKEND) {
-    if (!input.supervised || !input.anthropicPlanningKeyConfigured) {
-      throw ApplicationFailure.nonRetryable('Anthropic HTTP planning requires a supervised Work Order and a dedicated runner-local planning key.', 'PlanningBackendUnavailable');
+  const preferred = input.preferredBackendKey;
+  if (isHttpPlanningBackend(preferred)) {
+    if (!input.supervised || !input.httpPlanningKeysConfigured?.includes(preferred)) {
+      throw ApplicationFailure.nonRetryable(
+        `HTTP planning on "${preferred}" requires a supervised Work Order and its dedicated runner-local key ${HTTP_PLANNING_PROVIDERS[preferred]?.keyEnv ?? ''}.`,
+        'PlanningBackendUnavailable',
+      );
     }
-    return { engineer: routeOne(input, 'coding_agent_session'), planning: routeAnthropicPlanning(input).backend };
+    return { engineer: routeOne(input, 'coding_agent_session'), planning: routeHttpPlanning(input, preferred).backend };
   }
   return { engineer: routeOne(input, 'coding_agent_session'), planning: routeOne(input, 'structured_text') };
 }
@@ -126,6 +131,11 @@ export interface CallLimits {
   maxTurns: number;
   timeoutMs: number;
   signal?: AbortSignal;
+  /**
+   * Claude only: the call runs inside the engineer's worktree (impact prediction), so its reads are
+   * confined there with the engineer's sandbox settings and Read deny rules (GAP E6, ADR-0038).
+   */
+  confineReadsToWorkspace?: boolean;
 }
 
 /** Read-only structured caller on the routed backend (planning and impact prediction). */
@@ -158,6 +168,15 @@ export function structuredCallerFor(key: string, deps: RunnerDeps, limits: CallL
         ...signalOf(o.signal), ...model, ...spawn,
         // The workflow budget that remains (ADR-0030), enforced by the CLI.
         ...(o.maxBudgetUsd !== undefined ? { maxBudgetUsd: o.maxBudgetUsd } : {}),
+        ...(limits.confineReadsToWorkspace
+          ? {
+              readConfinement: {
+                workspaceDir: o.cwd,
+                ...(deps.claude.sandboxDenyReadPaths ? { denyReadPaths: deps.claude.sandboxDenyReadPaths } : {}),
+                ...(deps.claude.bashSandbox ? { bashSandbox: deps.claude.bashSandbox } : {}),
+              },
+            }
+          : {}),
       });
   }
   throw ApplicationFailure.nonRetryable(`This worker has no structured-call adapter for "${key}"`, 'BackendNotSupported');
@@ -167,7 +186,7 @@ export function structuredCallerFor(key: string, deps: RunnerDeps, limits: CallL
 export function harnessNameFor(key: string): string | undefined {
   if (key === CODEX_CLI_BACKEND_KEY) return '@aeos/execution-codex-structured';
   if (key === GEMINI_CLI_BACKEND_KEY) return '@aeos/execution-gemini-structured';
-  if (key === ANTHROPIC_PLANNING_BACKEND) return '@aeos/execution-anthropic-http-structured';
+  if (isHttpPlanningBackend(key)) return HTTP_PLANNING_PROVIDERS[key]?.harnessName;
   return undefined;
 }
 
@@ -203,7 +222,9 @@ export function engineerAdapterFor(
       ...(deps.claude.sandboxDenyReadPaths ? { sandboxDenyReadPaths: deps.claude.sandboxDenyReadPaths } : {}),
       predictor: async (input) => {
         options.onPredicting();
-        const { prediction, call } = await predictImpact(input, wrap(structuredCallerFor(CLAUDE_CODE_BACKEND_KEY, deps, options.prediction)));
+        // The prediction reads the worktree only: same sandbox settings and credential denies as the session.
+        const caller = structuredCallerFor(CLAUDE_CODE_BACKEND_KEY, deps, { ...options.prediction, confineReadsToWorkspace: true });
+        const { prediction, call } = await predictImpact(input, wrap(caller));
         return { prediction, usage: call.usage };
       },
     });

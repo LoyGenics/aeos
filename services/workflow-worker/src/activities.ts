@@ -55,7 +55,7 @@ import {
   runBudgetsFromWorkOrder,
 } from './executionPolicy.ts';
 import { assertRoutedBackendIsolation, engineerAdapterFor, harnessNameFor, routeWorkOrderBackends, structuredCallerFor } from './routing.ts';
-import { ANTHROPIC_PLANNING_BACKEND, assertAnthropicPlanningBudget, createAnthropicPlanningCaller, routeAnthropicPlanning } from './httpPlanning.ts';
+import { assertHttpPlanningBudget, createHttpPlanningCaller, isHttpPlanningBackend, isHttpPlanningPreflightFailure, routeHttpPlanning } from './httpPlanning.ts';
 import { reportSliceInteractions } from './interactions.ts';
 import { analystOutputWithQuestions, answeredClarifications, postAnalystQuestions } from './clarifications.ts';
 import { derivedUuid } from './dispatcher.ts';
@@ -74,6 +74,7 @@ import { candidateLessonBodies, recordCandidateLessons, reportLessonOutcomes, ty
 import { createLessonDisclosureCheck } from './lessonDisclosure.ts';
 import { decideMemory, screenLessons, type MemoryPolicyInput } from './memoryPolicy.ts';
 import { startRunHeartbeat } from './runHeartbeat.ts';
+import { recordSliceMetrics, traceSessionAdapter, traceStructuredCaller, type SliceMetricsInput } from './runTelemetry.ts';
 import { DeterministicPlanArchitect, ORCHESTRATION_STRATEGIES, selectOrchestrationStrategy, type OrchestrationDecision } from './orchestration.ts';
 import type {
   AgentIdentityRef,
@@ -109,7 +110,8 @@ const PLANNING_TIMEOUT_MS = PLANNING_TIMEOUT_MINUTES * 60_000;
 
 /** Errors a model call raises before contacting the provider (nothing was spent). */
 function isPreflightRefusal(error: unknown): boolean {
-  if (error instanceof ApplicationFailure) return true;
+  // HTTP planning marks every failure before its provider request is sent, a core-api outage included (QA3-B1).
+  if (error instanceof ApplicationFailure || isHttpPlanningPreflightFailure(error)) return true;
   return error instanceof ModelCallError && ['credential.missing', 'input.limit_exceeded'].includes(error.code);
 }
 
@@ -149,7 +151,8 @@ export interface ActivityDeps {
   claude: ClaudeRunnerConfig;
   codex?: CliRunnerConfig;
   gemini?: CliRunnerConfig;
-  anthropicPlanningKey?: string;
+  /** Dedicated worker-only keys of the HTTP planning backends, by backend key (ADR-0038). */
+  httpPlanningKeys?: Readonly<Record<string, string>>;
   /** Test seam for the structured HTTP request; production always uses the fixed provider origin. */
   planningFetchFn?: FetchLike;
   registryRoot: string;
@@ -415,7 +418,7 @@ export function createActivities(deps: ActivityDeps) {
      */
     async prepareSoftwareWorkOrder(input: SoftwareWorkOrderInput): Promise<PreparedWorkOrder> {
       validateInput(input);
-      if (input.preferredBackendKey === ANTHROPIC_PLANNING_BACKEND && input.dataOrigin !== 'production') {
+      if (isHttpPlanningBackend(input.preferredBackendKey) && input.dataOrigin !== 'production') {
         throw permanent('HTTP planning is available for operational Work Orders only. Research runs require a locked experiment manifest.', 'PlanningBackendUnavailable');
       }
 
@@ -472,13 +475,13 @@ export function createActivities(deps: ActivityDeps) {
       if (!registry.digest) {
         throw permanent('No standards registry snapshot is imported in core-api (run bin/rails aeos:standards:import)', 'StandardsMissing');
       }
-      if (input.preferredBackendKey === ANTHROPIC_PLANNING_BACKEND) assertAnthropicPlanningBudget(workOrder.budget);
+      if (isHttpPlanningBackend(input.preferredBackendKey)) assertHttpPlanningBudget(workOrder.budget);
       // Capability routing (ADR-0022) replaces the fixed Claude Code choice; unattended runs
       // still need an available backend with permitted unattended-use terms.
       const connections = await coreApi.listAiConnections().catch(rethrowCoreApi);
       const routing = routeWorkOrderBackends({
         backends, connections, risk: governingRisk, supervised: input.supervised, preferredBackendKey: input.preferredBackendKey ?? null,
-        anthropicPlanningKeyConfigured: Boolean(deps.anthropicPlanningKey?.trim()),
+        httpPlanningKeysConfigured: Object.entries(deps.httpPlanningKeys ?? {}).filter(([, key]) => Boolean(key?.trim())).map(([backend]) => backend),
       });
       assertRoutedBackendIsolation(routing, deps);
       // Workflow budget (ADR-0030): the ledger must be able to enforce the Work Order budget on every routed backend.
@@ -813,14 +816,15 @@ export function createActivities(deps: ActivityDeps) {
         ...(model ? { model } : {}),
         ...(deps.spawnFn ? { spawnFn: deps.spawnFn } : {}),
       };
-      const httpPlanning = planningKey === ANTHROPIC_PLANNING_BACKEND;
+      const httpPlanning = isHttpPlanningBackend(planningKey);
       const planningCaller: StructuredCaller = httpPlanning
-        ? createAnthropicPlanningCaller({
-            apiKey: deps.anthropicPlanningKey,
+        ? createHttpPlanningCaller({
+            backendKey: planningKey,
+            apiKey: deps.httpPlanningKeys?.[planningKey],
             timeoutMs: PLANNING_TIMEOUT_MS,
             authorize: async () => {
               const planned = prepared.planningBackend;
-              if (!input.supervised || input.preferredBackendKey !== ANTHROPIC_PLANNING_BACKEND ||
+              if (!input.supervised || input.preferredBackendKey !== planningKey ||
                   input.dataOrigin !== 'production' || prepared.dataOrigin !== 'production' || !planned?.connectionKey) {
                 throw permanent('HTTP planning was not explicitly routed and supervised.', 'PlanningBackendUnavailable');
               }
@@ -832,8 +836,8 @@ export function createActivities(deps: ActivityDeps) {
               if (workOrder.id !== prepared.workOrder.id || workOrder.state !== 'running' || workOrder.risk_classification !== prepared.governingRisk) {
                 throw permanent('The Work Order is no longer authorized for the prepared HTTP planning route.', 'PlanningBackendUnavailable');
               }
-              assertAnthropicPlanningBudget(workOrder.budget);
-              const routed = routeAnthropicPlanning({ backends, connections, risk: prepared.governingRisk }, planned.connectionKey);
+              assertHttpPlanningBudget(workOrder.budget);
+              const routed = routeHttpPlanning({ backends, connections, risk: prepared.governingRisk }, planningKey, planned.connectionKey);
               if (routed.model !== planned.model) throw permanent('The HTTP planning connection model changed after preparation.', 'PlanningBackendUnavailable');
               return routed;
             },
@@ -845,12 +849,14 @@ export function createActivities(deps: ActivityDeps) {
       // Every model call reserves from the ledger first and is reconciled with its reported usage (ADR-0030).
       const planningCost = costSourceFor(planningBackend ?? { key: planningKey, connectionKey: null });
       const meterPlanning = (stage: 'business_analyst' | 'solution_architect', executionId: string) =>
-        meterStructuredCaller(planningCaller, {
+        meterStructuredCaller(traceStructuredCaller(planningCaller, { stage, backend: planningKey }), {
           ledger, stage, executionId, cost: planningCost, isPreflightRefusal,
           maxOutputTokens: httpPlanning ? HTTP_PLANNING_MAX_OUTPUT_TOKENS : ROLE_CONTEXT_BUDGETS[stage].outputReserveTokens,
           bounded: httpPlanning,
           // The HTTP planning call writes an explicit prompt cache (ADR-0033): its input may be billed at the write rate.
           ...(httpPlanning ? { promptCaching: true } : {}),
+          // One HTTP request settles promptly on abort and knows whether it was sent (QA3-B1).
+          chargeOnAbort: !httpPlanning,
         });
       const baMeter = meterPlanning('business_analyst', prepared.businessAnalystRunId);
       const architectMeter = meterPlanning('solution_architect', prepared.architectRunId);
@@ -890,7 +896,7 @@ export function createActivities(deps: ActivityDeps) {
           phase = 'impact_prediction';
         },
         wrapPredictionCaller: (caller) => {
-          predictionMeter = meterStructuredCaller(caller, {
+          predictionMeter = meterStructuredCaller(traceStructuredCaller(caller, { stage: 'impact_prediction', backend: engineerKey }), {
             ledger, stage: 'impact_prediction', executionId: prepared.engineerRunId, cost: engineerCost, isPreflightRefusal,
             maxOutputTokens: ROLE_CONTEXT_BUDGETS.impact_prediction.outputReserveTokens, bounded: false,
           });
@@ -898,7 +904,7 @@ export function createActivities(deps: ActivityDeps) {
         },
       });
       // The lesson recheck (ADR-0031) runs outside the budget meter, so a refused disclosure reserves nothing.
-      const engineerAdapter = withDisclosureCheck(new MeteredSessionAdapter(routedAdapter, {
+      const engineerAdapter = withDisclosureCheck(new MeteredSessionAdapter(traceSessionAdapter(routedAdapter, engineerKey), {
         ledger,
         executionId: prepared.engineerRunId,
         cost: engineerCost,
@@ -936,6 +942,15 @@ export function createActivities(deps: ActivityDeps) {
         ...architectCalls().map(record('solution_architect', architect.identity.handle)),
       ];
       completedCalls = planningCalls;
+      // Run metrics (ADR-0038), recorded once when the slice ends; telemetry never fails the slice.
+      const sliceEnd: Pick<SliceMetricsInput, 'engineer' | 'qa'> = {};
+      const recordMetrics = () => {
+        try {
+          recordSliceMetrics({ planningBackend: planningKey, engineerBackend: engineerKey, planningCalls: planningCalls(), ledger: ledger.snapshot(), ...sliceEnd });
+        } catch (error) {
+          warn('Run metrics not recorded', { error: error instanceof Error ? error.name : 'unknown' });
+        }
+      };
 
       try {
         const result = await runSoftwareCompanyVerticalSlice({
@@ -992,6 +1007,8 @@ export function createActivities(deps: ActivityDeps) {
           ...(engineerCodeBudget ? { codeContext: { budget: engineerCodeBudget } } : {}),
         });
         const analyst = analystOutputWithQuestions(ba.calls.at(-1)?.output);
+        sliceEnd.engineer = { status: result.engineerRun.result.status, metadata: result.engineerRun.metadata };
+        sliceEnd.qa = { status: 'completed', metadata: result.qaMetadata };
         return {
           kind: 'completed',
           ...(analyst ? { analyst } : {}),
@@ -1020,6 +1037,7 @@ export function createActivities(deps: ActivityDeps) {
           const run = error.engineerRun;
           const recorded = error.unsuccessfulEpisode;
           const analyst = analystOutputWithQuestions(ba.calls.at(-1)?.output);
+          sliceEnd.engineer = { status: run.result.status, metadata: run.metadata };
           return {
             kind: 'engineer_unsuccessful',
             ...(analyst ? { analyst } : {}),
@@ -1046,6 +1064,7 @@ export function createActivities(deps: ActivityDeps) {
         throw sliceFailure(message, type, partial());
       } finally {
         stopTimers();
+        recordMetrics();
       }
     },
 

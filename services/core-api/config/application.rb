@@ -26,7 +26,8 @@ module CoreApi
     # Please, add to the `ignore` list any other `lib` subdirectories that do
     # not contain `.rb` files, or that should not be reloaded or eager loaded.
     # Common ones are `templates`, `generators`, or `middleware`, for example.
-    config.autoload_lib(ignore: %w[assets tasks])
+    # aeos/telemetry.rb is required by its initializer before reloadable code may load (ADR-0038).
+    config.autoload_lib(ignore: %w[assets tasks aeos/telemetry.rb])
 
     # Configuration for the application, engines, and railties goes here.
     #

@@ -15,7 +15,7 @@ import {
 } from '@aeos/execution';
 import { loadConfig } from './config.ts';
 import { CoreApiClient } from './coreApi.ts';
-import { ANTHROPIC_PLANNING_KEY_ENV, anthropicPlanningDescriptor } from './httpPlanning.ts';
+import { HTTP_PLANNING_PROVIDERS, httpPlanningDescriptor } from './httpPlanning.ts';
 import { structuredCallerFor } from './routing.ts';
 import type { SoftwareWorkOrderInput, SoftwareWorkOrderResult } from './types.ts';
 import { SOFTWARE_WORK_ORDER_WORKFLOW, workflowIdFor } from './names.ts';
@@ -26,7 +26,9 @@ const USAGE = `Usage:
   cli probe-backends [--out FILE] [--verified-run RUN_ID] [--http-planning]
       Honest local probe of the Claude Code / Codex / Gemini CLIs (execution-backend.v1 JSON);
       login state only from official status commands (printed to stderr, never account ids).
-      --http-planning emits only the Anthropic Messages planning descriptor; makes no provider call.
+      --http-planning emits only the HTTP planning descriptors (Anthropic Messages, OpenAI, DeepSeek and
+      Kimi chat completions, Gemini generateContent), each "unavailable" until its dedicated
+      AEOS_HTTP_PLANNING_*_API_KEY is set; makes no provider call.
       --verified-run marks that run's CLI backend "available" only when core-api shows the run
       completed on it; unattended-use terms always stay "unverified".
   cli smoke-backend --backend codex-cli|gemini-cli|claude-code-cli --supervised [--model NAME]
@@ -122,7 +124,11 @@ async function probeBackends(values: Record<string, string | boolean | string[] 
     console.error(`${probe.descriptor.key}: ${probe.descriptor.availability.status}; login ${probe.auth.status}${probe.auth.method ? ` (${probe.auth.method})` : ''} — ${probe.auth.evidence}`);
   }
   const descriptors: ExecutionBackend[] = probes.map((p) => p.descriptor);
-  if (httpPlanning) descriptors.push(anthropicPlanningDescriptor(Boolean(process.env[ANTHROPIC_PLANNING_KEY_ENV]?.trim())));
+  if (httpPlanning) {
+    for (const provider of Object.values(HTTP_PLANNING_PROVIDERS)) {
+      descriptors.push(httpPlanningDescriptor(provider.backendKey, Boolean(process.env[provider.keyEnv]?.trim())));
+    }
+  }
   const runId = values['verified-run'];
   if (typeof runId === 'string') {
     const config = loadConfig();

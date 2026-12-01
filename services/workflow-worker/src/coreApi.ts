@@ -1,5 +1,7 @@
+import { context, propagation, type Span } from '@opentelemetry/api';
 import type { ConsequenceApplicability } from '@aeos/contracts';
 import type { ConnectionRecord, ExecutionBackend, ExperienceEpisode } from '@aeos/execution';
+import { inSpan, SpanKind, urlTemplate } from './telemetry.ts';
 
 /**
  * Minimal typed client for the core-api endpoints the worker uses. core-api
@@ -438,19 +440,37 @@ export class CoreApiClient {
     this.correlationId = options.correlationId ?? (() => undefined);
   }
 
-  private async request<T>(method: 'GET' | 'POST', path: string, body?: unknown): Promise<T> {
+  /**
+   * One client span per request (ADR-0038) with the method, a path template and the status code
+   * only; when tracing is on, the W3C `traceparent` of that span travels with the correlation id.
+   */
+  private request<T>(method: 'GET' | 'POST', path: string, body?: unknown): Promise<T> {
+    const url = new URL(`${this.baseUrl}${path}`);
+    return inSpan(`core-api ${method}`, SpanKind.CLIENT, {
+      'http.request.method': method,
+      'url.template': urlTemplate(url.pathname),
+      'server.address': url.hostname,
+      ...(url.port ? { 'server.port': Number(url.port) } : {}),
+    }, (span) => this.send<T>(method, path, body, span));
+  }
+
+  private async send<T>(method: 'GET' | 'POST', path: string, body: unknown, span: Span): Promise<T> {
     const correlationId = this.correlationId();
+    const traceHeaders: Record<string, string> = {};
+    propagation.inject(context.active(), traceHeaders);
     const response = await this.fetchFn(`${this.baseUrl}${path}`, {
       method,
       headers: {
         Authorization: `Bearer ${this.token}`,
         Accept: 'application/json',
         ...(correlationId && CORRELATION_ID.test(correlationId) ? { 'X-Correlation-Id': correlationId } : {}),
+        ...traceHeaders,
         ...(body === undefined ? {} : { 'Content-Type': 'application/json' }),
       },
       ...(body === undefined ? {} : { body: JSON.stringify(body) }),
       signal: AbortSignal.timeout(30_000),
     });
+    span.setAttribute('http.response.status_code', response.status);
     const text = await response.text();
     let parsed: unknown = null;
     if (text.length > 0) {

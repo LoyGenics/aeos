@@ -110,7 +110,28 @@ describe('workflow-worker activities', () => {
       expect(call.argv).toContain('--restricted');
       expect(existsSync(call.cwd)).toBe(false);
     }
-    const argv = invocations.find((i) => i.kind === 'engineer_session')?.argv ?? [];
+    // GAP E6 (ADR-0038): the prediction reads only the engineer's worktree, with the session's sandbox
+    // settings (egress denied, worktree write-denied, worker secrets unreadable), Read deny rules and its ledger cap.
+    const session = invocations.find((i) => i.kind === 'engineer_session');
+    const prediction = invocations.find((i) => i.kind === 'impact_prediction');
+    expect(prediction?.cwd).toBe(session?.cwd);
+    expect(prediction?.cwd).not.toBe(repo.dir);
+    const predictionArgv = prediction?.argv ?? [];
+    expect(predictionArgv).toContain('--restricted');
+    expect(predictionArgv[predictionArgv.indexOf('--tools') + 1]).toBe('Read,Glob,Grep');
+    expect(predictionArgv[predictionArgv.indexOf('--max-budget-usd') + 1]).toBe('12.498');
+    expect((predictionArgv[predictionArgv.indexOf('--disallowedTools') + 1] ?? '').split(',')).toEqual(expect.arrayContaining([
+      'Bash', 'Edit', 'Write', 'Read(~/.ssh/**)', 'Read(//srv/aeos/services/workflow-worker/.env.local)', 'Read(//srv/aeos/services/workflow-worker/.env.local/**)',
+    ]));
+    const predictionSettings = JSON.parse(predictionArgv[predictionArgv.indexOf('--settings') + 1] as string) as {
+      sandbox: { failIfUnavailable: boolean; network: { allowedDomains: string[] }; filesystem: { denyWrite: string[] }; credentials: { files: Array<{ path: string }> } };
+    };
+    expect(predictionSettings.sandbox).toMatchObject({ failIfUnavailable: true, network: { allowedDomains: [] }, filesystem: { denyWrite: [prediction?.cwd] } });
+    expect(predictionSettings.sandbox.credentials.files.map((f) => f.path)).toContain('/srv/aeos/services/workflow-worker/.env.local');
+    // Planning calls (scratch directory, no repository) are unchanged.
+    for (const call of planning) expect(call.argv).not.toContain('--settings');
+
+    const argv = session?.argv ?? [];
     expect(argv).toContain('--restricted');
     expect(argv[argv.indexOf('--max-budget-usd') + 1]).toBe('12.497');
     expect(planning.map((call) => call.argv[call.argv.indexOf('--max-budget-usd') + 1])).toEqual(['12.5', '12.499']);

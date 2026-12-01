@@ -177,6 +177,28 @@ describe('metered calls', () => {
     expect(ledger.exhausted).toBe(true);
   });
 
+  it('lets a call that settles on abort decide its charge (chargeOnAbort false, QA3-B1)', async () => {
+    const ledger = WorkflowBudgetLedger.open({ workflowRef: 'wf-12', tokenLimit: null, costLimit: '5', currency: 'USD' });
+    const RATE: BudgetCostSource = { kind: 'rate_card', inputPerMTokUsd: 3, outputPerMTokUsd: 15, ref: 'ai_connection:test' };
+    // Aborted while still authorizing: the caller rejects with a pre-send failure.
+    const notSent = (controller: AbortController): StructuredCaller => async () => {
+      controller.abort(new Error('cancelled'));
+      throw Object.assign(new Error('cancelled before send'), { code: 'execution.cancelled', preflight: true });
+    };
+    const options = (stage: 'business_analyst' | 'solution_architect', chargeOnAbort?: boolean) => ({
+      ledger, stage, executionId: null, cost: RATE, maxOutputTokens: 4096, bounded: true,
+      isPreflightRefusal: (error: unknown) => (error as { preflight?: boolean }).preflight === true,
+      ...(chargeOnAbort === undefined ? {} : { chargeOnAbort }),
+    });
+    const deferred = new AbortController();
+    await expect(meterStructuredCaller(notSent(deferred), options('business_analyst', false)).caller('p', {}, { cwd: '/tmp', signal: deferred.signal })).rejects.toThrow('before send');
+    expect(ledger.record().entries[0]).toMatchObject({ status: 'released', charged_cost: '0' });
+    // Default: the abort charges at once (a killed CLI process reports nothing), whatever the caller says later.
+    const immediate = new AbortController();
+    await expect(meterStructuredCaller(notSent(immediate), options('solution_architect')).caller('p', {}, { cwd: '/tmp', signal: immediate.signal })).rejects.toThrow('before send');
+    expect(ledger.record().entries[1]).toMatchObject({ status: 'reconciled', basis: 'reservation' });
+  });
+
   it('meters the engineer session without counting its prediction twice and caps the request at what remains', async () => {
     const ledger = WorkflowBudgetLedger.open({ workflowRef: 'wf-12', tokenLimit: null, costLimit: '5', currency: 'USD' });
     ledger.reserve(call('pred:1', 'impact_prediction'));
