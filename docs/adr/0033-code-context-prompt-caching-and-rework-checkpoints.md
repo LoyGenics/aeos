@@ -237,3 +237,10 @@ session runs without code), and the Temporal end-to-end suite (not run here).
   (move more stable text into the prefix or drop the breakpoint).
 - core-api serves the reviewer's rework reason or a canonical episode summary.
 - A provider adds explicit caching beyond Anthropic Messages.
+
+## Amendment: QA4 review fixes (2026-12-01)
+
+An independent AI review (QA4, not a human verification) proved these defects with failing tests; they are fixed.
+
+- **Secret files reached through a parent path (QA4-RT-1, release-blocking).** A requested path that runs through a regular file (`.env/x`, `config/master.key/x`) no longer resolves to that file's blob; it is `not_found`. Every path segment is checked against the secret-like rules, not only the last.
+- **Committed env files (QA4-RT-5).** `*.env` and `*.env.*` files (for example `config/production.env`) are secret-like and never delivered.

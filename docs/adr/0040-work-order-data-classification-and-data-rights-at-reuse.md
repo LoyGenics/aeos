@@ -209,3 +209,11 @@ its Work Order's (a higher one is accepted).
   `Episode#export_refusal`.
 - Real retention policies differ by data origin or customer (today every episode uses the
   pipeline default of three years).
+
+## Amendment: QA4 review fixes (2026-12-01)
+
+An independent AI review (QA4, not a human verification) proved these defects with failing tests; they are fixed.
+
+- **Classified requirement text in packages (QA4-CP-3).** A held-out case on a confidential or restricted Work Order keeps its id in an exported package, but its acceptance criteria are withheld and recorded in the export audit (`withheld_cases`).
+- **Classification floor skipped without a Work Order in scope (QA4-CP-4).** An episode now takes at least the classification of every Work Order whose runs it records, even when `scope.work_order_id` is omitted.
+- **Credentials hidden by invisible or full-width characters (QA4-CP-5).** The package screen matches credentials on decoded text as well as raw text.

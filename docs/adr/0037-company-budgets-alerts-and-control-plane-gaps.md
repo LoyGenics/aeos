@@ -174,3 +174,9 @@ scoped to the visible companies; the Organization Evolution page shows it.
 - Metrics and an alert channel are chosen (C-20.4-02 metrics half).
 - Organization snapshots are needed elsewhere (then expose one endpoint and run the
   TypeScript detector against it, retiring the port).
+
+## Amendment: QA4 review fixes (2026-12-01)
+
+An independent AI review (QA4, not a human verification) proved these defects with failing tests; they are fixed.
+
+- **Alerts hidden by an unmeasured cost (QA4-CP-2).** A month made unbounded by a cost that could not be measured now raises the 80% and 100% alerts (with the measured amount as a lower bound) instead of none.

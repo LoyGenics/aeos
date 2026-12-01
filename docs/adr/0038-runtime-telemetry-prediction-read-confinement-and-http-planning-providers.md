@@ -230,3 +230,10 @@ peer-range warnings remain for the interceptor's 1.x SDK against API 1.10.0.
   the prediction argv).
 - A provider key is configured for live HTTP planning (record the first supervised run in
   PROVIDER_VERIFICATION.md).
+
+## Amendment: QA4 review fixes (2026-12-01)
+
+An independent AI review (QA4, not a human verification) proved these defects with failing tests; they are fixed.
+
+- **Google credentials in span attributes (QA4-RT-4).** The span filter also rejects any value the worker's own redactor treats as a credential (for example `AIza…` keys and `ya29.` tokens).
+- Two HTTP planning exports without a runtime caller (`HTTP_PLANNING_BACKENDS`, `anthropicPlanningDescriptor`) were removed.

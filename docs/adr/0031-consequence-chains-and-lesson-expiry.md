@@ -225,3 +225,7 @@ An independent AI review (QA3, not a human verification) proved four defects wit
 - **Promotion of a stale lesson (QA3-L1).** `promote!` refuses a lesson that is past its review date at read (`promotion.lesson_stale`), even when the sweep has not recorded `stale` yet; promotion would otherwise exempt it from review dates permanently.
 - **Rollback renewed review dates (QA3-L2).** A rollback that restores `verified` content now keeps the review date that version's verification set, and is refused (`rollback.review_overdue`) when that date has passed. Only a fresh held-out evaluation renews it.
 - **Claims that contradict their own chain (QA3-L3).** Ruby `Aeos::ConsequenceChains` and TypeScript `checkConsequenceChains` add `chain.claim_inconsistent`: a claim's effect must match every cited link that records one, its action components must be components the chain's action changed, its checks must be named by a cited link or the initial conditions, and its affected and via components must be link endpoints of the chain. Shared vectors cover both outcomes.
+
+## Amendment: QA4 review fix (2026-12-01)
+
+- **A file replaced by a directory crashed the slice (QA4-RT-3).** Patch reversal skips a changed path whose head entry is a directory, so a completed engineer run and its episode are never lost to an `EISDIR` error.

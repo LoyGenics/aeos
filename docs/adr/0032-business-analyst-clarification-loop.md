@@ -194,3 +194,10 @@ answer → clarifying → ready → approve again → run.
 - Customer principals exist (C-7.3-01): let the requesting customer answer directly.
 - Real runs show question volume or quality problems (limits, deduplication by meaning).
 - The preparation activity is split, so §5 can be built.
+
+## Amendment: QA4 review fixes (2026-12-01)
+
+An independent AI review (QA4, not a human verification) proved these defects with failing tests; they are fixed.
+
+- **Approval bypass through a plain block (QA4-CP-1, release-blocking).** `blocked → queued` now resumes approved work only: the block must have interrupted a queued or running order, an approval resolved after the latest answer must exist, and no blocking question may be open. Otherwise the order unblocks to clarifying or ready and is approved again; no principal can use a block to skip approval.
+- **Different "unanswered" rules in the worker and core-api (QA4-RT-2).** Both now count an answer only if it has a character that is not whitespace, a separator, a control or a format character (`VISIBLE_ANSWER` in `pipeline.ts` and `WorkManagement::Clarifications`). If core-api still refuses the block, the worker fails the Work Order instead of leaving it running.
