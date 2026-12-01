@@ -67,6 +67,8 @@ module WorkManagement
           budget: attrs.fetch("budget", {}),
           risk: attrs.fetch("risk", {}),
           approval_policy: attrs.fetch("approval_policy", {}),
+          # ADR-0040: defaults to the parent's classification, else `internal`.
+          data_classification: attrs["data_classification"].presence || parent&.data_classification || "internal",
           deadline_at: attrs["deadline_at"],
           idempotency_key:
         )
@@ -77,7 +79,8 @@ module WorkManagement
           actor:,
           subject: work_order,
           subject_key: work_order.key,
-          data: { company_key: company.key, state: work_order.state, risk_classification: work_order.risk_classification },
+          data: { company_key: company.key, state: work_order.state, risk_classification: work_order.risk_classification,
+                  data_classification: work_order.data_classification },
           occurred_at: now
         )
 

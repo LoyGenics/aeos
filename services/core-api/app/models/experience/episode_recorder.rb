@@ -29,6 +29,12 @@ module Experience
 
       resolved_company = resolve_company!(enterprise, scope, company)
       resolved_work_order = resolve_work_order!(enterprise, scope, work_order)
+      # ADR-0040: an episode of a Work Order takes (at least) its data classification.
+      classification = normalized.dig("access", "classification")
+      if resolved_work_order && Aeos::DataClassification.exceeds?(resolved_work_order.data_classification, classification)
+        raise Error, "episode access.classification \"#{classification}\" is below its Work Order's data classification " \
+                     "\"#{resolved_work_order.data_classification}\""
+      end
 
       execution_ids = normalized["executions"].map { _1["execution_id"] }.uniq
       runs = Execution::AgentRun.where(enterprise:, id: execution_ids).to_a

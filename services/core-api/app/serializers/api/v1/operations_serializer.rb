@@ -20,6 +20,7 @@ module Api
           responsible_agent: wo.responsible_agent && OrganizationSerializer.agent_ref(wo.responsible_agent),
           required_capabilities: wo.required_capabilities,
           risk_classification: wo.risk_classification,
+          data_classification: wo.data_classification,
           retries_used: wo.retries_used,
           rework_cycles_used: wo.rework_cycles_used,
           delegation_depth: wo.delegation_depth,
@@ -38,6 +39,7 @@ module Api
           budget: wo.budget,
           risk: wo.risk,
           approval_policy: wo.approval_policy,
+          data_classification_locked: wo.data_classification_locked?,
           transitions: transitions.map { work_order_transition(_1) },
           approvals: approvals.map { approval(_1) },
           agent_runs: agent_runs.map { agent_run_summary(_1) }

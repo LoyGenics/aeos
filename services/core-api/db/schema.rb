@@ -10,7 +10,7 @@
 #
 # It's strongly recommended that you check this file into your version control system.
 
-ActiveRecord::Schema[8.1].define(version: 2026_12_01_300001) do
+ActiveRecord::Schema[8.1].define(version: 2026_12_02_900002) do
   # These are extensions that must be enabled in order to support this database
   enable_extension "pg_catalog.plpgsql"
 
@@ -667,6 +667,23 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_01_300001) do
     t.check_constraint "repository_key::text ~ '^[a-z0-9][a-z0-9._-]{0,62}$'::text", name: "execution_requests_repository_key_format"
     t.check_constraint "status::text = 'queued'::text OR claimed_by_principal_id IS NOT NULL OR status::text = 'rejected'::text", name: "execution_requests_claimed_has_claimer"
     t.check_constraint "status::text = ANY (ARRAY['queued'::character varying, 'claimed'::character varying, 'started'::character varying, 'rejected'::character varying]::text[])", name: "execution_requests_status_check"
+  end
+
+  create_table "experience_episode_rights", id: :uuid, default: -> { "uuidv7()" }, force: :cascade do |t|
+    t.uuid "enterprise_id", null: false
+    t.uuid "episode_id", null: false
+    t.datetime "retention_expired_at"
+    t.boolean "reuse_consent", default: false, null: false
+    t.text "consent_basis"
+    t.uuid "consent_decided_by_principal_id"
+    t.datetime "consent_decided_at"
+    t.datetime "created_at", null: false
+    t.datetime "updated_at", null: false
+    t.index ["enterprise_id", "retention_expired_at"], name: "index_experience_episode_rights_on_expiry"
+    t.index ["episode_id", "enterprise_id"], name: "index_experience_episode_rights_on_episode", unique: true
+    t.check_constraint "(consent_decided_at IS NULL) = (consent_decided_by_principal_id IS NULL) AND (consent_decided_at IS NULL) = (consent_basis IS NULL)", name: "experience_episode_rights_consent_decision_complete"
+    t.check_constraint "consent_basis IS NULL OR char_length(consent_basis) >= 10 AND char_length(consent_basis) <= 2000", name: "experience_episode_rights_consent_basis_length"
+    t.check_constraint "reuse_consent = false OR consent_decided_at IS NOT NULL", name: "experience_episode_rights_consent_decided"
   end
 
   create_table "experience_episodes", id: :uuid, default: -> { "uuidv7()" }, force: :cascade do |t|
@@ -1512,11 +1529,13 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_01_300001) do
     t.string "idempotency_key"
     t.datetime "created_at", null: false
     t.datetime "updated_at", null: false
+    t.string "data_classification", default: "internal", null: false
     t.index ["company_id", "state"], name: "index_work_orders_on_company_id_and_state"
     t.index ["enterprise_id", "idempotency_key"], name: "index_work_orders_on_enterprise_idempotency_key", unique: true, where: "(idempotency_key IS NOT NULL)"
     t.index ["enterprise_id", "key"], name: "index_work_orders_on_enterprise_id_and_key", unique: true
     t.index ["enterprise_id", "state"], name: "index_work_orders_on_enterprise_id_and_state"
     t.index ["id", "enterprise_id"], name: "index_work_orders_on_id_and_enterprise_id", unique: true
+    t.check_constraint "data_classification::text = ANY (ARRAY['internal'::character varying, 'confidential'::character varying, 'restricted'::character varying]::text[])", name: "work_orders_data_classification_check"
     t.check_constraint "parent_work_order_id IS NULL OR parent_work_order_id <> id", name: "work_orders_not_own_parent"
     t.check_constraint "retries_used >= 0 AND rework_cycles_used >= 0 AND delegation_depth >= 0", name: "work_orders_non_negative_counters"
     t.check_constraint "state::text = ANY (ARRAY['draft'::character varying, 'clarifying'::character varying, 'ready'::character varying, 'approved'::character varying, 'queued'::character varying, 'running'::character varying, 'review'::character varying, 'rework_required'::character varying, 'accepted'::character varying, 'delivered'::character varying, 'blocked'::character varying, 'failed'::character varying, 'rejected'::character varying, 'cancelled'::character varying]::text[])", name: "work_orders_state_check"
@@ -1627,6 +1646,9 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_01_300001) do
   add_foreign_key "execution_requests", "principals", column: ["claimed_by_principal_id", "enterprise_id"], primary_key: ["id", "enterprise_id"]
   add_foreign_key "execution_requests", "principals", column: ["requested_by_principal_id", "enterprise_id"], primary_key: ["id", "enterprise_id"]
   add_foreign_key "execution_requests", "work_orders", column: ["work_order_id", "enterprise_id"], primary_key: ["id", "enterprise_id"]
+  add_foreign_key "experience_episode_rights", "enterprises"
+  add_foreign_key "experience_episode_rights", "experience_episodes", column: ["episode_id", "enterprise_id"], primary_key: ["id", "enterprise_id"]
+  add_foreign_key "experience_episode_rights", "principals", column: ["consent_decided_by_principal_id", "enterprise_id"], primary_key: ["id", "enterprise_id"]
   add_foreign_key "experience_episodes", "companies", column: ["company_id", "enterprise_id"], primary_key: ["id", "enterprise_id"]
   add_foreign_key "experience_episodes", "enterprises"
   add_foreign_key "experience_episodes", "work_orders", column: ["work_order_id", "enterprise_id"], primary_key: ["id", "enterprise_id"]

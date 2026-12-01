@@ -16,11 +16,18 @@ module Api
           scope = scope.where(status: params[:status]) if params[:status].present?
           scope = scope.where(distillation_level: params[:distillation_level]) if params[:distillation_level].present?
 
+          # ADR-0040: the requesting Work Order must be visible (else 404, like its detail).
+          work_order = params[:for_work_order].present? ? policy_scope(WorkManagement::WorkOrder).find_by!(key: params[:for_work_order].to_s) : nil
+
           lessons = scope.to_a
+          reuse = ::Experience::LessonReuse.facts(lessons)
+          lessons = lessons.reject { ::Experience::LessonReuse.work_order_refusal(reuse[_1.id], work_order) } if work_order
           counts = ::Experience::Lesson.open_contradiction_counts(lessons)
           evaluations = ::Experience::Lesson.latest_evaluations(lessons)
           render json: {
-            data: lessons.map { IntelligenceSerializer.lesson(_1, open_contradiction_count: counts[_1.id], latest_evaluation: evaluations[_1.id]) }
+            data: lessons.map do |lesson|
+              IntelligenceSerializer.lesson(lesson, open_contradiction_count: counts[lesson.id], latest_evaluation: evaluations[lesson.id], reuse: reuse[lesson.id])
+            end
           }
         end
 

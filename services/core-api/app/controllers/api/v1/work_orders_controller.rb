@@ -9,6 +9,13 @@ module Api
       rescue_from WorkManagement::Lifecycle::IdempotencyConflict do |error|
         render_problem(:unprocessable_content, "idempotency-key-conflict", "Idempotency key already used", detail: error.message)
       end
+      # Handlers declared later win: the Locked subclass comes after its parent.
+      rescue_from WorkManagement::DataClassificationChange::Error do |error|
+        render_problem(:unprocessable_content, "invalid-parameters", "Data classification change rejected", detail: error.message)
+      end
+      rescue_from WorkManagement::DataClassificationChange::Locked do |error|
+        render_problem(:unprocessable_content, "work-order-classification-locked", "Data classification is locked", detail: error.message)
+      end
 
       def index
         authorize WorkManagement::WorkOrder
@@ -87,6 +94,12 @@ module Api
           return render_problem(:unprocessable_content, "invalid-parameters", "Unknown parent_work_order_id")
         end
 
+        data_classification = body["data_classification"]
+        unless data_classification.nil? || WorkManagement::WorkOrder::DATA_CLASSIFICATIONS.include?(data_classification)
+          return render_problem(:unprocessable_content, "invalid-parameters",
+                                "data_classification must be one of #{WorkManagement::WorkOrder::DATA_CLASSIFICATIONS.join(', ')}")
+        end
+
         attrs = {
           "key" => body["key"],
           "title" => body["title"],
@@ -103,6 +116,7 @@ module Api
           "budget" => body["budget"] || {},
           "risk" => body["risk"] || {},
           "approval_policy" => body["approval_policy"] || {},
+          "data_classification" => data_classification,
           "deadline_at" => body["deadline_at"],
           "idempotency_key" => body["idempotency_key"]
         }
@@ -116,6 +130,19 @@ module Api
         )
 
         render json: { data: OperationsSerializer.work_order_summary(wo) }, status: created ? :created : :ok
+      end
+
+      # ADR-0040: a person changes the classification while the Work Order is draft,
+      # clarifying or ready and no before_execution approval was granted.
+      def data_classification
+        wo = policy_scope(WorkManagement::WorkOrder).includes(SUMMARY_INCLUDES).find_by!(key: params[:key])
+        authorize wo, :classify?
+
+        body = json_body
+        updated = WorkManagement::DataClassificationChange.change!(
+          work_order: wo, data_classification: body["data_classification"], reason: body["reason"], actor: current_actor
+        )
+        render json: { data: OperationsSerializer.work_order_summary(updated) }
       end
 
       def transitions

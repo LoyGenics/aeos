@@ -394,7 +394,10 @@ module Scheduling
         swept = Evolution::ExpirySweeper.call(enterprise: occurrence.enterprise, actor:, now:, context:)
         # The same daily sweep records lessons whose review date passed (ADR-0031).
         stale = Experience::LessonReviewSweeper.call(enterprise: occurrence.enterprise, actor:, now:, context:)
+        # And episodes whose retention date passed (ADR-0040).
+        expired = Experience::RetentionSweeper.call(enterprise: occurrence.enterprise, actor:, now:, context:)
         { "operation" => schedule.target_kind }.merge(swept.to_h.stringify_keys).merge("lessons_marked_stale" => stale)
+                                               .merge(expired.to_h.stringify_keys)
       else
         raise Error, "no core-api operation for target #{schedule.target_kind}"
       end
@@ -440,7 +443,8 @@ module Scheduling
           if occurrence.work_order then "created #{occurrence.work_order.key}"
           elsif occurrence.radar_scan_id then "recorded radar scan #{occurrence.radar_scan_id}"
           elsif occurrence.result["operation"] == "evolution_expire_temporary"
-            counts = occurrence.result.slice("units_retired", "positions_retired", "assignments_ended", "agents_retired", "lessons_marked_stale")
+            counts = occurrence.result.slice("units_retired", "positions_retired", "assignments_ended", "agents_retired", "lessons_marked_stale",
+                                             "episodes_marked_expired", "lesson_briefs_retired")
             "expired temporary structure (#{counts.map { |key, value| "#{key.tr('_', ' ')}: #{value}" }.join(', ')})"
           else "succeeded"
           end
