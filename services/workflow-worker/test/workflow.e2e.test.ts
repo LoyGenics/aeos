@@ -23,6 +23,7 @@ describe.skipIf(!enabled)('softwareWorkOrderWorkflow on Temporal', () => {
   const repo = createRepo();
   const claude = fakeClaude('success');
   const api = fakeCoreApi();
+  const revokedWorkOrderKey = 'WO-REVOKED';
   let nativeConnection: NativeConnection;
   let connection: Connection;
   let worker: Worker;
@@ -31,19 +32,31 @@ describe.skipIf(!enabled)('softwareWorkOrderWorkflow on Temporal', () => {
   beforeAll(async () => {
     nativeConnection = await NativeConnection.connect({ address });
     connection = await Connection.connect({ address });
+    const activities = createActivities({
+      coreApi: new CoreApiClient({ baseUrl: 'http://core-api.test', token: 'aeos_test', fetchFn: api.fetchFn }),
+      claude: { binary: 'claude', env: {}, bare: false },
+      registryRoot: fileURLToPath(new URL('../../..', import.meta.url)),
+      // Fixture commands use the host node binary: supervised host execution, recorded as such (ADR-0021).
+      isolation: { ...DEFAULT_COMMAND_ISOLATION, dockerBinary: '/nonexistent/aeos-docker', allowSupervisedHost: true },
+      spawnFn: claude.spawnFn,
+    });
     worker = await Worker.create({
       connection: nativeConnection,
       namespace: 'default',
       taskQueue,
       workflowsPath: fileURLToPath(new URL('../src/workflows.ts', import.meta.url)),
-      activities: createActivities({
-        coreApi: new CoreApiClient({ baseUrl: 'http://core-api.test', token: 'aeos_test', fetchFn: api.fetchFn }),
-        claude: { binary: 'claude', env: {}, bare: false },
-        registryRoot: fileURLToPath(new URL('../../..', import.meta.url)),
-        // Fixture commands use the host node binary: supervised host execution, recorded as such (ADR-0021).
-        isolation: { ...DEFAULT_COMMAND_ISOLATION, dockerBinary: '/nonexistent/aeos-docker', allowSupervisedHost: true },
-        spawnFn: claude.spawnFn,
-      }),
+      activities: {
+        ...activities,
+        async executeVerticalSlice(...[input, prepared]: Parameters<typeof activities.executeVerticalSlice>) {
+          if (input.workOrderKey === revokedWorkOrderKey) {
+            const pin = prepared.contextSupply.packet.experience_decision.selected_refs[0];
+            const lesson = api.lessons.find((record) => record.id === pin?.id);
+            if (!lesson) throw new Error('Test requires a prepared lesson pin');
+            lesson.status = 'retired';
+          }
+          return activities.executeVerticalSlice(input, prepared);
+        },
+      },
     });
     running = worker.run();
   }, 120_000);
@@ -90,5 +103,30 @@ describe.skipIf(!enabled)('softwareWorkOrderWorkflow on Temporal', () => {
     });
     await expect(handle.result()).rejects.toBeInstanceOf(WorkflowFailedError);
     expect(api.runs.size).toBe(before);
+  }, 120_000);
+
+  it('abandons every registered run when a prepared lesson is retired before disclosure', async () => {
+    const client = new Client({ connection, namespace: 'default' });
+    const workOrder = api.addWorkOrder({ key: revokedWorkOrderKey, risk_classification: 'medium' });
+    const input = startInput(repo.dir, { workOrderKey: workOrder.key });
+    const lesson = api.addLesson({
+      key: 'math-add-lesson', title: 'add() in the math module must sum its arguments',
+      applicability: { repository_refs: [input.repositoryRef], tags: ['add', 'math', 'sum'] },
+    });
+    api.fixtureVerifyLesson(lesson.id);
+    claude.takeInvocations();
+    const existingEpisodes = api.episodes.length;
+    const handle = await client.workflow.start(SOFTWARE_WORK_ORDER_WORKFLOW, {
+      taskQueue,
+      workflowId: workflowIdFor(input.engineerRunId),
+      args: [input],
+    });
+
+    await expect(handle.result()).rejects.toMatchObject({ cause: { cause: { type: 'LessonPinUnavailable', nonRetryable: true } } });
+    expect(workOrder.state).toBe('failed');
+    const ids = [input.businessAnalystRunId, input.architectRunId, input.engineerRunId, input.qaRunId];
+    expect(ids.map((id) => api.runs.get(id)?.status)).toEqual(['cancelled', 'cancelled', 'cancelled', 'cancelled']);
+    expect(api.episodes).toHaveLength(existingEpisodes);
+    expect(claude.takeInvocations()).toEqual([]);
   }, 120_000);
 });
