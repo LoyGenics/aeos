@@ -34,8 +34,14 @@ module Capabilities
 
     def quarantined? = quarantined_at.present?
 
-    def self.quarantined_for?(enterprise_id:, company_id:, package_digest:)
-      where(enterprise_id:, recipient_company_id: company_id, package_digest:).where.not(quarantined_at: nil).exists?
+    # Whether the package is quarantined for the company: by its digest, or —
+    # given its document — by any package sharing its identity
+    # (Package.same_identity: digest, package_id or lesson content).
+    def self.quarantined_for?(enterprise_id:, company_id:, package_digest: nil, document: nil)
+      quarantined = where(enterprise_id:, recipient_company_id: company_id).where.not(quarantined_at: nil)
+      return quarantined.exists?(package_digest:) unless document
+
+      quarantined.exists?(capability_package_id: Package.same_identity(enterprise_id, document).select(:id))
     end
   end
 end

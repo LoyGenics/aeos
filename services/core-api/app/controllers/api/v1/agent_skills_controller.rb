@@ -15,14 +15,18 @@ module Api
       def profile
         agent = find_agent(params[:handle])
         skills = skill_scope(agent).live.includes(SKILL_INCLUDES).order(:skill_key, :id).to_a
-        versions = ::Capabilities::ProfileVersion.where(enterprise_id: agent.enterprise_id, agent_id: agent.id).order(version: :desc).limit(100).to_a
+        # One more than shown: each version's reason is judged with its predecessor.
+        loaded = ::Capabilities::ProfileVersion.where(enterprise_id: agent.enterprise_id, agent_id: agent.id).order(version: :desc).limit(101).to_a
         visible = visibility.company_ids
+        versions = loaded.first(100).each_with_index.map do |version, index|
+          CapabilitiesSerializer.profile_version(version, visible_company_ids: visible, previous: loaded[index + 1])
+        end
         render json: {
           data: {
             agent: OrganizationSerializer.agent_ref(agent),
-            current_version: versions.first && CapabilitiesSerializer.profile_version(versions.first, visible_company_ids: visible),
+            current_version: versions.first,
             skills: skills.map { CapabilitiesSerializer.skill(_1) },
-            versions: versions.map { CapabilitiesSerializer.profile_version(_1, visible_company_ids: visible) }
+            versions:
           }
         }
       end

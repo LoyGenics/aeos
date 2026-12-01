@@ -58,10 +58,57 @@ module Capabilities
         unless document["scope"] == "portable"
           raise SkillManager.error("a package from another environment must be exported with scope portable (#{document['scope']})", "scope.not_portable")
         end
+        # The digest is unkeyed, so a package exported here can be re-labelled as foreign and re-signed;
+        # content this enterprise already holds is internal and never takes the external path (QA2-C2).
+        if (evidence = internal_evidence(enterprise, document))
+          raise SkillManager.error("package claims another environment as its source, but this enterprise already holds its #{evidence}; " \
+                                   "import the package exported here (package_record_id) so its company authority and scope apply",
+                                   "package.origin_mismatch")
+        end
         stored = package || Package.find_by(enterprise:, digest: document["digest"])
         Source.new(kind: "external", package: stored, document:, company: nil)
       end
     end
+
+    # What this enterprise already holds of a document that claims another
+    # environment as its source, or nil: a package it exported with the same
+    # package_id; lesson content it recorded (a lesson version digest, or the
+    # content of a version of the same lesson key) or exported; or the skill,
+    # assessments, assessment cases or evidence named in the provenance.
+    def internal_evidence(enterprise, document)
+      enterprise_id = enterprise.id
+      exported = Package.where(enterprise_id:, origin: "exported")
+      return "package #{document['package_id']}" if exported.exists?(package_id: uuids(document["package_id"]))
+
+      lessons = Array(document["lessons"])
+      if exported.carrying_lesson_content(Package.lesson_content_digests(document)).exists? ||
+         Experience::LessonVersion.exists?(enterprise_id:, digest: lessons.filter_map { _1["source_digest"] }) ||
+         recorded_lesson_content?(enterprise_id, lessons)
+        return "lesson content"
+      end
+
+      provenance = document["provenance"] || {}
+      case_ids = Array(document.dig("evaluation_suite", "cases")).map { _1["case_id"] }
+      if AgentSkill.exists?(enterprise_id:, id: uuids(provenance["source_skill_id"])) ||
+         Assessment.exists?(enterprise_id:, id: uuids(provenance["assessment_ids"])) ||
+         AssessmentCase.exists?(enterprise_id:, id: uuids(case_ids)) ||
+         Evidence.exists?(enterprise_id:, digest: Array(provenance["evidence_digests"]).map(&:to_s))
+        return "provenance records"
+      end
+      nil
+    end
+
+    def recorded_lesson_content?(enterprise_id, lessons)
+      keys = lessons.filter_map { _1["lesson_key"] }.uniq
+      digests = lessons.filter_map { _1["content_digest"] }
+      return false if keys.empty? || digests.empty?
+
+      Experience::LessonVersion.joins(:lesson).where(enterprise_id:, experience_lessons: { key: keys }).find_each.any? do |version|
+        digests.include?(Aeos::CanonicalJson.digest(PackageBuilder.lesson_content(version)))
+      end
+    end
+
+    def uuids(values) = Array(values).map(&:to_s).grep(SkillFacts::UUID_FORMAT)
 
     # recipients: active agents (already visible to and managed by the caller)
     # in recipient_company.
@@ -70,8 +117,9 @@ module Capabilities
 
       document = source.document
       check_scope!(source, recipients, recipient_company)
-      if Transfer.quarantined_for?(enterprise_id: recipient_company.enterprise_id, company_id: recipient_company.id, package_digest: document["digest"])
-        raise SkillManager.error("package #{document['digest']} is quarantined for #{recipient_company.key}", "package.quarantined")
+      if Transfer.quarantined_for?(enterprise_id: recipient_company.enterprise_id, company_id: recipient_company.id, document:)
+        raise SkillManager.error("package #{document['package_id']} (or a package sharing its digest or lesson content) is quarantined for #{recipient_company.key}",
+                                 "package.quarantined")
       end
       if recipients.size > MAX_RECIPIENTS
         raise SkillManager.error("at most #{MAX_RECIPIENTS} recipients per import", "import.too_many_recipients")
@@ -100,6 +148,10 @@ module Capabilities
 
         [ package, transfers, skipped ]
       end
+    rescue ActiveRecord::RecordNotUnique
+      # A concurrent import stored the same package or gave a recipient the same skill first; nothing was recorded.
+      raise SkillManager.error("a concurrent import of this package or skill was recorded first; nothing was imported, retry to see the current state",
+                               "import.conflict")
     end
 
     def check_scope!(source, recipients, recipient_company)

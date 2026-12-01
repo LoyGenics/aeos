@@ -66,6 +66,26 @@ module Capabilities
       assert_equal [ "assessment.case_not_production" ], codes(check([ kase("a", origin: "research") ]))
     end
 
+    test "a re-assessment needs new held-out work: earlier cases and any practice of the agent are refused" do
+      assert_equal [ "assessment.case_previously_assessed" ], codes(check([ kase("a") ], assessed_work_order_ids: [ "wo-a" ]))
+      assert_equal [ "assessment.case_is_practice_evidence" ], codes(check([ kase("a") ], practice_work_order_ids: [ "wo-a" ]))
+      assert_equal %w[assessment.case_is_practice_evidence assessment.case_previously_assessed],
+                   codes(check([ kase("a") ], evidence_work_order_ids: [ "wo-a" ], assessed_work_order_ids: [ "wo-a" ]))
+    end
+
+    test "a transferred skill is assessed only on work authored and decided after the import" do
+      transfer = { "status" => "pending_assessment", "quarantined" => false, "imported_at" => "2026-12-01T10:00:00Z" }
+      at = lambda do |started, decided = "2026-12-01T12:00:00Z"|
+        kase("a").merge("authored_runs" => [ { "id" => "run-a", "started_at" => started } ], "decided_at" => decided)
+      end
+      assert_empty codes(check([ at.call("2026-12-01T10:00:00Z") ], transfer:)), "a run started in the second of the import counts"
+      assert_equal [ "assessment.case_before_transfer" ], codes(check([ at.call("2026-12-01T09:59:59Z") ], transfer:))
+      assert_equal [ "assessment.case_before_transfer" ], codes(check([ at.call("2026-12-01T11:00:00Z", "2026-12-01T09:00:00Z") ], transfer:)),
+                   "a run after the import on a Work Order decided before it"
+      assert_equal [ "assessment.case_before_transfer" ], codes(check([ kase("a") ], transfer:)), "no authored run start is known"
+      assert_empty codes(check([ at.call("2026-12-01T09:00:00Z") ])), "practice skills have no import time"
+    end
+
     test "only candidate, assessed or suspended skills are assessed, and never through a quarantined package" do
       assert_equal [ "assessment.skill_not_assessable" ], codes(check([ kase("a") ], status: "verified"))
       assert_equal [ "assessment.transfer_quarantined" ], codes(check([ kase("a") ], transfer: { "status" => "pending_assessment", "quarantined" => true }))

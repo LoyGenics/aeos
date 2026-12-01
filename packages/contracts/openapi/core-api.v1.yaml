@@ -368,10 +368,17 @@ paths:
       tags: [Capabilities]
       summary: Record a held-out assessment (a person independent of the practice or transfer)
       description: >-
-        Each case is a Work Order of the skill's company, decided (accepted, delivered, rejected
-        or failed), with a completed production run of the agent, and not already evidence of the
-        skill. The assessor must be a person who did not assign the practice, open the skill, or
-        import/export its package. Integrity problems reject the request and record nothing.
+        At most 50 cases (`assessment.too_many_cases`). Each case is a Work Order of the skill's
+        company, decided (accepted, delivered, rejected or failed), with a completed production
+        run of the agent that authored a recorded episode of it. It is new held-out work: never
+        Academy practice of the agent, evidence of any record of this agent and skill key
+        (`assessment.case_is_practice_evidence`), or a case of an earlier assessment of such a
+        record (`assessment.case_previously_assessed`). For a transferred skill the authored run
+        started, and the Work Order was decided, at or after the import
+        (`assessment.case_before_transfer`); a package quarantined for the company blocks
+        recognition (`assessment.transfer_quarantined`). The assessor must be a person who did
+        not assign the practice, open the skill, or import/export its package. Integrity
+        problems reject the request and record nothing.
         The assessment passes at ≥ 4/5 passing cases and zero regressions: the skill becomes
         `verified` (a pending transfer becomes `recognized`). A failed assessment is kept as a
         negative result: the skill becomes `assessed` (a pending transfer is `rejected`, a
@@ -389,7 +396,7 @@ paths:
               type: object
               required: [held_out_work_order_keys]
               properties:
-                held_out_work_order_keys: { type: array, items: { type: string } }
+                held_out_work_order_keys: { type: array, maxItems: 50, items: { type: string } }
       responses:
         "201":
           description: Assessment recorded; the skill after the decision
@@ -547,9 +554,12 @@ paths:
       description: >-
         Send `package_record_id` (a package stored here) or `package` (a document, e.g. from
         another AEOS environment). core-api checks the schema, the digest, the content screen,
-        the origin (a package naming this enterprise must have been exported here), the scope
+        the origin (a package naming this enterprise must have been exported here; a package
+        naming another environment is refused with `package.origin_mismatch` when this
+        enterprise already holds its package_id, lesson content or provenance records), the scope
         (agent: never; department: agents of the source department; company: the source
-        company; enterprise: any company here; portable: also other environments), quarantine,
+        company; enterprise: any company here; portable: also other environments), quarantine
+        (by digest, package_id or shared lesson content),
         and authority: manage rights on the recipient company and, across companies, on the
         source company too. A package from a company the caller cannot see is not found. The
         recipient is one agent, all agents of an org unit, or all agents of a company; each gets
@@ -7015,7 +7025,11 @@ components:
       required: [version, reason, digest, skill_count, created_by_principal_id, created_at, snapshot_withheld, snapshot]
       properties:
         version: { type: integer, minimum: 1 }
-        reason: { type: string }
+        reason:
+          type: [string, "null"]
+          description: >-
+            The skill key and status change of this version; null when this snapshot or the
+            previous one names a company the caller cannot see.
         digest: { type: string, description: sha256 of the canonical JSON of the full snapshot }
         skill_count: { type: integer, minimum: 0 }
         created_by_principal_id: { type: [string, "null"], format: uuid }

@@ -27,6 +27,7 @@ module Aeos
     MANUAL_TARGETS = %w[operational suspended revoked].freeze
 
     MIN_HELD_OUT_CASES = 1
+    MAX_HELD_OUT_CASES = 50
     # At least 4 of 5 held-out cases pass and nothing regressed (integer arithmetic).
     MIN_PASS_RATE = Rational(4, 5)
     MAX_REGRESSIONS = 0
@@ -44,13 +45,15 @@ module Aeos
     end
 
     # facts:
-    #   "skill"    => { "status", "company_id", "practice_work_order_ids", "evidence_work_order_ids",
-    #                   "excluded_principal_ids", "transfer" => nil | { "status", "quarantined" } }
+    #   "skill"    => { "status", "company_id", "practice_work_order_ids", "evidence_work_order_ids", "assessed_work_order_ids",
+    #                   "excluded_principal_ids", "transfer" => nil | { "status", "quarantined", "imported_at" } }
     #   "assessor" => { "principal_id", "kind" }
-    #   "cases"    => [{ "ref", "found", "work_order_id", "company_id", "state",
+    #   "cases"    => [{ "ref", "found", "work_order_id", "company_id", "state", "decided_at",
     #                    "agent_runs" => [{ "id", "status", "data_origin" }],
+    #                    "authored_runs" => [{ "id", "started_at" }] (completed runs that are executions of authored episodes),
     #                    "episodes" => [{ "id", "data_origin", "outcome_status", "verification_results", "regression_count" }] }]
     #                    (only episodes whose executions include one of the agent's completed runs)
+    #   Times are ISO 8601 (UTC, seconds).
     #
     # Integrity problems reject the request (nothing is recorded); a real
     # negative result is returned as a failed assessment with outcome problems.
@@ -118,7 +121,10 @@ module Aeos
       end
       work_order_id = kase["work_order_id"]
       if Array(skill["practice_work_order_ids"]).include?(work_order_id) || Array(skill["evidence_work_order_ids"]).include?(work_order_id)
-        problems << problem("assessment.case_is_practice_evidence", "held-out Work Order #{ref} is already evidence of this skill; held-out work must be distinct from practice")
+        problems << problem("assessment.case_is_practice_evidence", "held-out Work Order #{ref} is practice of the agent or evidence of this skill; held-out work must be distinct from practice")
+      end
+      if Array(skill["assessed_work_order_ids"]).include?(work_order_id)
+        problems << problem("assessment.case_previously_assessed", "held-out Work Order #{ref} was a case of an earlier assessment of this skill; a re-assessment needs new held-out work")
       end
       runs = Array(kase["agent_runs"])
       completed = runs.select { _1["status"] == "completed" }
@@ -126,6 +132,8 @@ module Aeos
         problems << problem("assessment.case_not_agent_work", "the agent has no completed run on held-out Work Order #{ref}")
       elsif Array(kase["episodes"]).empty?
         problems << problem("assessment.case_not_authored", "no recorded episode of held-out Work Order #{ref} names the agent's run as an execution; reviewing or analysing other work does not assess this skill")
+      elsif before_transfer?(skill, kase)
+        problems << problem("assessment.case_before_transfer", "held-out Work Order #{ref} was not authored and decided after the package was imported (#{skill.dig('transfer', 'imported_at')}); a transfer is recognized only from the recipient's later work")
       end
       origins = completed.map { _1["data_origin"] } + Array(kase["episodes"]).map { _1["data_origin"] }
       if origins.include?("synthetic_fixture")
@@ -137,6 +145,17 @@ module Aeos
         problems << problem("assessment.case_not_decided", "held-out Work Order #{ref} is #{kase['state']}; it must be accepted, delivered, rejected or failed")
       end
       problems
+    end
+
+    # For a transferred skill, a case needs an authored completed run that
+    # started at or after the import, and a first decision at or after it.
+    def before_transfer?(skill, kase)
+      imported_at = skill.dig("transfer", "imported_at")
+      return false unless imported_at
+
+      cutoff = Time.iso8601(imported_at)
+      authored_after = Array(kase["authored_runs"]).any? { _1["started_at"] && Time.iso8601(_1["started_at"]) >= cutoff }
+      !authored_after || (kase["decided_at"] && Time.iso8601(kase["decided_at"]) < cutoff)
     end
 
     def evaluate_case(kase)

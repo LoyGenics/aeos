@@ -279,6 +279,60 @@ module Api
       assert_equal 0, json.dig("data", "current_version", "skill_count")
     end
 
+    test "an assessment lists at most 50 held-out cases" do
+      open_skill!
+      skill_id = json.dig("data", "id")
+      assert_no_difference -> { Capabilities::Assessment.count } do
+        assess(skill_id, Array.new(51) { "WO-#{_1}" })
+      end
+      assert_response :unprocessable_content
+      assert_equal [ "assessment.too_many_cases" ], problems
+    end
+
+    test "a concurrent open of the same skill key is a refusal with a problem code, not a database error" do
+      # Simulates the race: both requests passed the live-skill check before either committed.
+      original = Capabilities::SkillManager.method(:ensure_not_held!)
+      Capabilities::SkillManager.singleton_class.send(:define_method, :ensure_not_held!) { |*| nil }
+      begin
+        open_skill!
+        assert_response :created
+        assert_no_difference -> { Capabilities::AgentSkill.count } do
+          open_skill!
+        end
+      ensure
+        Capabilities::SkillManager.singleton_class.send(:define_method, :ensure_not_held!, original.to_proc)
+      end
+      assert_response :unprocessable_content
+      assert_equal "urn:aeos:problem:capability-rejected", json["type"]
+      assert_equal [ "skill.already_held" ], problems
+      assert_no_match(/index_agent_skills|duplicate key/, json["detail"], "no database detail is returned")
+    end
+
+    test "a profile version about a skill of a company the caller cannot see withholds its reason, also after the skill is revoked" do
+      media_unit = Organizations::OrgUnit.find_by!(enterprise: @enterprise, key: "media.visual")
+      position = Workforce::Position.create!(enterprise: @enterprise, org_unit: media_unit, role: Workforce::Role.where(enterprise: @enterprise).first,
+                                             key: "media.visual.secondment", title: "Secondment")
+      Workforce::PositionAssignment.create!(enterprise: @enterprise, position:, agent: @learner, primary: false, started_at: 1.day.ago)
+      media_manager = create_human(@enterprise, email: "media-mgr@example.test", grants: [ [ :company_manager, "media" ] ])
+      practice = accepted_practice!(learner: @learner, company: @media, manager: media_manager, reviewer: @admin)
+      media_skill = Capabilities::SkillManager.open_from_practice!(agent: @learner, skill_key: "requirements-analysis", work_order: practice.work_order, principal: @admin)
+      Capabilities::SkillManager.transition!(skill: media_skill, to_status: "revoked", principal: @admin, reason: "Secondment ended")
+      open_skill!
+      assert_response :created
+
+      get "/api/v1/agents/#{@learner.handle}/capability_profile", headers: @headers[:viewer]
+      assert_response :ok
+      versions = json.dig("data", "versions").index_by { _1["version"] }
+      assert_equal [ true, nil ], versions[1].values_at("snapshot_withheld", "reason"), "opened in media"
+      assert_equal [ false, nil, 0 ], versions[2].values_at("snapshot_withheld", "reason", "skill_count"),
+                   "revoked: the snapshot no longer names media, the reason still would"
+      assert_equal [ false, "impact-analysis: opened → candidate" ], versions[3].values_at("snapshot_withheld", "reason")
+      assert_equal versions[3], json.dig("data", "current_version")
+
+      get "/api/v1/agents/#{@learner.handle}/capability_profile", headers: @headers[:admin]
+      assert(json.dig("data", "versions").all? { _1["reason"].present? }, "an enterprise admin sees every reason")
+    end
+
     test "other tenants and invisible agents get 404; unauthenticated callers 401" do
       open_skill!
       skill_id = json.dig("data", "id")

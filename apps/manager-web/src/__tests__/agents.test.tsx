@@ -120,6 +120,18 @@ describe('agents & skills', () => {
     expect(api.calls('/api/v1/agents/{handle}/capability_profile')).toHaveLength(1);
   });
 
+  it('says so when the profile version reason is withheld for a company the viewer cannot see', async () => {
+    const api = installDefaultApi();
+    const withheld = { ...verifiedCapabilityProfile.current_version!, reason: null, snapshot_withheld: true, snapshot: null };
+    api.on('get', '/api/v1/agents/{handle}/capability_profile', {
+      data: { ...verifiedCapabilityProfile, current_version: withheld, versions: [withheld] },
+    });
+    renderApp('/agents/software.product-requirements.business-analyst');
+
+    const panel = await screen.findByRole('region', { name: 'Verified skills' });
+    expect(await within(panel).findByText(/Profile version 2 .* reason withheld \(another company\)/)).toBeInTheDocument();
+  });
+
   it('highlights critical roles with zero positions as capability gaps', async () => {
     const api = installDefaultApi();
     const { user } = renderApp('/roles');
