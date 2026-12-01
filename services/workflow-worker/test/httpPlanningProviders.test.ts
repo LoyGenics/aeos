@@ -93,10 +93,11 @@ beforeAll(async () => {
       const body = JSON.parse(raw || '{}') as Record<string, unknown>;
       recorded.push({ requestedUrl: String(req.headers['x-test-requested-url'] ?? ''), path, headers: req.headers, body });
       if (failProvider) {
-        res.writeHead(429, { 'content-type': 'application/json' }).end(JSON.stringify({ error: { message: 'Echoed test-only-key' } }));
+        res.writeHead(429, { 'content-type': 'application/json', connection: 'close' }).end(JSON.stringify({ error: { message: 'Echoed test-only-key' } }));
         return;
       }
-      res.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify(providerResponse(path, body)));
+      // No keep-alive: a reused socket the server already closed would surface as an unreachable provider (CI flake).
+      res.writeHead(200, { 'content-type': 'application/json', connection: 'close' }).end(JSON.stringify(providerResponse(path, body)));
     });
   });
   await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
