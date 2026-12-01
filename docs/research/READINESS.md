@@ -53,9 +53,12 @@ core-api database.
 
 1. **Sample size (independent units).** The unit is the task (or stream), not the repeat of a run: more seeds on the same two tasks do not add units.
    Illustrative exact-test arithmetic (not a recommendation of an effect size): the exact two-sided sign test needs at least 6 discordant paired units, all in one direction, to
-   reach p < 0.05 (6 gives p = 0.031, 5 gives 0.0625). For 80% power at α = 0.05, about 12 discordant pairs are needed if 90% of discordant pairs favour
-   the treatment, about 20 if 80% do, and about 49 if 70% do. Only discordant pairs count, so the number of tasks is larger by the inverse of the
-   discordance rate (the pilot had 1 of 2). Size the main experiment from pilot variance, which needs a pilot with more than 2 units first; the current dataset has
+   reach p < 0.05 (6 gives p = 0.031, 5 gives 0.0625). Exact power is a sawtooth in n, so `pnpm --filter @aeos/research cli power` reports both the
+   first n that reaches the target and the smallest n that stays at or above it. For 80% power at α = 0.05: 12 discordant pairs if 90% of discordant
+   pairs favour the treatment; 23 if 80% do (20 reaches 80% once, but 21 falls back below it); 54 if 70% do (first reached at 49). The earlier
+   figures of 20 and 49 were first-reached values. Only discordant pairs count. Treating the number of discordant pairs as binomial over tasks,
+   46 paired tasks are needed if half the tasks are discordant and 80% of those favour the treatment, and 77 if 30% are discordant (`cli power
+   --p-discordant 0.5 --p-favor 0.8`). These are planning assumptions, not estimates: the pilot had 1 discordant pair out of 2. Size the main experiment from pilot variance, which needs a pilot with more than 2 units first; the current dataset has
    only 2 held-out tasks, so **new tasks are the bottleneck**, and they need hidden oracles, consequence probes and `dataset verify`.
 2. **Model pinning.** Pinned models are required by the Model Capability track and for any reproducibility claim. The subscription CLI alias can change silently. This needs
    an API key or a dated model id (see [../PROVIDER_VERIFICATION.md](../PROVIDER_VERIFICATION.md)) and an HTTP-adapter routing step that is not built yet.

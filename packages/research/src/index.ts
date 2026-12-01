@@ -39,6 +39,8 @@ export type { EvidenceClass, ExperimentExecution, RunExperimentOptions, RunnerPr
 export { analyzeExperiment, BOOTSTRAP_RESAMPLES, PRIMARY_METRIC } from './analysis.ts';
 export type { ArmMetrics, Comparison, ExperimentAnalysis, FindingStatus } from './analysis.ts';
 export { binomialCdf, clopperPearson95, dec, decOrNull, exactSignTest, seededShuffle } from './stats.ts';
+export { pairedTaskPower, requiredDiscordantPairs, requiredForRatePrecision, requiredPairedTasks, signTestCriticalValue, signTestPower } from './power.ts';
+export type { SampleSizePlan } from './power.ts';
 export { buildExperimentResult, runsToCsv, verifyResultSeal, writeBundle } from './result.ts';
 export type { ExperimentResult } from './result.ts';
 export { renderReport } from './report.ts';

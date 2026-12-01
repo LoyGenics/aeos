@@ -24,6 +24,7 @@ import {
   type ManifestDraft,
 } from './manifest.ts';
 import { verifyTaskConsequences } from './oracle.ts';
+import { requiredDiscordantPairs, requiredPairedTasks } from './power.ts';
 import { renderReport } from './report.ts';
 import { buildExperimentResult, readJsonFile, verifyResultSeal, writeBundle, type ExperimentResult } from './result.ts';
 import { runExperiment } from './runner.ts';
@@ -41,7 +42,11 @@ const USAGE = `Usage (pnpm --filter @aeos/research cli <command>):
       (agent-written commands in Docker) and writes manifest.json, result.json, runs.jsonl,
       runs.csv and report.md. A person must watch the run (--supervised).
   report --bundle DIR
-      Verifies the bundle's seals and re-renders report.md from manifest.json and result.json.`;
+      Verifies the bundle's seals and re-renders report.md from manifest.json and result.json.
+  power --p-discordant P --p-favor P [--alpha A] [--target-power P]
+      Plans the number of independent paired tasks for McNemar's exact test from stated
+      assumptions (share of tasks whose arms disagree; share of disagreements favouring the
+      treatment). Exact binomial power; reports the stable and the first sufficient size.`;
 
 const DEFAULT_DATASET = join(DATASETS_ROOT, 'ceb-ledger-v1');
 const PREDICTION_MAX_TURNS = 8;
@@ -143,6 +148,31 @@ async function run(values: Record<string, unknown>): Promise<number> {
   return 0;
 }
 
+function probability(values: Record<string, unknown>, name: string, fallback?: number): number {
+  const raw = values[name];
+  if (raw === undefined && fallback !== undefined) return fallback;
+  const value = typeof raw === 'string' ? Number(raw) : Number.NaN;
+  if (!(value > 0 && value < 1)) throw new Error(`--${name} must be a number strictly between 0 and 1\n\n${USAGE}`);
+  return value;
+}
+
+function power(values: Record<string, unknown>): number {
+  const pDiscordant = probability(values, 'p-discordant');
+  const pFavor = probability(values, 'p-favor');
+  const alpha = probability(values, 'alpha', 0.05);
+  const targetPower = probability(values, 'target-power', 0.8);
+  const pairs = requiredDiscordantPairs(pFavor, { alpha, targetPower });
+  const tasks = requiredPairedTasks(pDiscordant, pFavor, { alpha, targetPower });
+  console.log(`Planning assumptions (not estimates): p(discordant) = ${pDiscordant}, p(favour | discordant) = ${pFavor}, alpha = ${alpha} two-sided, target power = ${targetPower}.`);
+  console.log(pairs.n === null
+    ? `Discordant pairs: target not reached stably within ${pairs.searchLimit}.`
+    : `Discordant pairs: ${pairs.n} (power ${pairs.power?.toFixed(3)}; first reached at ${pairs.firstReached}).`);
+  console.log(tasks.n === null
+    ? `Tasks: target not reached stably within ${tasks.searchLimit} paired tasks.`
+    : `Tasks: ${tasks.n} paired tasks (power ${tasks.power?.toFixed(3)}; first reached at ${tasks.firstReached}). Each task is one independent unit; extra seeds on a task do not add units.`);
+  return 0;
+}
+
 function report(values: Record<string, unknown>): number {
   const bundle = values['bundle'];
   if (typeof bundle !== 'string') throw new Error(`--bundle is required\n\n${USAGE}`);
@@ -170,6 +200,10 @@ export async function main(argv: ReadonlyArray<string>): Promise<number> {
       manifest: { type: 'string' },
       bundle: { type: 'string' },
       supervised: { type: 'boolean' },
+      'p-discordant': { type: 'string' },
+      'p-favor': { type: 'string' },
+      alpha: { type: 'string' },
+      'target-power': { type: 'string' },
     },
     allowPositionals: false,
   });
@@ -177,6 +211,7 @@ export async function main(argv: ReadonlyArray<string>): Promise<number> {
   if (command === 'manifest' && sub === 'lock') return manifestLock(values);
   if (command === 'run') return run(values);
   if (command === 'report') return report(values);
+  if (command === 'power') return power(values);
   console.error(USAGE);
   return 2;
 }
