@@ -997,7 +997,6 @@ export async function runSoftwareCompanyVerticalSlice(
   const verificationReport = redactSecrets(rawVerificationReport);
   assertVerificationReport(verificationReport);
 
-
   // Skill evaluators on the real report (ADR-0030): evidence only, never a change to the verdict.
   const qaSkillEvaluations = input.skillEvaluator?.('verification_report', verificationReport) ?? [];
   const workflowBudgetRecord = input.workflowBudget?.() ?? null;
@@ -1100,7 +1099,8 @@ export async function runSoftwareCompanyVerticalSlice(
           advisoryLimit('cost_limit', engineerBudgets.cost_limit),
           runtimeLimit(
             'max_wall_clock_minutes',
-            String(qaWallClockMinutes),
+            // The QA budget, or less when the workflow deadline came first (ADR-0030).
+            formatNormalizedDecimal(Math.max(1, qaDeadlineMs - qaStartWallMs) / 60_000, 4),
             'aeos independent QA: each command timeout is capped by the remaining QA wall clock',
           ),
           advisoryLimit('max_retries', 0),

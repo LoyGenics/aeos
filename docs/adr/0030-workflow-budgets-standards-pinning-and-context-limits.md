@@ -241,6 +241,9 @@ ledger beyond those already parsed; cancellation latency with production heartbe
   (they are charged what they report, and the next call is refused if that crosses a limit).
 - A Work Order whose task is to edit `AGENTS.md`, `CLAUDE.md` or registry skill files fails
   `standards.pin_tampered`; such changes need a human-led change.
+- The packet is resolved from the repository directory at preparation and the worktree from the
+  base revision: when their detected stacks differ (uncommitted manifest changes, an older
+  `--base-revision`), the engineer run fails `standards.lock_mismatch` after the planning calls.
 - Cancellation reaches a running slice within about one heartbeat throttle interval (≤ 60 s);
   a dead worker's last heartbeat may be up to 60 s old, so its ledger can omit the last call.
 - `packages/research` still assembles packets with a fixed 200,000-token window: research

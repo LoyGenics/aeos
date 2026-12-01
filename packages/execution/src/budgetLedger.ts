@@ -253,7 +253,7 @@ export class WorkflowBudgetLedger {
         stage: request.stage,
         execution_id: request.executionId,
         status: 'refused',
-        reserved_tokens: request.inputTokens + request.maxOutputTokens,
+        reserved_tokens: Math.max(0, Math.ceil(request.inputTokens)) + Math.max(0, Math.ceil(request.maxOutputTokens)),
         token_cap: tokenCap,
         reserved_cost: null,
         cost_cap: costCap,
