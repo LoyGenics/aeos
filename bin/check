@@ -18,11 +18,17 @@ step "standards: tests";         pnpm --filter @aeos/standards test
 step "standards: registry snapshot up to date"; pnpm --filter @aeos/standards check:snapshot
 step "standards: skill evaluation cases"; pnpm --filter @aeos/standards cli skills eval
 step "standards: compiled agent instructions up to date"; pnpm --filter @aeos/standards check:repo
-step "context-intelligence: lint, typecheck, tests"; pnpm --filter @aeos/context-intelligence lint && pnpm --filter @aeos/context-intelligence typecheck && pnpm --filter @aeos/context-intelligence test
-step "execution: lint, typecheck, tests"; pnpm --filter @aeos/execution lint && pnpm --filter @aeos/execution typecheck && pnpm --filter @aeos/execution test
-step "intelligence: lint, typecheck, tests"; pnpm --filter @aeos/intelligence lint && pnpm --filter @aeos/intelligence typecheck && pnpm --filter @aeos/intelligence test
-step "research: lint, typecheck, tests (AEOS-CEB harness, dataset consequences, fixture runner)"; pnpm --filter @aeos/research lint && pnpm --filter @aeos/research typecheck && pnpm --filter @aeos/research test
-step "workflow-worker: lint, typecheck, tests"; pnpm --filter @aeos/workflow-worker lint && pnpm --filter @aeos/workflow-worker typecheck && pnpm --filter @aeos/workflow-worker test
+check_package() {
+  pnpm --filter "$1" lint
+  pnpm --filter "$1" typecheck
+  pnpm --filter "$1" test
+}
+
+step "context-intelligence: lint, typecheck, tests"; check_package @aeos/context-intelligence
+step "execution: lint, typecheck, tests"; check_package @aeos/execution
+step "intelligence: lint, typecheck, tests"; check_package @aeos/intelligence
+step "research: lint, typecheck, tests (AEOS-CEB harness, dataset consequences, fixture runner)"; check_package @aeos/research
+step "workflow-worker: lint, typecheck, tests"; check_package @aeos/workflow-worker
 step "manager-web: lint";        pnpm --filter @aeos/manager-web lint
 step "manager-web: typecheck";   pnpm --filter @aeos/manager-web typecheck
 step "manager-web: API types match contract"; pnpm --filter @aeos/manager-web check:api
