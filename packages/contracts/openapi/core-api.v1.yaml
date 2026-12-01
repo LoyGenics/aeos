@@ -565,6 +565,12 @@ paths:
         recipient is one agent, all agents of an org unit, or all agents of a company; each gets
         a `candidate` skill (origin `transfer`) and a transfer `pending_assessment`, with the
         compatibility differences between the package environments and the recipient's own.
+        Each recipient's compatibility is evaluated first (ADR-0034, see
+        `POST /capability_packages/compatibility`): incompatible recipients are skipped, and
+        when no evaluated recipient is compatible the import is refused
+        (`compatibility.incompatible`, reason codes in `errors.compatibility_reasons`). A
+        cross-technology transfer withholds the package's technology-specific content from the
+        recipient and is recognized only under the stricter cross-technology acceptance.
         Import never verifies a skill.
       parameters:
         - $ref: "#/components/parameters/CsrfHeader"
@@ -610,7 +616,59 @@ paths:
                           required: [agent_handle, reason]
                           properties:
                             agent_handle: { type: string }
-                            reason: { type: string, enum: [agent_inactive, source_agent, already_holds_skill] }
+                            reason: { type: string, enum: [agent_inactive, source_agent, already_holds_skill, incompatible] }
+                            compatibility_reasons:
+                              description: For `incompatible`, the codes of the reasons with effect `incompatible` (ADR-0034).
+                              type: array
+                              items: { type: string }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "422": { $ref: "#/components/responses/UnprocessableContent" }
+  /api/v1/capability_packages/compatibility:
+    post:
+      tags: [Capabilities]
+      summary: Dry run of an import — each recipient's compatibility with the package; nothing is written (people only)
+      description: >-
+        Same request body, checks and authority as `POST /capability_packages/import` (schema,
+        digest, content screen, origin, scope, quarantine; manage rights on the recipient
+        company and, across companies, on the source company), but nothing is recorded. For
+        each recipient it returns the deterministic compatibility evaluation (ADR-0034):
+        `same_technology`, `adjacent_technology`, `cross_technology` or `incompatible`, with
+        machine-readable reasons, the technology families on both sides and, for a
+        cross-technology recipient, the package content that would be withheld from its
+        context. An import refuses incompatible recipients (`compatibility.incompatible`).
+      parameters:
+        - $ref: "#/components/parameters/CsrfHeader"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [recipient]
+              properties:
+                package_record_id: { type: string, format: uuid }
+                package:
+                  type: object
+                  additionalProperties: true
+                  description: An aeos.capability-package/v1 document.
+                recipient:
+                  type: object
+                  properties:
+                    agent_handle: { type: string }
+                    org_unit_key: { type: string }
+                    company_key: { type: string }
+      responses:
+        "200":
+          description: Compatibility of each recipient
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data: { $ref: "#/components/schemas/CapabilityCompatibilityDryRun" }
         "401": { $ref: "#/components/responses/Unauthorized" }
         "403": { $ref: "#/components/responses/Forbidden" }
         "404": { $ref: "#/components/responses/NotFound" }
@@ -618,7 +676,7 @@ paths:
   /api/v1/capability_transfers/{id}:
     get:
       tags: [Capabilities]
-      summary: Capability transfer with its package lessons (data_only), evaluation-suite descriptors and recipient assessments
+      summary: Capability transfer with the package content its recipient receives (data_only; a cross-technology transfer withholds technology-specific content), evaluation-suite descriptors, recipient assessments and the negative-transfer finding
       parameters:
         - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
       responses:
@@ -6929,7 +6987,7 @@ components:
         failure_codes: { type: array, items: { type: string } }
     AgentSkill:
       type: object
-      required: [id, agent, company, skill_key, skill_source, registry_version, registry_digest, status, status_reason, origin, proficiency, evidence_count, assessment_count, environment_fingerprints, known_weaknesses, practice_work_order_key, transfer_id, verified_at, created_at, updated_at]
+      required: [id, agent, company, skill_key, skill_source, registry_version, registry_digest, status, status_reason, origin, proficiency, evidence_count, assessment_count, environment_fingerprints, known_weaknesses, practice_work_order_key, transfer_id, transfer, verified_at, created_at, updated_at]
       properties:
         id: { type: string, format: uuid }
         agent: { $ref: "#/components/schemas/AgentRef" }
@@ -6948,6 +7006,9 @@ components:
         known_weaknesses: { type: array, items: { $ref: "#/components/schemas/SkillWeakness" } }
         practice_work_order_key: { type: [string, "null"] }
         transfer_id: { type: [string, "null"], format: uuid }
+        transfer:
+          description: The transfer the skill was imported by (compatibility class, quarantine recommendation), or null.
+          oneOf: [{ $ref: "#/components/schemas/CapabilityTransferSummary" }, { type: "null" }]
         verified_at: { type: [string, "null"], format: date-time }
         created_at: { type: string, format: date-time }
         updated_at: { type: string, format: date-time }
@@ -6956,7 +7017,7 @@ components:
       required: [id, event_type, from_status, to_status, actor_type, actor_principal_id, reason, data, occurred_at]
       properties:
         id: { type: string, format: uuid }
-        event_type: { type: string, enum: [opened, evidence_recorded, assessed, transitioned, transfer_imported, transfer_decided, transfer_quarantined, transfer_rolled_back] }
+        event_type: { type: string, enum: [opened, evidence_recorded, assessed, transitioned, transfer_imported, transfer_decided, transfer_quarantined, transfer_rolled_back, transfer_regression_detected] }
         from_status: { oneOf: [{ $ref: "#/components/schemas/AgentSkillStatus" }, { type: "null" }] }
         to_status: { oneOf: [{ $ref: "#/components/schemas/AgentSkillStatus" }, { type: "null" }] }
         actor_type: { type: string, enum: [human, ai, service, system] }
@@ -6983,7 +7044,7 @@ components:
         recorded_at: { type: string, format: date-time }
     CapabilityAssessment:
       type: object
-      required: [id, skill_id, transfer_id, assessor_principal_id, passed, case_count, passed_case_count, pass_rate, regression_count, outcome_problems, environment_fingerprints, cost, digest, assessed_at, cases]
+      required: [id, skill_id, transfer_id, assessor_principal_id, passed, case_count, passed_case_count, pass_rate, regression_count, outcome_problems, environment_fingerprints, acceptance_rule, cost, digest, assessed_at, cases]
       properties:
         id: { type: string, format: uuid }
         skill_id: { type: string, format: uuid }
@@ -6996,6 +7057,12 @@ components:
         regression_count: { type: integer, minimum: 0 }
         outcome_problems: { type: array, items: { type: string } }
         environment_fingerprints: { type: array, items: { $ref: "#/components/schemas/EnvironmentFingerprint" } }
+        acceptance_rule:
+          description: >-
+            standard (at least 4/5 passing, no regression) or cross_technology (ADR-0034: at least 5
+            cases on the recipient's own technology, at least 9/10 passing, no regression).
+          type: string
+          enum: [standard, cross_technology]
         cost: { $ref: "#/components/schemas/CapabilityCost" }
         digest: { type: string }
         assessed_at: { type: string, format: date-time }
@@ -7071,6 +7138,10 @@ components:
         case_count: { type: integer, minimum: 0 }
     CapabilityCompatibility:
       type: object
+      description: >-
+        Environment differences against the recipient's most recent production run (ADR-0029)
+        and, for evaluations since ADR-0034, the deterministic compatibility class with its
+        reasons. Transfers imported before ADR-0034 carry only the first three members.
       required: [compatible, recipient_environment, differences]
       properties:
         compatible: { type: boolean }
@@ -7085,9 +7156,106 @@ components:
               package_values: { type: array }
               recipient_value: {}
               note: { type: string }
+        class: { $ref: "#/components/schemas/CapabilityCompatibilityClass" }
+        rules_version: { type: integer, minimum: 1 }
+        package_technologies:
+          description: Technology families of the runtimes the package was verified on.
+          type: array
+          items: { type: string }
+        recipient_technologies:
+          description: Technology families of the runtimes in the recipient's recent production runs in the company.
+          type: array
+          items: { type: string }
+        recipient_run_ids: { type: array, items: { type: string, format: uuid } }
+        reasons:
+          description: Strongest effect first; the class is the strongest effect (informational → same_technology).
+          type: array
+          items: { $ref: "#/components/schemas/CapabilityCompatibilityReason" }
+        withheld:
+          description: Package content withheld from a cross-technology recipient's context (JSON pointers into the package).
+          type: array
+          items: { $ref: "#/components/schemas/CapabilityWithheldContent" }
+    CapabilityCompatibilityClass:
+      type: string
+      enum: [same_technology, adjacent_technology, cross_technology, incompatible]
+    CapabilityCompatibilityReason:
+      type: object
+      required: [code, effect, subject, message, package_values, recipient_values]
+      properties:
+        code:
+          type: string
+          enum:
+            - package.technology_unknown
+            - recipient.no_production_runs
+            - recipient.technology_unknown
+            - technology.not_used_by_recipient
+            - runtime.major_version_differs
+            - runtime.version_differs
+            - tools.none_available
+            - tools.missing
+            - backend.differs
+            - model.differs
+            - domain.differs
+            - standards_lock.unknown
+            - standards_lock.differs
+            - required_standard.unknown_here
+            - required_standard.retired_here
+            - required_standard.deprecated_here
+            - required_standard.other_technology
+            - required_standard.version_differs
+            - skill.registry_version_differs
+        effect: { type: string, enum: [informational, adjacent, cross, incompatible] }
+        subject: { type: [string, "null"] }
+        message: { type: string }
+        package_values: { type: array, items: { type: string } }
+        recipient_values: { type: array, items: { type: string } }
+    CapabilityWithheldContent:
+      type: object
+      required: [pointer, kind, reason]
+      properties:
+        pointer: { type: string, description: JSON pointer into the package document. }
+        kind: { type: string, enum: [standards_lock, registry_ref, runtime, lesson] }
+        reason: { type: string }
+        lesson_key: { type: string }
+    CapabilityCompatibilityDryRun:
+      type: object
+      required: [package, recipient_company, evaluations]
+      properties:
+        package:
+          type: object
+          required: [package_id, digest, skill_key, scope, source_kind]
+          properties:
+            package_id: { type: string, format: uuid }
+            digest: { type: string }
+            skill_key: { type: string }
+            scope: { type: string, enum: [agent, department, company, enterprise, portable] }
+            source_kind: { type: string, enum: [same_enterprise, external] }
+        recipient_company: { $ref: "#/components/schemas/CompanyRef" }
+        evaluations:
+          type: array
+          items:
+            type: object
+            required: [recipient_agent, outcome, skip_reason, compatibility]
+            properties:
+              recipient_agent: { $ref: "#/components/schemas/AgentRef" }
+              outcome: { type: string, enum: [import_as_candidate, import_as_cross_technology_candidate, refused, skipped] }
+              skip_reason: { type: [string, "null"], enum: [agent_inactive, source_agent, already_holds_skill, incompatible, null] }
+              compatibility: { oneOf: [{ $ref: "#/components/schemas/CapabilityCompatibility" }, { type: "null" }] }
+    CapabilityTransferSummary:
+      type: object
+      required: [id, status, compatibility_class, quarantine_recommended, negative_transfer_detected_at]
+      properties:
+        id: { type: string, format: uuid }
+        status: { type: string, enum: [pending_assessment, recognized, rejected, rolled_back] }
+        compatibility_class:
+          description: Null only for transfers imported before ADR-0034 (assessed under the cross-technology acceptance).
+          type: [string, "null"]
+          enum: [same_technology, adjacent_technology, cross_technology, null]
+        quarantine_recommended: { type: boolean }
+        negative_transfer_detected_at: { type: [string, "null"], format: date-time }
     CapabilityTransfer:
       type: object
-      required: [id, status, package, recipient_agent, recipient_company, recipient_skill_id, recipient_skill_status, source_kind, source_company, scope, compatibility, negative_transfer, cost, imported_by_principal_id, decided_at, regressed_at, quarantined, quarantined_at, quarantine_reason, rolled_back_at, created_at]
+      required: [id, status, package, recipient_agent, recipient_company, recipient_skill_id, recipient_skill_status, source_kind, source_company, scope, compatibility, compatibility_class, negative_transfer, negative_transfer_detected_at, negative_transfer_finding, quarantine_recommended, cost, imported_by_principal_id, decided_at, regressed_at, quarantined, quarantined_at, quarantine_reason, rolled_back_at, created_at]
       properties:
         id: { type: string, format: uuid }
         status: { type: string, enum: [pending_assessment, recognized, rejected, rolled_back] }
@@ -7108,7 +7276,24 @@ components:
         source_company: { oneOf: [{ $ref: "#/components/schemas/CompanyRef" }, { type: "null" }] }
         scope: { type: string, enum: [department, company, enterprise, portable] }
         compatibility: { $ref: "#/components/schemas/CapabilityCompatibility" }
+        compatibility_class:
+          description: Recorded at import (ADR-0034); null only for transfers imported before it, which are assessed under the cross-technology acceptance.
+          type: [string, "null"]
+          enum: [same_technology, adjacent_technology, cross_technology, null]
         negative_transfer: { type: boolean }
+        negative_transfer_detected_at:
+          description: When the negative-transfer monitor last flagged regressions after recognition (ADR-0034).
+          type: [string, "null"]
+          format: date-time
+        negative_transfer_finding:
+          description: >-
+            The monitor's latest finding: attributed outcomes after recognition (count, regressed,
+            run ids), the recipient's pre-transfer baseline, the thresholds and `causal: false`.
+          type: [object, "null"]
+          additionalProperties: true
+        quarantine_recommended:
+          description: The monitor flagged this transfer and no person has quarantined, rolled back or re-verified it since.
+          type: boolean
         cost:
           type: object
           required: [source_practice, recipient_assessment]
@@ -7127,11 +7312,20 @@ components:
       allOf:
         - { $ref: "#/components/schemas/CapabilityTransfer" }
         - type: object
-          required: [lessons, evaluation_suite, assessments]
+          required: [lessons, recipient_context, evaluation_suite, assessments]
           properties:
             lessons:
-              description: Package lesson content, data_only (never instructions).
+              description: Package lesson content the recipient may receive, data_only (never instructions); lessons a cross-technology transfer withholds are left out.
               type: array
               items: { type: object, additionalProperties: true }
+            recipient_context:
+              description: The rest of the package as the recipient receives it (ADR-0034) and what was withheld.
+              type: object
+              required: [authority, required_standards, dependencies, withheld]
+              properties:
+                authority: { type: string, enum: [data_only] }
+                required_standards: { type: object, additionalProperties: true }
+                dependencies: { type: object, additionalProperties: true }
+                withheld: { type: array, items: { $ref: "#/components/schemas/CapabilityWithheldContent" } }
             evaluation_suite: { type: object, additionalProperties: true }
             assessments: { type: array, items: { $ref: "#/components/schemas/CapabilityAssessment" } }

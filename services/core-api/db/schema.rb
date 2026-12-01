@@ -10,7 +10,7 @@
 #
 # It's strongly recommended that you check this file into your version control system.
 
-ActiveRecord::Schema[8.1].define(version: 2026_12_01_300001) do
+ActiveRecord::Schema[8.1].define(version: 2026_12_02_200001) do
   # These are extensions that must be enabled in order to support this database
   enable_extension "pg_catalog.plpgsql"
 
@@ -164,7 +164,7 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_01_300001) do
     t.datetime "created_at", null: false
     t.index ["agent_skill_id", "occurred_at"], name: "index_agent_skill_events_on_agent_skill_id_and_occurred_at"
     t.check_constraint "actor_type::text = ANY (ARRAY['human'::character varying, 'ai'::character varying, 'service'::character varying, 'system'::character varying]::text[])", name: "agent_skill_events_actor_type_check"
-    t.check_constraint "event_type::text = ANY (ARRAY['opened'::character varying, 'evidence_recorded'::character varying, 'assessed'::character varying, 'transitioned'::character varying, 'transfer_imported'::character varying, 'transfer_decided'::character varying, 'transfer_quarantined'::character varying, 'transfer_rolled_back'::character varying]::text[])", name: "agent_skill_events_type_check"
+    t.check_constraint "event_type::text = ANY (ARRAY['opened'::character varying, 'evidence_recorded'::character varying, 'assessed'::character varying, 'transitioned'::character varying, 'transfer_imported'::character varying, 'transfer_decided'::character varying, 'transfer_quarantined'::character varying, 'transfer_rolled_back'::character varying, 'transfer_regression_detected'::character varying]::text[])", name: "agent_skill_events_type_check"
     t.check_constraint "from_status IS NULL OR (from_status::text = ANY (ARRAY['candidate'::character varying, 'assessed'::character varying, 'verified'::character varying, 'operational'::character varying, 'suspended'::character varying, 'revoked'::character varying]::text[]))", name: "agent_skill_events_from_status_check"
     t.check_constraint "to_status IS NULL OR (to_status::text = ANY (ARRAY['candidate'::character varying, 'assessed'::character varying, 'verified'::character varying, 'operational'::character varying, 'suspended'::character varying, 'revoked'::character varying]::text[]))", name: "agent_skill_events_to_status_check"
   end
@@ -388,10 +388,13 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_01_300001) do
     t.string "digest", null: false
     t.datetime "assessed_at", null: false
     t.datetime "created_at", null: false
+    t.string "acceptance_rule", default: "standard", null: false
     t.index ["agent_skill_id", "assessed_at"], name: "index_capability_assessments_on_agent_skill_id_and_assessed_at"
     t.index ["capability_transfer_id"], name: "index_capability_assessments_on_capability_transfer_id"
     t.index ["id", "enterprise_id"], name: "index_capability_assessments_on_id_and_enterprise_id", unique: true
     t.check_constraint "NOT passed OR (passed_case_count * 5) >= (case_count * 4) AND regression_count = 0", name: "capability_assessments_pass_rule"
+    t.check_constraint "NOT passed OR acceptance_rule::text <> 'cross_technology'::text OR case_count >= 5 AND (passed_case_count * 10) >= (case_count * 9)", name: "capability_assessments_cross_technology_pass_rule"
+    t.check_constraint "acceptance_rule::text = ANY (ARRAY['standard'::character varying, 'cross_technology'::character varying]::text[])", name: "capability_assessments_acceptance_rule_check"
     t.check_constraint "case_count >= 1 AND passed_case_count >= 0 AND passed_case_count <= case_count AND regression_count >= 0", name: "capability_assessments_counts"
     t.check_constraint "digest::text ~ '^sha256:[0-9a-f]{64}$'::text", name: "capability_assessments_digest_format"
   end
@@ -482,14 +485,19 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_01_300001) do
     t.uuid "rolled_back_by_principal_id"
     t.datetime "created_at", null: false
     t.datetime "updated_at", null: false
+    t.string "compatibility_class"
+    t.datetime "negative_transfer_detected_at"
+    t.jsonb "negative_transfer_finding"
     t.index ["enterprise_id", "recipient_company_id", "package_digest"], name: "index_capability_transfers_on_package_context"
     t.index ["id", "enterprise_id"], name: "index_capability_transfers_on_id_and_enterprise_id", unique: true
     t.index ["recipient_agent_id"], name: "index_capability_transfers_on_recipient_agent_id"
     t.index ["recipient_skill_id"], name: "index_capability_transfers_on_recipient_skill_id", unique: true
+    t.check_constraint "(negative_transfer_detected_at IS NULL) = (negative_transfer_finding IS NULL)", name: "capability_transfers_negative_transfer_finding"
     t.check_constraint "(quarantined_at IS NULL) = (quarantined_by_principal_id IS NULL) AND (quarantined_at IS NULL) = (quarantine_reason IS NULL)", name: "capability_transfers_quarantine_record"
     t.check_constraint "(source_kind::text = 'same_enterprise'::text) = (source_company_id IS NOT NULL)", name: "capability_transfers_source_company"
     t.check_constraint "(status::text = 'pending_assessment'::text) = (decided_at IS NULL) OR status::text = 'rolled_back'::text", name: "capability_transfers_decision_state"
     t.check_constraint "(status::text = 'rolled_back'::text) = (rolled_back_at IS NOT NULL) AND (rolled_back_at IS NULL) = (rolled_back_by_principal_id IS NULL)", name: "capability_transfers_rollback_record"
+    t.check_constraint "compatibility_class IS NULL OR (compatibility_class::text = ANY (ARRAY['same_technology'::character varying, 'adjacent_technology'::character varying, 'cross_technology'::character varying]::text[]))", name: "capability_transfers_compatibility_class_check"
     t.check_constraint "negative_transfer = false OR (status::text = ANY (ARRAY['rejected'::character varying, 'rolled_back'::character varying]::text[]))", name: "capability_transfers_negative_transfer_state"
     t.check_constraint "package_digest::text ~ '^sha256:[0-9a-f]{64}$'::text", name: "capability_transfers_package_digest_format"
     t.check_constraint "scope::text = ANY (ARRAY['department'::character varying, 'company'::character varying, 'enterprise'::character varying, 'portable'::character varying]::text[])", name: "capability_transfers_scope_check"

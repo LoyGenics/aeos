@@ -44,6 +44,10 @@ module CoreApi
     # --- AEOS configuration -------------------------------------------------
     config.time_zone = "UTC"
     config.active_record.default_timezone = :utc
+    # Parallel v5.1 workstreams were assigned disjoint migration timestamp ranges,
+    # some later than "now + 1 day"; Rails 8.1 would refuse to load the schema
+    # until then. Ordering and uniqueness still come from the timestamps.
+    config.active_record.validate_migration_timestamps = false
 
     # UUID primary keys (uuidv7() requires PostgreSQL 18+, see ADR-0003).
     config.generators do |g|

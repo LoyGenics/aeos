@@ -112,36 +112,35 @@ module Capabilities
 
     # recipients: active agents (already visible to and managed by the caller)
     # in recipient_company.
+    #
+    # Every eligible recipient is evaluated for compatibility (ADR-0034) before
+    # anything is written: an incompatible recipient is skipped, and when no
+    # eligible recipient is compatible the import is refused
+    # (`compatibility.incompatible`).
     def import!(source:, recipients:, recipient_company:, principal:, reason: nil)
       raise SkillManager.error("only a person imports a capability package", "import.not_human") unless principal.human?
 
       document = source.document
-      check_scope!(source, recipients, recipient_company)
-      if Transfer.quarantined_for?(enterprise_id: recipient_company.enterprise_id, company_id: recipient_company.id, document:)
-        raise SkillManager.error("package #{document['package_id']} (or a package sharing its digest or lesson content) is quarantined for #{recipient_company.key}",
-                                 "package.quarantined")
-      end
-      if recipients.size > MAX_RECIPIENTS
-        raise SkillManager.error("at most #{MAX_RECIPIENTS} recipients per import", "import.too_many_recipients")
-      end
-
+      reference = check_import!(source:, recipients:, recipient_company:)
       enterprise = recipient_company.enterprise
-      reference = resolve_reference!(enterprise, document["skill"])
       actor = Governance::Actor.for_principal(principal)
       now = Time.current.utc.change(usec: 0)
 
       AgentSkill.transaction do
+        evaluations = evaluate_recipients(source:, recipients:, recipient_company:, reference:)
+        refuse_incompatible!(evaluations)
         package = source.package || Package.create!(
           enterprise:, package_id: document["package_id"], digest: document["digest"], origin: "imported", scope: document["scope"],
           skill_key: document.dig("skill", "key"), document:, created_by_principal: principal, created_at: now
         )
         skipped = []
         transfers = []
-        recipients.sort_by(&:handle).each do |agent|
-          if (why = skip_reason(agent, source, reference[:key]))
-            skipped << { "agent_handle" => agent.handle, "reason" => why }
+        evaluations.each do |entry|
+          if entry["skip_reason"]
+            skipped << skipped_entry(entry)
           else
-            transfers << create_transfer!(package:, source:, agent:, recipient_company:, reference:, principal:, actor:, now:, reason:)
+            transfers << create_transfer!(package:, source:, agent: entry["agent"], recipient_company:, reference:, compatibility: entry["compatibility"],
+                                          principal:, actor:, now:, reason:)
           end
         end
         raise SkillManager.error("no recipient is eligible: #{skipped.map { "#{_1['agent_handle']} (#{_1['reason']})" }.join(', ')}", "import.no_eligible_recipients") if transfers.empty?
@@ -152,6 +151,88 @@ module Capabilities
       # A concurrent import stored the same package or gave a recipient the same skill first; nothing was recorded.
       raise SkillManager.error("a concurrent import of this package or skill was recorded first; nothing was imported, retry to see the current state",
                                "import.conflict")
+    end
+
+    # Dry run of an import (ADR-0034): the same checks as import! and each
+    # recipient's compatibility, with nothing written. Returns the evaluations
+    # ({ "agent", "skip_reason", "compatibility", "outcome" }).
+    def dry_run(source:, recipients:, recipient_company:)
+      reference = check_import!(source:, recipients:, recipient_company:)
+      evaluate_recipients(source:, recipients:, recipient_company:, reference:)
+    end
+
+    # Scope, quarantine and recipient-count checks shared by import! and
+    # dry_run; returns the resolved skill reference.
+    def check_import!(source:, recipients:, recipient_company:)
+      document = source.document
+      check_scope!(source, recipients, recipient_company)
+      if Transfer.quarantined_for?(enterprise_id: recipient_company.enterprise_id, company_id: recipient_company.id, document:)
+        raise SkillManager.error("package #{document['package_id']} (or a package sharing its digest or lesson content) is quarantined for #{recipient_company.key}",
+                                 "package.quarantined")
+      end
+      if recipients.size > MAX_RECIPIENTS
+        raise SkillManager.error("at most #{MAX_RECIPIENTS} recipients per import", "import.too_many_recipients")
+      end
+
+      resolve_reference!(recipient_company.enterprise, document["skill"])
+    end
+
+    # Per recipient (by handle): why it is skipped, or its compatibility and
+    # what an import would do with it.
+    def evaluate_recipients(source:, recipients:, recipient_company:, reference:)
+      recipients.sort_by(&:handle).map do |agent|
+        if (why = skip_reason(agent, source, reference[:key]))
+          next { "agent" => agent, "skip_reason" => why, "compatibility" => nil, "outcome" => "skipped" }
+        end
+
+        compatibility = evaluate_compatibility(document: source.document, agent:, company: recipient_company, reference:)
+        outcome = case compatibility["class"]
+        when "incompatible" then "refused"
+        when "cross_technology" then "import_as_cross_technology_candidate"
+        else "import_as_candidate"
+        end
+        { "agent" => agent, "skip_reason" => compatibility["class"] == "incompatible" ? "incompatible" : nil, "compatibility" => compatibility, "outcome" => outcome }
+      end
+    end
+
+    # Refused when recipients were evaluated and every one of them is incompatible.
+    def refuse_incompatible!(evaluations)
+      evaluated = evaluations.reject { _1["compatibility"].nil? }
+      return if evaluated.empty? || evaluated.any? { _1["compatibility"]["class"] != "incompatible" }
+
+      codes = evaluated.flat_map { |entry| entry["compatibility"]["reasons"].select { _1["effect"] == "incompatible" }.map { _1["code"] } }.uniq.sort
+      raise SkillManager::Error.new(
+        "the package is incompatible with #{evaluated.map { _1['agent'].handle }.join(', ')}: #{codes.join(', ')}",
+        problems: [ "compatibility.incompatible" ], details: { "compatibility_reasons" => codes }
+      )
+    end
+
+    def skipped_entry(entry)
+      skipped = { "agent_handle" => entry["agent"].handle, "reason" => entry["skip_reason"] }
+      if entry["skip_reason"] == "incompatible"
+        skipped["compatibility_reasons"] = entry["compatibility"]["reasons"].select { _1["effect"] == "incompatible" }.map { _1["code"] }.uniq.sort
+      end
+      skipped
+    end
+
+    # The package content a recipient may receive as data (ADR-0034): the
+    # document without the content its transfer withholds. Nothing is withheld
+    # unless the transfer is cross-technology.
+    def recipient_context(transfer)
+      document = transfer.package.document
+      pointers = Array(transfer.compatibility["withheld"]).map { _1["pointer"] }
+      lessons = Array(document["lessons"]).each_with_index.reject { |_, index| pointers.include?("/lessons/#{index}") }.map(&:first)
+      refs = Array(document.dig("required_standards", "registry_refs")).each_with_index
+                                                                       .reject { |_, index| pointers.include?("/required_standards/registry_refs/#{index}") }.map(&:first)
+      runtimes = Array(document.dig("dependencies", "runtimes")).each_with_index.reject { |_, index| pointers.include?("/dependencies/runtimes/#{index}") }.map(&:first)
+      locks = pointers.include?("/required_standards/standards_lock_digests") ? [] : Array(document.dig("required_standards", "standards_lock_digests"))
+      {
+        "authority" => "data_only",
+        "lessons" => lessons,
+        "required_standards" => { "standards_lock_digests" => locks, "registry_refs" => refs },
+        "dependencies" => document["dependencies"].merge("runtimes" => runtimes),
+        "withheld" => Array(transfer.compatibility["withheld"])
+      }
     end
 
     def check_scope!(source, recipients, recipient_company)
@@ -193,9 +274,11 @@ module Capabilities
       nil
     end
 
-    def create_transfer!(package:, source:, agent:, recipient_company:, reference:, principal:, actor:, now:, reason:)
+    def create_transfer!(package:, source:, agent:, recipient_company:, reference:, compatibility:, principal:, actor:, now:, reason:)
       document = source.document
+      klass = compatibility.fetch("class")
       status_reason = reason.presence || "imported from package #{document['digest']}"
+      status_reason = "#{status_reason} (#{klass.tr('_', ' ')})"
       skill = AgentSkill.create!(
         enterprise_id: agent.enterprise_id, agent:, company: recipient_company, skill_key: reference[:key], skill_source: reference[:source],
         registry_item_version: reference[:registry_item_version], capability: reference[:capability], status: "candidate", origin: "transfer",
@@ -204,25 +287,37 @@ module Capabilities
       transfer = Transfer.create!(
         enterprise_id: agent.enterprise_id, package:, package_digest: document["digest"], recipient_agent: agent, recipient_company:,
         recipient_skill: skill, source_kind: source.kind, source_company: source.company, scope: document["scope"], status: "pending_assessment",
-        compatibility: compatibility(document, agent, recipient_company, reference), imported_by_principal: principal,
+        compatibility:, compatibility_class: klass, imported_by_principal: principal,
         cost: { "source_practice" => document.dig("provenance", "practice_cost"), "recipient_assessment" => "unknown" }
       )
       SkillEvent.record!(skill:, event_type: "opened", actor:, occurred_at: now, to_status: "candidate", reason: status_reason,
                          data: { "transfer_id" => transfer.id, "package_digest" => transfer.package_digest })
       SkillEvent.record!(skill:, event_type: "transfer_imported", actor:, occurred_at: now,
                          data: { "transfer_id" => transfer.id, "source_kind" => transfer.source_kind, "scope" => transfer.scope,
-                                 "compatible" => transfer.compatibility["compatible"] })
+                                 "compatible" => compatibility["compatible"], "compatibility_class" => klass,
+                                 "compatibility_reasons" => compatibility["reasons"].map { _1["code"] }.uniq,
+                                 "withheld" => compatibility["withheld"].map { _1["pointer"] } })
       SkillManager.changed!(skill, from: nil, to: "candidate", reason: status_reason, actor:, principal:, now:,
                                    audit_action: "capabilities.transfer_imported",
-                                   audit_data: { transfer_id: transfer.id, package_digest: transfer.package_digest, source_kind: transfer.source_kind })
+                                   audit_data: { transfer_id: transfer.id, package_digest: transfer.package_digest, source_kind: transfer.source_kind,
+                                                 compatibility_class: klass })
       publish!(transfer, actor:, from: nil, action: "imported")
       transfer
+    end
+
+    # The compatibility of a package with one recipient (ADR-0034): the
+    # deterministic class and reasons of Aeos::CapabilityGates.classify_compatibility
+    # over recorded facts, plus the environment differences against the
+    # recipient's most recent production run (ADR-0029). Recorded on the transfer.
+    def evaluate_compatibility(document:, agent:, company:, reference:)
+      facts = SkillFacts.compatibility_facts(document:, agent:, company:, reference:)
+      environment_differences(document, agent, company, reference).merge(Aeos::CapabilityGates.classify_compatibility(facts))
     end
 
     # Compares the environments the package was verified under with the
     # recipient's own most recent production run. Differences are recorded,
     # never resolved: the recipient assessment decides.
-    def compatibility(document, agent, company, reference)
+    def environment_differences(document, agent, company, reference)
       environments = Array(document.dig("compatibility", "environments"))
       run = Execution::AgentRun.where(enterprise_id: agent.enterprise_id, agent_id: agent.id, company_id: company.id, status: "completed")
                                .includes(:execution_backend, :company).order(created_at: :desc).limit(20).find { SkillFacts.data_origin(_1) == "production" }
@@ -336,7 +431,8 @@ module Capabilities
         company_id: transfer.recipient_company_id,
         data: { transfer_id: transfer.id, package_digest: transfer.package_digest, recipient_agent_id: transfer.recipient_agent_id,
                 recipient_skill_id: transfer.recipient_skill_id, from_status: from, to_status: transfer.status, action:,
-                negative_transfer: transfer.negative_transfer, quarantined: transfer.quarantined? }
+                negative_transfer: transfer.negative_transfer, quarantined: transfer.quarantined?,
+                compatibility_class: transfer.compatibility_class, quarantine_recommended: transfer.quarantine_recommended? }
       )
     end
   end

@@ -74,7 +74,7 @@ module Capabilities
     end
 
     test "a transferred skill is assessed only on work authored and decided after the import" do
-      transfer = { "status" => "pending_assessment", "quarantined" => false, "imported_at" => "2026-12-01T10:00:00Z" }
+      transfer = { "status" => "pending_assessment", "quarantined" => false, "imported_at" => "2026-12-01T10:00:00Z", "compatibility_class" => "same_technology" }
       at = lambda do |started, decided = "2026-12-01T12:00:00Z"|
         kase("a").merge("authored_runs" => [ { "id" => "run-a", "started_at" => started } ], "decided_at" => decided)
       end
@@ -88,7 +88,7 @@ module Capabilities
 
     test "only candidate, assessed or suspended skills are assessed, and never through a quarantined package" do
       assert_equal [ "assessment.skill_not_assessable" ], codes(check([ kase("a") ], status: "verified"))
-      assert_equal [ "assessment.transfer_quarantined" ], codes(check([ kase("a") ], transfer: { "status" => "pending_assessment", "quarantined" => true }))
+      assert_equal [ "assessment.transfer_quarantined" ], codes(check([ kase("a") ], transfer: { "status" => "pending_assessment", "quarantined" => true, "compatibility_class" => "same_technology" }))
     end
 
     test "people move skills into operation, suspend and revoke; assessments alone verify" do

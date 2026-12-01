@@ -177,9 +177,10 @@ namespace :aeos do
       package, transfers, skipped = Capabilities::Transfers.import!(source:, recipients: [ agent ], recipient_company: company, principal:, reason: ENV["REASON"])
       transfers.each do |created|
         puts "Imported #{package.skill_key} #{package.digest} into #{created.recipient_agent.handle}: transfer #{created.id} #{created.status}, " \
-             "skill #{created.recipient_skill_id} candidate (compatible: #{created.compatibility['compatible']})"
+             "skill #{created.recipient_skill_id} candidate (compatibility: #{created.compatibility_class}; " \
+             "reasons: #{created.compatibility['reasons'].map { _1['code'] }.join(', ').presence || 'none'})"
       end
-      skipped.each { puts "Skipped #{_1['agent_handle']}: #{_1['reason']}" }
+      skipped.each { puts "Skipped #{_1['agent_handle']}: #{_1['reason']}#{" (#{_1['compatibility_reasons'].join(', ')})" if _1['compatibility_reasons']}" }
     rescue Capabilities::SkillManager::Error => e
       abort "Import refused: #{e.message} (#{e.problems.join(', ')})"
     end

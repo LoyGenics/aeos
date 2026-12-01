@@ -74,6 +74,9 @@ module Api
     # is still recognized after the quarantine.
     test "QA2-C1 quarantining a package for a company blocks recognition of every pending transfer of it there" do
       package = export!(verified_skill!)
+      # Earlier production work of both recipients: their technology is known on import (ADR-0034).
+      media_held_out(@illustrator)
+      media_held_out(@media_ceo)
       import!({ package_record_id: package["id"], recipient: { company_key: "media" } })
       assert_response :created
       transfers = json.dig("data", "transfers").index_by { _1.dig("recipient_agent", "handle") }
@@ -256,6 +259,7 @@ module Api
 
     test "QA2-C6 refused: an imported skill never starts above candidate and cannot be promoted, exported or verified by its importer" do
       package = export!(verified_skill!)
+      media_held_out(@illustrator) # earlier production work: the recipient's technology is known on import (ADR-0034)
       import!({ package_record_id: package["id"], recipient: { agent_handle: @illustrator.handle } })
       assert_response :created
       skill_id = json.dig("data", "transfers", 0, "recipient_skill_id")

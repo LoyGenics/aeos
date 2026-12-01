@@ -57,9 +57,84 @@ module Capabilities
           "status" => transfer.status,
           "quarantined" => transfer.quarantined? ||
             Transfer.quarantined_for?(enterprise_id:, company_id: transfer.recipient_company_id, document: transfer.package.document),
-          "imported_at" => time(transfer.created_at.utc.change(usec: 0))
+          "imported_at" => time(transfer.created_at.utc.change(usec: 0)),
+          # Recorded at import (ADR-0034); nil for transfers imported before it.
+          "compatibility_class" => transfer.compatibility_class,
+          "recipient_technologies" => Array(transfer.compatibility["recipient_technologies"])
         }
       }
+    end
+
+    # Runtime families a run recorded in its finalized execution metadata.
+    def run_technologies(run)
+      Aeos::CapabilityGates.families(runtimes([ run ]).map { _1["name"] })
+    end
+
+    # Facts for Aeos::CapabilityGates.classify_compatibility (ADR-0034): the
+    # package's requirements, their resolution in this enterprise's registry,
+    # the recipient's recent completed production runs in the company and the
+    # standards locks the company's recent production runs were compiled with.
+    def compatibility_facts(document:, agent:, company:, reference:)
+      enterprise_id = agent.enterprise_id
+      recipient_runs = production_runs(Execution::AgentRun.where(enterprise_id:, agent_id: agent.id, company_id: company.id),
+                                       Aeos::CapabilityGates::RECIPIENT_RUN_WINDOW)
+      company_runs = production_runs(Execution::AgentRun.where(enterprise_id:, company_id: company.id), Aeos::CapabilityGates::COMPANY_RUN_WINDOW)
+      {
+        "package" => {
+          "runtimes" => Array(document.dig("dependencies", "runtimes")),
+          "tools" => Array(document.dig("dependencies", "tools")),
+          "environments" => Array(document.dig("compatibility", "environments")),
+          "standards_lock_digests" => Array(document.dig("required_standards", "standards_lock_digests")),
+          "skill" => document["skill"].slice("source", "registry_digest"),
+          "lessons" => Array(document["lessons"]).each_with_index.map do |lesson, index|
+            technologies = lesson.dig("content", "applicability", "technologies")
+            { "index" => index, "lesson_key" => lesson["lesson_key"],
+              "technologies" => Array(technologies).filter_map { _1.is_a?(Hash) ? _1["name"] : _1 }.map(&:to_s) }
+          end
+        },
+        "registry" => {
+          "refs" => Array(document.dig("required_standards", "registry_refs")).each_with_index.map { |ref, index| registry_ref_facts(enterprise_id, ref, index) },
+          "skill_digest" => reference[:registry_item_version]&.digest
+        },
+        "recipient" => {
+          "runs" => recipient_runs.map { { "id" => _1.id, "fingerprint" => fingerprint(_1), "runtimes" => runtimes([ _1 ]) } }
+        },
+        "company" => { "standards_lock_digests" => company_runs.filter_map { fingerprint(_1)["standards_lock_digest"] }.uniq.sort }
+      }
+    end
+
+    # Newest completed production runs of a scope, at most `limit`.
+    def production_runs(scope, limit)
+      scope.where(status: "completed").includes(:execution_backend, :company).order(created_at: :desc, id: :desc)
+           .limit(limit * 3).to_a.select { data_origin(_1) == "production" }.first(limit)
+    end
+
+    # How a required registry ref resolves in this enterprise: whether the item
+    # exists, is retired or deprecated, whether the ref is its current version,
+    # and the technologies its content applies to.
+    def registry_ref_facts(enterprise_id, ref, index)
+      item = Standards::RegistryItem.find_by(enterprise_id:, item_type: ref["item_type"].to_s, key: ref["key"].to_s)
+      base = { "index" => index, "item_type" => ref["item_type"], "key" => ref["key"], "version" => ref["version"] }
+      return base.merge("found" => false, "retired" => false, "deprecated" => false, "current" => false, "technologies" => []) unless item
+
+      current = item.current_version
+      matched = item.versions.find_by(digest: ref["digest"].to_s)
+      content = (matched || current)&.content || {}
+      base.merge(
+        "found" => true, "retired" => item.retired_at.present?,
+        "deprecated" => item.item_type_standard? && current&.content.is_a?(Hash) && current.content["deprecated"] == true,
+        "current" => current.present? && current.digest == ref["digest"],
+        "technologies" => registry_technologies(item.item_type, content)
+      )
+    end
+
+    def registry_technologies(item_type, content)
+      technologies = case item_type
+      when "standard" then content.dig("applies_when", "technologies")
+      when "skill" then content.dig("manifest", "applies_when", "technologies")
+      else content.dig("manifest", "technologies")
+      end
+      Array(technologies).filter_map { _1.is_a?(Hash) ? _1["name"] : _1 }.map(&:to_s)
     end
 
     def time(value) = value&.utc&.iso8601
@@ -94,7 +169,9 @@ module Capabilities
           "ref" => ref, "found" => true, "work_order_id" => order.id, "company_id" => order.company_id, "state" => order.state,
           "decided_at" => time(decided[order.id]),
           "agent_runs" => Array(runs[order.id]).map { { "id" => _1.id, "status" => _1.status, "data_origin" => data_origin(_1) } },
-          "authored_runs" => completed.select { execution_ids.include?(_1.id) }.map { { "id" => _1.id, "started_at" => time(_1.started_at || _1.created_at) } },
+          "authored_runs" => completed.select { execution_ids.include?(_1.id) }.map do |run|
+            { "id" => run.id, "started_at" => time(run.started_at || run.created_at), "technologies" => run_technologies(run) }
+          end,
           "episodes" => authored.map { episode_facts(_1) }
         }
       end
@@ -136,7 +213,7 @@ module Capabilities
     end
 
     def runtimes(runs)
-      runs.flat_map { Array(_1.execution_metadata.dig("environment", "runtimes")) }
+      runs.flat_map { _1.execution_metadata.is_a?(Hash) ? Array(_1.execution_metadata.dig("environment", "runtimes")) : [] }
           .map { { "name" => _1["name"].to_s, "version" => _1["version"].to_s } }.uniq.sort_by { [ _1["name"], _1["version"] ] }
     end
 
