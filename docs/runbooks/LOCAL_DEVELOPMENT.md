@@ -196,6 +196,26 @@ been verified in a real run when this was written. `bin/rails aeos:experience:ma
 records staleness that is already evaluated at read. The daily expiry schedule does the
 same as `lessons_marked_stale`.
 
+## Company budgets and budget alerts (ADR-0037)
+
+Migrations `20261201400001` (company_budgets, budget_alerts, the execution request
+commitment column) and `20261201400002` (transition idempotency keys) come with ADR-0037.
+A company has no budget until a person sets one, so nothing is refused after migrating.
+
+- Set a budget as a human enterprise admin on **Costs & FinOps** (or
+  `POST /api/v1/finops/company_budgets/<company key>` with `{"monthly_limit_usd": "500",
+  "reason": "…"}`; `null` clears it). Company managers, AI agents and services get 403.
+- From then on, requesting an execution of a Work Order is refused (422
+  `company-budget-exceeded`) when the company's cost recorded this UTC month, plus the USD
+  limits of executions still in flight, plus the Work Order's limit would exceed the budget.
+  The FinOps page shows each number; a run whose cost was not measured counts at its Work
+  Order's limit. Scheduled Work Orders the budget cannot cover are skipped and the schedule
+  owner is notified (`company_budget_exhausted`).
+- Alerts appear on the same page (80% and 100% of a company budget, runs and schedules
+  over budget). They are records and outbox events only; nothing is sent elsewhere.
+- The anti-sprawl report is on **Organization Evolution**
+  (`GET /api/v1/evolution/sprawl_report`); it only reads.
+
 ## Capability verification and transfer (ADR-0029)
 
 Agents and services never verify, promote, export, import, quarantine or roll back a

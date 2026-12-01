@@ -8,7 +8,7 @@ Publishing an event without a payload schema raises (enforced by
 Consumers must be idempotent on `event_id`. Events never contain prompt
 content, credentials or secrets.
 
-Status on `codex/aeos-v5` (2026-12-01): 30 payload schemas plus the envelope exist and
+Status on `codex/aeos-v5` (2026-12-01, plus ADR-0037): 32 payload schemas plus the envelope exist and
 every one has a producer in `services/core-api/app` (checked by searching each
 `event_type` string; producers below are the files that publish it). Events are
 written to the transactional outbox. Consumers today: the Living World SSE stream
@@ -45,7 +45,9 @@ outbox with a created-at cursor and are idempotent on the occurrence key
 | `customer_request.plan_submitted` | 1 | `CustomerIntake::Planning` | customer_request_id, customer_request_key, plan_id, version, item_count, digest, author_kind, trigger_work_order_id | |
 | `customer_request.plan_decided` | 1 | `CustomerIntake::Planning` | customer_request_id, customer_request_key, plan_id, version, decision, work_order_ids, superseded_plan_id | |
 | `schedule.occurrence_finished` | 1 | `Scheduling::Dispatcher` | schedule_id, occurrence_id, occurrence_key, trigger, status, attempts, work_order_id, radar_scan_id, reason | One per occurrence reaching succeeded, failed, skipped or cancelled (ADR-0023) |
-| `schedule.notification_raised` | 1 | `Scheduling::Dispatcher` | schedule_id, occurrence_id, recipient_principal_id, level, kind, message | Addressed to the schedule owner; also an audit event (ADR-0023) |
+| `schedule.notification_raised` | 1 | `Scheduling::Dispatcher` | schedule_id, occurrence_id, recipient_principal_id, level, kind, message | Addressed to the schedule owner; also an audit event (ADR-0023). Kind `company_budget_exhausted` (ADR-0037) when the company's monthly budget cannot cover a scheduled Work Order |
+| `company_budget.changed` | 1 | `Finance::CompanyBudgets` | company_id, company_budget_id, monthly_limit_usd, previous_monthly_limit_usd, set_by_principal_id, reason | A person (human enterprise admin) appended a budget version; null clears the budget. Also an audit event (ADR-0037) |
+| `budget_alert.raised` | 1 | `Finance::BudgetAlerts` | alert_id, kind, company_id, threshold_percent, period_start, limit_usd, observed_usd, company_budget_id, work_order_id, agent_run_id, schedule_id, message | Company 80%/100% thresholds, run over budget, schedule over or out of budget; once per dedupe key (ADR-0037) |
 | `technology_radar.scan_recorded` | 1 | `TechnologyRadar::ScanRecorder` | scan_id, repository_key, status, dependencies_found, entries_recorded, errors_count, ring_counts | Counts only; may trigger event schedules (ADR-0023) |
 | `agent_interaction.recorded` | 1 | `Execution::InteractionRecorder` | interaction_id, work_order_id, kind, source_agent_id, target_agent_id, source_agent_run_id, target_agent_run_id, artifact_digests, started_at, ended_at | `handoff` or `review`, reported by the workflow worker and bound to the source run's metadata digest (ADR-0026 amendment). Its event id is the interaction's `started_event_id` |
 | `agent_skill.status_changed` | 1 | `Capabilities::SkillManager` | skill_id, agent_id, agent_handle, skill_key, origin, from_status, to_status, reason, profile_version, profile_digest | Every skill status change writes a new capability profile version (ADR-0029) |
