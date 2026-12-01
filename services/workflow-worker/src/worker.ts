@@ -1,5 +1,6 @@
 import { fileURLToPath } from 'node:url';
 import { Client, Connection, WorkflowExecutionAlreadyStartedError } from '@temporalio/client';
+import { Context } from '@temporalio/activity';
 import { NativeConnection, Worker } from '@temporalio/worker';
 import { createActivities } from './activities.ts';
 import { loadConfig } from './config.ts';
@@ -8,6 +9,15 @@ import { createDispatcher, loadRepositoryRegistry } from './dispatcher.ts';
 import { SOFTWARE_WORK_ORDER_WORKFLOW } from './names.ts';
 import { createRadarScanner } from './radar/scan.ts';
 import { createScheduler } from './scheduler.ts';
+
+/** The Temporal workflow id when called inside an activity; undefined elsewhere (dispatcher, scheduler ticks). */
+export function activityWorkflowId(): string | undefined {
+  try {
+    return Context.current().info.workflowExecution?.workflowId;
+  } catch {
+    return undefined;
+  }
+}
 
 /** Starts the AEOS Software Work Order worker (`pnpm --filter @aeos/workflow-worker worker`). */
 export async function runWorker(): Promise<void> {
@@ -20,7 +30,7 @@ export async function runWorker(): Promise<void> {
   delete process.env['GEMINI_API_KEY'];
   const connection = await NativeConnection.connect({ address: config.temporalAddress });
   const clientConnection = await Connection.connect({ address: config.temporalAddress });
-  const coreApi = new CoreApiClient({ baseUrl: config.coreApiUrl, token: config.apiToken });
+  const coreApi = new CoreApiClient({ baseUrl: config.coreApiUrl, token: config.apiToken, correlationId: activityWorkflowId });
   const client = new Client({ connection: clientConnection, namespace: config.temporalNamespace });
   const dispatcher = createDispatcher({
     coreApi,

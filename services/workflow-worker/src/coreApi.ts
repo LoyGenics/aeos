@@ -353,23 +353,34 @@ export interface LessonOutcomeBody {
 
 export type FetchFn = (input: string, init: RequestInit) => Promise<Response>;
 
+const CORRELATION_ID = /^[A-Za-z0-9][A-Za-z0-9._:-]{0,199}$/;
+
 export class CoreApiClient {
   private readonly baseUrl: string;
   private readonly token: string;
   private readonly fetchFn: FetchFn;
+  private readonly correlationId: () => string | undefined;
 
-  constructor(options: { baseUrl: string; token: string; fetchFn?: FetchFn }) {
+  /**
+   * `correlationId` names the unit of work a request belongs to (the Temporal workflow id inside an
+   * activity). Core-api stamps it on every outbox event the request writes (STD-OPS-001), so one
+   * workflow's events share a correlation id. Values outside a conservative token format are dropped.
+   */
+  constructor(options: { baseUrl: string; token: string; fetchFn?: FetchFn; correlationId?: () => string | undefined }) {
     this.baseUrl = options.baseUrl.replace(/\/+$/, '');
     this.token = options.token;
     this.fetchFn = options.fetchFn ?? ((input, init) => fetch(input, init));
+    this.correlationId = options.correlationId ?? (() => undefined);
   }
 
   private async request<T>(method: 'GET' | 'POST', path: string, body?: unknown): Promise<T> {
+    const correlationId = this.correlationId();
     const response = await this.fetchFn(`${this.baseUrl}${path}`, {
       method,
       headers: {
         Authorization: `Bearer ${this.token}`,
         Accept: 'application/json',
+        ...(correlationId && CORRELATION_ID.test(correlationId) ? { 'X-Correlation-Id': correlationId } : {}),
         ...(body === undefined ? {} : { 'Content-Type': 'application/json' }),
       },
       ...(body === undefined ? {} : { body: JSON.stringify(body) }),
