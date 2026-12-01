@@ -146,3 +146,17 @@ when the session principal is a person; every refusal, including the QA1 author 
 status, detail, problem codes). The UI mirrors the transition table to decide what to
 offer; core-api remains the only judge. Recording outcomes stays the worker's job
 (ADR-0019), so the page lists outcomes without a form.
+
+## Amendment (2026-12-01): authorship and monitoring follow content versions
+
+Evaluation, verification, promotion, rollback and contradiction resolution treat the
+original author and any contributor in the relevant revision lineage as content authors.
+A rollback resumes the restored version's lineage. The approving person who recorded
+a rollback gains no authorship from that action. Core API resolves contributors from
+immutable version records. Ruby and TypeScript use the same gate problem codes.
+
+An outcome is counted with the pinned version's other observations. Only an observation
+of the current version can start monitoring or deprecate the current lesson. The existing
+monitorable-status gate still applies when a historical outcome arrives. Monitoring
+describes observed regressions in tasks that received a pin. Generalizing the finding or
+attributing it to a lesson requires a controlled evaluation.

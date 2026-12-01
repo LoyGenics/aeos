@@ -133,6 +133,58 @@ environment (then `--bare`). After a completed supervised run, record the eviden
 `cli probe-backends --verified-run <engineer run id> --out …` and register it again.
 `AEOS_TEMPORAL_E2E=1 bin/check` adds the workflow test against the local server.
 
+## Supervised learning-loop acceptance
+
+The development preflight on 2026-12-01 found WO-0003 in `ready`, with a pending
+before-execution approval and no runs or execution requests. Its recorded limits are
+USD 50, 60 minutes and two retries. Choose the spend and time limits for the supervised
+exercise before approving the order. The preflight found no existing lessons. The
+recorded episodes for WO-0001 and WO-0002 contain zero candidates. WO-0001 has an
+accepted episode, and WO-0002 has a rejected episode despite later business acceptance.
+
+1. Start the local control plane, the Temporal profile and the worker as above. The
+   approving person selects the registered sandbox repository and approves WO-0003.
+   Request a supervised run and leave the independent Work Order acceptance to a person.
+2. In the Work Order trace and Experience page, collect the engineer and verifier run
+   IDs, sealed episode ID and digest, criterion results, before/after check references,
+   regressions, the candidate IDs and their source episode links. Record any refusal
+   or failed run alongside those results. Select a recommendation whose evidence and
+   applicability can be checked independently.
+3. In the lesson detail page, use distinct, applicable held-out Work Orders with
+   recorded verifier runs and genuinely passing episodes. A person who did not author
+   the lesson or any inherited revision records and verifies the evaluation. The gate
+   requires at least one admissible case, an 80% pass rate and zero regressions. The
+   evaluation shows whether each case actually applied that version. Current acceptance
+   of a held-out episode can corroborate evidence without measuring the effect of the
+   candidate lesson. Keep such evaluations distinct from effectiveness measurements.
+4. Start a new, independently authorized related Work Order with experience enabled.
+   Compare the lesson detail's served version and digest to the Work Order context
+   packet, execution metadata and sealed episode's `applied_experience`. Record the
+   model input block digest, pinned version outcome, verifier results and cost class.
+   A `LessonPinUnavailable` failure means the registered packet was blocked before
+   disclosure. Prepare a fresh run after reviewing the current lesson status.
+5. Record the result in the [execution ledger](../EXECUTION_LEDGER.md). Describe any
+   observed pass, rejection or regression with its comparison and limitations. A causal
+   or statistical claim requires the locked protocol and controlled arms.
+
+## Academy practice
+
+An authorized manager assigns a fresh brief to an active agent staffed in its company.
+Use `POST /api/v1/academy/briefs/{brief_id}/practice_assignments` with a unique
+`idempotency_key`, the learner's `agent_handle`, a title, objective, acceptance criteria,
+and a `budget` with `limit` (USD decimal string), `token_limit` and
+`max_wall_clock_minutes`. The response links the draft to the exact brief version and
+digest. `GET` on the same path lists assignments and their current Work Order states.
+The existing authentication and company access rules apply.
+
+Choose an isolated practice repository with operator-approved verification commands.
+Mark the draft ready and have a separate person approve it. In "Run with AI agents",
+select the assigned learner as Engineer and distinct BA, Architect and QA agents.
+The worker also checks the learner for direct `cli start-run` launches. Request a
+supervised run, collect the work revision, test results and episode, and have a person
+review the Work Order. Track held-out capability evaluation separately from ordinary
+Work Order acceptance until the capability pipeline is built.
+
 ## Regenerating the v0.3 blueprint
 ```bash
 ruby organization/blueprints/tools/extract_v0_3_from_demo.rb /path/to/demo_data.json \

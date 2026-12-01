@@ -18,7 +18,7 @@
 | Research | research_experiments (manifest and write-once, validated result) | `app/models/research/`, `app/policies/research/` | Organizations, Governance |
 | Scheduling | schedules, schedule_occurrences | `app/models/scheduling/`, `app/policies/scheduling/` | Organizations, Identity (owner re-authorization), Work Management (via `Dispatcher`), Technology Radar (scan link), Governance (reads the outbox for event triggers) |
 | Technology Radar | radar_sources, radar_scans, radar_entries, radar_advisories (ADR-0028) | `app/models/technology_radar/`, `app/policies/technology_radar/` | Organizations, Scheduling (completes the occurrence of a scheduled scan), Governance; reads Standards (governance relevance); triggers an Academy rebuild after a recorded scan |
-| Academy | academy_briefs (ADR-0028) | `app/models/academy/`, `app/policies/academy/` | Governance; reads Technology Radar, Experience (lessons at verified or above), Standards, Workforce, Capabilities and Evolution (capability gaps for study queues) |
+| Academy | academy_briefs, academy_practice_assignments (ADR-0028) | `app/models/academy/`, `app/policies/academy/` | Governance; reads Technology Radar, Experience (lessons at verified or above), Standards, Workforce, Capabilities and Evolution (capability gaps for study queues); creates practice drafts through Work Management |
 | World | — (read-only projection over Organizations, Workforce, Execution, Work Management) | `app/models/world/`, `app/policies/world_policy.rb` | Organizations, Workforce, Execution, Work Management |
 | Operations Network | — (read-only graphs, traces, investigations and organization history, ADR-0026) | `app/models/operations_network/`, `app/policies/operations_network_policy.rb` | Organizations, Workforce, Work Management, Execution, Experience, Evolution (read), Governance (outbox read) |
 | Governance | audit_events, outbox_events, approvals, standing_approval_policies | `app/models/governance/`, `app/policies/governance/`, `lib/aeos/contracts.rb` | none (leaf; everyone may record audit events / publish) |
@@ -65,6 +65,8 @@ Rules
      company's briefs (ADR-0028).
    - `Academy::BriefBuilder` writes only Academy tables; it reads radar entries,
      advisories and lessons and never changes them (ADR-0028).
+   - `Academy::PracticeAssignments` pins a fresh brief and an eligible learner to a
+     draft Work Order through `WorkManagement::Lifecycle` (ADR-0028 amendment).
    - `Workforce::PerformanceReport` is read-only over Execution, Experience,
      Finance and Work Management (verified contributions, ADR-0024).
 2. Controllers never contain business rules; they authorize, call models/

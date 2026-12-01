@@ -1,11 +1,39 @@
-# Execution ledger — Implementation Directive v4.0
+# Execution ledger — AEOS implementation directives
+
+## v5 checkpoint (2026-12-01)
+
+Integration branch `codex/aeos-v5` starts from `0cb729b5040106c6b4a40fd1236ddd1989c0939f`.
+Local and remote `main` matched that commit at preflight. Its [GitHub CI run](https://github.com/LoyGenics/aeos/actions/runs/46280666478)
+passed all four jobs, including research lint, types and tests. The integration branch is local.
+The baseline matrix tracks 271 requirement rows, of which 196 are integrated or stronger.
+The read-only development database preflight counted 347 agents, 12 subsidiaries plus
+the holding, 109 departments and 55 application tables. The new Academy table is a
+branch migration, verified separately from that development database.
+
+| v5 workstream | Checkpoint and evidence | Remaining work or blocker |
+|---|---|---|
+| W1 Operational learning (`C-12.3-02`, `C-12.6-01`, `C-12.7-01`, `C-12.8-01`) | `8e2b06f` worker pre-disclosure check, version authorship and monitoring; `9f6fc43` tests abandonment on a real Temporal server with fake core-api and CLI. Rails and TypeScript shared gate vectors, worker pin/delivery tests, and independent AI review passed. [ADR-0019](adr/0019-operational-learning-loop.md), [ADR-0020](adr/0020-evidence-gated-lesson-lifecycle.md) | WO-0003 awaits independent human approval. No candidate is recorded in the development database. Independent human lesson verification and a later supervised Work Order are required. Expiration, later-stage revocation, demonstrated held-out application and effect estimation remain open. [Acceptance runbook](runbooks/LOCAL_DEVELOPMENT.md#supervised-learning-loop-acceptance) |
+| W2 AI Academy (`C-13.1-01`, `C-4.2-01`, `M-8.3-01`) | `1bd865d` pins a fresh brief to a learner and draft Work Order; `42ee3d2` binds each workflow launch to the active assigned learner. Core API, worker, migration and contract tests; independent AI review of the launch binding. [ADR-0028](adr/0028-security-advisories-relevance-and-ai-academy.md) | Isolated exercise repository, human approval and budget for a live practice run. Held-out tasks, evaluated candidate skill, promotion and monitoring still need a capability workflow. |
+| W3 Capability transfer (`C-2.1-01`, `C-4.1-02`, `C-12.5-01`) | W2 adds attributable practice provenance. Existing Standards registry and Work Order approvals are available dependencies. | No per-agent verified skill or portable package; implement recipient-side evaluation before recognition. Live acceptance needs a verified source capability and two authorized identities or environments. |
+| W4 Execution gateway (`C-6.1-02`, `C-6.1-04`, `C-19.2-01`) | `4611db0`, `b3b1201` constrain Claude structured calls and add explicit supervised, tool-free Anthropic HTTP planning to the worker. Loopback transport tests and fake-provider workflow tests exercise redirects, timeouts, revoked connections, missing credentials and provider errors. CLI login/version probes ran locally. [ADR-0021](adr/0021-execution-isolation-and-enforced-budgets.md), [ADR-0022](adr/0022-universal-ai-integration-gateway.md) | No new live model calls. Anthropic HTTP needs a dedicated key, connection, model and spending approval. Codex starts and is authenticated but still needs an acceptable read boundary and supervised execution evidence. [Provider matrix](PROVIDER_VERIFICATION.md) |
+| W5 Context and economics (`C-9.3-01`, `C-9.4-01`, `C-9.7-01`) | The new HTTP route bounds prompt/schema bytes and output tokens and records actual provider token telemetry with unknown monetary cost. | Per-model context planning, role-specific budgets, compacted handoffs and equivalent strategy comparisons remain open. |
+| W6 Governance and FinOps (`C-19.5-03`, `C-20.4-02`, `C-28-01`) | `1a2b97c` makes local package gate failures stop `bin/check`. An isolated harness forced exit 42 in lint, typecheck and test and confirmed each stopped the gate. | Turn, time and prompt limits do not establish a shared workflow spend cap. Standards lock deployment, evaluator results on live outputs and OpenTelemetry remain open. |
+| W7 Consequence intelligence (`C-11.1-01`, `C-11.7-02`, `C-12.4-01`) | W1 keeps observed regression outcomes with the pinned version. Existing before/after reports and prediction receipts remain the evidence inputs. | Multi-step, evidence-linked consequence chains and controlled patch reversal in operations remain open. |
+| W8 Enterprise operations (`C-7.3-03`, `C-7.5-02`, `C-17.5-02`, `C-20.2-02`) | Existing customer intake, plans, delivery and operational projections remain available; this checkpoint does not add an end-to-end delivery. | BA clarification, artifact identity, runtime interactions, cross-company attribution and measured organizational interventions remain open. |
+| W9 Research (`C-21-01`, `C-22.2-01`, `C-22.9-01`, `A-12-01`) | Baseline CI runs research tests. W4 restricts Claude planning and prediction discovery; the existing pilot stays inconclusive. [Readiness](research/READINESS.md) | Main protocol, powered study, dataset expansion, pinned run environment and systematic literature review remain open. Live study requires research authorization and budget. |
+
+Reproduce the local checks with `bin/check`; set `AEOS_TEMPORAL_E2E=1` with a running
+Temporal dev server, `AEOS_DOCKER_E2E=1` for container tests, and `AEOS_E2E=1` for the
+golden path. The real Claude model smoke test is a separately authorized opt-in.
+
+## v4 historical record
 
 Recovery checkpoint for the directive received on 2026-11-29 (see `docs/requirements/` for the
 specification it supplements). Each workstream ran in its own git worktree and branch; the
 integration lead merged verified branches into `main`, ran `bin/check`, and pushed.
 
 Base: `main` @ `320dfcb` (adds `AEOS_TEST_DATABASE` so worktrees use separate test databases).
-State recorded here: `main` @ `a04906a` (W11 merged), plus the W13 documentation branch.
+Historical state: `main` @ `a04906a` with W11. W13 documentation merged later in `bb139c1`.
 `bin/check` on `a04906a` (recorded by the integration lead): core-api 446 runs / 3436 assertions,
 contracts 152, standards 50, context-intelligence 26, execution 84 (+12 opt-in), intelligence 148,
 research 31, workflow-worker 63 (+2 opt-in), manager-web 97 — all passed. Terms (designed,
@@ -30,9 +58,9 @@ are defined in [IMPLEMENTATION_STATUS.md](IMPLEMENTATION_STATUS.md).
 | QA1 | Independent adversarial review; failing tests first, then fixes | amendments to 0018, 0020, 0021, 0023–0026 | merged as FIX-A and FIX-B | `a291732` (governance, tenancy, scheduler), `906bc34` (execution and prompt) | `qa1_*` tests in core-api, execution and context-intelligence |
 | W12 | Lesson management UI, scheduled expiry sweep, run heartbeat | amendments to 0016, 0020, 0023, 0024 | merged | `3e8bdac` | `lessonManagement.test.tsx`, `scheduled_expiry_sweep_api_test.rb`, `agent_run_heartbeat_api_test.rb`, `runHeartbeat.test.ts`; not live |
 | W11 | Security advisories (OSV), relevance assessment, AI Academy briefs and study queues | 0028 | merged | `a04906a` | `radar_advisories_and_academy_api_test.rb`, `advisory_evaluation_test.rb`, `academy.test.tsx`; live: repo `aeos` 47 advisory checks / 0 advisories, fixture repo 40 real OSV advisories, 44 briefs |
-| W13 | Documentation engineering: README, status, traceability, gap register, provider and research readiness, architecture docs | — | branch `worktree-agent-a490fe7dad19a7446`, not merged | — | Test suites and `scan:secrets`, `check:snapshot`, `check:repo` re-run at `a04906a`; every cited path checked to exist |
+| W13 | Documentation engineering: README, status, traceability, gap register, provider and research readiness, architecture docs | — | merged | `bb139c1` | Test suites and `scan:secrets`, `check:snapshot`, `check:repo` re-run at `a04906a`; every cited path checked to exist |
 
-## Remaining work (code)
+### v4 remaining-work snapshot
 
 Ordered by what the gap register ranks highest ([GAP_REGISTER.md](GAP_REGISTER.md)):
 
@@ -47,7 +75,7 @@ Ordered by what the gap register ranks highest ([GAP_REGISTER.md](GAP_REGISTER.m
 - AI Academy practice, capability evaluation and training workflow (ADR-0028 delivers briefs and study queues only).
 - Decide whether `@aeos/intelligence` modules without an importer should be deleted or held to shared vectors (GAP_REGISTER E5).
 
-## Human-only steps (batched)
+### v4 human steps snapshot
 
 Approvals, acceptance and lesson verification are never done by agents or services (Claude Code's oversight
 check refused delegate acceptance on 2026-11-29; the QA1 fixes made it a rule in core-api).

@@ -1,8 +1,8 @@
 # Provider verification matrix
 
-Last updated 2026-11-29 against `main` at `a04906a`. Source of the probe facts: ADR-0022 (probes
-made on this host on 2026-11-29), ADR-0021 (real Claude sessions), the pilot bundle and
-`docs/IMPLEMENTATION_STATUS.md`. W13 did not re-run any probe or live call; the unit-test counts below were re-run.
+Last updated 2026-12-01. The local `cli probe-backends` run checked installed CLI versions and
+login status. It started zero model sessions. Prior AEOS model calls are recorded in ADR-0021,
+ADR-0022, the pilot bundle and [implementation status](IMPLEMENTATION_STATUS.md).
 
 ## Columns
 
@@ -19,10 +19,10 @@ made on this host on 2026-11-29), ADR-0021 (real Claude sessions), the pilot bun
 
 | Provider | Adapter (code) | Probed | Unit-tested | Live | Status | Reason |
 |---|---|---|---|---|---|---|
-| **Claude Code CLI** (`claude-code-cli`) | `ClaudeCodeSessionAdapter`, `runClaudeStructured`, `predictImpactWithClaude` | Yes: `claude` 2.1.311, `claude auth status --json` reports logged in (`claude.ai`) | Yes: `claudeCode.test.ts`, `pipeline.test.ts`, worker `activities.test.ts` | Yes: WO-0001 and WO-0002 (2026-11-28/29), medium-risk smoke test, real sandbox session (curl denied, `$HOME` write refused), CEB pilot (4 runs, `claude-sonnet-5-5`) | `LIVE_VERIFIED`, supervised only | `unattended_use` is `unverified` (terms not verified), so every run needs a person. The subscription alias is not a pinned model |
-| **Codex CLI** (`codex-cli`) | `CodexCliSessionAdapter`, `runCodexStructured` (built from the documented `codex exec --json` events) | Attempted, failed: npm `@openai/codex` 0.116.0 installed but the platform package's `vendor/aarch64-apple-darwin/codex/` directory is empty (`spawn … ENOENT`); `codex --help`, `codex exec --help` and `codex login status` could not run | Yes: `cliAdapters.test.ts` with a fake CLI | No | `BLOCKED_EXTERNAL` | Broken local install. Even when fixed, Codex's sandbox confines writes and network but not reads, so AEOS refuses Codex-routed Work Orders unless the operator sets `AEOS_CODEX_ALLOW_UNCONFINED_READS=1` |
-| **Gemini CLI** (`gemini-cli`) | `GeminiCliSessionAdapter`, `runGeminiStructured` | Yes: `gemini` 0.46.0 present; it has no auth status command, so login is reported `not_reported`. One supervised smoke call exited 41 (`FatalAuthenticationError`), no model output | Yes: `cliAdapters.test.ts` with a fake CLI | No | `BLOCKED_EXTERNAL` | No login usable headless. AEOS never logs in, and sets `NO_BROWSER=true` so a missing login cannot open a sign-in flow |
-| **Anthropic Messages API** | `AnthropicMessagesAdapter` (`x-api-key`, `anthropic-version: 2026-10-21`, structured output via `output_config.format`) | No: `ANTHROPIC_API_KEY` is not set on this host (checked by name only) | Yes: `httpModels.test.ts` against a local fake server | No | `BLOCKED_EXTERNAL` for live use | No key, and spending was not authorized. The worker does not route to HTTP adapters yet (GAP C-6.1-02) |
+| **Claude Code CLI** (`claude-code-cli`) | `ClaudeCodeSessionAdapter`, `runClaudeStructured`, `predictImpactWithClaude` | 2.1.330 starts and `claude auth status --json` reports `claude.ai` login | `claudeCode.test.ts`, `pipeline.test.ts`, worker `activities.test.ts` | WO-0001, WO-0002, medium-risk smoke, real sandbox session and CEB pilot on earlier CLI versions | `LIVE_VERIFIED` on recorded earlier runs, supervised only | Current-version sandbox smoke remains due. Unattended-use terms are unverified, and the subscription alias can drift |
+| **Codex CLI** (`codex-cli`) | `CodexCliSessionAdapter`, `runCodexStructured` | The bundled `0.171.0-alpha.13.2` starts and `codex login status` reports a ChatGPT login | `cliAdapters.test.ts` with a fake CLI | No | `BLOCKED_EXTERNAL` for live use | The worker requires an acceptable read boundary or the existing operator override for unconfined reads. No Work Order was routed to it during this checkpoint |
+| **Gemini CLI** (`gemini-cli`) | `GeminiCliSessionAdapter`, `runGeminiStructured` | 0.46.0 starts. There is no official login status command, so login is `not_reported`. The 2026-11-29 supervised smoke call exited 41 (`FatalAuthenticationError`) | `cliAdapters.test.ts` with a fake CLI | No | `BLOCKED_EXTERNAL` | Headless login remains unverified. The adapter sets `NO_BROWSER=true` |
+| **Anthropic Messages API** (`anthropic-messages-api`) | `AnthropicMessagesAdapter` with structured output | The dedicated worker key `AEOS_HTTP_PLANNING_ANTHROPIC_API_KEY` is unset in the checked environment | `httpModels.test.ts` and workflow worker tests with a fake API | No | Integrated for explicit supervised planning, `BLOCKED_EXTERNAL` for live use | Requires operator key configuration, an active AI Connection with a model and approved spend |
 | **OpenAI API** (OpenAI-compatible chat) | `OpenAiCompatibleChatAdapter`, preset `openai` | No: `OPENAI_API_KEY` not set | Yes: `httpModels.test.ts` | No | `BLOCKED_EXTERNAL` for live use | No key |
 | **Google Gemini API** | `GeminiGenerateContentAdapter` (`responseJsonSchema`, thinking tokens counted as output) | No: `GEMINI_API_KEY` not set | Yes: `httpModels.test.ts` | No | `BLOCKED_EXTERNAL` for live use | No key |
 | **DeepSeek API** | `OpenAiCompatibleChatAdapter`, preset `deepseek` (JSON mode) | No: `DEEPSEEK_API_KEY` not set | Yes: `httpModels.test.ts` | No | `BLOCKED_EXTERNAL` for live use | No key |
@@ -34,8 +34,9 @@ made on this host on 2026-11-29), ADR-0021 (real Claude sessions), the pilot bun
 
 **Public data sources (no credentials, not providers).** The Technology Radar and advisory checks read `registry.npmjs.org`, `rubygems.org`, `api.github.com` (60 requests per hour unauthenticated) and `api.osv.dev` (ADR-0023, ADR-0028). These were live verified on 2026-11-29 (repository `aeos`: 50 dependencies, 47 OSV advisory checks, 0 errors; a labelled fixture repository returned 40 real OSV advisories). No owner action is needed.
 
-All blocked rows are blocked on the owner: a reinstall, a login or a key. Nothing here can be unblocked by a code change
-alone, and no step below spends provider money or logs in on the owner's behalf.
+Readiness depends on provider installation, authentication, permitted use and a suitable
+boundary for the selected operation. The local probe neither dispatches a model nor certifies
+an installed login as live verified.
 
 ## Exact unblock steps
 
@@ -48,15 +49,15 @@ pnpm --filter @aeos/workflow-worker cli probe-backends --out ../core-api/tmp/bac
 ```
 
 **Codex CLI**
-1. Reinstall so the platform binary is present: `npm uninstall -g @openai/codex && npm install -g @openai/codex`, then confirm
-   `codex --version` and `codex exec --help` run.
-2. Sign in with the official client (`codex login`) and confirm `codex login status`.
-3. Decide whether to accept unconfined reads (Codex's shell can read the worker's `.env.local`, `~/.ssh` and CLI logins). If yes,
-   start the worker with `AEOS_CODEX_ALLOW_UNCONFINED_READS=1`; if no, Codex stays refused by design.
-4. Probe and register (above), then one supervised smoke call:
-   `pnpm --filter @aeos/workflow-worker cli smoke-backend --backend codex-cli --supervised` (spends a little quota).
-5. After a completed supervised run, mark it available with evidence:
-   `cli probe-backends --verified-run <engineer run id> --out …` and register again.
+1. Confirm worker PATH resolves the intended `codex` binary with `codex --version`,
+   `codex exec --help` and `codex login status`.
+2. Provision a dedicated environment where read access is limited to approved content and
+   provide supervised authorization and quota for the smoke test. Review the existing
+   unconfined-read setting in ADR-0021 before enabling this route.
+3. Probe and register, then run `pnpm --filter @aeos/workflow-worker cli smoke-backend
+   --backend codex-cli --supervised` in that isolated environment. Record the result and
+   confirm the sandbox and host-credential boundary before a Work Order is dispatched.
+4. After a completed supervised Work Order, register `--verified-run <engineer run id>` evidence.
 
 **Gemini CLI**
 1. Sign in with the official `gemini` client interactively (your own terminal), or set `GEMINI_API_KEY` in the worker's environment
@@ -65,18 +66,27 @@ pnpm --filter @aeos/workflow-worker cli probe-backends --out ../core-api/tmp/bac
    headless.
 3. After a completed supervised run, `--verified-run` as above.
 
-**API providers (Anthropic, OpenAI, Gemini, DeepSeek, Kimi, ElevenLabs, OpenAI images)**
-1. Create a key with the provider and decide a spending limit; export it as the provider's environment variable in the shell that
-   starts the process that will use it (the connection stores only a reference such as `env:ANTHROPIC_API_KEY`, never the key).
-2. Record the connection on the AI Connections page (auth method `api_key_env`, capabilities, residency, risk and classification
-   ceilings, billing mode and pricing).
-3. A developer step is still required: the worker routes only to the three CLI backends, so a `model_execution` backend is not used
-   until `structured_text` is routed through an HTTP adapter (GAP C-6.1-02). This is the route to unattended use and to a pinned
-   model for the research Model Capability track.
+**Anthropic HTTP planning**
+1. Choose and authorize a provider spend limit and model. Set the worker-only environment
+   variable `AEOS_HTTP_PLANNING_ANTHROPIC_API_KEY` through the local secrets mechanism.
+2. Run `pnpm --filter @aeos/workflow-worker cli probe-backends --http-planning --out
+   ../core-api/tmp/http-planning.json` and register `tmp/http-planning.json` via the same
+   Rails task above. This is a configuration probe and emits the HTTP descriptor as `unverified`.
+3. In AI Connections create the human-managed `anthropic-messages-api` connection with
+   auth mode `api_key_env`, credential reference `env:AEOS_HTTP_PLANNING_ANTHROPIC_API_KEY`,
+   capability `structured_text`, a model and appropriate risk/classification policy.
+4. Start a supervised, approved sandbox Work Order with `cli start-run … --supervised
+   --backend anthropic-messages-api`. The BA and Architect make bounded structured calls to
+   Anthropic. Engineer and impact prediction keep their CLI route. Capture model, token usage,
+   provider result and the control-plane run IDs. Use provider-side cost limits for this probe.
+
+OpenAI, Gemini, DeepSeek, Kimi, speech and image HTTP adapters still need workflow integration
+and separately authorized live checks.
 
 **Claude Code unattended use (owner decision)**
-Supervised runs work today. Unsupervised runs need either verified terms for unattended subscription use, or an Anthropic API key
-used through the HTTP adapter (above). Until then the worker refuses unattended dispatch (`UnattendedDispatchBlocked`).
+The CLI Work Order dispatch gate requires supervision unless the backend has verified availability
+and permitted unattended use. The Anthropic HTTP planning route also requires supervision. An
+API key for planning does not grant unattended CLI engineering.
 
 ## Re-verification
 

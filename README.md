@@ -4,8 +4,9 @@ AEOS models an AI holding company — subsidiaries, departments and persistent A
 employees — that executes real work under enforceable human governance. It is also a
 research platform for studying adaptive multi-agent organizations.
 
-**Current state (2026-11-29, `main` at `a04906a`).** Milestones 0–11 each have working
-code; Milestone 12 is only partly done. What is built, and how strongly each piece is
+**Current state (2026-12-01).** The local v5 implementation checkpoint builds on
+`main` at `0cb729b`. Milestones 0–11 each have working code and Milestone 12 is partial.
+What is built, and how strongly each piece is
 evidenced, is in [docs/IMPLEMENTATION_STATUS.md](docs/IMPLEMENTATION_STATUS.md); the
 Constitution v3.0 in [docs/PROJECT_CONSTITUTION.md](docs/PROJECT_CONSTITUTION.md) is
 long-term intent, not built state. We use these words in this order of strength and never
@@ -32,20 +33,23 @@ tested, with a few further live runs listed in the status file.
 - **AI execution.** A Temporal worker runs BA → Architect → Engineer → QA on a git worktree with
   Claude Code (live verified, supervised), with sealed pre-action predictions for medium risk and
   above, before/after regression evidence and sealed redacted episodes. A capability router and AI
-  connections can route to Codex, Gemini or HTTP APIs, but only Claude Code runs here (see
-  [provider matrix](docs/PROVIDER_VERIFICATION.md)). Agent-written commands run in Docker
+  connections support Codex, Gemini and explicit supervised Anthropic HTTP planning.
+  Claude Code remains the only live-verified AEOS provider.
+  [Provider matrix](docs/PROVIDER_VERIFICATION.md)
+  Agent-written commands run in Docker
   containers (no network, read-only root); the engineer's Bash runs in Claude Code's native
   sandbox; Work Order budgets are enforced for the engineer session; an `enforcement` record says
   what was enforced and how.
 - **Learning loop (integrated, not yet live end to end).** The worker supplies verified policies,
   rules and verified lessons to every model input, distils candidate lessons from recorded
   facts, and records outcomes. Lessons move `candidate → evaluated → verified → promoted →
-  monitored` only on recorded held-out evidence and an independent person (versioned, append-only,
-  contradiction-aware).
+  monitored` on recorded held-out evidence and independent human decisions. The worker rechecks
+  lesson eligibility before disclosure, and regression monitoring uses the exact pinned version.
 - **Scheduling, Technology Radar and AI Academy.** Cron, one-time and event schedules
   (exactly-once, budgeted, never self-approving); a radar over npm, RubyGems, GitHub and OSV.dev
   with advisories re-checked by core-api and a transparent relevance assessment (live scan: 50
-  dependencies, 0 errors); deduplicated `data_only` Academy briefs and per-role study queues.
+  dependencies, 0 errors); deduplicated `data_only` Academy briefs, per-role study queues and
+  human-assigned practice drafts bound to eligible learners.
 - **Organizational evolution.** Capability gaps from recorded work, apply and revert of
   authorized interventions with independent reviews, a schedulable expiry sweep for temporary
   structure, and verified-contribution performance per agent.
@@ -96,22 +100,22 @@ Sign in at http://localhost:5173 as `admin@aeos.localhost`; the password is
   learning loop can run live.
 - Creating a standing approval policy or the daily expiry-sweep schedule (optional; nothing is
   scheduled by default).
-- Credentials the owner has not set up: fixing the Codex install, signing in to Gemini, API keys
-  ([exact steps](docs/PROVIDER_VERIFICATION.md)).
+- A suitable execution environment and supervised quota for Codex, headless Gemini authentication,
+  and a dedicated key and spend approval for Anthropic HTTP planning. [Provider setup](docs/PROVIDER_VERIFICATION.md)
 - Deciding on unattended use: Claude Code's unattended-use terms are unverified, so every run is
   supervised.
 - The batched list: [docs/EXECUTION_LEDGER.md](docs/EXECUTION_LEDGER.md).
 
 ## Known limits
-- One live provider (Claude Code). Codex, Gemini and all API providers are blocked on the owner.
+- One live provider (Claude Code). Current CLI and HTTP readiness is recorded in the provider matrix.
 - Supervised runs only; critical-risk Work Orders are refused.
 - Containers share the host kernel and the engineer session runs on the host inside Claude Code's
   sandbox: not a hostile-code boundary.
 - The learning loop has not run live through the worker; the research pilot is inconclusive.
 - No customer portal, no Knowledge Registry, no OpenTelemetry, no artifact store; nothing produces
   agent interactions; the Living World has no sprites or animation.
-- CI (`.github/workflows/ci.yml`) was last recorded green on 2026-11-28 and does not run
-  `@aeos/research`.
+- Baseline GitHub CI passed all four jobs, including `@aeos/research`. The v5 checkpoint is local.
+  [Baseline CI](https://github.com/LoyGenics/aeos/actions/runs/46280666478)
 - The canonical `ai_enterprise_org_blueprint_v0_3.json` was never supplied; the blueprint is derived.
 - Full list: [docs/GAP_REGISTER.md](docs/GAP_REGISTER.md).
 

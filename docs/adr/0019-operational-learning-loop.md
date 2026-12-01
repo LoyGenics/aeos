@@ -165,3 +165,15 @@ Verified against core-api (`WorkflowWorkerLessonsApiTest`), not only the worker'
 Still open: failed runs are not monitoring observations under ADR-0020 (refused as
 `outcome.run_not_completed`, recorded); no end-to-end run of the worker process against a
 live core-api server was made here.
+
+## Amendment (2026-12-01): recheck prepared lesson eligibility
+
+The worker excludes lessons whose open contradiction count is positive or unknown. Before
+the first model call, it rereads the visible lesson index for the pins the registered packet
+would disclose. A missing lesson, changed version or digest, or loss of eligibility stops
+the slice with `LessonPinUnavailable`. Temporal closes the prepared run records through the
+existing abandonment path. An authorized fresh run can assemble a new packet. The
+registered packet and its history remain intact. The pre-disclosure check is at slice
+start, so a later status change can still race with a call in an already running slice.
+The four refusal paths and exact-byte delivery of eligible content have automated tests
+with a fake provider. Lesson expiry and continuous revocation remain open.
