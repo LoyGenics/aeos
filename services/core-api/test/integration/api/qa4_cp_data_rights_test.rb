@@ -36,6 +36,50 @@ module Api
       work_order.reload
     end
 
+    # ADR-0040 §4: "Experience::EpisodeRecorder refuses an episode whose
+    # access.classification is below its Work Order's". The check only runs
+    # when the episode names its Work Order in scope.work_order_id, which the
+    # schema allows to be null, and the shared tenant check treats a null
+    # scope member as matching anything. An episode whose executions are runs
+    # of a restricted Work Order is therefore stored as `internal` when it
+    # leaves work_order_id out, and a lesson distilled from it is then served to
+    # an internal Work Order by GET /experience/lessons?for_work_order=…
+    test "QA4-CP-4 an episode of a restricted Work Order's runs cannot be stored as internal by omitting scope.work_order_id" do
+      restricted, = WorkManagement::Lifecycle.create!(enterprise: @enterprise, company: @software, requester_principal: @manager,
+                                                      attributes: { title: "Restricted payroll fix", data_classification: "restricted" },
+                                                      actor: actor_for(@manager))
+      scope = { "enterprise_id" => @enterprise.id, "company_id" => @software.id, "company_key" => @software.key, "project_key" => "member-reports",
+                "work_order_id" => nil,
+                "repository" => { "ref" => "github.com/aeos/example-repo", "base_revision" => "4f9a1c2", "final_revision" => "9b3e7d1" } }
+      access = { "classification" => "internal", "visibility" => "company", "shareable_across_companies" => false }
+      begin
+        recorded = record_lesson_evidence(enterprise: @enterprise, company: @software, principal: @manager, work_order: restricted,
+                                          episode_changes: { "scope" => scope, "access" => access })
+      rescue Experience::EpisodeRecorder::Error
+        return pass # refused: the classification floor holds
+      end
+      assert_equal [ restricted.id ], Execution::AgentRun.where(id: recorded.episode.payload["executions"].map { _1["execution_id"] })
+                                                         .distinct.pluck(:work_order_id), "precondition: every execution is a run of the restricted Work Order"
+
+      lesson = Experience::LessonManager.create!(enterprise: @enterprise, company: @software, principal: @manager,
+                                                 attributes: { "key" => "payroll-rounding", "source_episode_ids" => [ recorded.episode.id ],
+                                                               "distillation_level" => "L1", "evidence_level" => "supported",
+                                                               "title" => "Round payroll once", "mechanism" => "Per-line rounding drifted payroll totals.",
+                                                               "applicability" => { "technologies" => [], "conditions" => [], "not_applicable_when" => [] },
+                                                               "limitations" => [] })
+      lesson.update_columns(status: "verified", review_by: 60.days.from_now) # TEST FIXTURE: stands in for evaluation and verification
+      internal, = WorkManagement::Lifecycle.create!(enterprise: @enterprise, company: @software, requester_principal: @manager,
+                                                    attributes: { title: "Internal tooling" }, actor: actor_for(@manager))
+      worker = Identity::Principal.create!(enterprise: @enterprise, kind: "service", display_name: "workflow-worker")
+      Identity::AccessGrant.create!(enterprise: @enterprise, principal: worker, role: "company_manager", company: @software)
+
+      get "/api/v1/experience/lessons", params: { for_work_order: internal.key }, headers: token_for(worker)
+      assert_response :ok
+      served = json["data"].find { _1["key"] == "payroll-rounding" }
+      assert served.nil?, "a lesson distilled only from the restricted Work Order's runs was served to internal #{internal.key} " \
+                         "(source_classification: #{served&.dig('source_classification')})"
+    end
+
     # ADR-0040 classifies Work Orders so restricted data reaches only approved
     # destinations, and withholds lesson content from packages on data-rights
     # grounds. The package builder nevertheless copies every held-out case's
