@@ -13,6 +13,7 @@ import type {
   WorkflowBudgetState,
 } from '@aeos/execution';
 import type { SuppliedContextBudget } from './workflowBudget.ts';
+import type { OrchestrationDecision, OrchestrationStrategy } from './orchestration.ts';
 import type { CandidateRecordResult, LessonOutcomeReport } from './lessonRecorder.ts';
 import type { ExperienceArm } from './memoryPolicy.ts';
 
@@ -52,6 +53,8 @@ export interface SoftwareWorkOrderInput {
   skipExperience?: boolean;
   /** Controlled research arm; research runs receive experience only with "with_experience". */
   experienceArm?: ExperienceArm | null;
+  /** Orchestration strategy (ADR-0030); `full` unless a starter explicitly asks for `compact`. */
+  orchestrationStrategy?: OrchestrationStrategy | null;
 }
 
 /** A router decision for one capability (ADR-0022). */
@@ -143,6 +146,8 @@ export interface PreparedWorkOrder {
   wallClockMinutes?: number;
   /** Context budgets derived from the routed backends and models (ADR-0030). */
   contextLimits?: SuppliedContextBudget;
+  /** Which orchestration strategy runs and why (ADR-0030); absent means `full`. */
+  orchestration?: OrchestrationDecision;
 }
 
 /** Deadline the workflow passes to the vertical slice (ADR-0030). */
@@ -234,6 +239,8 @@ export interface SoftwareWorkOrderResult {
   episodeNotRecordedReason: string | null;
   /** Workflow budget at the end (ADR-0030). */
   budget?: { state: 'open' | 'exhausted'; refusal: string | null; totals: WorkflowBudgetState['totals'] } | null;
+  /** Orchestration strategy that ran (ADR-0030). */
+  orchestration?: OrchestrationDecision;
   /** Advisory skill evaluations of the run's structured outputs (ADR-0030). */
   skillEvaluations?: Array<{ runId: string; skillKey: string; subject: SkillEvaluationRecord['subject']; verdict: 'pass' | 'fail' }>;
 }

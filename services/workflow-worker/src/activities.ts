@@ -65,6 +65,7 @@ import {
 import { candidateLessonBodies, recordCandidateLessons, reportLessonOutcomes, type CandidateRecordResult } from './lessonRecorder.ts';
 import { decideMemory, lessonAvailabilityProblem, screenLessons, type MemoryPolicyInput } from './memoryPolicy.ts';
 import { startRunHeartbeat } from './runHeartbeat.ts';
+import { DeterministicPlanArchitect, ORCHESTRATION_STRATEGIES, selectOrchestrationStrategy, type OrchestrationDecision } from './orchestration.ts';
 import type {
   AgentIdentityRef,
   PlanningCallRecord,
@@ -199,6 +200,9 @@ function validateInput(input: SoftwareWorkOrderInput): void {
   const runIds = [input.businessAnalystRunId, input.architectRunId, input.engineerRunId, input.qaRunId];
   if (runIds.some((id) => typeof id !== 'string' || id.length === 0) || new Set(runIds).size !== runIds.length) {
     throw permanent('Four distinct run ids are required (business analyst, architect, engineer, QA)', 'InvalidInput');
+  }
+  if (input.orchestrationStrategy != null && !ORCHESTRATION_STRATEGIES.includes(input.orchestrationStrategy)) {
+    throw permanent(`Unknown orchestration strategy "${String(input.orchestrationStrategy)}" (expected ${ORCHESTRATION_STRATEGIES.join(' or ')})`, 'InvalidInput');
   }
   const handles = [input.businessAnalystHandle, input.architectHandle, input.engineerHandle, input.qaHandle];
   if (input.qaHandle === input.engineerHandle) {
@@ -407,6 +411,11 @@ export function createActivities(deps: ActivityDeps) {
         );
       }
       const contextLimits = suppliedContextBudget(routing, input.claude?.model ?? null);
+      const orchestration = selectOrchestrationStrategy({
+        requested: input.orchestrationStrategy ?? null,
+        risk: governingRisk,
+        acceptanceCriteria: workOrder.acceptance_criteria.length,
+      });
       // Before any run is registered or the Work Order moves.
       const commandIsolation = await commandIsolationFor(deps.isolation ?? DEFAULT_COMMAND_ISOLATION, input);
 
@@ -586,6 +595,7 @@ export function createActivities(deps: ActivityDeps) {
         workflowBudget: openWorkflowLedger(workflowRef, limits),
         wallClockMinutes: runBudgets.max_wall_clock_minutes ?? DEFAULT_WORKFLOW_WALL_CLOCK_MINUTES,
         contextLimits,
+        orchestration,
       };
     },
 
@@ -736,7 +746,11 @@ export function createActivities(deps: ActivityDeps) {
       const architectMeter = meterPlanning('solution_architect', prepared.architectRunId);
       const brief = prepared.workOrder;
       const ba = new ClaudeBusinessAnalyst(prepared.agents.businessAnalyst, brief, callOptions, { modelContext: suppliedContext, caller: baMeter.caller });
-      const architect = new ClaudeSolutionArchitect(prepared.agents.architect, input.verificationCommands, callOptions, { modelContext: suppliedContext, caller: architectMeter.caller });
+      // ADR-0030: the compact strategy replaces only the architect call; every gate runs as in full.
+      const architect = prepared.orchestration?.ran === 'compact'
+        ? new DeterministicPlanArchitect(prepared.agents.architect, input.verificationCommands)
+        : new ClaudeSolutionArchitect(prepared.agents.architect, input.verificationCommands, callOptions, { modelContext: suppliedContext, caller: architectMeter.caller });
+      const architectCalls = () => (architect instanceof ClaudeSolutionArchitect ? architect.calls : []);
       const isolationConfig = deps.isolation ?? DEFAULT_COMMAND_ISOLATION;
       let commandSandbox: CommandSandbox;
       try {
@@ -779,7 +793,13 @@ export function createActivities(deps: ActivityDeps) {
       });
       // Skill evaluators on the real outputs (ADR-0030): advisory evidence recorded with each run.
       const evaluateSkills = loadSkillOutputEvaluator(deps.registryRoot);
-      const record = (stage: PlanningCallRecord['stage'], handle: string) => (c: (typeof ba.calls)[number] | (typeof architect.calls)[number], index: number): PlanningCallRecord => {
+      // Each BA output is evaluated once (heartbeats rebuild the call records every interval).
+      const baEvaluations = new Map<unknown, SkillEvaluationRecord[]>();
+      const evaluateBa = (output: unknown) => {
+        if (!baEvaluations.has(output)) baEvaluations.set(output, safeEvaluate(evaluateSkills, 'requirements_analysis', redactSecrets(output)));
+        return baEvaluations.get(output) as SkillEvaluationRecord[];
+      };
+      const record = (stage: PlanningCallRecord['stage'], handle: string) => (c: (typeof ba.calls)[number] | ReturnType<typeof architectCalls>[number], index: number): PlanningCallRecord => {
         const entry = ledger.entry(`${stage}:${stage === 'business_analyst' ? prepared.businessAnalystRunId : prepared.architectRunId}:${index + 1}`);
         return {
           stage,
@@ -791,12 +811,12 @@ export function createActivities(deps: ActivityDeps) {
           endedAt: c.endedAt,
           durationMs: c.durationMs,
           costCap: entry?.cost_cap ?? null,
-          ...(stage === 'business_analyst' ? { skillEvaluations: safeEvaluate(evaluateSkills, 'requirements_analysis', redactSecrets(c.output)) } : {}),
+          ...(stage === 'business_analyst' ? { skillEvaluations: evaluateBa(c.output) } : {}),
         };
       };
       const planningCalls = (): PlanningCallRecord[] => [
         ...ba.calls.map(record('business_analyst', ba.identity.handle)),
-        ...architect.calls.map(record('solution_architect', architect.identity.handle)),
+        ...architectCalls().map(record('solution_architect', architect.identity.handle)),
       ];
       completedCalls = planningCalls;
 
@@ -898,7 +918,13 @@ export function createActivities(deps: ActivityDeps) {
     async recordSliceOutcome(prepared: PreparedWorkOrder, outcome: SliceOutcome): Promise<SoftwareWorkOrderResult> {
       try {
         // Planning calls: one agent run each, completed with real provider token usage and the workflow ledger.
-        await completePlanningRuns(prepared, outcome.planningCalls, outcome.suppliedContext, outcome.budgetLedger ?? null);
+        await completePlanningRuns(
+          prepared,
+          outcome.planningCalls,
+          outcome.suppliedContext,
+          outcome.budgetLedger ?? null,
+          prepared.orchestration?.ran === 'compact' ? `Solution architect not called: compact orchestration strategy. ${prepared.orchestration.reason}` : undefined,
+        );
 
         const engineerRun = await coreApi.findAgentRun(prepared.engineerRunId);
         if (engineerRun && !TERMINAL.has(engineerRun.status)) {
@@ -989,6 +1015,8 @@ export function createActivities(deps: ActivityDeps) {
         ].map(({ runId, e }) => ({ runId, skillKey: e.skill_key, subject: e.subject, verdict: e.verdict }));
         const failedSkills = [...new Set(skillEvaluations.filter((e) => e.verdict === 'fail').map((e) => e.skillKey))];
         for (const skillKey of failedSkills) warn('Advisory skill evaluation failed', { skillKey, engineerRunId: prepared.engineerRunId });
+        const orchestration: OrchestrationDecision = prepared.orchestration ?? { requested: 'full', ran: 'full', reason: 'Default strategy.' };
+        const orchestrationNote = orchestration.ran === 'compact' ? ' Orchestration: compact (architect call skipped by policy; prediction, regression check and independent QA ran).' : '';
         const skillNote = failedSkills.length > 0 ? ` Advisory skill evaluations failed: ${failedSkills.join(', ')} (see run metadata).` : '';
         const ledger = outcome.budgetLedger ? WorkflowBudgetLedger.restore(outcome.budgetLedger) : null;
         const budgetNote = ledger?.exhausted ? ` Budget: ${ledger.refusal ?? 'exhausted'}` : '';
@@ -998,7 +1026,7 @@ export function createActivities(deps: ActivityDeps) {
             await coreApi.transitionWorkOrder(
               prepared.workOrder.key,
               'submit_for_review',
-              `Independent QA verdict "${outcome.verdict}" (${outcome.regressionsDetected} regressions detected); experience episode ${recordedEpisode?.episodeId ?? 'not recorded'}. Acceptance needs an independent reviewer.${skillNote}`.slice(0, 1000),
+              `Independent QA verdict "${outcome.verdict}" (${outcome.regressionsDetected} regressions detected); experience episode ${recordedEpisode?.episodeId ?? 'not recorded'}. Acceptance needs an independent reviewer.${orchestrationNote}${skillNote}`.slice(0, 1000),
             );
           } else {
             await coreApi.transitionWorkOrder(
@@ -1026,6 +1054,7 @@ export function createActivities(deps: ActivityDeps) {
           refusedCandidateLessons: candidates.refused,
           lessonOutcomes,
           episodeNotRecordedReason,
+          orchestration,
           budget: ledger ? { state: ledger.exhausted ? 'exhausted' : 'open', refusal: ledger.refusal, totals: ledger.snapshot().totals } : null,
           skillEvaluations,
         };

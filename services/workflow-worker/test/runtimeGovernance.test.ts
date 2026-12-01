@@ -6,6 +6,8 @@ import { createActivities } from '../src/activities.ts';
 import { CoreApiClient } from '../src/coreApi.ts';
 import type { SlicePartial } from '../src/types.ts';
 import { costSourceFor, suppliedContextBudget } from '../src/workflowBudget.ts';
+import { buildStartInput } from '../src/cli.ts';
+import { selectOrchestrationStrategy } from '../src/orchestration.ts';
 import { createRepo, fakeClaude, fakeCoreApi, REGISTRY_DIGEST, startInput, SUPERVISED_HOST_ISOLATION, type FakeClaudeMode } from './helpers.ts';
 
 /**
@@ -336,6 +338,53 @@ describe('runtime governance in the workflow activities (ADR-0030)', () => {
       ]);
       expect(budget.packet).toEqual({ modelContextWindow: 200_000, outputReserveTokens: 32_000, maxInputTokens: 12_000 });
       expect(budget.qa).toBe('not_applicable');
+    });
+  });
+
+  describe('orchestration strategy', () => {
+    it('keeps the full strategy by default and records it', async () => {
+      const { repo, activities, claude, env } = setup();
+      const input = startInput(repo.dir);
+      const prepared = await env.run(activities.prepareSoftwareWorkOrder, input);
+      expect(prepared.orchestration).toEqual({ requested: 'full', ran: 'full', reason: 'Default strategy.' });
+      const outcome = await env.run(activities.executeVerticalSlice, input, prepared);
+      const result = await env.run(activities.recordSliceOutcome, prepared, outcome);
+      expect(result.orchestration?.ran).toBe('full');
+      expect(claude.takeInvocations().map((i) => i.kind)).toEqual(['business_analyst', 'solution_architect', 'impact_prediction', 'engineer_session']);
+    });
+
+    it('skips only the architect call for an eligible low-risk Work Order; prediction, regression check and QA still run', async () => {
+      const { repo, api, activities, claude, env } = setup();
+      const input = startInput(repo.dir, { orchestrationStrategy: 'compact' });
+      const prepared = await env.run(activities.prepareSoftwareWorkOrder, input);
+      expect(prepared.orchestration).toMatchObject({ requested: 'compact', ran: 'compact' });
+      const outcome = await env.run(activities.executeVerticalSlice, input, prepared);
+      expect(outcome.kind).toBe('completed');
+      if (outcome.kind !== 'completed') return;
+      expect(claude.takeInvocations().map((i) => i.kind)).toEqual(['business_analyst', 'impact_prediction', 'engineer_session']);
+      expect(outcome.verdict).toBe('accepted');
+      expect(outcome.engineer.result.impact_prediction_refs).toHaveLength(1);
+      expect(outcome.qaMetadata.usage).toEqual(expect.arrayContaining([expect.objectContaining({ kind: 'tool_calls', amount: '1' })]));
+      const result = await env.run(activities.recordSliceOutcome, prepared, outcome);
+      expect(api.problems).toEqual([]);
+      expect(result.orchestration?.ran).toBe('compact');
+      expect(api.runs.get(input.architectRunId)?.status).toBe('cancelled');
+      expect(api.runs.get(input.architectRunId)?.cancel_reason).toContain('compact orchestration strategy');
+      expect(api.runs.get(input.qaRunId)?.status).toBe('completed');
+      expect(api.transitions.at(-1)?.reason).toContain('Orchestration: compact');
+    });
+
+    it('runs full, recording why, when compact is requested for work that is not eligible', async () => {
+      const { repo, activities, claude, env } = setup({ risk: 'medium' });
+      const input = startInput(repo.dir, { orchestrationStrategy: 'compact' });
+      const prepared = await env.run(activities.prepareSoftwareWorkOrder, input);
+      expect(prepared.orchestration).toMatchObject({ requested: 'compact', ran: 'full', reason: expect.stringContaining('medium risk') });
+      await env.run(activities.executeVerticalSlice, input, prepared);
+      expect(claude.takeInvocations().map((i) => i.kind)).toContain('solution_architect');
+      expect(selectOrchestrationStrategy({ requested: 'compact', risk: 'low', acceptanceCriteria: 4 })).toMatchObject({ ran: 'full' });
+      expect(selectOrchestrationStrategy({ requested: 'compact', risk: 'low', acceptanceCriteria: 0 })).toMatchObject({ ran: 'full' });
+      await expect(env.run(activities.prepareSoftwareWorkOrder, { ...input, orchestrationStrategy: 'turbo' as never })).rejects.toMatchObject({ type: 'InvalidInput' });
+      expect(buildStartInput({ 'work-order': 'WO-1', repo: repo.dir, 'repository-ref': 'github.com/a/b', verify: ['node --test'], strategy: 'compact', 'business-analyst': 'a', architect: 'b', engineer: 'c', qa: 'd' }).orchestrationStrategy).toBe('compact');
     });
   });
 });
