@@ -8,7 +8,7 @@ Publishing an event without a payload schema raises (enforced by
 Consumers must be idempotent on `event_id`. Events never contain prompt
 content, credentials or secrets.
 
-Status at `a04906a` (2026-11-29): 25 payload schemas plus the envelope exist and
+Status on `codex/aeos-v5` (2026-12-01): 30 payload schemas plus the envelope exist and
 every one has a producer in `services/core-api/app` (checked by searching each
 `event_type` string; producers below are the files that publish it). Events are
 written to the transactional outbox. Consumers today: the Living World SSE stream
@@ -47,6 +47,11 @@ outbox with a created-at cursor and are idempotent on the occurrence key
 | `schedule.occurrence_finished` | 1 | `Scheduling::Dispatcher` | schedule_id, occurrence_id, occurrence_key, trigger, status, attempts, work_order_id, radar_scan_id, reason | One per occurrence reaching succeeded, failed, skipped or cancelled (ADR-0023) |
 | `schedule.notification_raised` | 1 | `Scheduling::Dispatcher` | schedule_id, occurrence_id, recipient_principal_id, level, kind, message | Addressed to the schedule owner; also an audit event (ADR-0023) |
 | `technology_radar.scan_recorded` | 1 | `TechnologyRadar::ScanRecorder` | scan_id, repository_key, status, dependencies_found, entries_recorded, errors_count, ring_counts | Counts only; may trigger event schedules (ADR-0023) |
+| `agent_interaction.recorded` | 1 | `Execution::InteractionRecorder` | interaction_id, work_order_id, kind, source_agent_id, target_agent_id, source_agent_run_id, target_agent_run_id, artifact_digests, started_at, ended_at | `handoff` or `review`, reported by the workflow worker and bound to the source run's metadata digest (ADR-0026 amendment). Its event id is the interaction's `started_event_id` |
+| `agent_skill.status_changed` | 1 | `Capabilities::SkillManager` | skill_id, agent_id, agent_handle, skill_key, origin, from_status, to_status, reason, profile_version, profile_digest | Every skill status change writes a new capability profile version (ADR-0029) |
+| `capability_assessment.recorded` | 1 | `Capabilities::SkillManager` | assessment_id, skill_id, agent_id, skill_key, passed, case_count, passed_case_count, regression_count, transfer_id, digest | Recorded for passing and failing held-out assessments; counts only (ADR-0029) |
+| `capability_package.exported` | 1 | `Capabilities::PackageBuilder` | package_record_id, package_id, digest, skill_id, skill_key, scope | Digest of the canonical package; never the package content (ADR-0029) |
+| `capability_transfer.state_changed` | 1 | `Capabilities::Transfers` | transfer_id, package_digest, recipient_agent_id, recipient_skill_id, from_status, to_status, action, negative_transfer, quarantined | Import, recognition, rejection with negative transfer, quarantine and rollback (ADR-0029) |
 
 ## Audit actions (Governance::AuditEvent, not integration events)
 
@@ -67,12 +72,12 @@ scan recorded), `research.experiment_created`, `research.results_recorded`, `aca
 ## Not implemented (no schema, no producer)
 
 Each schema is added in the same change as its producer (enforced by
-`Aeos::Contracts.validate_event!`). None of these exist at `a04906a`:
+`Aeos::Contracts.validate_event!`). None of these exist on `codex/aeos-v5` (2026-12-01):
 
 | Event | Gap | Notes |
 |---|---|---|
 | `tool.invoked` | C-20.1-02 | Tool use is recorded inside execution metadata and episodes, not as events |
-| `agent.interaction_started`, `agent.interaction_completed` | C-20.1-02, C-17.5-02 | Nothing produces `agent_interactions` rows |
+| `agent.interaction_started`, `agent.interaction_completed` | C-20.1-02 | Interactions are recorded once, after the slice, as `agent_interaction.recorded` (see above); there is no separate start or completion event |
 | `context.packet_assembled`, `context.experience_skipped`, `context.checkpoint_compacted` | C-20.1-02 | Packet digest and skip reason are stored on the run and in `execution-metadata.v1` instead |
 | `world.projection_updated`, `world.scene_layout_changed` | — | The projection is computed per request; the SSE stream pushes the projection itself, not events |
 | `experience.lesson_status_changed`, `experience.relation_supported`, `experience.distillation_completed`, `skill.promotion_proposed`, `skill.promoted` | ADR-0020 follow-up | Lesson changes are append-only lesson events and audit events, not outbox events |
