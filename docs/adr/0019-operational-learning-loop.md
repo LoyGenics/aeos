@@ -177,3 +177,16 @@ registered packet and its history remain intact. The pre-disclosure check is at 
 start, so a later status change can still race with a call in an already running slice.
 The four refusal paths and exact-byte delivery of eligible content have automated tests
 with a fake provider. Lesson expiry and continuous revocation remain open.
+
+## Amendment (2026-12-01, ADR-0031): recheck before every disclosing call
+
+The pre-disclosure recheck now runs immediately before each model call that receives the
+supplied context — slice start, business analyst, solution architect, impact prediction
+and engineer session — through `createLessonDisclosureCheck` (worker),
+`PlanningAgentOptions.beforeModelCall` and `withDisclosureCheck` (`@aeos/execution`).
+`LessonPinUnavailable` names the stage; nothing is sent after a failed check. A lesson past
+its review date is ineligible like a retired one (served `stale`, status `stale`, or the
+worker's clock past `review_by`). Still open, by construction: a change between the reread
+and the model process receiving its input, and a change during a call already running
+(ADR-0031 §2). The memory policy also matches on the components and exported identifiers
+a consequence lesson names.

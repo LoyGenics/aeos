@@ -50,6 +50,10 @@ Rules
      by organization change; run by an enterprise admin's schedule through
      `POST /api/v1/schedule_occurrences/:id/operation` (ADR-0024 amendment) or by hand
      with `bin/rails aeos:evolution:expire_temporary`.
+   - `Experience::LessonReviewSweeper` — marks lessons past their review date `stale`
+     through `Experience::LessonManager`; `Scheduling::Dispatcher` runs it in the same
+     daily expiry operation (result key `lessons_marked_stale`), or by hand with
+     `bin/rails aeos:experience:mark_stale_lessons` (ADR-0031).
    - `Experience::LessonManager` — creates, revises, evaluates, transitions, promotes,
      rolls back and monitors lessons; reads episodes, runs, usage, the audit log and
      released registry versions as facts (`Experience::LessonEvidence`) and writes only
@@ -107,7 +111,13 @@ cycle). core-api has a Ruby port (`Aeos::ExperienceInvariants`) held to the same
 violation fixtures. The lesson gates exist twice, in Ruby (`Aeos::LessonGates`) and
 TypeScript (`@aeos/intelligence`), held to the shared vectors in
 `packages/contracts/test-vectors/lesson-gates.json`; the worker's lesson requests are
-replayed against core-api from `workflow-worker-lesson-requests.json`.
+replayed against core-api from `workflow-worker-lesson-requests.json`. Consequence chains
+(ADR-0031: link validation by epistemic status, claim conflicts, applicability evaluation,
+outcome association, lesson review decision) live in `@aeos/contracts`
+(`src/consequence.ts`) with the Ruby port `Aeos::ConsequenceChains`, held to
+`test-vectors/consequence-chains.json`; `@aeos/execution` produces chains
+(`consequence.ts`: static dependency scan, single-file patch reversal through the command
+sandbox) and never writes core-api tables.
 
 `services/workflow-worker` (`@aeos/workflow-worker`, ADR-0016) owns no tables. It
 runs Temporal workflows and activities that drive execution through
