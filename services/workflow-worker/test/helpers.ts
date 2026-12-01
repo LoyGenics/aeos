@@ -105,6 +105,12 @@ if (argv.includes('--json-schema')) {
       uncertainty: 'No callers outside the repository were inspected.',
     };
   } else if (prompt.includes('Business Analyst')) {
+    // 'clarify' (ADR-0032): a blocking question until the requester's answer to Q-1 is in the prompt.
+    const answered = prompt.includes('Q-1 answer:');
+    const nonBlocking = { question: 'Is overflow beyond Number.MAX_SAFE_INTEGER in scope?', blocking: false, answer: null };
+    const openQuestions = mode !== 'clarify' ? [] : answered
+      ? [nonBlocking, { question: 'Should add() also accept numeric strings such as "2"?', blocking: true, answer: 'Requester: numbers only (Q-1).' }]
+      : [{ question: 'Should add() also accept numeric strings such as "2"?', blocking: true, answer: null }, nonBlocking];
     structured = {
       schema: 'aeos.requirements-analysis/v1',
       request_summary: 'Make add() return the arithmetic sum of its arguments.',
@@ -112,7 +118,7 @@ if (argv.includes('--json-schema')) {
       requirements: [{ id: 'REQ-1', statement: 'add(a, b) returns a + b.', priority: 'must', source: 'requester' }],
       acceptance_criteria: [{ id: 'AC-1', statement: mode === 'vague' ? 'add() is fast and returns 5 for add(2, 3).' : 'add(2, 3) equals 5.', requirement_ids: ['REQ-1'],
         verification: { method: 'automated_test', evidence: 'node --test test/math.test.mjs exits 0' } }],
-      assumptions: [], constraints: [], out_of_scope: [], open_questions: [],
+      assumptions: [], constraints: [], out_of_scope: [], open_questions: openQuestions,
     };
   } else {
     structured = {
@@ -146,7 +152,7 @@ export interface CapturedInvocation {
   kind: 'business_analyst' | 'solution_architect' | 'impact_prediction' | 'engineer_session';
 }
 
-export type FakeClaudeMode = 'success' | 'crash' | 'no_usage' | 'slow_session' | 'slow_architect' | 'vague';
+export type FakeClaudeMode = 'success' | 'crash' | 'no_usage' | 'slow_session' | 'slow_architect' | 'vague' | 'clarify';
 
 /** A fake `claude` CLI process; `source` replaces the default script (scenario tests script their own sessions). */
 export function fakeClaude(mode: FakeClaudeMode = 'success', source: string = FAKE_CLAUDE) {
@@ -216,6 +222,8 @@ export function fakeCoreApi(
     connections?: ConnectionRecord[];
     /** Registry digest core-api serves and records on runs (default: this repository's registry). */
     registryDigest?: string;
+    /** Refuse every clarification post (e.g. a registry without the requirements-analysis evaluator, ADR-0032). */
+    refuseClarifications?: boolean;
   } = {},
 ) {
   const enterpriseId = randomUUID();
@@ -378,12 +386,83 @@ export function fakeCoreApi(
     return { flagged: reason !== null, reason, total, regressions, consecutive } as LessonOutcomeResponse['decision'];
   };
   const problems: string[] = [];
-  const transitions: Array<{ event: string; from: string; to: string; reason: string }> = [];
+  const transitions: Array<{ event: string; from: string; to: string; reason: string; reason_code?: string }> = [];
   const lifecycle: Record<string, Record<string, string>> = {
     enqueue: { approved: 'queued' },
     start: { queued: 'running' },
     submit_for_review: { running: 'review' },
     fail: { running: 'failed' },
+    block: { running: 'blocked' },
+  };
+
+  /** Mirrors work_order_clarifications and WorkManagement::Clarifications (ADR-0032): append-only revisions. */
+  type StoredClarification = {
+    id: string; work_order_key: string; sequence: number; revision: number; supersedes_clarification_id: string | null;
+    question: string; blocking: boolean; asked_by_agent_run_id: string; analysis_digest: string; asked_at: string;
+    answer: string | null; answered_at: string | null;
+  };
+  const clarificationRows: StoredClarification[] = [];
+  const currentClarifications = (key: string) =>
+    clarificationRows.filter((row) => row.work_order_key === key && !clarificationRows.some((other) => other.supersedes_clarification_id === row.id))
+      .sort((a, b) => a.sequence - b.sequence);
+  const serializeClarification = (row: StoredClarification) => {
+    const run = runs.get(row.asked_by_agent_run_id);
+    const agent = run ? agents[run.agent_handle] : undefined;
+    return {
+      id: row.id, work_order_key: row.work_order_key, sequence: row.sequence, label: `Q-${row.sequence}`, revision: row.revision,
+      supersedes_clarification_id: row.supersedes_clarification_id, status: row.answer === null ? 'open' : 'answered', question: row.question,
+      blocking: row.blocking, asked_by: { agent_run_id: row.asked_by_agent_run_id, agent }, analysis_digest: row.analysis_digest, asked_at: row.asked_at,
+      answer: row.answer, answered_by: row.answer === null ? null : { principal_id: requesterPrincipalId, display_name: 'Requester' },
+      answered_at: row.answered_at, history: [],
+    };
+  };
+  const requesterPrincipalId = randomUUID();
+  /** TEST FIXTURE ONLY: stands in for a person answering on the Work Order page (the worker never answers). */
+  const fixtureAnswerClarification = (id: string, answer: string) => {
+    const row = clarificationRows.find((r) => r.id === id);
+    if (!row) throw new Error(`no clarification ${id}`);
+    const next: StoredClarification = { ...row, id: randomUUID(), revision: row.revision + 1, supersedes_clarification_id: row.id, answer, answered_at: now() };
+    clarificationRows.push(next);
+    return next;
+  };
+  /** Mirrors WorkManagement::Clarifications.record_questions!. */
+  const recordClarifications = (wo: { key: string; state: string }, body: { agent_run_id?: unknown; requirements_analysis?: unknown }) => {
+    const refuse = (slug: string, detail: string) => {
+      problems.push(`clarifications: ${slug}`);
+      return json(422, { type: `urn:aeos:problem:${slug}`, title: 'Clarification rejected', status: 422, detail });
+    };
+    if (options.refuseClarifications) return refuse('clarification-analysis-not-recorded', 'no requirements_analysis evaluation recorded');
+    const run = runs.get(String(body.agent_run_id));
+    if (!run) return refuse('invalid-parameters', 'agent_run_id must identify a visible agent run');
+    if (run.work_order_key !== wo.key || run.status !== 'completed') return refuse('clarification-run-invalid', 'not a completed run of this Work Order');
+    const doc = body.requirements_analysis as { open_questions?: Array<{ question: string; blocking: boolean; answer?: string | null }> };
+    const schemaErrors = validateSchema('requirementsAnalysis', doc);
+    if (schemaErrors.length > 0) return refuse('contract-validation-failed', schemaErrors.join('; '));
+    const digest = digestOf(doc);
+    const metadata = (run.completions.at(-1) as { execution_metadata?: ExecutionMetadata } | undefined)?.execution_metadata;
+    if (!(metadata?.skill_evaluations ?? []).some((e) => e.subject === 'requirements_analysis' && e.subject_digest === digest)) {
+      return refuse('clarification-analysis-not-recorded', `no requirements_analysis evaluation with digest ${digest}`);
+    }
+    if (!['draft', 'clarifying', 'running', 'blocked'].includes(wo.state)) return refuse('clarification-closed', wo.state);
+    const asked = (doc.open_questions ?? []).filter((q) => (q.answer ?? '').trim().length === 0)
+      .map((q) => ({ question: q.question.trim(), blocking: q.blocking === true }));
+    if (asked.some((q) => q.question.length < 5 || q.question.length > 1000)) return refuse('clarification-invalid', 'question length');
+    const ordered = [...asked.filter((q) => q.blocking), ...asked.filter((q) => !q.blocking)].slice(0, 10);
+    const existing = currentClarifications(wo.key);
+    let created = 0;
+    const result = ordered.map((q) => {
+      const found = existing.find((row) => row.question === q.question && row.blocking === q.blocking && (row.asked_by_agent_run_id === run.id || row.answer === null));
+      if (found) return found;
+      created += 1;
+      const row: StoredClarification = {
+        id: randomUUID(), work_order_key: wo.key, sequence: Math.max(0, ...clarificationRows.filter((r) => r.work_order_key === wo.key).map((r) => r.sequence)) + 1,
+        revision: 1, supersedes_clarification_id: null, question: q.question, blocking: q.blocking, asked_by_agent_run_id: run.id,
+        analysis_digest: digest, asked_at: now(), answer: null, answered_at: null,
+      };
+      clarificationRows.push(row);
+      return row;
+    });
+    return json(created > 0 ? 201 : 200, { data: result.map(serializeClarification), meta: { created_count: created, omitted_count: Math.max(0, asked.length - 10), analysis_digest: digest } });
   };
 
   const json = (status: number, body: unknown) => new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } });
@@ -397,6 +476,13 @@ export function fakeCoreApi(
     requests.push({ method, path: pathname, ...(body === null ? {} : { body }) });
     if (method === 'GET' && pathname === '/api/v1/enterprise') return json(200, { data: { id: enterpriseId, key: 'aeos', name: 'AEOS' } });
     if (method === 'GET' && pathname === '/api/v1/registry') return json(200, { data: { digest: registryDigest, registry_version: '0.3.1' } });
+    const clarificationsMatch = pathname.match(/^\/api\/v1\/work_orders\/([^/]+)\/clarifications$/);
+    if (clarificationsMatch) {
+      const wo = workOrders.get(decodeURIComponent(clarificationsMatch[1] as string));
+      if (!wo) return problem(404, 'not-found');
+      if (method === 'GET') return json(200, { data: currentClarifications(wo.key).map(serializeClarification) });
+      return recordClarifications(wo, body ?? {});
+    }
     const woMatch = pathname.match(/^\/api\/v1\/work_orders\/([^/]+)(\/transitions)?$/);
     const woFound = woMatch ? workOrders.get(decodeURIComponent(woMatch[1] as string)) : undefined;
     if (method === 'GET' && woFound && !woMatch?.[2]) return json(200, { data: woFound });
@@ -404,7 +490,12 @@ export function fakeCoreApi(
     if (method === 'POST' && woFound && woMatch?.[2]) {
       const to = lifecycle[body.event]?.[woFound.state];
       if (!to) return problem(422, 'invalid-transition');
-      transitions.push({ event: body.event, from: woFound.state, to, reason: body.reason });
+      // Like WorkManagement::Lifecycle (ADR-0032): the reason code needs event block and an open blocking question.
+      if (body.reason_code !== undefined) {
+        const backed = currentClarifications(woFound.key).some((row) => row.blocking && row.answer === null);
+        if (body.reason_code !== 'clarification_required' || body.event !== 'block' || !backed) return problem(422, 'work-order-transition-invalid');
+      }
+      transitions.push({ event: body.event, from: woFound.state, to, reason: body.reason, ...(body.reason_code ? { reason_code: body.reason_code } : {}) });
       woFound.state = to;
       return json(200, { data: { work_order: { key: woFound.key, state: to } } });
     }
@@ -644,7 +735,7 @@ export function fakeCoreApi(
 
   return {
     fetchFn, runs, interactions, episodes, problems, transitions, workOrder, workOrders, addWorkOrder, lessons, lessonHistory, addLesson, fixtureVerifyLesson, fixtureReviseLesson,
-    requests, enterpriseId, company,
+    requests, enterpriseId, company, clarificationRows, currentClarifications, fixtureAnswerClarification,
   };
 }
 

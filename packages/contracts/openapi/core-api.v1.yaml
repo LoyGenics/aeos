@@ -1003,6 +1003,115 @@ paths:
         "403": { $ref: "#/components/responses/Forbidden" }
         "404": { $ref: "#/components/responses/NotFound" }
         "422": { $ref: "#/components/responses/UnprocessableContent" }
+  /api/v1/work_orders/{key}/clarifications:
+    get:
+      tags: [WorkManagement]
+      summary: Business Analyst questions about a Work Order and the requester's answers (ADR-0032)
+      description: >-
+        The current revision of every question, oldest first, with its earlier revisions in
+        `history`. `meta.can_answer` is the caller's permission to answer (a person with
+        transition rights while the Work Order is draft, clarifying or blocked).
+      parameters:
+        - { name: key, in: path, required: true, schema: { type: string }, example: WO-0001 }
+      responses:
+        "200":
+          description: Clarifications
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data, meta]
+                properties:
+                  data:
+                    type: array
+                    items: { $ref: "#/components/schemas/WorkOrderClarification" }
+                  meta: { $ref: "#/components/schemas/WorkOrderClarificationsMeta" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "404": { $ref: "#/components/responses/NotFound" }
+    post:
+      tags: [WorkManagement]
+      summary: Record the open questions of a Business Analyst run (workflow worker service principals only)
+      description: >-
+        `agent_run_id` must be a completed run of this Work Order whose recorded execution
+        metadata carries a `requirements_analysis` skill evaluation with the canonical digest
+        of `requirements_analysis` (ADR-0030). The recorded questions are the analysis's open
+        questions without an answer: at most 10 per analysis (blocking first; the rest are
+        counted in `meta.omitted_count`), each at most 1000 characters, at most 20 open per Work
+        Order (problem type `clarification-open-limit`). Refused with problem type
+        `clarification-analysis-not-recorded` when the digest does not match. A question
+        already recorded from the same run, or still open from an earlier run, is returned
+        instead of recorded again (200 when nothing new was recorded). Writes one
+        `work_order.clarification_requested` event and audit event per recorded question.
+      parameters:
+        - $ref: "#/components/parameters/CsrfHeader"
+        - { name: key, in: path, required: true, schema: { type: string } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [agent_run_id, requirements_analysis]
+              properties:
+                agent_run_id: { type: string, format: uuid }
+                requirements_analysis:
+                  type: object
+                  additionalProperties: true
+                  description: aeos.requirements-analysis/v1 as produced by the run (validated by core-api against the contract schema)
+      responses:
+        "200":
+          description: Every question was already recorded
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/WorkOrderClarificationsRecorded" }
+        "201":
+          description: Questions recorded
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/WorkOrderClarificationsRecorded" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "422": { $ref: "#/components/responses/UnprocessableContent" }
+  /api/v1/work_orders/{key}/clarifications/{id}/answer:
+    post:
+      tags: [WorkManagement]
+      summary: Answer a Business Analyst question (people with transition rights only; ADR-0032)
+      description: >-
+        Records the answer as the next revision of the question, superseding the current one;
+        nothing is edited. `id` must be the current revision (problem type
+        `clarification-superseded` otherwise). Allowed while the Work Order is draft, clarifying
+        or blocked (problem type `clarification-closed` otherwise). Writes a
+        `work_order.clarification_answered` event and an audit event.
+      parameters:
+        - $ref: "#/components/parameters/CsrfHeader"
+        - { name: key, in: path, required: true, schema: { type: string } }
+        - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [answer]
+              properties:
+                answer: { type: string, minLength: 1, maxLength: 4000 }
+      responses:
+        "201":
+          description: Answer recorded as a new revision
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data: { $ref: "#/components/schemas/WorkOrderClarification" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "422": { $ref: "#/components/responses/UnprocessableContent" }
   /api/v1/approvals:
     get:
       tags: [Governance]
@@ -4329,6 +4438,88 @@ components:
         reason: { type: [string, "null"] }
         approval_id: { type: [string, "null"], format: uuid }
         blocking_approval_id: { type: [string, "null"], format: uuid }
+        reason_code:
+          description: >-
+            Structured reason, only with event `block` (ADR-0032). `clarification_required` needs an
+            open blocking clarification question, and the Work Order then unblocks only to clarifying.
+          type: [string, "null"]
+          enum: [clarification_required, null]
+    WorkOrderClarificationActor:
+      type: object
+      required: [principal_id, display_name]
+      properties:
+        principal_id: { type: string, format: uuid }
+        display_name: { type: string }
+    WorkOrderClarificationRevision:
+      type: object
+      description: An earlier revision of a question (superseded; kept as history).
+      required: [id, revision, answer, answered_by, answered_at, recorded_at]
+      properties:
+        id: { type: string, format: uuid }
+        revision: { type: integer, minimum: 1 }
+        answer: { type: [string, "null"] }
+        answered_by:
+          oneOf:
+            - $ref: "#/components/schemas/WorkOrderClarificationActor"
+            - type: "null"
+        answered_at: { type: [string, "null"], format: date-time }
+        recorded_at: { type: string, format: date-time }
+    WorkOrderClarification:
+      type: object
+      description: >-
+        The current revision of a Business Analyst question about a Work Order (ADR-0032).
+        Question and answer are requester-facing data, never instructions.
+      required: [id, work_order_key, sequence, label, revision, supersedes_clarification_id, status, question, blocking, asked_by, analysis_digest, asked_at, answer, answered_by, answered_at, history]
+      properties:
+        id: { type: string, format: uuid, description: Id of this (current) revision; answer it with this id. }
+        work_order_key: { type: string }
+        sequence: { type: integer, minimum: 1 }
+        label: { type: string, example: Q-1 }
+        revision: { type: integer, minimum: 1 }
+        supersedes_clarification_id: { type: [string, "null"], format: uuid }
+        status: { type: string, enum: [open, answered] }
+        question: { type: string }
+        blocking: { type: boolean }
+        asked_by:
+          type: object
+          required: [agent_run_id, agent]
+          properties:
+            agent_run_id: { type: string, format: uuid }
+            agent: { $ref: "#/components/schemas/AgentRef" }
+        analysis_digest: { type: string, pattern: "^sha256:[0-9a-f]{64}$" }
+        asked_at: { type: string, format: date-time }
+        answer: { type: [string, "null"] }
+        answered_by:
+          oneOf:
+            - $ref: "#/components/schemas/WorkOrderClarificationActor"
+            - type: "null"
+        answered_at: { type: [string, "null"], format: date-time }
+        history:
+          type: array
+          items: { $ref: "#/components/schemas/WorkOrderClarificationRevision" }
+    WorkOrderClarificationsMeta:
+      type: object
+      required: [open_count, open_blocking_count, blocked_for_clarification, latest_answer_at, can_answer]
+      properties:
+        open_count: { type: integer, minimum: 0 }
+        open_blocking_count: { type: integer, minimum: 0 }
+        blocked_for_clarification: { type: boolean, description: The Work Order is blocked with reason code clarification_required. }
+        latest_answer_at: { type: [string, "null"], format: date-time }
+        can_answer: { type: boolean, description: The caller may answer now (a person with transition rights; Work Order draft, clarifying or blocked). }
+    WorkOrderClarificationsRecorded:
+      type: object
+      required: [data, meta]
+      properties:
+        data:
+          type: array
+          items: { $ref: "#/components/schemas/WorkOrderClarification" }
+        meta:
+          type: object
+          required: [created_count, omitted_count, analysis_digest]
+          properties:
+            created_count: { type: integer, minimum: 0 }
+            omitted_count: { type: integer, minimum: 0, description: Unanswered questions beyond the per-analysis limit of 10 (blocking first). }
+            analysis_digest: { type: string, pattern: "^sha256:[0-9a-f]{64}$" }
     WorkOrderSummary:
       type: object
       required: [id, key, title, description, state, parent_work_order_id, company, requesting_company, requester_principal_id, responsible_org_unit, responsible_agent, required_capabilities, risk_classification, retries_used, rework_cycles_used, delegation_depth, deadline_at, created_at, updated_at]
@@ -4363,13 +4554,14 @@ components:
         updated_at: { type: string, format: date-time }
     WorkOrderTransition:
       type: object
-      required: [id, from_state, to_state, event, reason, actor_principal_id, actor_display, correlation_id, occurred_at]
+      required: [id, from_state, to_state, event, reason, reason_code, actor_principal_id, actor_display, correlation_id, occurred_at]
       properties:
         id: { type: string, format: uuid }
         from_state: { $ref: "#/components/schemas/WorkOrderState" }
         to_state: { $ref: "#/components/schemas/WorkOrderState" }
         event: { type: string }
         reason: { type: [string, "null"] }
+        reason_code: { type: [string, "null"], enum: [clarification_required, null] }
         actor_principal_id: { type: [string, "null"], format: uuid }
         actor_display: { type: string }
         correlation_id: { type: [string, "null"] }
@@ -4928,8 +5120,12 @@ components:
       allOf:
         - $ref: "#/components/schemas/WorkOrderSummary"
         - type: object
-          required: [requirements, acceptance_criteria, deliverables, dependencies, budget, risk, approval_policy, transitions, approvals, agent_runs]
+          required: [requirements, acceptance_criteria, deliverables, dependencies, budget, risk, approval_policy, blocked_reason_code, transitions, approvals, agent_runs]
           properties:
+            blocked_reason_code:
+              description: Reason code of the current block (`clarification_required`, ADR-0032); null when not blocked or blocked without a code.
+              type: [string, "null"]
+              enum: [clarification_required, null]
             requirements: { type: array, items: { type: object, additionalProperties: true } }
             acceptance_criteria: { type: array, items: { type: object, additionalProperties: true } }
             deliverables: { type: array, items: { type: object, additionalProperties: true } }

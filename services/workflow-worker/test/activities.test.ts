@@ -373,6 +373,7 @@ describe('workflow-worker activities', () => {
     expect(prepared.memory.mode).toBe('consequence_aware');
     const outcome = await env.run(activities.executeVerticalSlice, input, prepared);
     expect(outcome.kind).toBe('engineer_unsuccessful');
+    if (outcome.kind !== 'engineer_unsuccessful') return;
     expect(outcome.engineer.metadata.harness.experience_refs).toEqual([
       { kind: 'lesson', id: seeded.id, version: 1, digest: seeded.digest, disclosure_level: 'insight' },
     ]);

@@ -26,8 +26,10 @@ outbox with a created-at cursor and are idempotent on the occurrence key
 | `standards.registry_imported` | 1 | `Standards::RegistryImporter` | registry_import_id, registry_version, digest, outcome, stats | One per snapshot import attempt, including `unchanged` |
 | `work_order.created` | 1 | `WorkManagement::Lifecycle` | work_order_id, work_order_key, company_id, title, state, risk_classification, parent_work_order_id | |
 | `work_order.assigned` | 1 | `WorkManagement::Lifecycle`, `WorkManagement::Assignments` | work_order_id, work_order_key, responsible_org_unit_id, responsible_agent_id | Assignment endpoint is ADR-0025 |
-| `work_order.state_changed` | 1 | `WorkManagement::Lifecycle` | work_order_id, work_order_key, from_state, to_state, event, reason | Every transition; `work_order.accepted` is this event with `to_state: accepted` |
-| `work_order.blocked` | 1 | `WorkManagement::Lifecycle` | work_order_id, work_order_key, reason, blocking_approval_id | |
+| `work_order.state_changed` | 1 | `WorkManagement::Lifecycle` | work_order_id, work_order_key, from_state, to_state, event, reason, reason_code (optional) | Every transition; `work_order.accepted` is this event with `to_state: accepted`. `reason_code: clarification_required` only on a block for clarification (ADR-0032) |
+| `work_order.blocked` | 1 | `WorkManagement::Lifecycle` | work_order_id, work_order_key, reason, blocking_approval_id, reason_code (optional) | `reason_code: clarification_required`: the Work Order unblocks only to clarifying (ADR-0032) |
+| `work_order.clarification_requested` | 1 | `WorkManagement::Clarifications` | clarification_id, work_order_id, work_order_key, sequence, blocking, asked_by_agent_run_id, asked_by_agent_id, analysis_digest | One per question recorded from a completed Business Analyst run's analysis; never the question text (ADR-0032) |
+| `work_order.clarification_answered` | 1 | `WorkManagement::Clarifications` | clarification_id, supersedes_clarification_id, work_order_id, work_order_key, sequence, revision, blocking, answered_by_principal_id | One per answer revision by a person; never the answer text (ADR-0032) |
 | `work_order.dependency_added` | 1 | `WorkManagement::Dependencies` | dependency_id, work_order_id, work_order_key, depends_on_work_order_id, depends_on_work_order_key, kind | `blocks` or `informs` (ADR-0025) |
 | `work_order.dependency_retired` | 1 | `WorkManagement::Dependencies` | dependency_id, work_order_id, depends_on_work_order_id, reason | Edges are retired, never deleted |
 | `approval.requested` | 1 | `Governance::ApprovalResolver` | approval_id, work_order_id, subject_type, subject_id, kind, independent_review_required | |
@@ -60,7 +62,7 @@ correlation and request ids. Families written today (search `AuditEvent.record!`
 `audit!(` for the exact set): identity (principal, session, API token, access grant),
 `organization.*` (blueprint import, proposal changes, applied and reverted
 interventions, temporary-structure expiry), `workforce.*`, `standards.registry_imported`,
-`work_order.*`, `approval.*`, `standing_approval_policy.*`, `agent_run.*`,
+`work_order.*` (including `work_order.clarification_requested` and `work_order.clarification_answered`, ADR-0032), `approval.*`, `standing_approval_policy.*`, `agent_run.*`,
 `execution_backend.registered`, `execution_request.*`, `experience.lesson_*`
 (created, evaluated, transitioned, outcome recorded, contradiction resolved, and one
 action per content change such as revise, promote and rollback), `customer_request.*`,

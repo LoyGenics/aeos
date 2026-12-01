@@ -5,6 +5,7 @@ import type {
   BillingMode,
   ExecutionMetadata,
   ExperienceEpisode,
+  RequirementsAnalysis,
   RunFailure,
   RunStatus,
   SkillEvaluationRecord,
@@ -112,6 +113,8 @@ export interface PreparedWorkOrder {
     requirements: Array<{ id: string; statement: string }>;
     acceptanceCriteria: Array<{ id: string; statement: string }>;
     requiredCapabilities: string[];
+    /** The requester's answers to earlier Business Analyst questions (ADR-0032), quoted requester data. */
+    clarifications?: Array<{ id: string; question: string; answer: string }>;
   };
   governingRisk: 'low' | 'medium' | 'high' | 'critical';
   standardsLockDigest: string;
@@ -187,9 +190,30 @@ export interface EngineerOutcome {
   result: AgentRunResult;
 }
 
+/** The analyst's redacted output, posted so its unanswered questions are recorded (ADR-0032). */
+export interface AnalystOutput {
+  requirementsAnalysis: RequirementsAnalysis;
+  /** Canonical digest of `requirementsAnalysis` (the BA run's skill-evaluation subject digest). */
+  digest: string;
+}
+
 export type SliceOutcome =
   | {
+      /**
+       * The Business Analyst asked a blocking question nobody has answered (ADR-0032): the
+       * slice stopped before the Architect; only the BA call was made and charged.
+       */
+      kind: 'clarification_required';
+      planningCalls: PlanningCallRecord[];
+      suppliedContext: SuppliedModelContext;
+      budgetLedger?: WorkflowBudgetState;
+      analyst: AnalystOutput;
+      questions: Array<{ question: string; blocking: boolean }>;
+    }
+  | {
       kind: 'completed';
+      /** The analyst's output, when it asked non-blocking questions to record (ADR-0032). */
+      analyst?: AnalystOutput;
       engineer: EngineerOutcome;
       qaMetadata: ExecutionMetadata;
       verdict: 'accepted' | 'rework_required' | 'rejected';
@@ -203,6 +227,8 @@ export type SliceOutcome =
     }
   | {
       kind: 'engineer_unsuccessful';
+      /** The analyst's output, when it asked non-blocking questions to record (ADR-0032). */
+      analyst?: AnalystOutput;
       engineer: EngineerOutcome;
       message: string;
       planningCalls: PlanningCallRecord[];
@@ -215,8 +241,21 @@ export type SliceOutcome =
       budgetLedger?: WorkflowBudgetState;
     };
 
+/** What happened to the analyst's open questions (ADR-0032). */
+export interface ClarificationReport {
+  /** `blocked`: the Work Order waits for answers; `recorded`: non-blocking questions only; `refused`: core-api refused them. */
+  status: 'blocked' | 'recorded' | 'refused' | 'failed_work_order';
+  questions: number;
+  blocking: number;
+  /** Ids of the recorded current revisions. */
+  recorded: string[];
+  refusal: string | null;
+}
+
 export interface SoftwareWorkOrderResult {
   workOrderKey: string;
+  /** Present when the analyst asked questions (ADR-0032). */
+  clarification?: ClarificationReport;
   engineerRunId: string;
   engineerStatus: RunStatus;
   qaRunId: string;

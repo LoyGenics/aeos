@@ -196,6 +196,34 @@ been verified in a real run when this was written. `bin/rails aeos:experience:ma
 records staleness that is already evaluated at read. The daily expiry schedule does the
 same as `lessons_marked_stale`.
 
+## Business Analyst clarification loop (ADR-0032)
+
+Migration `20261202100001` adds `work_order_clarifications` (append-only; re-run
+`bin/rails aeos:db:append_only` after migrating so the trigger covers it) and
+`work_order_transitions.reason_code`.
+
+When the analyst of a run asks a blocking question that nobody has answered, the worker
+stops before the Solution Architect: only the analyst's model call is made and charged,
+the Architect, engineer and QA runs are cancelled with the reason, the questions are
+recorded and the Work Order moves `running → blocked` with reason code
+`clarification_required`. To continue:
+
+1. Open the Work Order page. The "Business analyst questions" panel lists every question,
+   the run that asked it and a form to answer (shown only to people who can change the
+   Work Order). API: `POST /api/v1/work_orders/{key}/clarifications/{id}/answer` with
+   `{"answer": "…"}`. A correction is a new revision; nothing is edited.
+2. Unblock to `clarifying` (`unblock` with `to_state: clarifying`); unblocking to `queued`
+   or `ready` is refused for a Work Order blocked for clarification.
+3. Mark it `ready` (refused while a blocking question is open). A new `before_execution`
+   approval is requested: an approval given before the latest answer no longer counts.
+4. After a person approves it, request a new run. The answered questions reach the analyst
+   inside the Work Order section of the context block, quoted as requester data.
+
+Recording questions needs the registry skill whose evaluator is
+`requirements-analysis/v1` (it records the analysis digest the questions are bound to);
+without it core-api refuses the questions and the worker fails the Work Order with that
+reason instead of blocking it.
+
 ## Capability verification and transfer (ADR-0029)
 
 Agents and services never verify, promote, export, import, quarantine or roll back a

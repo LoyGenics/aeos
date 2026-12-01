@@ -154,6 +154,7 @@ describe('runtime governance in the workflow activities (ADR-0030)', () => {
       env.cancel('CANCELLED');
       const outcome = await running;
       expect(outcome.kind).toBe('engineer_unsuccessful');
+      if (outcome.kind !== 'engineer_unsuccessful') return;
       expect(outcome.engineer.status).toBe('cancelled');
       expect(outcome.budgetLedger?.entries.find((e) => e.stage === 'engineer_session')).toMatchObject({ status: 'reconciled', basis: 'remaining_budget' });
 
@@ -230,6 +231,7 @@ describe('runtime governance in the workflow activities (ADR-0030)', () => {
       const prepared = await env.run(activities.prepareSoftwareWorkOrder, input);
       const outcome = await env.run(activities.executeVerticalSlice, input, prepared);
       expect(outcome.kind).toBe('completed');
+      if (outcome.kind !== 'completed') return;
       const harness = outcome.engineer.metadata.harness;
       expect(harness.standards_lock_digest).toBe(REGISTRY_DIGEST);
       expect(harness.standards_pin).toMatchObject({ registry_digest: REGISTRY_DIGEST });

@@ -71,6 +71,11 @@
         "cancel"
       ]
     },
-    "reason": { "type": ["string", "null"], "maxLength": 2000 }
+    "reason": { "type": ["string", "null"], "maxLength": 2000 },
+    "reason_code": {
+      "description": "Structured reason of a block (ADR-0032); absent or null otherwise.",
+      "type": ["string", "null"],
+      "enum": ["clarification_required", null]
+    }
   }
 }

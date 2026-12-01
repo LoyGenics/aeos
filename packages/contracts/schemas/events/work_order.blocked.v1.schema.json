@@ -14,6 +14,11 @@
     "work_order_id": { "type": "string", "format": "uuid" },
     "work_order_key": { "type": "string", "minLength": 1, "maxLength": 64 },
     "reason": { "type": "string", "minLength": 1, "maxLength": 2000 },
+    "reason_code": {
+      "description": "Structured reason (ADR-0032): `clarification_required` means a Business Analyst question is waiting for the requester; such a Work Order unblocks only to clarifying.",
+      "type": ["string", "null"],
+      "enum": ["clarification_required", null]
+    },
     "blocking_approval_id": { "type": ["string", "null"], "format": "uuid" }
   }
 }

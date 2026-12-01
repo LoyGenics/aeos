@@ -30,12 +30,18 @@ describe.skipIf(!enabled)('softwareWorkOrderWorkflow on Temporal', () => {
   const slowClaude = fakeClaude('slow_session');
   // ADR-0031: retired while the business analyst call runs (the next disclosure check must stop the slice).
   const midSliceWorkOrderKey = 'WO-MID-SLICE';
+  // ADR-0032: a worker whose fake analyst asks a blocking question, against its own fake core-api.
+  const clarifyTaskQueue = `aeos-e2e-clarify-${randomUUID()}`;
+  const clarifyClaude = fakeClaude('clarify');
+  const clarifyApi = fakeCoreApi();
   let nativeConnection: NativeConnection;
   let connection: Connection;
   let worker: Worker;
   let slowWorker: Worker;
+  let clarifyWorker: Worker;
   let running: Promise<void>;
   let slowRunning: Promise<void>;
+  let clarifyRunning: Promise<void>;
 
   beforeAll(async () => {
     nativeConnection = await NativeConnection.connect({ address });
@@ -91,14 +97,31 @@ describe.skipIf(!enabled)('softwareWorkOrderWorkflow on Temporal', () => {
       }),
     });
     slowRunning = slowWorker.run();
+    clarifyWorker = await Worker.create({
+      connection: nativeConnection,
+      namespace: 'default',
+      taskQueue: clarifyTaskQueue,
+      workflowsPath: fileURLToPath(new URL('../src/workflows.ts', import.meta.url)),
+      activities: createActivities({
+        coreApi: new CoreApiClient({ baseUrl: 'http://core-api.test', token: 'aeos_test', fetchFn: clarifyApi.fetchFn }),
+        claude: { binary: 'claude', env: {}, bare: false },
+        registryRoot: fileURLToPath(new URL('../../..', import.meta.url)),
+        isolation: { ...DEFAULT_COMMAND_ISOLATION, dockerBinary: '/nonexistent/aeos-docker', allowSupervisedHost: true },
+        spawnFn: clarifyClaude.spawnFn,
+      }),
+    });
+    clarifyRunning = clarifyWorker.run();
   }, 120_000);
 
   afterAll(async () => {
     worker?.shutdown();
     slowWorker?.shutdown();
+    clarifyWorker?.shutdown();
     await running;
     await slowRunning;
+    await clarifyRunning;
     slowClaude.cleanup();
+    clarifyClaude.cleanup();
     await connection?.close();
     await nativeConnection?.close();
     repo.cleanup();
@@ -241,4 +264,27 @@ describe.skipIf(!enabled)('softwareWorkOrderWorkflow on Temporal', () => {
     // The business analyst received the lesson before it was retired; no later call did.
     expect(claude.takeInvocations().map((invocation) => invocation.kind)).toEqual(['business_analyst']);
   }, 120_000);
+
+  it('blocks the Work Order for clarification after the analyst and runs no later stage (ADR-0032)', async () => {
+    const client = new Client({ connection, namespace: 'default' });
+    const input = startInput(repo.dir);
+    const handle = await client.workflow.start(SOFTWARE_WORK_ORDER_WORKFLOW, {
+      taskQueue: clarifyTaskQueue,
+      workflowId: workflowIdFor(input.engineerRunId),
+      args: [input],
+    });
+    const result: SoftwareWorkOrderResult = await handle.result();
+
+    expect(clarifyApi.problems).toEqual([]);
+    expect(result).toMatchObject({ clarification: { status: 'blocked', blocking: 1 }, engineerStatus: 'cancelled', qaStatus: 'cancelled', episode: null });
+    expect(clarifyApi.workOrder.state).toBe('blocked');
+    expect(clarifyApi.transitions.at(-1)).toMatchObject({ event: 'block', reason_code: 'clarification_required' });
+    const ids = [input.businessAnalystRunId, input.architectRunId, input.engineerRunId, input.qaRunId];
+    expect(ids.map((id) => clarifyApi.runs.get(id)?.status)).toEqual(['completed', 'cancelled', 'cancelled', 'cancelled']);
+    expect(clarifyApi.currentClarifications('WO-1').map((c) => c.blocking)).toEqual([true, false]);
+    expect(clarifyClaude.takeInvocations().map((invocation) => invocation.kind)).toEqual(['business_analyst']);
+    const history = await handle.fetchHistory();
+    const scheduled = (history.events ?? []).map((event) => event.activityTaskScheduledEventAttributes?.activityType?.name).filter((name): name is string => Boolean(name));
+    expect(scheduled).toEqual(['prepareSoftwareWorkOrder', 'executeVerticalSlice', 'recordSliceOutcome']);
+  }, 180_000);
 });

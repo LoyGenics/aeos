@@ -1,0 +1,10 @@
+{
+  "clarification_id": "019a8e10-0000-7000-8000-000000000001",
+  "work_order_id": "019a8e10-0000-7000-8000-0000000000a1",
+  "work_order_key": "WO-0007",
+  "sequence": 1,
+  "blocking": true,
+  "asked_by_agent_run_id": "019a8e10-0000-7000-8000-0000000000b1",
+  "asked_by_agent_id": "019a8e10-0000-7000-8000-0000000000c1",
+  "analysis_digest": "sha256:1f2e3d4c5b6a79881f2e3d4c5b6a79881f2e3d4c5b6a79881f2e3d4c5b6a7988"
+}

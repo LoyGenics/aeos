@@ -63,6 +63,7 @@ export const queryKeys = {
   allocationSuggestions: (capabilities: string, company: string) => ['allocation', capabilities, company] as const,
   approvals: (params: ApprovalsParams) => ['approvals', params] as const,
   executionRequests: (workOrderKey: string) => ['execution-requests', workOrderKey] as const,
+  clarifications: (workOrderKey: string) => ['work-orders', 'clarifications', workOrderKey] as const,
   standingApprovalPolicies: ['standing-approval-policies'] as const,
   executionBackends: ['execution-backends'] as const,
   aiConnections: (status: 'active' | 'retired') => ['ai-connections', status] as const,
@@ -501,6 +502,26 @@ export function useRevokeStandingApprovalPolicy() {
 }
 
 // Execution requests (ADR-0017): a person asks; a workflow worker claims and runs.
+/** Business Analyst questions and the requester's answers (ADR-0032), with the caller's permission to answer. */
+export function useWorkOrderClarifications(workOrderKey: string) {
+  return useQuery({
+    queryKey: queryKeys.clarifications(workOrderKey),
+    queryFn: ({ signal }) => api.get('/api/v1/work_orders/{key}/clarifications', { path: { key: workOrderKey }, signal }),
+  });
+}
+
+export function useAnswerClarification(workOrderKey: string) {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: ({ id, answer }: { id: string; answer: string }) =>
+      api.post('/api/v1/work_orders/{key}/clarifications/{id}/answer', { path: { key: workOrderKey, id }, body: { answer } }).then((r) => r.data),
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: queryKeys.clarifications(workOrderKey) });
+      void queryClient.invalidateQueries({ queryKey: queryKeys.workOrder(workOrderKey) });
+    },
+  });
+}
+
 export function useExecutionRequests(workOrderKey: string) {
   return useQuery({
     queryKey: queryKeys.executionRequests(workOrderKey),

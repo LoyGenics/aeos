@@ -49,6 +49,11 @@ export interface WorkOrderContextInput {
   requirements?: Array<{ id: string; text: string }>;
   acceptanceCriteria?: Array<{ id: string; text: string }>;
   constraints?: string[];
+  /**
+   * Requester answers to Business Analyst questions (ADR-0032): requester data, never instructions.
+   * Part of the item digest only when present, so packets without clarifications keep their digest.
+   */
+  clarifications?: Array<{ id: string; question: string; answer: string }>;
   sourceRef?: string;
 }
 
@@ -538,6 +543,7 @@ export function workOrderContextDigest(workOrder: WorkOrderContextInput): string
     requirements: workOrder.requirements ?? [],
     acceptance_criteria: workOrder.acceptanceCriteria ?? [],
     constraints: workOrder.constraints ?? [],
+    ...(workOrder.clarifications && workOrder.clarifications.length > 0 ? { clarifications: workOrder.clarifications } : {}),
   });
 }
 
@@ -559,6 +565,10 @@ function buildWorkOrderItem(workOrder: WorkOrderContextInput): ContextItem {
   if (workOrder.constraints && workOrder.constraints.length > 0) {
     lines.push('Constraints:');
     for (const constraint of workOrder.constraints) lines.push(`- ${constraint}`);
+  }
+  if (workOrder.clarifications && workOrder.clarifications.length > 0) {
+    lines.push('Clarifications:');
+    for (const c of workOrder.clarifications) lines.push(`- ${c.id}: ${c.question}`, `  Answer: ${c.answer}`);
   }
 
   const rendered = lines.join('\n');

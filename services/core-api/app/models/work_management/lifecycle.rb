@@ -10,6 +10,15 @@ module WorkManagement
     # An idempotency key already names a Work Order of another company. The
     # replay never returns it: the caller may not be able to see it (ADR-0004).
     class IdempotencyConflict < TransitionError; end
+    # A Business Analyst question blocks the transition (ADR-0032).
+    class ClarificationRequired < TransitionError
+      attr_reader :open_questions
+
+      def initialize(message, open_questions: [])
+        super(message)
+        @open_questions = open_questions
+      end
+    end
 
     module_function
 
@@ -122,8 +131,9 @@ module WorkManagement
       end
     end
 
-    def transition!(work_order:, event:, actor:, to_state: nil, reason: nil, approval_id: nil, blocking_approval_id: nil, reviewer_principal: nil)
+    def transition!(work_order:, event:, actor:, to_state: nil, reason: nil, approval_id: nil, blocking_approval_id: nil, reviewer_principal: nil, reason_code: nil)
       event_name = event.to_s
+      reason_code = reason_code.presence
       now = Time.current
 
       WorkOrder.transaction do
@@ -135,6 +145,7 @@ module WorkManagement
 
         enforce_runaway_limits!(work_order, spec)
         enforce_dependencies!(work_order, event_name)
+        enforce_clarifications!(work_order, from_state:, target_state:, event_name:, reason_code:)
         enforce_approval_gate!(work_order, spec, approval_id:)
         enforce_independent_reviewer!(work_order, spec, actor:, reviewer_principal:)
 
@@ -148,6 +159,7 @@ module WorkManagement
           to_state: target_state,
           event: event_name,
           reason: reason.presence,
+          reason_code:,
           actor_principal_id: actor.principal_id,
           actor_display: actor.display_name,
           correlation_id: Current.correlation_id,
@@ -160,7 +172,7 @@ module WorkManagement
           actor:,
           subject: work_order,
           subject_key: work_order.key,
-          data: { from_state:, to_state: target_state, event: event_name, reason: reason.presence },
+          data: { from_state:, to_state: target_state, event: event_name, reason: reason.presence }.merge(reason_code ? { reason_code: } : {}),
           occurred_at: now
         )
 
@@ -179,7 +191,7 @@ module WorkManagement
             to_state: target_state,
             event: event_name,
             reason: reason.presence
-          }
+          }.merge(reason_code ? { reason_code: } : {})
         )
 
         if target_state == "ready"
@@ -206,7 +218,7 @@ module WorkManagement
               work_order_key: work_order.key,
               reason: reason.presence || "Work order blocked",
               blocking_approval_id: blocking_approval_id.presence
-            }
+            }.merge(reason_code ? { reason_code: } : {})
           )
         end
 
@@ -275,16 +287,65 @@ module WorkManagement
     end
     private_class_method :enforce_dependencies!
 
+    # Business Analyst questions (ADR-0032): nothing reaches `ready` while a blocking
+    # question is open, a Work Order blocked for clarification unblocks only to
+    # `clarifying` (its requirements changed: it passes ready and approval again),
+    # and `clarification_required` is recorded only with a block that a recorded
+    # open blocking question backs.
+    def enforce_clarifications!(work_order, from_state:, target_state:, event_name:, reason_code:)
+      if reason_code
+        unless Clarifications::REASON_CODES.include?(reason_code) && event_name == "block"
+          raise TransitionError, "reason_code must be one of #{Clarifications::REASON_CODES.join(', ')} and is accepted only with event 'block'"
+        end
+        if reason_code == "clarification_required" && !Clarifications.open_blocking(work_order).exists?
+          raise TransitionError, "blocking for clarification requires an open blocking question recorded for #{work_order.key}"
+        end
+      end
+
+      if from_state == "blocked" && !%w[clarifying cancelled].include?(target_state) && Clarifications.blocked_for_clarification?(work_order)
+        raise ClarificationRequired.new(
+          "#{work_order.key} is blocked for clarification: its requirements changed, so it unblocks only to 'clarifying' and passes 'ready' and approval again",
+          open_questions: open_question_labels(work_order)
+        )
+      end
+      return unless target_state == "ready"
+
+      open = Clarifications.open_blocking(work_order).to_a
+      return if open.empty?
+
+      raise ClarificationRequired.new(
+        "#{work_order.key} has #{open.size} unanswered blocking question(s) from the business analyst; the requester must answer them before it is ready",
+        open_questions: open.map { "#{_1.label}: #{_1.question.truncate(200)}" }
+      )
+    end
+    private_class_method :enforce_clarifications!
+
+    def open_question_labels(work_order)
+      Clarifications.current(work_order).open.map { "#{_1.label}#{_1.blocking ? ' (blocking)' : ''}: #{_1.question.truncate(200)}" }
+    end
+    private_class_method :open_question_labels
+
+    # An approval resolved before the latest clarification answer approved other
+    # requirements; it no longer counts (ADR-0032).
     def enforce_approval_gate!(work_order, spec, approval_id:)
       return unless spec["requires_approval"]
 
-      approvals = work_order.approvals.status_approved
+      approvals = current_approvals(work_order.approvals.status_approved, work_order)
       approvals = approvals.where(id: approval_id) if approval_id.present?
       return if approvals.exists?
 
+      if (answered_at = Clarifications.latest_answer_at(work_order))
+        raise TransitionError, "an approval resolved after the latest clarification answer (#{answered_at.utc.iso8601}) is required before transitioning to 'approved'"
+      end
       raise TransitionError, "an approved approval record is required before transitioning to 'approved'"
     end
     private_class_method :enforce_approval_gate!
+
+    def current_approvals(approvals, work_order)
+      answered_at = Clarifications.latest_answer_at(work_order)
+      answered_at ? approvals.where(resolved_at: answered_at..) : approvals
+    end
+    private_class_method :current_approvals
 
     # Accepting work is a person's decision (ADR-0012: agents never approve or
     # accept; ADR-0018: acceptance stays a manual, independent decision). Services
@@ -319,7 +380,9 @@ module WorkManagement
     private_class_method :enforce_independent_reviewer!
 
     def ensure_before_execution_approval!(work_order, actor:)
-      return nil if work_order.approvals.where(kind: "before_execution", status: %w[pending approved]).exists?
+      before_execution = work_order.approvals.where(kind: "before_execution")
+      return nil if before_execution.status_pending.exists?
+      return nil if current_approvals(before_execution.status_approved, work_order).exists?
 
       Governance::ApprovalResolver.request!(
         enterprise: work_order.enterprise,
