@@ -129,13 +129,27 @@ module Aeos
     def safe_value?(value)
       case value
       when Integer, Float, true, false then true
-      when String then value.match?(SAFE_VALUE) && Aeos::ExperienceInvariants::SECRET_PATTERNS.none? { |_, pattern| value.match?(pattern) }
+      when String then value.match?(SAFE_VALUE) && !looks_secret?(value)
       else false
       end
     end
 
     def safe_name(name)
-      name.is_a?(String) && name.match?(SAFE_NAME) && Aeos::ExperienceInvariants::SECRET_PATTERNS.none? { |_, pattern| name.match?(pattern) } ? name : "span"
+      name.is_a?(String) && name.match?(SAFE_NAME) && !looks_secret?(name) ? name : "span"
+    end
+
+    def looks_secret?(value)
+      secret_patterns.any? { |_, pattern| value.match?(pattern) }
+    end
+
+    # The shared credential patterns (Aeos::ExperienceInvariants, mirrored from @aeos/contracts),
+    # captured once after boot so the export thread never autoloads reloadable code.
+    def secret_patterns
+      @secret_patterns ||= Aeos::ExperienceInvariants::SECRET_PATTERNS
+    end
+
+    def secret_patterns=(patterns)
+      @secret_patterns = patterns.freeze
     end
 
     # Wraps the real exporter: every span is reduced to allow-listed, identifier-shaped data first.

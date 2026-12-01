@@ -9,4 +9,5 @@ require Rails.root.join("lib/aeos/telemetry").to_s
 
 if (exporter_name = Aeos::Telemetry.traces_exporter(ENV))
   Aeos::Telemetry.configure!(exporter_name:)
+  Rails.application.config.after_initialize { Aeos::Telemetry.secret_patterns = Aeos::ExperienceInvariants::SECRET_PATTERNS }
 end
