@@ -2,7 +2,7 @@ require "test_helper"
 require "rake"
 
 # aeos:acceptance:prepare creates the owner-acceptance Work Orders as drafts and
-# never moves them further (docs/acceptance/OWNER_ACCEPTANCE.md).
+# never moves them further (docs/release/OWNER_ACCEPTANCE.md).
 class AcceptancePrepareTaskTest < ActiveSupport::TestCase
   SPEC = Rails.root.join("../../docs/acceptance/learning-loop-work-orders.json")
 

@@ -1,6 +1,6 @@
 {
   "schema": "aeos.acceptance-work-orders/v1",
-  "purpose": "Work Orders that follow WO-0003 in the supervised learning-loop acceptance (docs/acceptance/OWNER_ACCEPTANCE.md). They are created as drafts: the requester reviews each one, marks it ready, and a separate person approves it. Nothing here approves, runs or verifies anything.",
+  "purpose": "Work Orders that follow WO-0003 in the supervised learning-loop acceptance (docs/release/OWNER_ACCEPTANCE.md). They are created as drafts: the requester reviews each one, marks it ready, and a separate person approves it. Nothing here approves, runs or verifies anything.",
   "prepared_by": "AI integration lead, 2026-12-01",
   "company_key": "software",
   "repository": "invoice-utils (services/workflow-worker/repositories.local.json; recovery bundle docs/acceptance/invoice-utils.bundle)",

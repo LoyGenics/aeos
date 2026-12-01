@@ -1,4 +1,4 @@
-# Owner acceptance preparation (docs/acceptance/OWNER_ACCEPTANCE.md).
+# Owner acceptance preparation (docs/release/OWNER_ACCEPTANCE.md).
 #
 # Creates the Work Orders listed in an acceptance file as drafts requested by a
 # named person. It never marks them ready, approves, runs or verifies anything:
