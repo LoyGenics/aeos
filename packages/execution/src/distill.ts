@@ -277,7 +277,7 @@ function consequenceLesson(input: DistillationInput, chain: ConsequenceChainReco
       1000,
     ),
     mechanism: clip(
-      `Static imports at ${short(input.headRevision)}: ${affected} reaches ${changed}${via}. Paired before/after runs: ${checks} passed before the change and failed after it. Epistemic status: ${status}. The change was locally correct for its own checks; the consequence appeared downstream.`,
+      `Static imports at ${short(input.headRevision)}: ${affected} reaches ${changed}${via}. Paired before/after runs: ${checks} passed before the change and failed after it. Epistemic status: ${status}. ${affected} was not part of the change: the effect appeared downstream of it.`,
       2000,
     ),
     evidence_level: 'hypothesis',
