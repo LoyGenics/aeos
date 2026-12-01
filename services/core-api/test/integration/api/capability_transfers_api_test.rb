@@ -37,6 +37,28 @@ module Api
       skill.reload
     end
 
+    test "a package carries verified lessons only while they are within their review date (ADR-0031)" do
+      skill = verified_skill!
+      lesson = Experience::LessonManager.create!(
+        enterprise: @enterprise, company: @software, principal: @manager,
+        attributes: { "key" => "round-at-the-end", "distillation_level" => "L1", "evidence_level" => "supported", "title" => "Round once at the end",
+                      "mechanism" => "Rounding each line item drifted totals by a cent.",
+                      "applicability" => { "technologies" => [], "conditions" => [], "not_applicable_when" => [] }, "limitations" => [] }
+      )
+      # TEST FIXTURE: stands in for the held-out evaluation and independent verification (ADR-0020).
+      lesson.update_columns(status: "verified", review_by: 30.days.from_now)
+      Capabilities::SkillManager.record_evidence!(skill:, principal: @manager, kind: "lesson_version", lesson_id: lesson.id)
+
+      export!(skill)
+      assert_response :created
+      assert_equal [ "round-at-the-end" ], json.dig("data", "document", "lessons").pluck("lesson_key")
+
+      lesson.update_columns(review_by: 1.day.ago)
+      export!(skill)
+      assert_response :created
+      assert_empty json.dig("data", "document", "lessons"), "an overdue lesson is stale before the sweep and is never exported"
+    end
+
     def export!(skill, scope: "enterprise", headers: @headers[:assessor])
       post "/api/v1/capability_packages", params: { skill_id: skill.id, scope: }, headers:, as: :json
     end

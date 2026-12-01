@@ -203,3 +203,16 @@ real model would use such a lesson.
   turn them into evidence about lesson usefulness.
 - core-api can lease lesson disclosure for a call (closes window (a) of §2).
 - The 90-day default proves too short or too long for real lessons (measure re-verification).
+
+## Amendment (2026-12-01, integration): staleness applies to capabilities and Academy briefs
+
+A lesson past its review date is stale at read, even before the sweep records `stale`.
+The integration review found three readers that still decided on the stored status:
+- capability evidence (ADR-0029);
+- capability package export;
+- the Academy brief builder (ADR-0028).
+
+All three now refuse stale lessons. Recording a stale lesson as skill evidence returns
+`evidence.lesson_stale`. Export leaves it out of the package. The brief builder no longer
+turns it into a brief. Covered by `agent_capabilities_api_test.rb`,
+`capability_transfers_api_test.rb` and `radar_advisories_and_academy_api_test.rb`.

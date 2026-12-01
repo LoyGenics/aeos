@@ -237,6 +237,18 @@ module Api
       post "#{skill_path(skill_id)}/evidence", params: { kind: "lesson_version", lesson_id: lesson.id }, headers: @headers[:manager], as: :json
       assert_response :unprocessable_content
       assert_equal [ "evidence.lesson_not_verified" ], problems
+
+      # TEST FIXTURE: stands in for a held-out evaluation and an independent person's verification
+      # (ADR-0020), whose gates have their own tests; only the resulting status and review date matter here.
+      lesson.update_columns(status: "verified", review_by: 1.day.ago)
+      post "#{skill_path(skill_id)}/evidence", params: { kind: "lesson_version", lesson_id: lesson.id }, headers: @headers[:manager], as: :json
+      assert_response :unprocessable_content
+      assert_equal [ "evidence.lesson_stale" ], problems, "a lesson past its review date is stale before the sweep records it (ADR-0031)"
+
+      lesson.update_columns(review_by: 30.days.from_now)
+      post "#{skill_path(skill_id)}/evidence", params: { kind: "lesson_version", lesson_id: lesson.id }, headers: @headers[:manager], as: :json
+      assert_response :created
+      assert_equal "lesson_version", json.dig("data", "evidence", "kind")
     end
 
     test "transitions follow the lifecycle and need a reason to suspend or revoke" do

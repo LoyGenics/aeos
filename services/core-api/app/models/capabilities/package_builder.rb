@@ -100,13 +100,15 @@ module Capabilities
     end
 
     # [[package lesson entry, registry ref or nil], …] for lesson-version
-    # evidence whose lesson is still verified, promoted or monitored.
+    # evidence whose lesson is still verified, promoted or monitored and not
+    # past its review date.
     def lessons(skill)
       versions = skill.evidence.select { _1.kind == "lesson_version" }.filter_map(&:lesson_version_id)
       Experience::LessonVersion.where(enterprise_id: skill.enterprise_id, id: versions).includes(:lesson, registry_item_version: :registry_item)
                                .order(:lesson_id, :version).filter_map do |version|
         lesson = version.lesson
-        next unless Aeos::LessonGates::RETRIEVABLE_STATUSES.include?(lesson.status) && version.distillation_level != "L0"
+        # Stale lessons (past their review date, ADR-0031) are never exported, swept or not.
+        next unless Aeos::LessonGates::RETRIEVABLE_STATUSES.include?(lesson.status) && !lesson.stale? && version.distillation_level != "L0"
 
         document = version.document
         content = {

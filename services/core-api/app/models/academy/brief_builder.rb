@@ -108,6 +108,7 @@ module Academy
         Experience::Lesson.where(enterprise_id: company.enterprise_id, status: LESSON_STATUSES, data_origin: "production")
                           .where(company_id: [ nil, company.id ]).where.not(distillation_level: "L0").order(:key).to_a
                           .reject { |lesson| [ lesson.applicability&.dig("data_origin"), lesson.evaluation_evidence&.dig("data_origin") ].include?("synthetic_fixture") }
+                          .reject(&:stale?) # past its review date (ADR-0031), even before the sweep records it
       end
 
       def entry_for(advisory)

@@ -156,6 +156,8 @@ module Capabilities
       unless RETRIEVABLE_LESSON_STATUSES.include?(lesson.status)
         raise error("lesson #{lesson.key} is #{lesson.status}; only verified, promoted or monitored lessons are capability knowledge", "evidence.lesson_not_verified")
       end
+      # Evaluated at read (ADR-0031): a lesson past its review date is stale before the sweep records it.
+      raise error("lesson #{lesson.key} is past its review date and needs re-verification", "evidence.lesson_stale") if lesson.stale?
 
       version = lesson.versions.find_by(version: lesson_version.presence || lesson.version)
       raise error("lesson #{lesson.key} has no version #{lesson_version}", "evidence.lesson_not_found") unless version
