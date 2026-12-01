@@ -24,12 +24,17 @@ module Execution
       end
 
       ExecutionRequest.transaction do
+        # Reserves the Work Order's USD limit against the company's monthly budget
+        # under a company row lock, or raises Finance::CompanyBudgets::Exceeded (ADR-0037).
+        committed = Finance::CompanyBudgets.reserve!(work_order:)
         request = ExecutionRequest.create!(
           enterprise: work_order.enterprise, company: work_order.company, work_order:, requested_by: principal,
-          repository_key: repository_key.to_s.strip, agents: handles, model: model.presence, skip_experience: skip_experience == true
+          repository_key: repository_key.to_s.strip, agents: handles, model: model.presence, skip_experience: skip_experience == true,
+          budget_committed_usd: committed
         )
         audit!(request, "execution_request.created", actor,
-               { repository_key: request.repository_key, agents: handles, model: request.model, skip_experience: request.skip_experience })
+               { repository_key: request.repository_key, agents: handles, model: request.model, skip_experience: request.skip_experience,
+                 budget_committed_usd: Finance::CompanyBudgets.decimal(committed) })
         request
       end
     rescue ActiveRecord::RecordNotUnique

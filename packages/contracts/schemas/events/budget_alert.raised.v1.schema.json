@@ -1,0 +1,38 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:aeos:schema:events:budget_alert.raised:v1",
+  "title": "budget_alert.raised v1 — data payload",
+  "description": "A budget alert (ADR-0037): month-to-date company cost reached 80% or 100% of the company budget, a run exceeded its budget, or a schedule exceeded or exhausted its budget. Raised once per alert; amounts are USD decimal strings.",
+  "type": "object",
+  "required": ["alert_id", "kind", "company_id", "threshold_percent", "period_start", "limit_usd", "observed_usd", "company_budget_id", "work_order_id", "agent_run_id", "schedule_id", "message"],
+  "additionalProperties": false,
+  "properties": {
+    "alert_id": { "type": "string", "format": "uuid" },
+    "kind": { "enum": ["company_budget_threshold", "run_budget_exceeded", "schedule_budget_exceeded", "schedule_budget_exhausted"] },
+    "company_id": { "type": "string", "format": "uuid" },
+    "threshold_percent": { "enum": [80, 100, null] },
+    "period_start": { "type": ["string", "null"], "format": "date-time" },
+    "limit_usd": { "type": "string", "pattern": "^(0|[1-9][0-9]*)(\\.[0-9]*[1-9])?$" },
+    "observed_usd": { "type": "string", "pattern": "^(0|[1-9][0-9]*)(\\.[0-9]*[1-9])?$" },
+    "company_budget_id": { "type": ["string", "null"], "format": "uuid" },
+    "work_order_id": { "type": ["string", "null"], "format": "uuid" },
+    "agent_run_id": { "type": ["string", "null"], "format": "uuid" },
+    "schedule_id": { "type": ["string", "null"], "format": "uuid" },
+    "message": { "type": "string", "minLength": 1, "maxLength": 2000 }
+  },
+  "allOf": [
+    {
+      "if": { "properties": { "kind": { "const": "company_budget_threshold" } } },
+      "then": { "properties": { "threshold_percent": { "enum": [80, 100] }, "company_budget_id": { "type": "string" } } },
+      "else": { "properties": { "threshold_percent": { "const": null } } }
+    },
+    {
+      "if": { "properties": { "kind": { "const": "run_budget_exceeded" } } },
+      "then": { "properties": { "agent_run_id": { "type": "string" }, "work_order_id": { "type": "string" } } }
+    },
+    {
+      "if": { "properties": { "kind": { "enum": ["schedule_budget_exceeded", "schedule_budget_exhausted"] } } },
+      "then": { "properties": { "schedule_id": { "type": "string" } } }
+    }
+  ]
+}

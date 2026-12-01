@@ -16,7 +16,9 @@ module Scheduling
   #   cannot break the policy.
   # - Budget: each claim commits the occurrence's cost ceiling (a Work Order's
   #   template budget limit; 0 for deterministic operations); an occurrence that
-  #   would exceed the schedule's budget for the current period is skipped.
+  #   would exceed the schedule's budget for the current period is skipped
+  #   (and raises a schedule_budget_exhausted alert), as is a Work Order the
+  #   company's monthly budget cannot cover (ADR-0037).
   # - Missed run times (no worker was polling) are not replayed one by one: the
   #   latest due time fires and the owner is notified how many were missed.
   module Dispatcher
@@ -146,7 +148,7 @@ module Scheduling
 
       schedule = occurrence.schedule
       kind = notification_kind || "occurrence_#{status}"
-      always = %w[budget_exhausted owner_unauthorized].include?(kind)
+      always = %w[budget_exhausted company_budget_exhausted owner_unauthorized].include?(kind)
       if always || (FINISH_NOTIFY_KEY[status] && Array(schedule.notify_on).include?(FINISH_NOTIFY_KEY[status]))
         level = status == "failed" ? "error" : (status == "skipped" ? "warning" : "info")
         notify!(schedule, occurrence, kind:, level:, actor:, now:, message: notification_message(schedule, occurrence, status, reason))
@@ -336,6 +338,12 @@ module Scheduling
             finish!(occurrence, status: "skipped", actor:, now:, notification_kind: "budget_exhausted",
                                 reason: "Budget exhausted: #{spent.to_s('F')} of #{schedule.budget_limit_usd.to_s('F')} USD committed this " \
                                         "#{schedule.budget_period}; this occurrence would commit #{committed.to_s('F')} USD.")
+            Finance::BudgetAlerts.schedule_exhausted!(schedule:, committed:, spent:, actor:, now:)
+            next
+          end
+          # A Work Order the company's monthly budget cannot cover is not created (ADR-0037).
+          if committed.positive? && (refusal = Finance::CompanyBudgets.refusal_for(company: schedule.company, amount: committed, now:))
+            finish!(occurrence, status: "skipped", actor:, now:, notification_kind: "company_budget_exhausted", reason: refusal)
             next
           end
 

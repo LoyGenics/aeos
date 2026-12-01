@@ -214,6 +214,9 @@ module Execution
         raise Error, "agent run is already terminal (#{agent_run.status})" if agent_run.terminal?
 
         record_usage_events!(agent_run, normalized_meta, ended_at)
+        # Budget alerts (ADR-0037) are evaluated once this transaction commits, so
+        # concurrent completions cannot both miss a threshold crossing.
+        ActiveRecord.after_all_transactions_commit { evaluate_budget_alerts(agent_run, actor) }
 
         outbox_event =
           if status == "failed"
@@ -373,5 +376,14 @@ module Execution
       end
     end
     private_class_method :record_usage_events!
+
+    # An alert that cannot be evaluated never undoes a recorded completion; the
+    # error is reported and the next completion or budget change evaluates again.
+    def evaluate_budget_alerts(agent_run, actor)
+      Finance::BudgetAlerts.evaluate_run!(agent_run: agent_run.reload, actor:)
+    rescue StandardError => error
+      Rails.error.report(error, handled: true, context: { agent_run_id: agent_run.id, operation: "budget_alerts" })
+    end
+    private_class_method :evaluate_budget_alerts
   end
 end

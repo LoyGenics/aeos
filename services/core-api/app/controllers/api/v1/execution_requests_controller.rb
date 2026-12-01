@@ -8,6 +8,9 @@ module Api
       rescue_from Execution::ExecutionRequests::Error do |error|
         render_problem(:unprocessable_content, "execution-request-error", "Execution request rejected", detail: error.message)
       end
+      rescue_from Finance::CompanyBudgets::Exceeded do |error|
+        render_problem(:unprocessable_content, "company-budget-exceeded", "Company monthly budget exceeded", detail: error.message)
+      end
 
       def index
         authorize Execution::ExecutionRequest

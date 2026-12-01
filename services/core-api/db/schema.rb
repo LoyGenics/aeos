@@ -10,7 +10,7 @@
 #
 # It's strongly recommended that you check this file into your version control system.
 
-ActiveRecord::Schema[8.1].define(version: 2026_12_01_300001) do
+ActiveRecord::Schema[8.1].define(version: 2026_12_01_400002) do
   # These are extensions that must be enabled in order to support this database
   enable_extension "pg_catalog.plpgsql"
 
@@ -342,6 +342,32 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_01_300001) do
     t.check_constraint "status::text = ANY (ARRAY['canonical'::character varying, 'derived'::character varying, 'provisional'::character varying]::text[])", name: "blueprint_imports_status_check"
   end
 
+  create_table "budget_alerts", id: :uuid, default: -> { "uuidv7()" }, force: :cascade do |t|
+    t.uuid "enterprise_id", null: false
+    t.uuid "company_id", null: false
+    t.string "kind", null: false
+    t.integer "threshold_percent"
+    t.datetime "period_start"
+    t.decimal "limit_usd", precision: 18, scale: 6, null: false
+    t.decimal "observed_usd", precision: 18, scale: 6, null: false
+    t.uuid "company_budget_id"
+    t.uuid "work_order_id"
+    t.uuid "agent_run_id"
+    t.uuid "schedule_id"
+    t.string "dedupe_key", null: false
+    t.text "message", null: false
+    t.datetime "raised_at", null: false
+    t.datetime "created_at", null: false
+    t.index ["enterprise_id", "company_id", "raised_at"], name: "idx_on_enterprise_id_company_id_raised_at_61258b3c84"
+    t.index ["enterprise_id", "dedupe_key"], name: "index_budget_alerts_on_enterprise_id_and_dedupe_key", unique: true
+    t.check_constraint "(kind::text <> ALL (ARRAY['schedule_budget_exceeded'::character varying, 'schedule_budget_exhausted'::character varying]::text[])) OR schedule_id IS NOT NULL", name: "budget_alerts_schedule_has_schedule"
+    t.check_constraint "(kind::text = 'company_budget_threshold'::text) = (threshold_percent IS NOT NULL AND company_budget_id IS NOT NULL)", name: "budget_alerts_threshold_only_for_company"
+    t.check_constraint "kind::text <> 'run_budget_exceeded'::text OR agent_run_id IS NOT NULL AND work_order_id IS NOT NULL", name: "budget_alerts_run_has_run"
+    t.check_constraint "kind::text = ANY (ARRAY['company_budget_threshold'::character varying, 'run_budget_exceeded'::character varying, 'schedule_budget_exceeded'::character varying, 'schedule_budget_exhausted'::character varying]::text[])", name: "budget_alerts_kind_check"
+    t.check_constraint "limit_usd >= 0::numeric AND observed_usd >= 0::numeric", name: "budget_alerts_amounts_non_negative"
+    t.check_constraint "threshold_percent IS NULL OR (threshold_percent = ANY (ARRAY[80, 100]))", name: "budget_alerts_threshold_values"
+  end
+
   create_table "capabilities", id: :uuid, default: -> { "uuidv7()" }, force: :cascade do |t|
     t.uuid "enterprise_id", null: false
     t.string "key", null: false
@@ -523,6 +549,19 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_01_300001) do
     t.check_constraint "lifecycle_state::text = ANY (ARRAY['proposed'::character varying, 'review'::character varying, 'pilot'::character varying, 'active'::character varying, 'reassessment'::character varying, 'merged'::character varying, 'retired'::character varying]::text[])", name: "companies_lifecycle_state_check"
   end
 
+  create_table "company_budgets", id: :uuid, default: -> { "uuidv7()" }, force: :cascade do |t|
+    t.uuid "enterprise_id", null: false
+    t.uuid "company_id", null: false
+    t.decimal "monthly_limit_usd", precision: 12, scale: 2
+    t.uuid "set_by_principal_id", null: false
+    t.text "reason", null: false
+    t.datetime "created_at", null: false
+    t.index ["company_id", "created_at"], name: "index_company_budgets_on_company_id_and_created_at"
+    t.index ["id", "enterprise_id"], name: "index_company_budgets_on_id_and_enterprise_id", unique: true
+    t.check_constraint "char_length(reason) >= 1 AND char_length(reason) <= 2000", name: "company_budgets_reason_length"
+    t.check_constraint "monthly_limit_usd IS NULL OR monthly_limit_usd >= 0::numeric", name: "company_budgets_limit_non_negative"
+  end
+
   create_table "customer_request_events", id: :uuid, default: -> { "uuidv7()" }, force: :cascade do |t|
     t.uuid "enterprise_id", null: false
     t.uuid "customer_request_id", null: false
@@ -661,9 +700,11 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_01_300001) do
     t.datetime "created_at", null: false
     t.datetime "updated_at", null: false
     t.boolean "skip_experience", default: false, null: false
+    t.decimal "budget_committed_usd", precision: 12, scale: 2
     t.index ["enterprise_id", "status"], name: "index_execution_requests_on_enterprise_id_and_status"
     t.index ["id", "enterprise_id"], name: "index_execution_requests_on_id_and_enterprise_id", unique: true
     t.index ["work_order_id"], name: "index_execution_requests_one_active_per_work_order", unique: true, where: "((status)::text = ANY ((ARRAY['queued'::character varying, 'claimed'::character varying])::text[]))"
+    t.check_constraint "budget_committed_usd IS NULL OR budget_committed_usd >= 0::numeric", name: "execution_requests_budget_committed_non_negative"
     t.check_constraint "repository_key::text ~ '^[a-z0-9][a-z0-9._-]{0,62}$'::text", name: "execution_requests_repository_key_format"
     t.check_constraint "status::text = 'queued'::text OR claimed_by_principal_id IS NOT NULL OR status::text = 'rejected'::text", name: "execution_requests_claimed_has_claimer"
     t.check_constraint "status::text = ANY (ARRAY['queued'::character varying, 'claimed'::character varying, 'started'::character varying, 'rejected'::character varying]::text[])", name: "execution_requests_status_check"
@@ -1479,8 +1520,12 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_01_300001) do
     t.string "correlation_id"
     t.datetime "occurred_at", null: false
     t.datetime "created_at", null: false
+    t.string "idempotency_key", limit: 128
+    t.string "request_digest", limit: 64
     t.index ["enterprise_id", "occurred_at"], name: "index_work_order_transitions_on_enterprise_id_and_occurred_at"
+    t.index ["work_order_id", "idempotency_key"], name: "index_work_order_transitions_on_idempotency_key", unique: true, where: "(idempotency_key IS NOT NULL)"
     t.index ["work_order_id", "occurred_at"], name: "index_work_order_transitions_on_work_order_id_and_occurred_at"
+    t.check_constraint "(idempotency_key IS NULL) = (request_digest IS NULL) AND (request_digest IS NULL OR request_digest::text ~ '^[a-f0-9]{64}$'::text)", name: "work_order_transitions_idempotency_digest"
     t.check_constraint "from_state::text = ANY (ARRAY['draft'::character varying, 'clarifying'::character varying, 'ready'::character varying, 'approved'::character varying, 'queued'::character varying, 'running'::character varying, 'review'::character varying, 'rework_required'::character varying, 'accepted'::character varying, 'delivered'::character varying, 'blocked'::character varying, 'failed'::character varying, 'rejected'::character varying, 'cancelled'::character varying]::text[])", name: "work_order_transitions_from_state_check"
     t.check_constraint "to_state::text = ANY (ARRAY['draft'::character varying, 'clarifying'::character varying, 'ready'::character varying, 'approved'::character varying, 'queued'::character varying, 'running'::character varying, 'review'::character varying, 'rework_required'::character varying, 'accepted'::character varying, 'delivered'::character varying, 'blocked'::character varying, 'failed'::character varying, 'rejected'::character varying, 'cancelled'::character varying]::text[])", name: "work_order_transitions_to_state_check"
   end
@@ -1573,6 +1618,12 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_01_300001) do
   add_foreign_key "approvals", "standing_approval_policies", column: ["resolved_by_policy_id", "enterprise_id"], primary_key: ["id", "enterprise_id"]
   add_foreign_key "audit_events", "enterprises"
   add_foreign_key "blueprint_imports", "enterprises"
+  add_foreign_key "budget_alerts", "agent_runs", column: ["agent_run_id", "enterprise_id"], primary_key: ["id", "enterprise_id"]
+  add_foreign_key "budget_alerts", "companies", column: ["company_id", "enterprise_id"], primary_key: ["id", "enterprise_id"]
+  add_foreign_key "budget_alerts", "company_budgets", column: ["company_budget_id", "enterprise_id"], primary_key: ["id", "enterprise_id"]
+  add_foreign_key "budget_alerts", "enterprises"
+  add_foreign_key "budget_alerts", "schedules", column: ["schedule_id", "enterprise_id"], primary_key: ["id", "enterprise_id"]
+  add_foreign_key "budget_alerts", "work_orders", column: ["work_order_id", "enterprise_id"], primary_key: ["id", "enterprise_id"]
   add_foreign_key "capabilities", "enterprises"
   add_foreign_key "capability_assessment_cases", "capability_assessments", column: ["assessment_id", "enterprise_id"], primary_key: ["id", "enterprise_id"]
   add_foreign_key "capability_assessment_cases", "enterprises"
@@ -1605,6 +1656,9 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_01_300001) do
   add_foreign_key "capability_transfers", "principals", column: ["rolled_back_by_principal_id", "enterprise_id"], primary_key: ["id", "enterprise_id"]
   add_foreign_key "companies", "companies", column: ["parent_company_id", "enterprise_id"], primary_key: ["id", "enterprise_id"]
   add_foreign_key "companies", "enterprises"
+  add_foreign_key "company_budgets", "companies", column: ["company_id", "enterprise_id"], primary_key: ["id", "enterprise_id"]
+  add_foreign_key "company_budgets", "enterprises"
+  add_foreign_key "company_budgets", "principals", column: ["set_by_principal_id", "enterprise_id"], primary_key: ["id", "enterprise_id"]
   add_foreign_key "customer_request_events", "customer_requests", column: ["customer_request_id", "enterprise_id"], primary_key: ["id", "enterprise_id"]
   add_foreign_key "customer_request_events", "enterprises"
   add_foreign_key "customer_request_events", "principals", column: ["actor_principal_id", "enterprise_id"], primary_key: ["id", "enterprise_id"]
