@@ -109,15 +109,15 @@ module Capabilities
     end
 
     def record_outcome!(skill, principal, actor, now, agent_run_id, episode_id)
-      run = agent_run_id.to_s.match?(SkillFacts::UUID_FORMAT) ? Execution::AgentRun.find_by(enterprise_id: skill.enterprise_id, id: agent_run_id) : nil
-      raise error("agent run #{agent_run_id} is not a run of this enterprise", "evidence.run_not_found") unless run
+      # Runs of other companies resolve like unknown ones (existence is not revealed).
+      run = agent_run_id.to_s.match?(SkillFacts::UUID_FORMAT) ? Execution::AgentRun.find_by(enterprise_id: skill.enterprise_id, company_id: skill.company_id, id: agent_run_id) : nil
+      raise error("agent run #{agent_run_id} is not a run of this skill's company", "evidence.run_not_found") unless run
       raise error("run #{run.id} was not executed by #{skill.agent.handle}", "evidence.not_agent_run") unless run.agent_id == skill.agent_id
       raise error("run #{run.id} is #{run.status}; only completed runs are outcomes", "evidence.run_not_completed") unless run.status_completed?
 
       origin = SkillFacts.data_origin(run)
       raise error("run #{run.id} is a synthetic_fixture and never counts as evidence", "evidence.synthetic_fixture") if origin == "synthetic_fixture"
       raise error("run #{run.id} is #{origin} data; only production work counts", "evidence.not_production") unless origin == "production"
-      raise error("run #{run.id} belongs to another company than the skill", "evidence.other_company") unless run.company_id == skill.company_id
 
       episode = episode_id.to_s.match?(SkillFacts::UUID_FORMAT) ? Experience::Episode.find_by(enterprise_id: skill.enterprise_id, id: episode_id) : nil
       raise error("episode #{episode_id} is not an episode of this enterprise", "evidence.episode_not_found") unless episode
@@ -148,11 +148,10 @@ module Capabilities
     end
 
     def record_lesson_version!(skill, principal, actor, now, lesson_id, lesson_version)
-      lesson = lesson_id.to_s.match?(SkillFacts::UUID_FORMAT) ? Experience::Lesson.find_by(enterprise_id: skill.enterprise_id, id: lesson_id) : nil
-      raise error("lesson #{lesson_id} is not a lesson of this enterprise", "evidence.lesson_not_found") unless lesson
-      unless lesson.company_id.nil? || lesson.company_id == skill.company_id
-        raise error("lesson #{lesson.key} belongs to another company than the skill", "evidence.other_company")
+      lesson = if lesson_id.to_s.match?(SkillFacts::UUID_FORMAT)
+        Experience::Lesson.find_by(enterprise_id: skill.enterprise_id, company_id: [ nil, skill.company_id ], id: lesson_id)
       end
+      raise error("lesson #{lesson_id} is not a lesson of this skill's company or enterprise-wide", "evidence.lesson_not_found") unless lesson
       raise error("lesson #{lesson.key} is #{lesson.data_origin} data; only production lessons count", "evidence.not_production") unless lesson.data_origin == "production"
       unless RETRIEVABLE_LESSON_STATUSES.include?(lesson.status)
         raise error("lesson #{lesson.key} is #{lesson.status}; only verified, promoted or monitored lessons are capability knowledge", "evidence.lesson_not_verified")

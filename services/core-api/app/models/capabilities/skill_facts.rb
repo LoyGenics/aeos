@@ -51,9 +51,11 @@ module Capabilities
       { "principal_id" => principal.id, "kind" => principal.kind }
     end
 
+    # Cases resolve only inside the skill's company, so a key of another
+    # company is reported exactly like an unknown one (existence is not revealed).
     def held_out_cases(skill, work_order_keys)
       refs = Array(work_order_keys).map(&:to_s)
-      orders = WorkManagement::WorkOrder.where(enterprise_id: skill.enterprise_id, key: refs).index_by(&:key)
+      orders = WorkManagement::WorkOrder.where(enterprise_id: skill.enterprise_id, company_id: skill.company_id, key: refs).index_by(&:key)
       runs = Execution::AgentRun.where(enterprise_id: skill.enterprise_id, agent_id: skill.agent_id, work_order_id: orders.values.map(&:id))
                                 .order(:created_at, :id).group_by(&:work_order_id)
       episodes = episodes_for(skill.enterprise_id, orders.values.map(&:id)).group_by(&:work_order_id)

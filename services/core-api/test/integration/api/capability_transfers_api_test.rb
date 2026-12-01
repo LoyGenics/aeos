@@ -58,8 +58,25 @@ module Api
       document.merge("digest" => Capabilities::Package.digest_of(document))
     end
 
+    # The source half of the end-to-end path through the API: accepted Academy
+    # practice → candidate → independent held-out assessment → verified.
+    def verified_skill_via_api!
+      practice = accepted_practice!(learner: @learner, company: @software, manager: @manager, reviewer: @admin)
+      post "/api/v1/agents/#{@learner.handle}/skills", params: { skill_key: "impact-analysis", practice_work_order_key: practice.work_order.key },
+                                                        headers: @headers[:admin], as: :json
+      assert_response :created
+      assert_equal [ "candidate", "unassessed" ], [ json.dig("data", "status"), json.dig("data", "proficiency", "level") ]
+      skill_id = json.dig("data", "id")
+      case_order = held_out_work!(agent: @learner, company: @software, manager: @manager, reviewer: @admin)
+      post "/api/v1/agents/#{@learner.handle}/skills/#{skill_id}/assessments", params: { held_out_work_order_keys: [ case_order.key ] },
+                                                                                headers: @headers[:assessor], as: :json
+      assert_response :created
+      assert_equal "verified", json.dig("data", "status")
+      Capabilities::AgentSkill.find(skill_id)
+    end
+
     test "verified practice → export → import into another company → recipient assessment → recognized" do
-      skill = verified_skill!
+      skill = verified_skill_via_api!
       export!(skill)
       assert_response :created
       package = json["data"]
@@ -96,6 +113,18 @@ module Api
       assert_response :unprocessable_content
       assert_equal [ "assessment.assessor_not_independent" ], problems
 
+      # AI and service principals with manage rights on the recipient company may record evidence, never recognize a transfer.
+      media_ai = token_for(create_ai_principal(@enterprise, handle: "media.company-ceo", grants: [ [ :company_manager, "media" ] ]))
+      media_worker = Identity::ServiceProvisioner.provision!(enterprise: @enterprise, display_name: "Media worker", company_keys: [ "media" ],
+                                                             token_name: "media-worker", actor: system_actor)
+      [ media_ai, bearer(media_worker.plaintext) ].each do |headers|
+        post "#{recipient_skill_path(transfer['recipient_skill_id'])}/assessments", params: { held_out_work_order_keys: [ recipient_run_order.key ] },
+                                                                                      headers:, as: :json
+        assert_response :unprocessable_content
+        assert_equal [ "assessment.assessor_not_human" ], problems
+      end
+      assert_equal "pending_assessment", Capabilities::Transfer.find(transfer["id"]).status
+
       fresh_case = recipient_held_out
       post "#{recipient_skill_path(transfer['recipient_skill_id'])}/assessments", params: { held_out_work_order_keys: [ recipient_run_order.key, fresh_case.key ] },
                                                                                     headers: @headers[:media], as: :json
@@ -112,8 +141,8 @@ module Api
                                                                      .order(:occurred_at, :id).map { _1.envelope.dig("data", "action") }
     end
 
-    test "a failed recipient assessment rejects the transfer, records a negative transfer and revokes the candidate" do
-      skill = verified_skill!
+    test "the same path with a failing recipient: the transfer is rejected, a negative transfer recorded and the candidate revoked" do
+      skill = verified_skill_via_api!
       export!(skill)
       import!({ package_record_id: json.dig("data", "id"), recipient: { agent_handle: @recipient.handle } })
       transfer = json.dig("data", "transfers", 0)

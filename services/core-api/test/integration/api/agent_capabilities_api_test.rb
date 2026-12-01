@@ -124,7 +124,7 @@ module Api
         held_out(outcome: :running).key => "assessment.case_not_decided",
         held_out(data_origin: "synthetic_fixture").key => "assessment.case_synthetic_fixture",
         held_out_work!(agent: @learner, company: @media, manager: create_human(@enterprise, email: "media-mgr@example.test", grants: [ [ :company_manager, "media" ] ]),
-                       reviewer: @admin).key => "assessment.case_other_company"
+                       reviewer: @admin).key => "assessment.case_not_found"
       }
       assert_no_difference -> { Capabilities::Assessment.count } do
         cases.each do |key, code|

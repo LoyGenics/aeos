@@ -6,7 +6,7 @@
 |---|---|---|---|
 | Organizations | enterprises, companies, org_units, blueprint_imports, organization_change_events | `app/models/organizations/`, `app/policies/organizations/` | Workforce (positions as unit heads), Capabilities (ownership on import), Governance |
 | Workforce | roles, positions, reporting_lines, agents, position_assignments | `app/models/workforce/`, `app/policies/workforce/` | Organizations (org units), Governance |
-| Capabilities | capabilities, capability_ownerships | `app/models/capabilities/`, `app/policies/capabilities/` | Organizations (org units) |
+| Capabilities | capabilities, capability_ownerships (org-unit accountability); agent capability profiles (ADR-0029): agent_skills, agent_skill_events, capability_evidence, capability_assessments, capability_assessment_cases, agent_capability_profile_versions, capability_packages, capability_transfers | `app/models/capabilities/`, `app/policies/capabilities/`, `lib/aeos/capability_gates.rb` | Organizations (org units), Governance; agent skills read Workforce (agents, assignments), Academy (practice assignments), Work Management (Work Orders, transitions), Execution (runs), Experience (episodes, lesson versions), Finance (usage) and Standards (registry skills) as evidence |
 | Identity & Access | principals, identity_sessions, api_tokens, access_grants | `app/models/identity/`, `app/policies/visibility.rb` | Organizations (enterprise, company scope), Workforce (AI principal → agent), Governance |
 | Standards | registry_imports, registry_items, registry_item_versions | `app/models/standards/`, `app/policies/standards/`, `lib/aeos/canonical_json.rb` | Governance |
 | Work Management | work_orders, work_order_transitions, work_order_dependencies | `app/models/work_management/`, `app/policies/work_management/` | Organizations, Workforce, Governance; reads Capabilities, Execution (allocation workload) |
@@ -69,6 +69,12 @@ Rules
      draft Work Order through `WorkManagement::Lifecycle` (ADR-0028 amendment).
    - `Workforce::PerformanceReport` is read-only over Execution, Experience,
      Finance and Work Management (verified contributions, ADR-0024).
+   - `Capabilities::SkillManager`, `Capabilities::PackageBuilder` and
+     `Capabilities::Transfers` write only the agent capability tables (skills, their
+     events, evidence, assessments and cases, profile versions, packages, transfers);
+     they read practice assignments, Work Orders, runs, episodes, lesson versions,
+     usage and registry versions as facts (`Capabilities::SkillFacts`) and never change
+     them (ADR-0029). Org-unit capabilities and ownerships are untouched.
 2. Controllers never contain business rules; they authorize, call models/
    services, and serialize.
 3. Serializers only read preloaded associations; N+1 risks are handled in controllers.
