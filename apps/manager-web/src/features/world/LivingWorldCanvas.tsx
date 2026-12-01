@@ -1,6 +1,11 @@
 import { ArrowRight, Building2, List } from 'lucide-react';
 import { useMemo } from 'react';
-import type { CompanySummary, VisualStateProjection, WorldScene } from '../../api/types';
+import type {
+  CompanySummary,
+  VisualStateProjection,
+  WorkOrderSummary,
+  WorldScene,
+} from '../../api/types';
 import { Badge } from '../../components/Badge';
 import { Button } from '../../components/Button';
 import { CompanySwatch } from '../../components/CompanySwatch';
@@ -8,36 +13,26 @@ import { KeyText } from '../../components/Identity';
 import { Panel } from '../../components/Panel';
 import { EmptyState } from '../../components/States';
 import tableStyles from '../../components/Table.module.css';
-import { formatDateTime, formatNumber } from '../../lib/format';
+import { formatDateTime, formatNumber, pluralize } from '../../lib/format';
+import { DepartmentWorkspaceStage } from './DepartmentWorkspaceStage';
 import styles from './WorldDualView.module.css';
+import { CharacterStateLegend, CharacterToken, HandoffArcs } from './WorldStageParts';
 import {
   CAMPUS_PAVILION_PINS,
   INTERIOR_ZONES,
   STAGE_FALLBACK_PATHS,
   formatOperationalState,
   formatRoleKey,
-  getRenderableActiveInteractions,
   inferCompanyKeyForAgent,
   matchesSearch,
+  placeActiveArcs,
   placeInteriorCharacters,
   portraitUrlForRole,
   resolveAssetUrl,
   resolveTruthfulAgentState,
   type ProjectedAgent,
-  type StateRingKind,
   type WorldLevel,
 } from './worldHelpers';
-
-const ringClassByKind: Record<StateRingKind, string> = {
-  emerald: styles.ringEmerald ?? '',
-  cobalt: styles.ringCobalt ?? '',
-  amber: styles.ringAmber ?? '',
-  stale: styles.ringStale ?? '',
-  stone: styles.ringStone ?? '',
-};
-
-const SVG_WIDTH = 1000;
-const SVG_HEIGHT = 562.5;
 
 interface LivingWorldCanvasProps {
   level: WorldLevel;
@@ -45,11 +40,14 @@ interface LivingWorldCanvasProps {
   projection: VisualStateProjection;
   companies: readonly CompanySummary[];
   activeCompany: CompanySummary | undefined;
+  /** Visible Work Orders, used to name the Work Order behind a department agent's current run. */
+  workOrders: readonly WorkOrderSummary[];
   selectedAgentHandle: string | null;
   searchQuery: string;
   zoom: number;
   listMode: boolean;
   onEnterCompany: (companyKey: string) => void;
+  onEnterDepartment: (orgUnitKey: string) => void;
   onSelectAgent: (agentHandle: string) => void;
   onToggleListMode: () => void;
 }
@@ -72,11 +70,13 @@ export function LivingWorldCanvas({
   projection,
   companies,
   activeCompany,
+  workOrders,
   selectedAgentHandle,
   searchQuery,
   zoom,
   listMode,
   onEnterCompany,
+  onEnterDepartment,
   onSelectAgent,
   onToggleListMode,
 }: LivingWorldCanvasProps) {
@@ -155,6 +155,24 @@ export function LivingWorldCanvas({
     );
   }
 
+  if (level === 'department_workspace') {
+    return (
+      <DepartmentWorkspaceStage
+        scene={scene}
+        projection={projection}
+        projectionById={projectionById}
+        companyName={activeCompany?.name ?? scene.scope.company_key ?? 'Company'}
+        workOrders={workOrders}
+        selectedAgentHandle={selectedAgentHandle}
+        searchQuery={searchQuery}
+        zoom={zoom}
+        listMode={listMode}
+        onSelectAgent={onSelectAgent}
+        onToggleListMode={onToggleListMode}
+      />
+    );
+  }
+
   return (
     <CompanyInteriorStage
       scene={scene}
@@ -165,6 +183,7 @@ export function LivingWorldCanvas({
       searchQuery={searchQuery}
       zoom={zoom}
       listMode={listMode}
+      onEnterDepartment={onEnterDepartment}
       onSelectAgent={onSelectAgent}
       onToggleListMode={onToggleListMode}
     />
@@ -417,8 +436,63 @@ function EnterpriseWorldStage({
 }
 
 // ---------------------------------------------------------------------------
-// Level 2–3: Concept A Company Interior Cutaway + Real Handoff Arcs
+// Level 2: Concept A Company Interior Cutaway + Real Handoff Arcs
 // ---------------------------------------------------------------------------
+
+interface DepartmentRollup {
+  key: string;
+  label: string;
+  totalAgents: number;
+  activeAgents: number;
+}
+
+interface DepartmentDirectoryProps {
+  companyName: string;
+  departments: readonly DepartmentRollup[];
+  searchQuery: string;
+  onEnterDepartment: (orgUnitKey: string) => void;
+}
+
+/** Keyboard-navigable entry points into each department workspace (Level 3), counted from the scene and projection. */
+function DepartmentDirectory({ companyName, departments, searchQuery, onEnterDepartment }: DepartmentDirectoryProps) {
+  if (departments.length === 0) return null;
+  return (
+    <nav className={styles.subsidiaryStrip} aria-label={`Departments in ${companyName}`}>
+      <div className={styles.stripHeader}>
+        <h2 className={styles.stripTitle}>Departments</h2>
+        <span className={styles.stripMeta}>Select a department to open its workspace</span>
+      </div>
+      <div className={styles.subsidiaryGrid}>
+        {departments.map((department) => {
+          const matched = matchesSearch(searchQuery, department.label, department.key);
+          const isActive = department.activeAgents > 0;
+          const summary = isActive
+            ? `${department.activeAgents} active of ${pluralize(department.totalAgents, 'agent')}`
+            : `${pluralize(department.totalAgents, 'agent')}, no active runs recorded`;
+          return (
+            <button
+              key={department.key}
+              type="button"
+              className={[styles.subsidiaryChip, !matched ? styles.campusPinDimmed : '']
+                .filter(Boolean)
+                .join(' ')}
+              aria-label={`${department.label} — ${summary}. Enter department workspace.`}
+              onClick={() => onEnterDepartment(department.key)}
+            >
+              <span className={styles.subsidiaryChipLeft}>
+                <span className={styles.subsidiaryChipName}>{department.label}</span>
+              </span>
+              <span className={styles.subsidiaryChipMeta}>
+                {isActive ? `${department.activeAgents} active · ` : ''}
+                {department.totalAgents}
+              </span>
+            </button>
+          );
+        })}
+      </div>
+    </nav>
+  );
+}
 
 interface CompanyInteriorStageProps {
   scene: WorldScene;
@@ -429,6 +503,7 @@ interface CompanyInteriorStageProps {
   searchQuery: string;
   zoom: number;
   listMode: boolean;
+  onEnterDepartment: (orgUnitKey: string) => void;
   onSelectAgent: (agentHandle: string) => void;
   onToggleListMode: () => void;
 }
@@ -442,6 +517,7 @@ function CompanyInteriorStage({
   searchQuery,
   zoom,
   listMode,
+  onEnterDepartment,
   onSelectAgent,
   onToggleListMode,
 }: CompanyInteriorStageProps) {
@@ -486,118 +562,133 @@ function CompanyInteriorStage({
     [filteredCharacters, projection.stream_health, projectionById, scene.characters, searchQuery, selectedAgentHandle],
   );
 
-  const placedByAgentId = useMemo(
-    () => new Map(placedCharacters.map((entry) => [entry.character.agent_id, entry])),
-    [placedCharacters],
+  const activeArcs = useMemo(
+    () => placeActiveArcs(projection, placedCharacters),
+    [placedCharacters, projection],
   );
 
-  const activeArcs = useMemo(() => {
-    const renderable = getRenderableActiveInteractions(projection);
-    return renderable
-      .map((interaction) => {
-        const source = placedByAgentId.get(interaction.source_agent_id);
-        const target = placedByAgentId.get(interaction.target_agent_id);
-        if (!source || !target) return null;
-        return { interaction, source, target };
-      })
-      .filter((entry): entry is NonNullable<typeof entry> => entry !== null);
-  }, [placedByAgentId, projection]);
+  const departments = useMemo<DepartmentRollup[]>(
+    () =>
+      scene.locations
+        .filter((loc) => loc.entity_type === 'org_unit')
+        .map((loc) => {
+          const members = scene.characters.filter((char) => char.home_location_id === loc.location_id);
+          const activeAgents = members.filter(
+            (char) =>
+              resolveTruthfulAgentState(projectionById.get(char.agent_id), projection.stream_health).isActive,
+          ).length;
+          return { key: loc.entity_key, label: loc.label, totalAgents: members.length, activeAgents };
+        }),
+    [projection.stream_health, projectionById, scene.characters, scene.locations],
+  );
 
   const companyName = activeCompany?.name ?? scene.scope.company_key ?? 'Company Interior';
 
+  const departmentDirectory = (
+    <DepartmentDirectory
+      companyName={companyName}
+      departments={departments}
+      searchQuery={searchQuery}
+      onEnterDepartment={onEnterDepartment}
+    />
+  );
+
   if (listMode) {
     return (
-      <Panel
-        title={`${companyName} — Accessible character list`}
-        description="Complete keyboard-accessible table of every AI employee in this scene with verified projection state."
-        flush
-      >
-        {filteredCharacters.length === 0 ? (
-          <EmptyState
-            compact
-            icon={<List size={20} />}
-            title="No characters match this filter"
-            description="Adjust or clear your search query to list all AI employees in this company."
-          />
-        ) : (
-          <div className={tableStyles.wrap}>
-            <table className={[tableStyles.table, tableStyles.stack].join(' ')}>
-              <thead>
-                <tr>
-                  <th scope="col">AI Employee</th>
-                  <th scope="col">Role</th>
-                  <th scope="col">Location</th>
-                  <th scope="col">Operational state</th>
-                  <th scope="col">Last evidence</th>
-                  <th scope="col">Action</th>
-                </tr>
-              </thead>
-              <tbody>
-                {filteredCharacters.map((character) => {
-                  const projected = projectionById.get(character.agent_id);
-                  const truthful = resolveTruthfulAgentState(projected, projection.stream_health);
-                  const portraitUrl = resolveAssetUrl(
-                    scene,
-                    character.portrait_asset_key,
-                    portraitUrlForRole(character.role_key),
-                  );
-                  const isSelected = character.agent_handle === selectedAgentHandle;
-                  const locationLabel =
-                    locationLabelById.get(character.home_location_id) ??
-                    character.home_location_id.replace(/^loc-(unit|company|ws)-/, '');
+      <>
+        <Panel
+          title={`${companyName} — Accessible character list`}
+          description="Complete keyboard-accessible table of every AI employee in this scene with verified projection state."
+          flush
+        >
+          {filteredCharacters.length === 0 ? (
+            <EmptyState
+              compact
+              icon={<List size={20} />}
+              title="No characters match this filter"
+              description="Adjust or clear your search query to list all AI employees in this company."
+            />
+          ) : (
+            <div className={tableStyles.wrap}>
+              <table className={[tableStyles.table, tableStyles.stack].join(' ')}>
+                <thead>
+                  <tr>
+                    <th scope="col">AI Employee</th>
+                    <th scope="col">Role</th>
+                    <th scope="col">Location</th>
+                    <th scope="col">Operational state</th>
+                    <th scope="col">Last evidence</th>
+                    <th scope="col">Action</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {filteredCharacters.map((character) => {
+                    const projected = projectionById.get(character.agent_id);
+                    const truthful = resolveTruthfulAgentState(projected, projection.stream_health);
+                    const portraitUrl = resolveAssetUrl(
+                      scene,
+                      character.portrait_asset_key,
+                      portraitUrlForRole(character.role_key),
+                    );
+                    const isSelected = character.agent_handle === selectedAgentHandle;
+                    const locationLabel =
+                      locationLabelById.get(character.home_location_id) ??
+                      character.home_location_id.replace(/^loc-(unit|company|ws)-/, '');
 
-                  return (
-                    <tr
-                      key={character.agent_id}
-                      className={isSelected ? tableStyles.highlight : undefined}
-                    >
-                      <td data-label="AI Employee">
-                        <div className={styles.listAvatarRow}>
-                          <img
-                            src={portraitUrl}
-                            alt={character.display_name}
-                            className={styles.miniPortrait}
-                            width={34}
-                            height={34}
-                          />
-                          <div>
-                            <span className={tableStyles.primary}>{character.display_name}</span>
-                            <span className={tableStyles.secondary}>
-                              <KeyText>{character.agent_handle}</KeyText>
-                            </span>
+                    return (
+                      <tr
+                        key={character.agent_id}
+                        className={isSelected ? tableStyles.highlight : undefined}
+                      >
+                        <td data-label="AI Employee">
+                          <div className={styles.listAvatarRow}>
+                            <img
+                              src={portraitUrl}
+                              alt={character.display_name}
+                              className={styles.miniPortrait}
+                              width={34}
+                              height={34}
+                            />
+                            <div>
+                              <span className={tableStyles.primary}>{character.display_name}</span>
+                              <span className={tableStyles.secondary}>
+                                <KeyText>{character.agent_handle}</KeyText>
+                              </span>
+                            </div>
                           </div>
-                        </div>
-                      </td>
-                      <td data-label="Role">{formatRoleKey(character.role_key)}</td>
-                      <td data-label="Location">{locationLabel}</td>
-                      <td data-label="Operational state">
-                        <Badge tone={truthful.badgeTone} size="sm">
-                          {truthful.label}
-                        </Badge>
-                        <span className={tableStyles.secondary}>
-                          {formatOperationalState(truthful.operationalState)}
-                        </span>
-                      </td>
-                      <td data-label="Last evidence" className={tableStyles.nowrap}>
-                        {projected?.last_evidence_at ? formatDateTime(projected.last_evidence_at) : 'None recorded'}
-                      </td>
-                      <td data-label="Action">
-                        <Button
-                          size="sm"
-                          variant={isSelected ? 'primary' : 'secondary'}
-                          onClick={() => onSelectAgent(character.agent_handle)}
-                        >
-                          {isSelected ? 'Inspecting' : 'Inspect'}
-                        </Button>
-                      </td>
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table>
-          </div>
-        )}
-      </Panel>
+                        </td>
+                        <td data-label="Role">{formatRoleKey(character.role_key)}</td>
+                        <td data-label="Location">{locationLabel}</td>
+                        <td data-label="Operational state">
+                          <Badge tone={truthful.badgeTone} size="sm">
+                            {truthful.label}
+                          </Badge>
+                          <span className={tableStyles.secondary}>
+                            {formatOperationalState(truthful.operationalState)}
+                          </span>
+                        </td>
+                        <td data-label="Last evidence" className={tableStyles.nowrap}>
+                          {projected?.last_evidence_at ? formatDateTime(projected.last_evidence_at) : 'None recorded'}
+                        </td>
+                        <td data-label="Action">
+                          <Button
+                            size="sm"
+                            variant={isSelected ? 'primary' : 'secondary'}
+                            onClick={() => onSelectAgent(character.agent_handle)}
+                          >
+                            {isSelected ? 'Inspecting' : 'Inspect'}
+                          </Button>
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </Panel>
+        {departments.length > 0 ? <div className={styles.stageCard}>{departmentDirectory}</div> : null}
+      </>
     );
   }
 
@@ -627,155 +718,31 @@ function CompanyInteriorStage({
             ))}
 
             {/* Evidence-gated SVG handoff arcs (ZERO fake arcs!) */}
-            <svg
-              className={styles.arcsSvg}
-              viewBox={`0 0 ${SVG_WIDTH} ${SVG_HEIGHT}`}
-              preserveAspectRatio="none"
-              role="img"
-              aria-label={
-                activeArcs.length > 0
-                  ? `${activeArcs.length} active collaboration handoff arcs`
-                  : 'No active collaboration handoff arcs'
-              }
-              data-active-arc-count={activeArcs.length}
-            >
-              <defs>
-                <marker
-                  id="aeos-handoff-arrow"
-                  viewBox="0 0 10 10"
-                  refX="8"
-                  refY="5"
-                  markerWidth="6"
-                  markerHeight="6"
-                  orient="auto-start-reverse"
-                >
-                  <path d="M 0 1 L 10 5 L 0 9 z" fill="var(--color-accent)" />
-                </marker>
-              </defs>
-              {activeArcs.map(({ interaction, source, target }) => {
-                const x1 = (source.x / 100) * SVG_WIDTH;
-                const y1 = (source.y / 100) * SVG_HEIGHT;
-                const x2 = (target.x / 100) * SVG_WIDTH;
-                const y2 = (target.y / 100) * SVG_HEIGHT;
-                const midX = (x1 + x2) / 2;
-                const midY = (y1 + y2) / 2 - 58;
-                const pathData = `M ${x1} ${y1} Q ${midX} ${midY} ${x2} ${y2}`;
-                const labelX = 0.25 * x1 + 0.5 * midX + 0.25 * x2;
-                const labelY = 0.25 * y1 + 0.5 * midY + 0.25 * y2;
-                const pillLabel = interaction.kind.charAt(0).toUpperCase() + interaction.kind.slice(1);
-
-                return (
-                  <g
-                    key={interaction.interaction_id}
-                    data-testid="active-handoff-arc"
-                    data-interaction-kind={interaction.kind}
-                  >
-                    <title>
-                      {`${pillLabel} from ${source.character.display_name} to ${target.character.display_name}`}
-                    </title>
-                    <path d={pathData} className={styles.handoffArcShadow} />
-                    <path
-                      d={pathData}
-                      className={styles.handoffArcPath}
-                      markerEnd="url(#aeos-handoff-arrow)"
-                    />
-                    <rect
-                      x={labelX - 42}
-                      y={labelY - 11}
-                      width={84}
-                      height={22}
-                      rx={11}
-                      className={styles.handoffPillBg}
-                    />
-                    <text x={labelX} y={labelY} className={styles.handoffPillText}>
-                      {pillLabel}
-                    </text>
-                  </g>
-                );
-              })}
-            </svg>
+            <HandoffArcs arcs={activeArcs} />
 
             {/* Persistent AI Employee tokens */}
-            {placedCharacters.map(({ character, x, y }) => {
-              const projected = projectionById.get(character.agent_id);
-              const truthful = resolveTruthfulAgentState(projected, projection.stream_health);
-              const portraitUrl = resolveAssetUrl(
-                scene,
-                character.portrait_asset_key,
-                portraitUrlForRole(character.role_key),
-              );
-              const roleLabel = formatRoleKey(character.role_key);
-              const isSelected = character.agent_handle === selectedAgentHandle;
-              const showStateTag = truthful.isActive || truthful.ringKind === 'amber' || truthful.isStale;
-
-              return (
-                <button
-                  key={character.agent_id}
-                  type="button"
-                  className={[
-                    styles.characterToken,
-                    isSelected ? styles.characterTokenSelected : '',
-                  ]
-                    .filter(Boolean)
-                    .join(' ')}
-                  style={{ left: `${x}%`, top: `${y}%` }}
-                  aria-pressed={isSelected}
-                  aria-label={`${character.display_name} — ${roleLabel}, ${truthful.label}`}
-                  data-agent-handle={character.agent_handle}
-                  data-ring-kind={truthful.ringKind}
-                  onClick={() => onSelectAgent(character.agent_handle)}
-                >
-                  <span
-                    className={[
-                      styles.portraitFrame,
-                      ringClassByKind[truthful.ringKind],
-                      isSelected ? styles.portraitFrameSelected : '',
-                    ]
-                      .filter(Boolean)
-                      .join(' ')}
-                  >
-                    <img
-                      src={portraitUrl}
-                      alt={character.display_name}
-                      className={styles.portraitImg}
-                      width={48}
-                      height={48}
-                    />
-                    {truthful.ringKind === 'emerald' ? (
-                      <span className={[styles.stateDotCorner, styles.stateDotEmerald].join(' ')} aria-hidden />
-                    ) : null}
-                    {truthful.ringKind === 'cobalt' ? (
-                      <span className={[styles.stateDotCorner, styles.stateDotCobalt].join(' ')} aria-hidden />
-                    ) : null}
-                    {truthful.ringKind === 'amber' || truthful.ringKind === 'stale' ? (
-                      <span className={[styles.stateDotCorner, styles.stateDotAmber].join(' ')} aria-hidden />
-                    ) : null}
-                  </span>
-
-                  <span className={styles.characterPlate}>
-                    <span className={styles.characterName}>{character.display_name}</span>
-                    <span className={styles.characterRole}>{roleLabel}</span>
-                    {showStateTag ? (
-                      <span
-                        className={[
-                          styles.characterStateTag,
-                          truthful.ringKind === 'emerald'
-                            ? styles.characterStateEmerald
-                            : truthful.ringKind === 'cobalt'
-                              ? styles.characterStateCobalt
-                              : styles.characterStateAmber,
-                        ].join(' ')}
-                      >
-                        {truthful.label}
-                      </span>
-                    ) : null}
-                  </span>
-                </button>
-              );
-            })}
+            {placedCharacters.map(({ character, x, y }) => (
+              <CharacterToken
+                key={character.agent_id}
+                character={character}
+                truthful={resolveTruthfulAgentState(projectionById.get(character.agent_id), projection.stream_health)}
+                portraitUrl={resolveAssetUrl(
+                  scene,
+                  character.portrait_asset_key,
+                  portraitUrlForRole(character.role_key),
+                )}
+                roleLabel={formatRoleKey(character.role_key)}
+                x={x}
+                y={y}
+                isSelected={character.agent_handle === selectedAgentHandle}
+                onSelect={onSelectAgent}
+              />
+            ))}
           </div>
         </div>
       </div>
+
+      {departmentDirectory}
 
       <footer className={styles.stageFooter}>
         <div className={styles.stageFooterLeft}>
@@ -789,24 +756,7 @@ function CompanyInteriorStage({
           ) : null}
           {activeArcs.length === 0 ? <span>No active collaboration handoffs recorded</span> : null}
         </div>
-        <div className={styles.legendRow} aria-label="Character status ring legend">
-          <span className={styles.legendItem}>
-            <span className={[styles.legendSwatch, styles.legendSwatchEmerald].join(' ')} aria-hidden />
-            Working
-          </span>
-          <span className={styles.legendItem}>
-            <span className={[styles.legendSwatch, styles.legendSwatchCobalt].join(' ')} aria-hidden />
-            Collaborating / Review
-          </span>
-          <span className={styles.legendItem}>
-            <span className={[styles.legendSwatch, styles.legendSwatchAmber].join(' ')} aria-hidden />
-            Blocked / Stale
-          </span>
-          <span className={styles.legendItem}>
-            <span className={[styles.legendSwatch, styles.legendSwatchStone].join(' ')} aria-hidden />
-            Idle / No activity
-          </span>
-        </div>
+        <CharacterStateLegend />
       </footer>
     </section>
   );

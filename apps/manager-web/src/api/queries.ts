@@ -57,6 +57,7 @@ export const queryKeys = {
   registrySkills: ['registry', 'skills'] as const,
   registryGoldenPaths: ['registry', 'golden-paths'] as const,
   workOrders: (params: WorkOrdersParams) => ['work-orders', 'list', params] as const,
+  orgUnitWorkOrders: (params: WorkOrdersParams) => ['work-orders', 'org-unit', params] as const,
   workOrder: (key: string) => ['work-orders', 'detail', key] as const,
   customerRequests: (params: CustomerRequestsParams) => ['customer-requests', 'list', params] as const,
   customerRequest: (key: string) => ['customer-requests', 'detail', key] as const,
@@ -335,6 +336,22 @@ export function useWorkOrders(params: WorkOrdersParams = {}) {
     queryFn: ({ signal }): Promise<WorkOrderSummary[]> =>
       api.get('/api/v1/work_orders', { query: params, signal }).then((r) => r.data),
     placeholderData: keepPreviousData,
+  });
+}
+
+/** Page size for one department's Work Orders in the Living World department workspace (API maximum). */
+export const ORG_UNIT_WORK_ORDERS_PAGE_SIZE = 200;
+
+/**
+ * Work Orders a department (org unit) is responsible for, newest first. Keeps
+ * `meta` so the department workspace can say when more exist than one page.
+ */
+export function useOrgUnitWorkOrders(orgUnitKey: string | null | undefined) {
+  const params: WorkOrdersParams = { org_unit: orgUnitKey ?? '', per_page: ORG_UNIT_WORK_ORDERS_PAGE_SIZE };
+  return useQuery({
+    queryKey: queryKeys.orgUnitWorkOrders(params),
+    queryFn: ({ signal }) => api.get('/api/v1/work_orders', { query: params, signal }),
+    enabled: Boolean(orgUnitKey),
   });
 }
 
