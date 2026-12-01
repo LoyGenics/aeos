@@ -14,6 +14,7 @@ import { EmptyState, ErrorState, LoadingState } from '../../components/States';
 import { formatDateTime, formatNumber, lifecycleLabel } from '../../lib/format';
 import { useDocumentTitle } from '../../lib/useDocumentTitle';
 import { CapabilityGapsPanel } from './CapabilityGapsPanel';
+import { SprawlReportPanel } from './SprawlReportPanel';
 import styles from './EvolutionPage.module.css';
 import { WorkforcePerformancePanel } from './WorkforcePerformancePanel';
 
@@ -208,6 +209,7 @@ export function EvolutionPage() {
       </Panel>
 
       <CapabilityGapsPanel />
+      <SprawlReportPanel />
       <WorkforcePerformancePanel />
     </div>
   );

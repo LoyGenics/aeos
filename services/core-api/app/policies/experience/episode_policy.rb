@@ -9,6 +9,14 @@ module Experience
       same_enterprise? && can_manage_company?(record.company_id)
     end
 
+    # Reuse consent is a person's data-rights decision (ADR-0040).
+    def decide_reuse_consent?
+      return false unless principal.human? && same_enterprise?
+      return enterprise_admin? if record.company_id.nil?
+
+      can_manage_company?(record.company_id)
+    end
+
     class Scope < ApplicationPolicy::Scope
       def resolve
         base = scope.where(enterprise_id: principal.enterprise_id)

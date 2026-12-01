@@ -8,6 +8,14 @@ export const paths = {
   unit: (unitKey: string) => `/organization/units/${encodeURIComponent(unitKey)}`,
   agents: () => '/agents',
   agent: (handle: string) => `/agents/${encodeURIComponent(handle)}`,
+  /** The agent page with a capability step preselected (practice to open a skill from, skill or transfer to assess). */
+  agentCapability: (handle: string, step: { practice?: string; skill?: string }) => {
+    const query = new URLSearchParams();
+    if (step.practice) query.set('practice', step.practice);
+    if (step.skill) query.set('skill', step.skill);
+    return `/agents/${encodeURIComponent(handle)}?${query.toString()}#verified-skills`;
+  },
+  needsYou: () => '/needs-you',
   roles: () => '/roles',
   role: (roleKey: string) => `/roles?role=${encodeURIComponent(roleKey)}`,
   capabilities: () => '/capabilities',

@@ -151,3 +151,56 @@
   font-weight: var(--weight-semibold);
   color: var(--color-text);
 }
+
+.practice,
+.practiceForm,
+.practiceFields,
+.practiceList {
+  display: grid;
+  gap: var(--space-3);
+}
+
+.practice {
+  border-top: 1px solid var(--color-border-subtle);
+  padding-top: var(--space-3);
+}
+
+.practiceList,
+.practiceFields {
+  margin: 0;
+  padding: 0;
+  border: 0;
+  min-width: 0;
+}
+
+.practiceList {
+  list-style: none;
+  font-size: var(--text-sm);
+}
+
+.practiceList li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.practiceForm {
+  justify-items: start;
+}
+
+.practiceFields {
+  width: min(100%, 700px);
+}
+
+.practiceTextarea {
+  height: auto;
+  padding-block: var(--space-2);
+  resize: vertical;
+}
+
+.practiceBudget {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 140px), 1fr));
+  gap: var(--space-2);
+}

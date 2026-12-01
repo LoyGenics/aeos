@@ -16,6 +16,10 @@ module Academy
       (principal.human? || principal.service?) && same_enterprise? && can_manage_company?(record.company_id)
     end
 
+    def assign_practice?
+      principal.human? && same_enterprise? && can_manage_company?(record.company_id)
+    end
+
     class Scope < ApplicationPolicy::Scope
       def resolve
         scope.where(enterprise_id: principal.enterprise_id, company_id: visibility.company_ids)

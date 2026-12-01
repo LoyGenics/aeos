@@ -1,4 +1,4 @@
-import type { ModelExecutionAdapter, ModelExecutionRequest, ModelExecutionResponse, ModelMessage, ModelProviderTelemetry, ModelStopReason } from './adapters.ts';
+import type { ModelExecutionAdapter, ModelExecutionRequest, ModelExecutionResponse, ModelMessage, ModelProviderTelemetry, ModelStopReason, PromptCacheUsage } from './adapters.ts';
 import { extractJsonDocument } from './cliProcess.ts';
 import { redactSecrets } from './redactor.ts';
 import { assertExecutionBackend } from './schemas.ts';
@@ -73,46 +73,43 @@ abstract class HttpModelAdapter implements ModelExecutionAdapter {
   protected async postJson(url: string, headers: Record<string, string>, body: unknown, signal: AbortSignal | undefined): Promise<Record<string, unknown>> {
     const fetchFn = this.options.fetchFn ?? ((input, init) => fetch(input, init));
     const timeout = AbortSignal.timeout(this.options.timeoutMs ?? 300_000);
-    let response: Response;
+    let parsed: unknown;
+    let status: number;
     try {
-      response = await fetchFn(url, {
+      const response = await fetchFn(url, {
         method: 'POST',
         headers: { 'content-type': 'application/json', accept: 'application/json', ...headers },
         body: JSON.stringify(body),
+        // A redirect could forward provider-specific auth headers to another origin.
+        redirect: 'manual',
         signal: signal ? AbortSignal.any([signal, timeout]) : timeout,
       });
+      status = response.status;
+      if (!response.ok) {
+        void response.body?.cancel().catch(() => undefined);
+        const retryable = status === 408 || status === 429 || status >= 500;
+        if (status >= 300 && status < 400) {
+          throw new ModelCallError('provider.redirect_refused', 'Provider returned a redirect; the request was not forwarded', { status });
+        }
+        const code = status === 401 || status === 403 ? 'provider.auth_failed' : status === 429 ? 'provider.rate_limited' : 'provider.http_error';
+        // Provider error bodies may contain the prompt or an echoed credential.
+        throw new ModelCallError(code, `Provider returned HTTP ${status}`, { status, retryable });
+      }
+      parsed = await response.json();
     } catch (error) {
-      if (signal?.aborted) throw new ModelCallError('execution.cancelled', 'Model call cancelled', { retryable: false });
-      throw new ModelCallError('provider.unreachable', `Provider request failed: ${error instanceof Error ? error.message : String(error)}`, { retryable: true });
-    }
-    const text = await response.text();
-    let parsed: unknown;
-    try {
-      parsed = text.length > 0 ? JSON.parse(text) : null;
-    } catch {
-      parsed = null;
-    }
-    if (!response.ok) {
-      const detail = providerErrorMessage(parsed) ?? text.slice(0, 200);
-      const retryable = response.status === 408 || response.status === 429 || response.status >= 500;
-      const code = response.status === 401 || response.status === 403 ? 'provider.auth_failed' : response.status === 429 ? 'provider.rate_limited' : 'provider.http_error';
-      throw new ModelCallError(code, `Provider returned HTTP ${response.status}: ${detail}`, { status: response.status, retryable });
+      if (signal?.aborted) throw new ModelCallError('execution.cancelled', 'Model call cancelled');
+      if (timeout.aborted) throw new ModelCallError('execution.timed_out', 'Model call timed out', { retryable: true });
+      if (error instanceof ModelCallError) throw error;
+      if (error instanceof SyntaxError) throw new ModelCallError('provider.invalid_response', 'Provider returned invalid JSON', { retryable: true });
+      throw new ModelCallError('provider.unreachable', 'Provider request failed', { retryable: true });
     }
     if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
-      throw new ModelCallError('provider.invalid_response', 'Provider returned a non-object JSON body', { status: response.status, retryable: true });
+      throw new ModelCallError('provider.invalid_response', 'Provider returned a non-object JSON body', { status, retryable: true });
     }
     return parsed as Record<string, unknown>;
   }
 
   abstract invoke(request: ModelExecutionRequest): Promise<ModelExecutionResponse>;
-}
-
-function providerErrorMessage(body: unknown): string | null {
-  if (!body || typeof body !== 'object') return null;
-  const error = (body as { error?: unknown }).error;
-  if (error && typeof error === 'object' && typeof (error as { message?: unknown }).message === 'string') return (error as { message: string }).message.slice(0, 300);
-  if (typeof error === 'string') return error.slice(0, 300);
-  return null;
 }
 
 function num(value: unknown): number | null {
@@ -146,11 +143,61 @@ export function usageFromModelTelemetry(telemetry: ModelProviderTelemetry): Usag
 
 export const ANTHROPIC_API_VERSION = '2026-10-21';
 
+/** Explicit cache breakpoints the Messages API accepts per request. */
+export const ANTHROPIC_MAX_CACHE_BREAKPOINTS = 4;
+
+type AnthropicTextBlock = { type: 'text'; text: string; cache_control?: { type: 'ephemeral' } };
+
+function anthropicTextBlock(message: ModelMessage): AnthropicTextBlock {
+  return { type: 'text', text: message.content, ...(message.cacheBreakpoint ? { cache_control: { type: 'ephemeral' as const } } : {}) };
+}
+
+/**
+ * Request content with explicit prompt caching (ADR-0033): the system prompt as text
+ * blocks and consecutive same-role messages as one turn of text blocks, with
+ * `cache_control: {type: "ephemeral"}` (5-minute TTL) on every block a message marked as
+ * the end of a stable prefix. The cache is a prefix match over tools, system and messages.
+ */
+function anthropicCachedContent(messages: ReadonlyArray<ModelMessage>): { system: AnthropicTextBlock[]; messages: Array<{ role: 'user' | 'assistant'; content: AnthropicTextBlock[] }> } {
+  const breakpoints = messages.filter((m) => m.cacheBreakpoint).length;
+  if (breakpoints > ANTHROPIC_MAX_CACHE_BREAKPOINTS) {
+    throw new ModelCallError('input.invalid', `At most ${ANTHROPIC_MAX_CACHE_BREAKPOINTS} cache breakpoints are allowed per request, got ${breakpoints}`);
+  }
+  const system = messages.filter((m) => m.role === 'system').map(anthropicTextBlock);
+  const turns: Array<{ role: 'user' | 'assistant'; content: AnthropicTextBlock[] }> = [];
+  for (const message of messages) {
+    if (message.role === 'system') continue;
+    const last = turns.at(-1);
+    if (last && last.role === message.role) last.content.push(anthropicTextBlock(message));
+    else turns.push({ role: message.role, content: [anthropicTextBlock(message)] });
+  }
+  return { system, messages: turns };
+}
+
+/**
+ * Prompt-cache usage from an Anthropic `usage` block, or null when the response does not
+ * report both cache fields. Writes whose TTL split is missing or inconsistent are
+ * attributed to the 1-hour TTL, the higher price (never under-charged).
+ */
+function anthropicPromptCache(usage: Record<string, unknown>): PromptCacheUsage | null {
+  const writes = num(usage['cache_creation_input_tokens']);
+  const reads = num(usage['cache_read_input_tokens']);
+  if (writes === null || reads === null) return null;
+  const split = (usage['cache_creation'] ?? null) as Record<string, unknown> | null;
+  const fiveMinutes = split ? num(split['ephemeral_5m_input_tokens']) : null;
+  const oneHour = split ? num(split['ephemeral_1h_input_tokens']) : null;
+  if (fiveMinutes !== null && oneHour !== null && fiveMinutes + oneHour === writes) {
+    return { pricing: 'anthropic', writeTokens5m: fiveMinutes, writeTokens1h: oneHour, readTokens: reads };
+  }
+  return { pricing: 'anthropic', writeTokens5m: 0, writeTokens1h: writes, readTokens: reads };
+}
+
 /**
  * `POST /v1/messages` with `x-api-key` and `anthropic-version: 2026-10-21`.
  * Structured output uses `output_config.format` (`json_schema`); effort maps to
  * `output_config.effort`. Sampling parameters are never sent (the 2026-10-21
- * API version rejects them).
+ * API version rejects them). Messages marked `cacheBreakpoint` get explicit
+ * `cache_control` blocks; cache writes and reads are reported in the telemetry.
  */
 export class AnthropicMessagesAdapter extends HttpModelAdapter {
   async invoke(request: ModelExecutionRequest): Promise<ModelExecutionResponse> {
@@ -159,11 +206,12 @@ export class AnthropicMessagesAdapter extends HttpModelAdapter {
     if (request.outputSchema) outputConfig['format'] = { type: 'json_schema', schema: request.outputSchema };
     const effort = request.parameters?.effort;
     if (typeof effort === 'string') outputConfig['effort'] = effort;
-    const system = systemText(request.messages);
+    const cached = request.messages.some((m) => m.cacheBreakpoint) ? anthropicCachedContent(request.messages) : null;
+    const system = cached ? (cached.system.length > 0 ? cached.system : null) : systemText(request.messages);
     const body: Record<string, unknown> = {
       model: request.model,
       max_tokens: request.parameters?.max_tokens ?? request.parameters?.max_output_tokens ?? 16_000,
-      messages: request.messages.filter((m) => m.role !== 'system').map((m) => ({ role: m.role, content: m.content })),
+      messages: cached ? cached.messages : request.messages.filter((m) => m.role !== 'system').map((m) => ({ role: m.role, content: m.content })),
       ...(system ? { system } : {}),
       ...(Object.keys(outputConfig).length > 0 ? { output_config: outputConfig } : {}),
       ...(request.parameters?.stop ? { stop_sequences: [request.parameters.stop] } : {}),
@@ -189,11 +237,12 @@ export class AnthropicMessagesAdapter extends HttpModelAdapter {
         modelRequested: request.model,
         modelResolved: typeof json['model'] === 'string' ? json['model'] : null,
         pinned: false,
-        // Cache writes are billed input; cache reads are reported separately.
+        // Cache writes are billed input (at a premium, see promptCache); cache reads are reported separately.
         inputTokens: input === null ? null : input + (cacheWrite ?? 0),
         outputTokens: num(usage['output_tokens']),
         cachedInputTokens: num(usage['cache_read_input_tokens']),
         providerCost: null,
+        promptCache: anthropicPromptCache(usage),
       },
     };
   }

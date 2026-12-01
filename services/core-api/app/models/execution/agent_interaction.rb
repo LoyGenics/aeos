@@ -12,9 +12,11 @@ module Execution
     belongs_to :work_order, class_name: "WorkManagement::WorkOrder"
     belongs_to :source_agent, class_name: "Workforce::Agent"
     belongs_to :target_agent, class_name: "Workforce::Agent"
+    belongs_to :source_agent_run, class_name: "Execution::AgentRun", optional: true
+    belongs_to :target_agent_run, class_name: "Execution::AgentRun", optional: true
 
     validates :started_event_id, :started_at, presence: true
-    validate { validate_same_enterprise(:work_order, :source_agent, :target_agent) }
+    validate { validate_same_enterprise(:work_order, :source_agent, :target_agent, :source_agent_run, :target_agent_run) }
     validate :distinct_agents
 
     scope :active, -> { where(ended_at: nil) }

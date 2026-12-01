@@ -1,0 +1,38 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:aeos:schema:events:agent_interaction.recorded:v1",
+  "title": "agent_interaction.recorded v1 — data payload",
+  "description": "A completed run's recorded output was passed to a run of another agent in the same Work Order. Reported by the executing workflow worker and bound to the source run's execution-metadata digest. Digests only; never prompt or response content.",
+  "type": "object",
+  "required": [
+    "interaction_id",
+    "work_order_id",
+    "kind",
+    "source_agent_id",
+    "target_agent_id",
+    "source_agent_run_id",
+    "target_agent_run_id",
+    "artifact_digests",
+    "started_at",
+    "ended_at"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "interaction_id": { "type": "string", "format": "uuid" },
+    "work_order_id": { "type": "string", "format": "uuid" },
+    "kind": { "enum": ["handoff", "review"] },
+    "source_agent_id": { "type": "string", "format": "uuid" },
+    "target_agent_id": { "type": "string", "format": "uuid" },
+    "source_agent_run_id": { "type": "string", "format": "uuid" },
+    "target_agent_run_id": { "type": "string", "format": "uuid" },
+    "artifact_digests": {
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 20,
+      "uniqueItems": true,
+      "items": { "type": "string", "pattern": "^sha256:[0-9a-f]{64}$" }
+    },
+    "started_at": { "type": "string", "format": "date-time" },
+    "ended_at": { "type": ["string", "null"], "format": "date-time" }
+  }
+}

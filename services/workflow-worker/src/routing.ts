@@ -9,7 +9,6 @@ import {
   GEMINI_CLI_BACKEND_KEY,
   GeminiCliSessionAdapter,
   predictImpact,
-  predictImpactWithClaude,
   routeTask,
   runClaudeStructured,
   runCodexStructured,
@@ -17,6 +16,7 @@ import {
   type AgentSessionAdapter,
   type ClaudeStructuredCallOptions,
   type ConnectionRecord,
+  type DataSensitivity,
   type ExecutionBackend,
   type RoutingDecision,
   type StructuredCaller,
@@ -25,6 +25,7 @@ import {
 } from '@aeos/execution';
 import type { ClaudeRunnerConfig, CliRunnerConfig } from './config.ts';
 import type { ExecutionBackendSummary } from './coreApi.ts';
+import { HTTP_PLANNING_PROVIDERS, isHttpPlanningBackend, routeHttpPlanning } from './httpPlanning.ts';
 import type { RoutedBackend } from './types.ts';
 
 /**
@@ -41,8 +42,12 @@ export interface RouteWorkOrderInput {
   backends: ReadonlyArray<ExecutionBackendSummary>;
   connections: ReadonlyArray<ConnectionRecord>;
   risk: 'low' | 'medium' | 'high' | 'critical';
+  /** The Work Order's data classification (ADR-0040): a connection with a lower ceiling is refused. */
+  dataClassification: DataSensitivity;
   supervised: boolean;
   preferredBackendKey?: string | null;
+  /** HTTP planning backends whose dedicated worker-only key is configured (ADR-0022 amendment, ADR-0038). */
+  httpPlanningKeysConfigured?: ReadonlyArray<string>;
 }
 
 function refusal(capability: TaskCapability, decision: Extract<RoutingDecision, { kind: 'refused' }>): ApplicationFailure {
@@ -56,6 +61,13 @@ function refusal(capability: TaskCapability, decision: Extract<RoutingDecision, 
   }
   const all = (codes: ReadonlyArray<string>) => relevant.every((r) => r.reasons.some((x) => codes.includes(x.code)));
   if (all(['unavailable'])) return ApplicationFailure.nonRetryable(`Every backend offering "${capability}" is unavailable on this runner: ${detail}`, 'BackendUnavailable');
+  // ADR-0040: the Work Order's data classification exceeds every connection's ceiling.
+  if (all(['data_classification_exceeds_connection', 'restricted_data_requires_local', 'confidential_data_remote_runner'])) {
+    return ApplicationFailure.nonRetryable(
+      `No backend offering "${capability}" may receive this Work Order's data classification: ${detail}`,
+      'DataClassificationNotPermitted',
+    );
+  }
   if (all(['unattended_not_permitted', 'unverified_requires_supervision'])) {
     return ApplicationFailure.nonRetryable(
       `Unattended dispatch is blocked: ${detail}. Start the run with --supervised while a person watches it.`,
@@ -70,8 +82,8 @@ function routeOne(input: RouteWorkOrderInput, capability: TaskCapability): Route
   const decision = routeTask(candidatesFromRecords(records, input.connections, capability), {
     capability,
     risk: input.risk,
-    // Work Orders carry no data classification yet: route as internal data (descriptor-only candidates accept only that).
-    dataClassification: 'internal',
+    // The Work Order's classification (ADR-0040); descriptor-only candidates accept internal data only.
+    dataClassification: input.dataClassification,
     unattended: !input.supervised,
     supportedBackendKeys: WORKER_AGENT_BACKENDS,
     preferredBackendKey: input.preferredBackendKey ?? null,
@@ -86,6 +98,8 @@ function routeOne(input: RouteWorkOrderInput, capability: TaskCapability): Route
     unattendedUse: candidate.unattendedUse,
     rationale,
     fallbacks: decision.fallbacks.map((f) => f.candidate.backendKey),
+    billing: candidate.billing,
+    price: candidate.price,
   };
 }
 
@@ -102,6 +116,16 @@ export function assertRoutedBackendIsolation(routing: { engineer: RoutedBackend;
 
 /** Routes the engineer session (`coding_agent_session`) and planning calls (`structured_text`). */
 export function routeWorkOrderBackends(input: RouteWorkOrderInput): { engineer: RoutedBackend; planning: RoutedBackend } {
+  const preferred = input.preferredBackendKey;
+  if (isHttpPlanningBackend(preferred)) {
+    if (!input.supervised || !input.httpPlanningKeysConfigured?.includes(preferred)) {
+      throw ApplicationFailure.nonRetryable(
+        `HTTP planning on "${preferred}" requires a supervised Work Order and its dedicated runner-local key ${HTTP_PLANNING_PROVIDERS[preferred]?.keyEnv ?? ''}.`,
+        'PlanningBackendUnavailable',
+      );
+    }
+    return { engineer: routeOne(input, 'coding_agent_session'), planning: routeHttpPlanning(input, preferred).backend };
+  }
   return { engineer: routeOne(input, 'coding_agent_session'), planning: routeOne(input, 'structured_text') };
 }
 
@@ -117,6 +141,11 @@ export interface CallLimits {
   maxTurns: number;
   timeoutMs: number;
   signal?: AbortSignal;
+  /**
+   * Claude only: the call runs inside the engineer's worktree (impact prediction), so its reads are
+   * confined there with the engineer's sandbox settings and Read deny rules (GAP E6, ADR-0038).
+   */
+  confineReadsToWorkspace?: boolean;
 }
 
 /** Read-only structured caller on the routed backend (planning and impact prediction). */
@@ -147,6 +176,17 @@ export function structuredCallerFor(key: string, deps: RunnerDeps, limits: CallL
       runClaudeStructured(prompt, schema, {
         cwd: o.cwd, binary: deps.claude.binary, env: deps.claude.env, bare: deps.claude.bare, maxTurns: limits.maxTurns, timeoutMs: limits.timeoutMs,
         ...signalOf(o.signal), ...model, ...spawn,
+        // The workflow budget that remains (ADR-0030), enforced by the CLI.
+        ...(o.maxBudgetUsd !== undefined ? { maxBudgetUsd: o.maxBudgetUsd } : {}),
+        ...(limits.confineReadsToWorkspace
+          ? {
+              readConfinement: {
+                workspaceDir: o.cwd,
+                ...(deps.claude.sandboxDenyReadPaths ? { denyReadPaths: deps.claude.sandboxDenyReadPaths } : {}),
+                ...(deps.claude.bashSandbox ? { bashSandbox: deps.claude.bashSandbox } : {}),
+              },
+            }
+          : {}),
       });
   }
   throw ApplicationFailure.nonRetryable(`This worker has no structured-call adapter for "${key}"`, 'BackendNotSupported');
@@ -156,6 +196,7 @@ export function structuredCallerFor(key: string, deps: RunnerDeps, limits: CallL
 export function harnessNameFor(key: string): string | undefined {
   if (key === CODEX_CLI_BACKEND_KEY) return '@aeos/execution-codex-structured';
   if (key === GEMINI_CLI_BACKEND_KEY) return '@aeos/execution-gemini-structured';
+  if (isHttpPlanningBackend(key)) return HTTP_PLANNING_PROVIDERS[key]?.harnessName;
   return undefined;
 }
 
@@ -168,8 +209,17 @@ export function engineerAdapterFor(
   key: string,
   descriptor: ExecutionBackend,
   deps: RunnerDeps,
-  options: { model?: string; maxTurns: number; prediction: Omit<CallLimits, 'signal'>; onPredicting: () => void; modelContext?: SuppliedModelContext },
+  options: {
+    model?: string;
+    maxTurns: number;
+    prediction: Omit<CallLimits, 'signal'>;
+    onPredicting: () => void;
+    modelContext?: SuppliedModelContext;
+    /** Wraps the prediction's structured caller (the workflow budget ledger meters it, ADR-0030). */
+    wrapPredictionCaller?: (caller: StructuredCaller) => StructuredCaller;
+  },
 ): AgentSessionAdapter {
+  const wrap = options.wrapPredictionCaller ?? ((caller: StructuredCaller) => caller);
   const spawn = deps.spawnFn ? { spawnFn: deps.spawnFn } : {};
   const model = options.model ? { model: options.model } : {};
   // Every backend receives the same verified context block (ADR-0019) in its session and prediction prompts.
@@ -182,17 +232,16 @@ export function engineerAdapterFor(
       ...(deps.claude.sandboxDenyReadPaths ? { sandboxDenyReadPaths: deps.claude.sandboxDenyReadPaths } : {}),
       predictor: async (input) => {
         options.onPredicting();
-        const { prediction, call } = await predictImpactWithClaude(input, {
-          binary: deps.claude.binary, env: deps.claude.env, bare: deps.claude.bare, maxTurns: options.prediction.maxTurns, timeoutMs: options.prediction.timeoutMs,
-          ...(options.prediction.model ? { model: options.prediction.model } : {}), ...spawn,
-        });
+        // The prediction reads the worktree only: same sandbox settings and credential denies as the session.
+        const caller = structuredCallerFor(CLAUDE_CODE_BACKEND_KEY, deps, { ...options.prediction, confineReadsToWorkspace: true });
+        const { prediction, call } = await predictImpact(input, wrap(caller));
         return { prediction, usage: call.usage };
       },
     });
   }
   const predictor = async (input: Parameters<typeof predictImpact>[0]) => {
     options.onPredicting();
-    const { prediction, call } = await predictImpact(input, structuredCallerFor(key, deps, options.prediction));
+    const { prediction, call } = await predictImpact(input, wrap(structuredCallerFor(key, deps, options.prediction)));
     return { prediction, usage: call.usage };
   };
   if (key === CODEX_CLI_BACKEND_KEY) {

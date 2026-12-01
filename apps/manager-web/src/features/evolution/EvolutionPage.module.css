@@ -255,6 +255,47 @@
   border-bottom: 1px solid var(--color-border);
 }
 
+/* Anti-sprawl report (ADR-0037) */
+.sprawl {
+  display: grid;
+  gap: var(--space-3);
+  padding: var(--space-4);
+}
+
+.sprawlCounts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2) var(--space-4);
+  font-size: var(--text-sm);
+  color: var(--color-text-secondary);
+}
+
+.sprawlInputs {
+  font-size: var(--text-sm);
+  color: var(--color-text-secondary);
+}
+
+.sprawlInputs dt {
+  font-weight: var(--weight-medium);
+  color: var(--color-text);
+  text-transform: capitalize;
+}
+
+.sprawlFindings {
+  display: grid;
+  gap: var(--space-2);
+}
+
+.sprawlFinding {
+  display: grid;
+  gap: var(--space-1);
+  padding: var(--space-3);
+  border-radius: var(--radius-md);
+  border: 1px solid var(--color-border-subtle);
+  background: var(--color-surface-sunken);
+  font-size: var(--text-sm);
+}
+
 .gapCard:last-child {
   border-bottom: none;
 }

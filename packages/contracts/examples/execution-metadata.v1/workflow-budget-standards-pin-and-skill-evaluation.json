@@ -1,0 +1,274 @@
+{
+  "schema": "aeos.execution-metadata/v1",
+  "execution_id": "0193f3a0-0000-7000-8000-0000000000e4",
+  "started_at": "2026-11-22T08:58:00Z",
+  "ended_at": "2026-11-22T09:40:00Z",
+  "scope": {
+    "enterprise_id": "0193f3a0-0000-7000-8000-0000000000aa",
+    "company_id": null,
+    "company_key": "software",
+    "agent_handle": "software.backend-api-engineering.backend-engineer",
+    "agent_id": null,
+    "work_order_id": "0193f3a0-0000-7000-8000-000000000001"
+  },
+  "backend": {
+    "key": "claude-code-cli",
+    "contract": "agent_session",
+    "client_version": "2.1.311"
+  },
+  "model": {
+    "provider": "anthropic",
+    "requested": "sonnet",
+    "resolved": null,
+    "pinned": false,
+    "parameters": {
+      "effort": "medium"
+    }
+  },
+  "harness": {
+    "name": "aeos-local-runner",
+    "version": "0.0.0-fixture",
+    "prompt_template_digest": null,
+    "tools": [
+      "file_edit",
+      "shell"
+    ],
+    "memory_mode": "none",
+    "experience_refs": [],
+    "skip_experience": true,
+    "standards_lock_digest": "sha256:1111111111111111111111111111111111111111111111111111111111111111",
+    "standards_pin": {
+      "registry_digest": "sha256:1111111111111111111111111111111111111111111111111111111111111111",
+      "lock_digest": "sha256:2222222222222222222222222222222222222222222222222222222222222222",
+      "instructions_digest": "sha256:3333333333333333333333333333333333333333333333333333333333333333",
+      "files": [
+        {
+          "path": "AGENTS.md",
+          "sha256": "4444444444444444444444444444444444444444444444444444444444444444"
+        },
+        {
+          "path": "CLAUDE.md",
+          "sha256": "5555555555555555555555555555555555555555555555555555555555555555"
+        },
+        {
+          "path": ".aeos/standards.lock.json",
+          "sha256": "6666666666666666666666666666666666666666666666666666666666666666"
+        }
+      ]
+    }
+  },
+  "repository": {
+    "ref": "github.com/example/member-reports",
+    "revision": "4f9a1c2",
+    "dirty": false
+  },
+  "environment": {
+    "os": "linux",
+    "arch": "x86_64",
+    "runtimes": [
+      {
+        "name": "ruby",
+        "version": "3.4.13"
+      },
+      {
+        "name": "rails",
+        "version": "8.1.4.1"
+      }
+    ],
+    "container_image_digest": null
+  },
+  "budgets": {
+    "token_limit": null,
+    "cost_limit": "5",
+    "currency": "USD",
+    "max_wall_clock_minutes": 60,
+    "max_retries": 2
+  },
+  "usage": [
+    {
+      "kind": "wall_clock_seconds",
+      "amount": "1260",
+      "unit": "s",
+      "measurement": "actual",
+      "source": "runner_measurement",
+      "phase": "inference"
+    },
+    {
+      "kind": "wall_clock_seconds",
+      "amount": "1260",
+      "unit": "s",
+      "measurement": "actual",
+      "source": "runner_measurement",
+      "phase": "rework"
+    },
+    {
+      "kind": "subscription_quota",
+      "amount": "1",
+      "unit": "session",
+      "measurement": "allocated_subscription",
+      "source": "control_plane_estimate",
+      "phase": "inference"
+    },
+    {
+      "kind": "input_tokens",
+      "amount": null,
+      "unit": "tokens",
+      "measurement": "unknown",
+      "source": "runner_measurement",
+      "phase": "inference"
+    }
+  ],
+  "research": {
+    "data_origin": "synthetic_fixture",
+    "experiment_id": null,
+    "condition": null,
+    "track": null,
+    "seed": null
+  },
+  "enforcement": {
+    "agent_session": {
+      "workspace": "git_worktree",
+      "shell": "sandboxed",
+      "shell_sandbox": "claude-code-native",
+      "network_egress": "denied",
+      "network_enforced": true,
+      "file_tools_confined": true
+    },
+    "commands": {
+      "isolation": "container",
+      "network": "none",
+      "workspace_mount": "read_write",
+      "image": "node:22-bookworm-slim",
+      "image_digest": "sha256:cd2df7ff65c5fce1f8a18ce89e3aac24a80c1db3776d5842a4cf86bc27f300a2",
+      "resources": {
+        "memory_bytes": 2147483648,
+        "cpus": "2",
+        "pids_limit": 512,
+        "read_only_root": true,
+        "capabilities_dropped": true,
+        "no_new_privileges": true,
+        "non_root_user": true,
+        "host_environment_forwarded": false
+      },
+      "timeout_seconds": 600,
+      "host_execution_reason": null
+    },
+    "limits": [
+      {
+        "name": "cost_limit",
+        "value": "5",
+        "enforcement": "runtime",
+        "mechanism": "claude-code-cli --max-budget-usd (client-side estimate, checked between turns)"
+      },
+      {
+        "name": "max_turns",
+        "value": "30",
+        "enforcement": "runtime",
+        "mechanism": "claude-code-cli --max-turns"
+      },
+      {
+        "name": "max_wall_clock_minutes",
+        "value": "60",
+        "enforcement": "runtime",
+        "mechanism": "aeos-local-runner run timer (kills the session and its commands)"
+      },
+      {
+        "name": "token_limit",
+        "value": null,
+        "enforcement": "not_set",
+        "mechanism": null
+      },
+      {
+        "name": "max_retries",
+        "value": "2",
+        "enforcement": "advisory",
+        "mechanism": null
+      }
+    ],
+    "workflow_budget": {
+      "workflow_ref": "workflow software-work-order-0193f3a0-0000-7000-8000-0000000000e4",
+      "limits": {
+        "token_limit": 400000,
+        "cost_limit": "5",
+        "currency": "USD"
+      },
+      "entries": [
+        {
+          "key": "business_analyst:0193f3a0-0000-7000-8000-0000000000e1:1",
+          "stage": "business_analyst",
+          "execution_id": "0193f3a0-0000-7000-8000-0000000000e1",
+          "status": "reconciled",
+          "reserved_tokens": 12000,
+          "token_cap": 400000,
+          "reserved_cost": null,
+          "cost_cap": "5",
+          "charged_tokens": 31400,
+          "charged_cost": "0.11",
+          "token_measurement": "actual",
+          "cost_measurement": "estimated",
+          "basis": "reported"
+        },
+        {
+          "key": "solution_architect:0193f3a0-0000-7000-8000-0000000000e2:1",
+          "stage": "solution_architect",
+          "execution_id": "0193f3a0-0000-7000-8000-0000000000e2",
+          "status": "reconciled",
+          "reserved_tokens": 13000,
+          "token_cap": 368600,
+          "reserved_cost": null,
+          "cost_cap": "4.89",
+          "charged_tokens": 368600,
+          "charged_cost": "4.89",
+          "token_measurement": "unknown",
+          "cost_measurement": "unknown",
+          "basis": "remaining_budget"
+        },
+        {
+          "key": "impact_prediction:0193f3a0-0000-7000-8000-0000000000e4:1",
+          "stage": "impact_prediction",
+          "execution_id": "0193f3a0-0000-7000-8000-0000000000e4",
+          "status": "refused",
+          "reserved_tokens": 11000,
+          "token_cap": 0,
+          "reserved_cost": null,
+          "cost_cap": "0",
+          "charged_tokens": 0,
+          "charged_cost": "0",
+          "token_measurement": null,
+          "cost_measurement": null,
+          "basis": "not_charged"
+        }
+      ],
+      "totals": {
+        "charged_tokens": 400000,
+        "charged_cost": "5",
+        "cost_by_measurement": {
+          "actual": "0",
+          "estimated": "0.11",
+          "allocated_subscription": "0",
+          "unknown": "4.89"
+        },
+        "unknown_token_calls": 1,
+        "unknown_cost_calls": 1
+      },
+      "state": "exhausted",
+      "refusal": "Work Order budget exhausted before impact_prediction: 400000 of 400000 tokens and 5 of 5 USD charged (1 call reported no usage and was charged its cap)."
+    }
+  },
+  "skill_evaluations": [
+    {
+      "skill_key": "impact-analysis",
+      "skill_version": "0.2.0",
+      "skill_digest": "sha256:7777777777777777777777777777777777777777777777777777777777777777",
+      "skill_status": "candidate",
+      "evaluator": "impact-prediction/v1",
+      "subject": "impact_prediction",
+      "subject_digest": "sha256:8888888888888888888888888888888888888888888888888888888888888888",
+      "verdict": "fail",
+      "findings": [
+        "rubric: PE-2 has neither an existing nor a planned test (medium risk)"
+      ],
+      "effect": "advisory"
+    }
+  ]
+}

@@ -72,6 +72,7 @@ export function ExecutionRequestPanel({ workOrder }: { workOrder: WorkOrderDetai
   const [skipExperience, setSkipExperience] = useState(false);
   const [validation, setValidation] = useState<string | null>(null);
   const companyKey = workOrder.company.key;
+  const practice = workOrder.academy_practice;
 
   // Default handles come from the first agent of each role; the select shows it until changed.
   const roleAgents = {
@@ -83,7 +84,7 @@ export function ExecutionRequestPanel({ workOrder }: { workOrder: WorkOrderDetai
   const effectiveAgents: ExecutionRequestAgents = {
     business_analyst: agents.business_analyst || roleAgents.business_analyst,
     architect: agents.architect || roleAgents.architect,
-    engineer: agents.engineer || roleAgents.engineer,
+    engineer: practice?.learner.handle ?? (agents.engineer || roleAgents.engineer),
     qa: agents.qa || roleAgents.qa,
   };
 
@@ -93,7 +94,7 @@ export function ExecutionRequestPanel({ workOrder }: { workOrder: WorkOrderDetai
 
   const onSubmit = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
-    if (create.isPending) return;
+    if (create.isPending || practice?.learner_eligible === false) return;
     if (!/^[a-z0-9][a-z0-9._-]{0,62}$/.test(repositoryKey.trim())) {
       setValidation('Enter the key of a repository registered on the workflow worker (lowercase letters, digits, dot, dash, underscore).');
       return;
@@ -135,6 +136,8 @@ export function ExecutionRequestPanel({ workOrder }: { workOrder: WorkOrderDetai
         <p className={styles.muted}>Available once a person has approved this Work Order (state Approved or Queued).</p>
       ) : active ? (
         <p className={styles.muted}>A request is in progress. Requests stay queued until a workflow worker with the repository registered picks them up.</p>
+      ) : practice?.learner_eligible === false ? (
+        <p className={styles.muted}>{practice.learner.display_name} must be active and hold a position in {workOrder.company.name} before you request this practice run.</p>
       ) : (
         <form onSubmit={onSubmit} aria-label="Request AI execution">
           <div className={fieldStyles.field}>
@@ -146,11 +149,13 @@ export function ExecutionRequestPanel({ workOrder }: { workOrder: WorkOrderDetai
               className={fieldStyles.input}
               value={repositoryKey}
               onChange={(e) => setRepositoryKey(e.target.value)}
-              placeholder="e.g. invoice-utils"
+              placeholder={practice ? "Registered practice repository" : "e.g. invoice-utils"}
               autoComplete="off"
             />
           </div>
-          {ROLES.map((role) => (
+          {ROLES.map((role) => role.field === 'engineer' && practice ? (
+            <p key={role.field} className={styles.muted}>Engineer for this practice run is {practice.learner.display_name} ({practice.learner.handle}).</p>
+          ) : (
             <AgentSelect
               key={role.field}
               companyKey={companyKey}

@@ -122,6 +122,60 @@ describe('HTTP model adapters (local fake servers)', () => {
     expect((await adapter.invoke({ executionId: 'e2', model: 'claude-opus-5-5', messages: [{ role: 'user', content: 'x' }], outputSchema: schema })).stopReason).toBe('refusal');
   });
 
+  it('Anthropic Messages: explicit prompt caching marks the stable prefix with cache_control and reports cache writes and reads (ADR-0033)', async () => {
+    routes.set(
+      '/v1/messages',
+      json(200, {
+        model: 'claude-opus-5-5',
+        stop_reason: 'end_turn',
+        content: [{ type: 'text', text: '{"answer": 1}' }],
+        usage: { input_tokens: 40, cache_creation_input_tokens: 900, cache_read_input_tokens: 0, cache_creation: { ephemeral_5m_input_tokens: 900, ephemeral_1h_input_tokens: 0 }, output_tokens: 5 },
+      }),
+    );
+    const adapter = new AnthropicMessagesAdapter({ descriptor: modelDescriptor('anthropic-api', 'anthropic'), apiKeyEnv: 'AEOS_TEST_PROVIDER_KEY', env, baseUrl });
+    const response = await adapter.invoke({
+      executionId: 'e3',
+      model: 'claude-opus-5-5',
+      messages: [
+        { role: 'system', content: 'Use only the supplied context.', cacheBreakpoint: true },
+        { role: 'user', content: 'STABLE GOVERNANCE PREFIX\n', cacheBreakpoint: true },
+        { role: 'user', content: 'Work order WO-9 specifics' },
+      ],
+      outputSchema: schema,
+    });
+    const req = requests.at(-1) as Recorded;
+    expect(req.body?.['system']).toEqual([{ type: 'text', text: 'Use only the supplied context.', cache_control: { type: 'ephemeral' } }]);
+    expect(req.body?.['messages']).toEqual([
+      {
+        role: 'user',
+        content: [
+          { type: 'text', text: 'STABLE GOVERNANCE PREFIX\n', cache_control: { type: 'ephemeral' } },
+          { type: 'text', text: 'Work order WO-9 specifics' },
+        ],
+      },
+    ]);
+    expect(req.body?.['cache_control']).toBeUndefined();
+    // Writes are billed input (input_tokens + writes), reads are cached input; the TTL split prices them.
+    expect(response.telemetry).toMatchObject({ inputTokens: 940, cachedInputTokens: 0, outputTokens: 5 });
+    expect(response.telemetry.promptCache).toEqual({ pricing: 'anthropic', writeTokens5m: 900, writeTokens1h: 0, readTokens: 0 });
+
+    // A missing or inconsistent TTL split is attributed to the dearer 1-hour rate; no cache fields: no cache record.
+    routes.set('/v1/messages', json(200, { model: 'm', stop_reason: 'end_turn', content: [{ type: 'text', text: 'ok' }], usage: { input_tokens: 1, cache_creation_input_tokens: 50, cache_read_input_tokens: 7, output_tokens: 1 } }));
+    expect((await adapter.invoke({ executionId: 'e4', model: 'm', messages: [{ role: 'user', content: 'x', cacheBreakpoint: true }] })).telemetry.promptCache)
+      .toEqual({ pricing: 'anthropic', writeTokens5m: 0, writeTokens1h: 50, readTokens: 7 });
+    routes.set('/v1/messages', json(200, { model: 'm', stop_reason: 'end_turn', content: [{ type: 'text', text: 'ok' }], usage: { input_tokens: 1, output_tokens: 1 } }));
+    const plain = await adapter.invoke({ executionId: 'e5', model: 'm', messages: [{ role: 'system', content: 's' }, { role: 'user', content: 'x' }] });
+    expect(plain.telemetry.promptCache).toBeNull();
+    // Without a breakpoint the request keeps the plain string shape.
+    expect((requests.at(-1) as Recorded).body).toMatchObject({ system: 's', messages: [{ role: 'user', content: 'x' }] });
+
+    // More than four breakpoints are refused before any request is sent.
+    const before = requests.length;
+    await expect(adapter.invoke({ executionId: 'e6', model: 'm', messages: Array.from({ length: 5 }, (_, i) => ({ role: 'user' as const, content: `p${i}`, cacheBreakpoint: true })) }))
+      .rejects.toMatchObject({ code: 'input.invalid' });
+    expect(requests.length).toBe(before);
+  });
+
   it('OpenAI-compatible presets: OpenAI strict json_schema, DeepSeek and Kimi JSON mode, cached-token fields per provider', async () => {
     routes.set(
       '/v1/chat/completions',
@@ -220,11 +274,33 @@ describe('HTTP model adapters (local fake servers)', () => {
     const adapter = new AnthropicMessagesAdapter({ descriptor, apiKeyEnv: 'AEOS_TEST_PROVIDER_KEY', env, baseUrl });
     const error = await adapter.invoke({ executionId: 'e', model: 'm', messages: [{ role: 'user', content: 'x' }] }).catch((e: unknown) => e);
     expect(error).toBeInstanceOf(ModelCallError);
-    expect(error).toMatchObject({ code: 'provider.rate_limited', status: 429, retryable: true });
+    expect(error).toMatchObject({ code: 'provider.rate_limited', status: 429, retryable: true, message: 'Provider returned HTTP 429' });
     routes.set('/v1/messages', json(401, { error: { message: 'invalid x-api-key' } }));
     await expect(adapter.invoke({ executionId: 'e', model: 'm', messages: [{ role: 'user', content: 'x' }] })).rejects.toMatchObject({ code: 'provider.auth_failed', retryable: false });
     expect(() => new AnthropicMessagesAdapter({ descriptor: { ...descriptor, contract: 'agent_session' }, apiKeyEnv: 'AEOS_TEST_PROVIDER_KEY' })).toThrow(/model_execution/);
   });
+
+  it('refuses redirects before forwarding the request or custom auth header', async () => {
+    routes.set('/v1/messages', (_req, res) => res.writeHead(307, { location: `${baseUrl}/redirect-target` }).end());
+    routes.set('/redirect-target', json(200, {}));
+    const adapter = new AnthropicMessagesAdapter({ descriptor: modelDescriptor('anthropic-api', 'anthropic'), apiKeyEnv: 'AEOS_TEST_PROVIDER_KEY', env, baseUrl });
+    await expect(adapter.invoke({ executionId: 'e', model: 'm', messages: [{ role: 'user', content: 'x' }] })).rejects.toMatchObject({
+      code: 'provider.redirect_refused', status: 307, retryable: false,
+    });
+    expect(requests.map((request) => request.url)).not.toContain('/redirect-target');
+  });
+
+  it('classifies a timeout while reading the response body', async () => {
+    routes.set('/v1/messages', (_req, res) => {
+      res.writeHead(200, { 'content-type': 'application/json' });
+      res.write('{"partial":');
+    });
+    const adapter = new AnthropicMessagesAdapter({ descriptor: modelDescriptor('anthropic-api', 'anthropic'), apiKeyEnv: 'AEOS_TEST_PROVIDER_KEY', env, baseUrl, timeoutMs: 200 });
+    await expect(adapter.invoke({ executionId: 'e', model: 'm', messages: [{ role: 'user', content: 'x' }] })).rejects.toMatchObject({
+      code: 'execution.timed_out', retryable: true,
+    });
+  });
+
 });
 
 describe('media adapters (local fake servers)', () => {

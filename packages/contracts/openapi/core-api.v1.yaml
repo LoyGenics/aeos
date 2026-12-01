@@ -261,6 +261,524 @@ paths:
                           data_origin: { type: string, enum: [production] }
         "401": { $ref: "#/components/responses/Unauthorized" }
         "404": { $ref: "#/components/responses/NotFound" }
+  /api/v1/agents/{handle}/capability_profile:
+    get:
+      tags: [Capabilities]
+      summary: Evidence-backed capability profile of one AI employee (current skills and profile version history)
+      description: |
+        Skills are listed with their status and a proficiency derived only from
+        the latest held-out assessment (`unassessed` unless it passed the
+        independent human gate; ADR-0029). A skill name never implies
+        proficiency. Profile versions are append-only snapshots
+        (`aeos.agent-capability-profile/v1`) written whenever a skill of the
+        agent changes status; a snapshot naming a company the caller cannot see
+        is withheld (its digest is still shown).
+      parameters:
+        - { name: handle, in: path, required: true, schema: { type: string } }
+      responses:
+        "200":
+          description: Capability profile
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data: { $ref: "#/components/schemas/AgentCapabilityProfile" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "404": { $ref: "#/components/responses/NotFound" }
+  /api/v1/agents/{handle}/latest_run:
+    get:
+      tags: [Execution]
+      summary: Latest recorded run of one AI employee (Agent Inspector)
+      description: |
+        The agent's newest agent run in a company the caller can see, with its
+        execution backend, the model and tools from its finalized execution
+        metadata, recorded usage by measurement class (FinOps usage events) and
+        the lessons pinned into its context (`harness.experience_refs`). A run
+        still in progress has no execution metadata: model and tools are null
+        (not reported), never invented. Without any visible run,
+        `activity_state` is `no_activity_recorded` and `run` is null (ADR-0014:
+        the inspector never fabricates activity). A served lesson in a company
+        the caller cannot see is listed by its pinned digest only.
+      parameters:
+        - { name: handle, in: path, required: true, schema: { type: string } }
+      responses:
+        "200":
+          description: Latest run, or no_activity_recorded
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data: { $ref: "#/components/schemas/AgentLatestRun" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "404": { $ref: "#/components/responses/NotFound" }
+  /api/v1/agents/{agent_handle}/skills:
+    parameters:
+      - { name: agent_handle, in: path, required: true, schema: { type: string } }
+    get:
+      tags: [Capabilities]
+      summary: Skills of one AI employee in the companies the caller can see
+      parameters:
+        - { name: include_revoked, in: query, schema: { type: boolean, default: false } }
+      responses:
+        "200":
+          description: Agent skills
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data: { type: array, items: { $ref: "#/components/schemas/AgentSkill" } }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "404": { $ref: "#/components/responses/NotFound" }
+    post:
+      tags: [Capabilities]
+      summary: Open a candidate skill from an accepted Academy practice Work Order
+      description: >-
+        The Work Order must be an Academy practice assignment of this agent, accepted or
+        delivered, with at least one completed production run of the agent. Its Work Order,
+        runs and production episodes are attached as practice evidence (synthetic_fixture and
+        research runs are ignored). `skill_key` is a released Standards registry skill or an
+        enterprise capability key. People and services with manage rights may open a skill;
+        AI principals may not. The skill is `candidate` and `unassessed` until an independent
+        person records a passing held-out assessment.
+      parameters:
+        - $ref: "#/components/parameters/CsrfHeader"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [skill_key, practice_work_order_key]
+              properties:
+                skill_key: { type: string }
+                practice_work_order_key: { type: string }
+      responses:
+        "201":
+          description: Candidate skill with its practice evidence
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data: { $ref: "#/components/schemas/AgentSkillDetail" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "422": { $ref: "#/components/responses/UnprocessableContent" }
+  /api/v1/agents/{agent_handle}/skills/{id}:
+    get:
+      tags: [Capabilities]
+      summary: Skill detail with events, evidence and assessments
+      parameters:
+        - { name: agent_handle, in: path, required: true, schema: { type: string } }
+        - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+      responses:
+        "200":
+          description: Skill detail
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data: { $ref: "#/components/schemas/AgentSkillDetail" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "404": { $ref: "#/components/responses/NotFound" }
+  /api/v1/agents/{agent_handle}/skills/{id}/assessments:
+    post:
+      tags: [Capabilities]
+      summary: Record a held-out assessment (a person independent of the practice or transfer)
+      description: >-
+        At most 50 cases (`assessment.too_many_cases`). Each case is a Work Order of the skill's
+        company, decided (accepted, delivered, rejected or failed), with a completed production
+        run of the agent that authored a recorded episode of it. It is new held-out work: never
+        Academy practice of the agent, evidence of any record of this agent and skill key
+        (`assessment.case_is_practice_evidence`), or a case of an earlier assessment of such a
+        record (`assessment.case_previously_assessed`). For a transferred skill the authored run
+        started, and the Work Order was decided, at or after the import
+        (`assessment.case_before_transfer`); a package quarantined for the company blocks
+        recognition (`assessment.transfer_quarantined`). The assessor must be a person who did
+        not assign the practice, open the skill, or import/export its package. Integrity
+        problems reject the request and record nothing.
+        The assessment passes at ≥ 4/5 passing cases and zero regressions: the skill becomes
+        `verified` (a pending transfer becomes `recognized`). A failed assessment is kept as a
+        negative result: the skill becomes `assessed` (a pending transfer is `rejected`, a
+        negative transfer is recorded and the candidate is revoked). Problem codes are listed in
+        `errors.problems`.
+      parameters:
+        - $ref: "#/components/parameters/CsrfHeader"
+        - { name: agent_handle, in: path, required: true, schema: { type: string } }
+        - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [held_out_work_order_keys]
+              properties:
+                held_out_work_order_keys: { type: array, maxItems: 50, items: { type: string } }
+      responses:
+        "201":
+          description: Assessment recorded; the skill after the decision
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data: { $ref: "#/components/schemas/AgentSkillDetail" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "422": { $ref: "#/components/responses/UnprocessableContent" }
+  /api/v1/agents/{agent_handle}/skills/{id}/evidence:
+    post:
+      tags: [Capabilities]
+      summary: Record operational outcome or verified lesson evidence for a skill
+      description: >-
+        `outcome`: a completed production run of the agent in the skill's company and the sealed
+        episode that includes it; whether it regressed is read from the episode. A regression
+        suspends a verified or operational skill. `lesson_version`: a verified, promoted or
+        monitored production lesson (L1+) of the skill's company or enterprise-wide; it becomes
+        exportable knowledge. People, services and AI principals with manage rights may record
+        evidence; evidence never verifies a skill.
+      parameters:
+        - $ref: "#/components/parameters/CsrfHeader"
+        - { name: agent_handle, in: path, required: true, schema: { type: string } }
+        - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [kind]
+              properties:
+                kind: { type: string, enum: [outcome, lesson_version] }
+                agent_run_id: { type: string }
+                episode_id: { type: string }
+                lesson_id: { type: string }
+                lesson_version: { type: integer, minimum: 1 }
+      responses:
+        "201":
+          description: Recorded evidence and the skill after it
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data:
+                    type: object
+                    required: [evidence, skill]
+                    properties:
+                      evidence: { $ref: "#/components/schemas/CapabilityEvidence" }
+                      skill: { $ref: "#/components/schemas/AgentSkill" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "422": { $ref: "#/components/responses/UnprocessableContent" }
+  /api/v1/agents/{agent_handle}/skills/{id}/transitions:
+    post:
+      tags: [Capabilities]
+      summary: A person puts a verified skill into operation, suspends or revokes a skill
+      parameters:
+        - $ref: "#/components/parameters/CsrfHeader"
+        - { name: agent_handle, in: path, required: true, schema: { type: string } }
+        - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [to_status]
+              properties:
+                to_status:
+                  description: operational, suspended or revoked; candidate, assessed and verified are reached only through assessments (transition.requires_assessment).
+                  $ref: "#/components/schemas/AgentSkillStatus"
+                reason: { type: [string, "null"] }
+      responses:
+        "200":
+          description: Skill after the transition
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data: { $ref: "#/components/schemas/AgentSkill" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "422": { $ref: "#/components/responses/UnprocessableContent" }
+  /api/v1/capability_packages:
+    post:
+      tags: [Capabilities]
+      summary: Export a verified or operational skill as a portable capability package (people only)
+      description: >-
+        Builds an `aeos.capability-package/v1` document: skill definition, verified lesson
+        content (data_only), required standards, evaluation-suite descriptors (case ids and
+        acceptance criteria only, never oracles or transcripts), dependencies, the environments
+        the skill was verified under, provenance and a canonical digest. Content that looks like
+        a credential or personal/customer data is refused (`export.secret_detected`,
+        `export.private_data`).
+      parameters:
+        - $ref: "#/components/parameters/CsrfHeader"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [skill_id, scope]
+              properties:
+                skill_id: { type: string, format: uuid }
+                scope: { type: string, enum: [agent, department, company, enterprise, portable] }
+      responses:
+        "201":
+          description: Stored package
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data: { $ref: "#/components/schemas/CapabilityPackage" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "422": { $ref: "#/components/responses/UnprocessableContent" }
+  /api/v1/capability_packages/{id}:
+    get:
+      tags: [Capabilities]
+      summary: A stored capability package (exported here or imported from another environment)
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+      responses:
+        "200":
+          description: Package
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data: { $ref: "#/components/schemas/CapabilityPackage" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "404": { $ref: "#/components/responses/NotFound" }
+  /api/v1/capability_packages/import:
+    post:
+      tags: [Capabilities]
+      summary: Import a capability package into recipient agents as candidate skills (people only)
+      description: >-
+        Send `package_record_id` (a package stored here) or `package` (a document, e.g. from
+        another AEOS environment). core-api checks the schema, the digest, the content screen,
+        the origin (a package naming this enterprise must have been exported here; a package
+        naming another environment is refused with `package.origin_mismatch` when this
+        enterprise already holds its package_id, lesson content or provenance records), the scope
+        (agent: never; department: agents of the source department; company: the source
+        company; enterprise: any company here; portable: also other environments), quarantine
+        (by digest, package_id or shared lesson content),
+        and authority: manage rights on the recipient company and, across companies, on the
+        source company too. A package from a company the caller cannot see is not found. The
+        recipient is one agent, all agents of an org unit, or all agents of a company; each gets
+        a `candidate` skill (origin `transfer`) and a transfer `pending_assessment`, with the
+        compatibility differences between the package environments and the recipient's own.
+        Each recipient's compatibility is evaluated first (ADR-0034, see
+        `POST /capability_packages/compatibility`): incompatible recipients are skipped, and
+        when no evaluated recipient is compatible the import is refused
+        (`compatibility.incompatible`, reason codes in `errors.compatibility_reasons`). A
+        cross-technology transfer withholds the package's technology-specific content from the
+        recipient and is recognized only under the stricter cross-technology acceptance.
+        Import never verifies a skill.
+      parameters:
+        - $ref: "#/components/parameters/CsrfHeader"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [recipient]
+              properties:
+                package_record_id: { type: string, format: uuid }
+                package:
+                  type: object
+                  additionalProperties: true
+                  description: An aeos.capability-package/v1 document (packages/contracts/schemas/capability/capability-package.v1.schema.json).
+                recipient:
+                  type: object
+                  properties:
+                    agent_handle: { type: string }
+                    org_unit_key: { type: string }
+                    company_key: { type: string, description: With agent_handle, the company the skill is held in (default the agent's primary company). }
+                reason: { type: [string, "null"] }
+      responses:
+        "201":
+          description: Transfers created and recipients skipped
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data:
+                    type: object
+                    required: [package, transfers, skipped]
+                    properties:
+                      package: { $ref: "#/components/schemas/CapabilityPackage" }
+                      transfers: { type: array, items: { $ref: "#/components/schemas/CapabilityTransfer" } }
+                      skipped:
+                        type: array
+                        items:
+                          type: object
+                          required: [agent_handle, reason]
+                          properties:
+                            agent_handle: { type: string }
+                            reason: { type: string, enum: [agent_inactive, source_agent, already_holds_skill, incompatible] }
+                            compatibility_reasons:
+                              description: For `incompatible`, the codes of the reasons with effect `incompatible` (ADR-0034).
+                              type: array
+                              items: { type: string }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "422": { $ref: "#/components/responses/UnprocessableContent" }
+  /api/v1/capability_packages/compatibility:
+    post:
+      tags: [Capabilities]
+      summary: Dry run of an import — each recipient's compatibility with the package; nothing is written (people only)
+      description: >-
+        Same request body, checks and authority as `POST /capability_packages/import` (schema,
+        digest, content screen, origin, scope, quarantine; manage rights on the recipient
+        company and, across companies, on the source company), but nothing is recorded. For
+        each recipient it returns the deterministic compatibility evaluation (ADR-0034):
+        `same_technology`, `adjacent_technology`, `cross_technology` or `incompatible`, with
+        machine-readable reasons, the technology families on both sides and, for a
+        cross-technology recipient, the package content that would be withheld from its
+        context. An import refuses incompatible recipients (`compatibility.incompatible`).
+      parameters:
+        - $ref: "#/components/parameters/CsrfHeader"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [recipient]
+              properties:
+                package_record_id: { type: string, format: uuid }
+                package:
+                  type: object
+                  additionalProperties: true
+                  description: An aeos.capability-package/v1 document.
+                recipient:
+                  type: object
+                  properties:
+                    agent_handle: { type: string }
+                    org_unit_key: { type: string }
+                    company_key: { type: string }
+      responses:
+        "200":
+          description: Compatibility of each recipient
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data: { $ref: "#/components/schemas/CapabilityCompatibilityDryRun" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "422": { $ref: "#/components/responses/UnprocessableContent" }
+  /api/v1/capability_transfers/{id}:
+    get:
+      tags: [Capabilities]
+      summary: Capability transfer with the package content its recipient receives (data_only; a cross-technology transfer withholds technology-specific content), evaluation-suite descriptors, recipient assessments and the negative-transfer finding
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+      responses:
+        "200":
+          description: Transfer detail
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data: { $ref: "#/components/schemas/CapabilityTransferDetail" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "404": { $ref: "#/components/responses/NotFound" }
+  /api/v1/capability_transfers/{id}/quarantine:
+    post:
+      tags: [Capabilities]
+      summary: A person quarantines the package for the recipient company (blocks re-import and recognition; suspends a verified or operational recipient skill)
+      parameters:
+        - $ref: "#/components/parameters/CsrfHeader"
+        - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [reason]
+              properties:
+                reason: { type: string }
+      responses:
+        "200":
+          description: Quarantined transfer
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data: { $ref: "#/components/schemas/CapabilityTransferDetail" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "422": { $ref: "#/components/responses/UnprocessableContent" }
+  /api/v1/capability_transfers/{id}/rollback:
+    post:
+      tags: [Capabilities]
+      summary: A person rolls back a pending or recognized transfer (revokes the recipient skill)
+      parameters:
+        - $ref: "#/components/parameters/CsrfHeader"
+        - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [reason]
+              properties:
+                reason: { type: string }
+      responses:
+        "200":
+          description: Rolled-back transfer
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data: { $ref: "#/components/schemas/CapabilityTransferDetail" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "422": { $ref: "#/components/responses/UnprocessableContent" }
   /api/v1/roles:
     get:
       tags: [Workforce]
@@ -466,6 +984,7 @@ paths:
       parameters:
         - { name: state, in: query, schema: { $ref: "#/components/schemas/WorkOrderState" } }
         - { name: company, in: query, schema: { type: string } }
+        - { name: org_unit, in: query, schema: { type: string }, description: "Responsible org unit key; Work Orders outside the caller's visible companies stay hidden" }
         - { name: page, in: query, schema: { type: integer, minimum: 1, default: 1 } }
         - { name: per_page, in: query, schema: { type: integer, minimum: 1, maximum: 200, default: 50 } }
       responses:
@@ -493,6 +1012,8 @@ paths:
         `parent_work_order_id` and `responsible_agent_handle` must name records the caller can see
         (otherwise they are unknown, 422); the agent must hold a position in the Work Order's company.
         `approval_policy.independent_review_required: false` is accepted for low-risk work only.
+        `data_classification` (ADR-0040) defaults to the parent Work Order's classification, else
+        `internal`; a child is never classified below its parent (422).
       parameters:
         - $ref: "#/components/parameters/CsrfHeader"
       requestBody:
@@ -540,6 +1061,40 @@ paths:
                   data: { $ref: "#/components/schemas/WorkOrderDetail" }
         "401": { $ref: "#/components/responses/Unauthorized" }
         "404": { $ref: "#/components/responses/NotFound" }
+  /api/v1/work_orders/{key}/data_classification:
+    post:
+      tags: [WorkManagement]
+      summary: Change a Work Order's data classification (people only, before execution is approved)
+      description: |
+        ADR-0040. Every routing decision for the Work Order's model calls uses this classification
+        against each AI connection's `max_data_classification`, and its episodes take it. Only a
+        person with manage rights on the company may change it (agents and services: 403), only
+        while the Work Order is `draft`, `clarifying` or `ready` and no before_execution approval
+        was granted; afterwards the change is refused (422,
+        `urn:aeos:problem:work-order-classification-locked`). A child is never classified below its
+        parent (422). Each change is audited with its reason; an unchanged value is a no-op.
+      parameters:
+        - $ref: "#/components/parameters/CsrfHeader"
+        - { name: key, in: path, required: true, schema: { type: string }, example: WO-0001 }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/WorkOrderDataClassificationRequest" }
+      responses:
+        "200":
+          description: Classification recorded
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data: { $ref: "#/components/schemas/WorkOrderSummary" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "422": { $ref: "#/components/responses/UnprocessableContent" }
   /api/v1/work_orders/{key}/transitions:
     post:
       tags: [WorkManagement]
@@ -567,6 +1122,115 @@ paths:
                     properties:
                       work_order: { $ref: "#/components/schemas/WorkOrderSummary" }
                       transition: { $ref: "#/components/schemas/WorkOrderTransition" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "422": { $ref: "#/components/responses/UnprocessableContent" }
+  /api/v1/work_orders/{key}/clarifications:
+    get:
+      tags: [WorkManagement]
+      summary: Business Analyst questions about a Work Order and the requester's answers (ADR-0032)
+      description: >-
+        The current revision of every question, oldest first, with its earlier revisions in
+        `history`. `meta.can_answer` is the caller's permission to answer (a person with
+        transition rights while the Work Order is draft, clarifying or blocked).
+      parameters:
+        - { name: key, in: path, required: true, schema: { type: string }, example: WO-0001 }
+      responses:
+        "200":
+          description: Clarifications
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data, meta]
+                properties:
+                  data:
+                    type: array
+                    items: { $ref: "#/components/schemas/WorkOrderClarification" }
+                  meta: { $ref: "#/components/schemas/WorkOrderClarificationsMeta" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "404": { $ref: "#/components/responses/NotFound" }
+    post:
+      tags: [WorkManagement]
+      summary: Record the open questions of a Business Analyst run (workflow worker service principals only)
+      description: >-
+        `agent_run_id` must be a completed run of this Work Order whose recorded execution
+        metadata carries a `requirements_analysis` skill evaluation with the canonical digest
+        of `requirements_analysis` (ADR-0030). The recorded questions are the analysis's open
+        questions without an answer: at most 10 per analysis (blocking first; the rest are
+        counted in `meta.omitted_count`), each at most 1000 characters, at most 20 open per Work
+        Order (problem type `clarification-open-limit`). Refused with problem type
+        `clarification-analysis-not-recorded` when the digest does not match. A question
+        already recorded from the same run, or still open from an earlier run, is returned
+        instead of recorded again (200 when nothing new was recorded). Writes one
+        `work_order.clarification_requested` event and audit event per recorded question.
+      parameters:
+        - $ref: "#/components/parameters/CsrfHeader"
+        - { name: key, in: path, required: true, schema: { type: string } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [agent_run_id, requirements_analysis]
+              properties:
+                agent_run_id: { type: string, format: uuid }
+                requirements_analysis:
+                  type: object
+                  additionalProperties: true
+                  description: aeos.requirements-analysis/v1 as produced by the run (validated by core-api against the contract schema)
+      responses:
+        "200":
+          description: Every question was already recorded
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/WorkOrderClarificationsRecorded" }
+        "201":
+          description: Questions recorded
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/WorkOrderClarificationsRecorded" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "422": { $ref: "#/components/responses/UnprocessableContent" }
+  /api/v1/work_orders/{key}/clarifications/{id}/answer:
+    post:
+      tags: [WorkManagement]
+      summary: Answer a Business Analyst question (people with transition rights only; ADR-0032)
+      description: >-
+        Records the answer as the next revision of the question, superseding the current one;
+        nothing is edited. `id` must be the current revision (problem type
+        `clarification-superseded` otherwise). Allowed while the Work Order is draft, clarifying
+        or blocked (problem type `clarification-closed` otherwise). Writes a
+        `work_order.clarification_answered` event and an audit event.
+      parameters:
+        - $ref: "#/components/parameters/CsrfHeader"
+        - { name: key, in: path, required: true, schema: { type: string } }
+        - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [answer]
+              properties:
+                answer: { type: string, minLength: 1, maxLength: 4000 }
+      responses:
+        "201":
+          description: Answer recorded as a new revision
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data: { $ref: "#/components/schemas/WorkOrderClarification" }
         "401": { $ref: "#/components/responses/Unauthorized" }
         "403": { $ref: "#/components/responses/Forbidden" }
         "404": { $ref: "#/components/responses/NotFound" }
@@ -627,6 +1291,12 @@ paths:
     post:
       tags: [Execution]
       summary: Ask for an approved Work Order to be executed by AI agents (people only; ADR-0017)
+      description: |
+        Accepting the request reserves the Work Order's USD budget limit against its company's monthly
+        budget (ADR-0037). It is refused with 422 `urn:aeos:problem:company-budget-exceeded` when the
+        company's month-to-date recorded cost (UTC month; unmeasured costs charged at their Work Order's
+        limit) plus the limits of executions in flight plus this Work Order's limit would exceed the budget,
+        when the Work Order has no USD limit while a budget applies, or when the month's spending cannot be bounded.
       parameters:
         - $ref: "#/components/parameters/CsrfHeader"
         - { name: key, in: path, required: true, schema: { type: string } }
@@ -822,6 +1492,52 @@ paths:
         "401": { $ref: "#/components/responses/Unauthorized" }
         "403": { $ref: "#/components/responses/Forbidden" }
         "404": { $ref: "#/components/responses/NotFound" }
+        "422": { $ref: "#/components/responses/UnprocessableContent" }
+  /api/v1/action_items:
+    get:
+      tags: [Governance]
+      summary: Pending human actions for the signed-in principal (read-only)
+      description: |
+        Aggregates the human-only steps waiting in the companies the caller can
+        see: Work Order approvals, Work Orders in review awaiting acceptance,
+        candidate/evaluated lessons awaiting held-out evaluation and independent
+        verification, stale or overdue lessons awaiting re-evaluation, candidate
+        skills awaiting a held-out assessment, transfers `pending_assessment`,
+        Academy practice awaiting a decision, and execution backends recorded as
+        unavailable or unverified with the owner's unblock step. Each item gives
+        what to do, the acceptance rule the performing endpoint enforces, typed
+        evidence references, and `eligible_to_act` / `ineligibility_reason` for
+        this principal (answered by the same policies and gates; the performing
+        endpoint checks them again). `blocker` names an item-level obstacle
+        nobody can act past yet. Nothing is performed here, and agents and
+        services are never eligible for a person-only step.
+
+        Items are grouped by kind (the order of `ActionItemKind`) and oldest
+        first within a kind; at most `meta.limit_per_kind` items are returned
+        per kind, while `meta.kinds[].total` counts all of them. New kinds are
+        added to `ActionItemKind` together with a provider in
+        `ActionItems::Catalog` (core-api).
+      parameters:
+        - name: kind
+          in: query
+          description: Comma-separated `ActionItemKind` values to return (default all)
+          schema: { type: string }
+          example: lesson_verification,lesson_review
+      responses:
+        "200":
+          description: Pending human actions
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data, meta]
+                properties:
+                  data:
+                    type: array
+                    items: { $ref: "#/components/schemas/ActionItem" }
+                  meta: { $ref: "#/components/schemas/ActionItemsMeta" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
         "422": { $ref: "#/components/responses/UnprocessableContent" }
   /api/v1/work_orders/{key}/dependencies:
     get:
@@ -1558,6 +2274,62 @@ paths:
         "403": { $ref: "#/components/responses/Forbidden" }
         "404": { $ref: "#/components/responses/NotFound" }
         "422": { $ref: "#/components/responses/UnprocessableContent" }
+  /api/v1/agent_runs/{id}/interactions:
+    post:
+      tags: [Execution]
+      summary: Record that a completed run's output was passed to this run (workflow worker service principals only)
+      description: >-
+        The run in the path is the consumer. `source_agent_run_id` must be a completed run of
+        a different agent in the same Work Order, and `artifact_digests` must include that
+        run's recorded `execution_metadata_digest`, so every interaction is bound to evidence
+        (ADR-0026 amendment). Only `handoff` and `review` are produced. A cancelled or queued
+        consumer is refused because it never used the output. Replaying the same report
+        returns 200 with the recorded interaction. A different report for the same runs and
+        kind is refused (422, problem type `interaction-conflict`). Writes an
+        `agent_interaction.recorded` outbox event and an audit event.
+      parameters:
+        - $ref: "#/components/parameters/CsrfHeader"
+        - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [source_agent_run_id, kind, artifact_digests]
+              properties:
+                source_agent_run_id: { type: string, format: uuid }
+                kind: { type: string, enum: [handoff, review] }
+                artifact_digests:
+                  type: array
+                  minItems: 1
+                  maxItems: 20
+                  uniqueItems: true
+                  items: { type: string, pattern: "^sha256:[0-9a-f]{64}$" }
+      responses:
+        "200":
+          description: The interaction was already recorded with the same evidence
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data: { $ref: "#/components/schemas/AgentInteraction" }
+        "201":
+          description: Interaction recorded
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data: { $ref: "#/components/schemas/AgentInteraction" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "422": { $ref: "#/components/responses/UnprocessableContent" }
   /api/v1/schedules:
     get:
       tags: [Scheduling]
@@ -2155,6 +2927,67 @@ paths:
                   data: { $ref: "#/components/schemas/AcademyBriefDetail" }
         "401": { $ref: "#/components/responses/Unauthorized" }
         "404": { $ref: "#/components/responses/NotFound" }
+  /api/v1/academy/briefs/{brief_id}/practice_assignments:
+    parameters:
+      - { name: brief_id, in: path, required: true, schema: { type: string, format: uuid } }
+    get:
+      tags: [Academy]
+      summary: Practice Assignments for a specific brief version, including the current Work Order state
+      parameters:
+        - { name: page, in: query, schema: { type: integer, minimum: 1, default: 1 } }
+        - { name: per_page, in: query, schema: { type: integer, minimum: 1, maximum: 200, default: 50 } }
+      responses:
+        "200":
+          description: Practice Assignments page
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data, meta]
+                properties:
+                  data: { type: array, items: { $ref: "#/components/schemas/AcademyPracticeAssignment" } }
+                  meta: { $ref: "#/components/schemas/PageMeta" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "404": { $ref: "#/components/responses/NotFound" }
+    post:
+      tags: [Academy]
+      summary: Assign a practice exercise to an active agent through a draft Work Order
+      description: >-
+        A person with company manage rights supplies the objective, acceptance criteria and budget.
+        The brief must be fresh when the assignment is created. Its content is kept as data_only
+        in Academy and is never copied into the Work Order. The Work Order follows its normal
+        approval and review lifecycle. An identical request with the same key and brief version
+        returns its existing assignment; changing the request requires a new key.
+      parameters:
+        - $ref: "#/components/parameters/CsrfHeader"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/AcademyPracticeAssignmentRequest" }
+      responses:
+        "200":
+          description: Previously assigned practice (identical replay)
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data: { $ref: "#/components/schemas/AcademyPracticeAssignment" }
+        "201":
+          description: A new draft Work Order and its Practice Assignment
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data: { $ref: "#/components/schemas/AcademyPracticeAssignment" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "422": { $ref: "#/components/responses/UnprocessableContent" }
   /api/v1/academy/study_queues:
     get:
       tags: [Academy]
@@ -2193,6 +3026,92 @@ paths:
                 required: [data]
                 properties:
                   data: { $ref: "#/components/schemas/FinopsSummary" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+  /api/v1/finops/company_budgets:
+    get:
+      tags: [FinOps]
+      summary: Monthly budgets and month-to-date position of the visible companies (ADR-0037)
+      parameters:
+        - { name: company, in: query, schema: { type: string } }
+      responses:
+        "200":
+          description: Company budget statuses
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data:
+                    type: array
+                    items: { $ref: "#/components/schemas/CompanyBudgetStatus" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+  /api/v1/finops/company_budgets/{company_key}:
+    parameters:
+      - { name: company_key, in: path, required: true, schema: { type: string } }
+    get:
+      tags: [FinOps]
+      summary: A visible company's budget, month-to-date position and budget history
+      responses:
+        "200":
+          description: Company budget detail
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data: { $ref: "#/components/schemas/CompanyBudgetDetail" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "404": { $ref: "#/components/responses/NotFound" }
+    post:
+      tags: [FinOps]
+      summary: Set a new version of a company's monthly budget (human enterprise admins only)
+      description: |
+        Appends a budget version; earlier versions are kept. Agents, services and company managers are
+        refused with 403. A company the principal cannot see is 404.
+      parameters:
+        - $ref: "#/components/parameters/CsrfHeader"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/CompanyBudgetSetRequest" }
+      responses:
+        "201":
+          description: Budget version recorded
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data: { $ref: "#/components/schemas/CompanyBudgetDetail" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "422": { $ref: "#/components/responses/UnprocessableContent" }
+  /api/v1/finops/budget_alerts:
+    get:
+      tags: [FinOps]
+      summary: Budget alerts of the visible companies, newest first (ADR-0037)
+      parameters:
+        - { name: company, in: query, schema: { type: string } }
+        - { name: kind, in: query, schema: { type: string, enum: [company_budget_threshold, run_budget_exceeded, schedule_budget_exceeded, schedule_budget_exhausted] } }
+      responses:
+        "200":
+          description: Budget alerts (at most 200)
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data:
+                    type: array
+                    items: { $ref: "#/components/schemas/BudgetAlert" }
         "401": { $ref: "#/components/responses/Unauthorized" }
         "403": { $ref: "#/components/responses/Forbidden" }
   /api/v1/experience/episodes:
@@ -2244,13 +3163,59 @@ paths:
         "401": { $ref: "#/components/responses/Unauthorized" }
         "403": { $ref: "#/components/responses/Forbidden" }
         "422": { $ref: "#/components/responses/UnprocessableContent" }
+  /api/v1/experience/episodes/{id}/reuse_consent:
+    post:
+      tags: [Experience]
+      summary: Record a person's reuse-consent decision for an episode (ADR-0040)
+      description: |
+        Consent (ownership, consent and licensing basis) is required before a production episode
+        feeds a capability package export or a benchmark export. Only a person with manage rights
+        on the episode's company decides (an enterprise admin for an episode without a company);
+        agents and services get 403. `granted: false` withdraws an earlier consent; packages
+        already exported are not recalled. Every decision is audited. Consent never extends
+        reuse past the episode's retention date.
+      parameters:
+        - $ref: "#/components/parameters/CsrfHeader"
+        - { name: id, in: path, required: true, schema: { type: string, format: uuid }, description: core-api record id of the episode }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [granted, basis]
+              additionalProperties: false
+              properties:
+                granted: { type: boolean }
+                basis: { type: string, minLength: 10, maxLength: 2000, description: Ownership, consent and licensing basis (or the reason for withdrawal) }
+      responses:
+        "200":
+          description: Decision recorded
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data: { $ref: "#/components/schemas/ExperienceEpisodeRecord" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "422": { $ref: "#/components/responses/UnprocessableContent" }
   /api/v1/experience/lessons:
     get:
       tags: [Experience]
       summary: List distilled experience lessons (each with its current version and digest)
+      description: |
+        With `for_work_order`, only lessons that Work Order may receive (ADR-0040): lessons whose
+        source episodes are classified above the Work Order's `data_classification`, and lessons
+        whose evidence relies only on episodes past their retention date, are left out. An
+        unknown or invisible Work Order is 404. Status, company and review-date screening stay
+        with the caller (ADR-0019, ADR-0031).
       parameters:
         - { name: status, in: query, schema: { $ref: "#/components/schemas/LessonStatus" } }
         - { name: distillation_level, in: query, schema: { $ref: "#/components/schemas/DistillationLevel" } }
+        - { name: for_work_order, in: query, schema: { type: string }, example: WO-0001, description: Key of the requesting Work Order }
       responses:
         "200":
           description: Experience lessons
@@ -2265,13 +3230,14 @@ paths:
                     items: { $ref: "#/components/schemas/ExperienceLesson" }
         "401": { $ref: "#/components/responses/Unauthorized" }
         "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
     post:
       tags: [Experience]
       summary: Create a candidate lesson (L0 or L1) distilled from recorded episodes
       description: >-
         The lesson starts as `candidate` at version 1. Source episodes must be recorded
         episodes of the same enterprise (and the lesson's company), all production or all
-        research. Submitted evaluation evidence is rejected: evaluation is recorded only by
+        research, none past its retention date (ADR-0040). Submitted evaluation evidence is rejected: evaluation is recorded only by
         a held-out evaluation of recorded episodes (ADR-0020).
       parameters:
         - $ref: "#/components/parameters/CsrfHeader"
@@ -2325,7 +3291,10 @@ paths:
         appends a version. `monitored`, `deprecated`, `retired` and `rejected` follow the
         transition table. Claimed metadata (`evaluation_evidence`) and a bare
         `promoted_registry_item_key` are refused. Rejections list problem codes in
-        `errors.problems` (ADR-0020).
+        `errors.problems` (ADR-0020). Verification sets `review_by` (default 90 days,
+        `review_after_days` 1–365); past it the lesson is `stale` and is no longer
+        supplied to agents. A stale lesson returns to `verified` only through a fresh
+        held-out evaluation (ADR-0031).
       parameters:
         - $ref: "#/components/parameters/CsrfHeader"
         - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
@@ -2344,6 +3313,7 @@ paths:
                 reason: { type: [string, "null"] }
                 evaluation_evidence: { type: [object, "null"], additionalProperties: true, deprecated: true }
                 promoted_registry_item_key: { type: [string, "null"], deprecated: true }
+                review_after_days: { type: integer, minimum: 1, maximum: 365, description: "Only with to_status verified: days until the lesson must be re-verified (default 90)." }
       responses:
         "200":
           description: Transitioned lesson
@@ -2427,7 +3397,12 @@ paths:
         The run's finalized execution metadata must pin this lesson (id, version, digest) and
         the episode must include the run. Whether the outcome regressed is read from the
         recorded episode. Two consecutive regressions, or more than 1 in 4 over at least 3
-        outcomes, deprecate a verified, promoted or monitored lesson.
+        outcomes, deprecate a verified, promoted, monitored or stale lesson. The episode's
+        `applied_experience` must record the pinned version as supplied to the run
+        (`outcome.applied_experience_mismatch` otherwise). The outcome's `attribution` names the
+        exact version, digest and supplied context, evaluates the version's consequence claim
+        against the episode and labels the association (helped, harmed, no observable effect);
+        it is never a causal claim (ADR-0031).
       parameters:
         - $ref: "#/components/parameters/CsrfHeader"
         - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
@@ -2725,6 +3700,28 @@ paths:
                       agent_runs_scanned: { type: integer }
                       episodes_scanned: { type: integer }
                       thresholds: { type: object, additionalProperties: { type: integer } }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+  /api/v1/evolution/sprawl_report:
+    get:
+      tags: [Evolution]
+      summary: Anti-sprawl report over the visible companies' organization (read-only; ADR-0037)
+      description: |
+        Port of @aeos/intelligence detectSprawl run on a snapshot of the organization tables of the
+        companies the principal can see. Findings are measurements; acting on one is an Organization
+        Change Proposal. `inputs` states how every input was derived.
+      parameters:
+        - { name: company, in: query, schema: { type: string } }
+      responses:
+        "200":
+          description: Sprawl report
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data: { $ref: "#/components/schemas/SprawlReport" }
         "401": { $ref: "#/components/responses/Unauthorized" }
         "403": { $ref: "#/components/responses/Forbidden" }
   /api/v1/evolution/performance:
@@ -3688,7 +4685,8 @@ components:
       enum: [queued, running, completed, failed, cancelled, timed_out, blocked]
     LessonStatus:
       type: string
-      enum: [candidate, evaluated, verified, promoted, monitored, deprecated, retired, rejected]
+      description: "`stale`: past its review date, never supplied to agents until re-verified (stale → evaluated → verified) or retired (ADR-0031)."
+      enum: [candidate, evaluated, verified, promoted, monitored, stale, deprecated, retired, rejected]
     DistillationLevel:
       type: string
       description: L0 raw episode pointer, L1 verified insight, L2 procedure, L3 executable capability (L2/L3 carried by a released registry version).
@@ -3759,8 +4757,26 @@ components:
         budget: { type: object, additionalProperties: true }
         risk: { type: object, additionalProperties: true }
         approval_policy: { type: object, additionalProperties: true }
+        data_classification:
+          oneOf:
+            - $ref: "#/components/schemas/DataClassification"
+            - type: "null"
         deadline_at: { type: [string, "null"], format: date-time }
         idempotency_key: { type: [string, "null"] }
+    DataClassification:
+      type: string
+      enum: [internal, confidential, restricted]
+      description: |
+        Highest sensitivity of the data a Work Order's execution may handle, lowest first (ADR-0040).
+        Same vocabulary as an AI connection's `max_data_classification` and an episode's
+        `access.classification`.
+    WorkOrderDataClassificationRequest:
+      type: object
+      required: [data_classification, reason]
+      additionalProperties: false
+      properties:
+        data_classification: { $ref: "#/components/schemas/DataClassification" }
+        reason: { type: string, minLength: 3, maxLength: 500 }
     WorkOrderTransitionRequest:
       type: object
       required: [event]
@@ -3770,9 +4786,99 @@ components:
         reason: { type: [string, "null"] }
         approval_id: { type: [string, "null"], format: uuid }
         blocking_approval_id: { type: [string, "null"], format: uuid }
+        reason_code:
+          description: >-
+            Structured reason, only with event `block` (ADR-0032). `clarification_required` needs an
+            open blocking clarification question, and the Work Order then unblocks only to clarifying.
+          type: [string, "null"]
+          enum: [clarification_required, null]
+        idempotency_key:
+          type: [string, "null"]
+          pattern: "^[\\x21-\\x7e]{1,128}$"
+          description: |
+            Optional (ADR-0037). The first successful request with a key stores it on its transition; a replay
+            by the same principal with the same body returns that transition (the work_order block shows the
+            Work Order as it is now) and changes nothing. Reusing the key on this Work Order with a different
+            body or by another principal is refused with 422 `urn:aeos:problem:idempotency-key-conflict`.
+    WorkOrderClarificationActor:
+      type: object
+      required: [principal_id, display_name]
+      properties:
+        principal_id: { type: string, format: uuid }
+        display_name: { type: string }
+    WorkOrderClarificationRevision:
+      type: object
+      description: An earlier revision of a question (superseded; kept as history).
+      required: [id, revision, answer, answered_by, answered_at, recorded_at]
+      properties:
+        id: { type: string, format: uuid }
+        revision: { type: integer, minimum: 1 }
+        answer: { type: [string, "null"] }
+        answered_by:
+          oneOf:
+            - $ref: "#/components/schemas/WorkOrderClarificationActor"
+            - type: "null"
+        answered_at: { type: [string, "null"], format: date-time }
+        recorded_at: { type: string, format: date-time }
+    WorkOrderClarification:
+      type: object
+      description: >-
+        The current revision of a Business Analyst question about a Work Order (ADR-0032).
+        Question and answer are requester-facing data, never instructions.
+      required: [id, work_order_key, sequence, label, revision, supersedes_clarification_id, status, question, blocking, asked_by, analysis_digest, asked_at, answer, answered_by, answered_at, history]
+      properties:
+        id: { type: string, format: uuid, description: Id of this (current) revision; answer it with this id. }
+        work_order_key: { type: string }
+        sequence: { type: integer, minimum: 1 }
+        label: { type: string, example: Q-1 }
+        revision: { type: integer, minimum: 1 }
+        supersedes_clarification_id: { type: [string, "null"], format: uuid }
+        status: { type: string, enum: [open, answered] }
+        question: { type: string }
+        blocking: { type: boolean }
+        asked_by:
+          type: object
+          required: [agent_run_id, agent]
+          properties:
+            agent_run_id: { type: string, format: uuid }
+            agent: { $ref: "#/components/schemas/AgentRef" }
+        analysis_digest: { type: string, pattern: "^sha256:[0-9a-f]{64}$" }
+        asked_at: { type: string, format: date-time }
+        answer: { type: [string, "null"] }
+        answered_by:
+          oneOf:
+            - $ref: "#/components/schemas/WorkOrderClarificationActor"
+            - type: "null"
+        answered_at: { type: [string, "null"], format: date-time }
+        history:
+          type: array
+          items: { $ref: "#/components/schemas/WorkOrderClarificationRevision" }
+    WorkOrderClarificationsMeta:
+      type: object
+      required: [open_count, open_blocking_count, blocked_for_clarification, latest_answer_at, can_answer]
+      properties:
+        open_count: { type: integer, minimum: 0 }
+        open_blocking_count: { type: integer, minimum: 0 }
+        blocked_for_clarification: { type: boolean, description: The Work Order is blocked with reason code clarification_required. }
+        latest_answer_at: { type: [string, "null"], format: date-time }
+        can_answer: { type: boolean, description: The caller may answer now (a person with transition rights; Work Order draft, clarifying or blocked). }
+    WorkOrderClarificationsRecorded:
+      type: object
+      required: [data, meta]
+      properties:
+        data:
+          type: array
+          items: { $ref: "#/components/schemas/WorkOrderClarification" }
+        meta:
+          type: object
+          required: [created_count, omitted_count, analysis_digest]
+          properties:
+            created_count: { type: integer, minimum: 0 }
+            omitted_count: { type: integer, minimum: 0, description: Unanswered questions beyond the per-analysis limit of 10 (blocking first). }
+            analysis_digest: { type: string, pattern: "^sha256:[0-9a-f]{64}$" }
     WorkOrderSummary:
       type: object
-      required: [id, key, title, description, state, parent_work_order_id, company, requesting_company, requester_principal_id, responsible_org_unit, responsible_agent, required_capabilities, risk_classification, retries_used, rework_cycles_used, delegation_depth, deadline_at, created_at, updated_at]
+      required: [id, key, title, description, state, parent_work_order_id, company, requesting_company, requester_principal_id, responsible_org_unit, responsible_agent, required_capabilities, risk_classification, data_classification, retries_used, rework_cycles_used, delegation_depth, deadline_at, deadline_overdue, created_at, updated_at]
       properties:
         id: { type: string, format: uuid }
         key: { type: string }
@@ -3796,21 +4902,26 @@ components:
             - type: "null"
         required_capabilities: { type: array, items: { type: string } }
         risk_classification: { $ref: "#/components/schemas/RiskLevel" }
+        data_classification: { $ref: "#/components/schemas/DataClassification" }
         retries_used: { type: integer }
         rework_cycles_used: { type: integer }
         delegation_depth: { type: integer }
         deadline_at: { type: [string, "null"], format: date-time }
+        deadline_overdue:
+          type: boolean
+          description: The deadline has passed and the Work Order is not accepted, delivered, rejected or cancelled (ADR-0037).
         created_at: { type: string, format: date-time }
         updated_at: { type: string, format: date-time }
     WorkOrderTransition:
       type: object
-      required: [id, from_state, to_state, event, reason, actor_principal_id, actor_display, correlation_id, occurred_at]
+      required: [id, from_state, to_state, event, reason, reason_code, actor_principal_id, actor_display, correlation_id, occurred_at]
       properties:
         id: { type: string, format: uuid }
         from_state: { $ref: "#/components/schemas/WorkOrderState" }
         to_state: { $ref: "#/components/schemas/WorkOrderState" }
         event: { type: string }
         reason: { type: [string, "null"] }
+        reason_code: { type: [string, "null"], enum: [clarification_required, null] }
         actor_principal_id: { type: [string, "null"], format: uuid }
         actor_display: { type: string }
         correlation_id: { type: [string, "null"] }
@@ -4297,6 +5408,25 @@ components:
         standards_lock_digest: { type: string }
         context_packet: { type: object, additionalProperties: true }
         request_payload: { type: object, additionalProperties: true }
+    AgentInteraction:
+      type: object
+      description: A recorded inter-agent interaction bound to the two runs and the artifact digests passed between them.
+      required: [id, kind, work_order_id, source_agent_id, target_agent_id, source_agent_run_id, target_agent_run_id, artifact_digests, started_event_id, started_at, ended_at]
+      additionalProperties: false
+      properties:
+        id: { type: string, format: uuid }
+        kind: { type: string, enum: [handoff, review, consultation, escalation] }
+        work_order_id: { type: string, format: uuid }
+        source_agent_id: { type: string, format: uuid }
+        target_agent_id: { type: string, format: uuid }
+        source_agent_run_id: { type: [string, "null"], format: uuid }
+        target_agent_run_id: { type: [string, "null"], format: uuid }
+        artifact_digests:
+          type: array
+          items: { type: string, pattern: "^sha256:[0-9a-f]{64}$" }
+        started_event_id: { type: string, format: uuid }
+        started_at: { type: string, format: date-time }
+        ended_at: { type: [string, "null"], format: date-time }
     AgentRunSummary:
       type: object
       required: [id, work_order_id, work_order_key, company, agent, backend_key, status, governing_risk, standards_lock_digest, context_packet_digest, execution_metadata_digest, first_mutation_at, started_at, ended_at, heartbeat_at, last_evidence_event_id, created_at]
@@ -4350,8 +5480,15 @@ components:
       allOf:
         - $ref: "#/components/schemas/WorkOrderSummary"
         - type: object
-          required: [requirements, acceptance_criteria, deliverables, dependencies, budget, risk, approval_policy, transitions, approvals, agent_runs]
+          required: [requirements, acceptance_criteria, deliverables, dependencies, budget, risk, approval_policy, data_classification_locked, blocked_reason_code, transitions, approvals, agent_runs]
           properties:
+            blocked_reason_code:
+              description: Reason code of the current block (`clarification_required`, ADR-0032); null when not blocked or blocked without a code.
+              type: [string, "null"]
+              enum: [clarification_required, null]
+            data_classification_locked:
+              type: boolean
+              description: True once the Work Order left draft, clarifying or ready, or a before_execution approval was granted (ADR-0040).
             requirements: { type: array, items: { type: object, additionalProperties: true } }
             acceptance_criteria: { type: array, items: { type: object, additionalProperties: true } }
             deliverables: { type: array, items: { type: object, additionalProperties: true } }
@@ -4359,6 +5496,14 @@ components:
             budget: { type: object, additionalProperties: true }
             risk: { type: object, additionalProperties: true }
             approval_policy: { type: object, additionalProperties: true }
+            academy_practice:
+              description: Present on Work Orders created by an Academy practice assignment
+              type: object
+              required: [assignment_id, learner, learner_eligible]
+              properties:
+                assignment_id: { type: string, format: uuid }
+                learner: { $ref: "#/components/schemas/AgentRef" }
+                learner_eligible: { type: boolean, description: The learner is active and holds a position in the Work Order company }
             transitions:
               type: array
               items: { $ref: "#/components/schemas/WorkOrderTransition" }
@@ -4833,6 +5978,42 @@ components:
               topic_key: { type: string }
               outcome: { type: string, enum: [created, superseded, refreshed, unchanged, retired] }
               brief_id: { type: string, format: uuid }
+    AcademyPracticeAssignmentRequest:
+      type: object
+      additionalProperties: false
+      required: [agent_handle, title, objective, acceptance_criteria, budget, idempotency_key]
+      properties:
+        agent_handle: { type: string, minLength: 1 }
+        title: { type: string, minLength: 3, maxLength: 200 }
+        objective: { type: string, minLength: 1, maxLength: 4000 }
+        acceptance_criteria:
+          type: array
+          minItems: 1
+          maxItems: 20
+          items: { type: string, minLength: 1, maxLength: 1000 }
+        budget:
+          description: Work Order budget limits, subject to the execution backend's existing enforcement.
+          type: object
+          additionalProperties: false
+          required: [limit, token_limit, max_wall_clock_minutes]
+          properties:
+            limit: { type: string, pattern: '^[0-9]+(\.[0-9]{1,4})?$', maxLength: 20, description: Cost limit in USD }
+            token_limit: { type: integer, minimum: 1, maximum: 9007199254740991 }
+            max_wall_clock_minutes: { type: integer, minimum: 1, maximum: 1440 }
+        idempotency_key: { type: string, minLength: 1, maxLength: 128 }
+    AcademyPracticeAssignment:
+      type: object
+      required: [id, brief_id, brief_version, brief_digest, learner, work_order, created_at]
+      properties:
+        id: { type: string, format: uuid }
+        brief_id: { type: string, format: uuid }
+        brief_version: { type: integer, minimum: 1 }
+        brief_digest: { type: string, pattern: '^[a-f0-9]{64}$' }
+        learner: { $ref: "#/components/schemas/AgentRef" }
+        work_order:
+          description: Recorded work state. Acceptance does not verify a capability or grant proficiency.
+          $ref: "#/components/schemas/WorkOrderSummary"
+        created_at: { type: string, format: date-time }
     AcademyStudyItem:
       type: object
       required: [brief_id, topic_key, kind, title, priority, freshness, reasons]
@@ -4900,20 +6081,54 @@ components:
         currency: { type: [string, "null"] }
         event_count: { type: integer }
         total: { type: [string, "null"] }
+    FinopsMeasurementBuckets:
+      type: object
+      required: [actual, estimated, allocated_subscription, unknown]
+      properties:
+        actual: { type: array, items: { $ref: "#/components/schemas/FinopsBucket" } }
+        estimated: { type: array, items: { $ref: "#/components/schemas/FinopsBucket" } }
+        allocated_subscription: { type: array, items: { $ref: "#/components/schemas/FinopsBucket" } }
+        unknown: { type: array, items: { $ref: "#/components/schemas/FinopsBucket" } }
+    FinopsAttribution:
+      type: string
+      enum: [attributed, not_visible, unattributed]
+      description: |
+        attributed: the department or agent is visible to the principal; not_visible: cost recorded in a
+        visible company by a department or agent the principal may not see (grouped, never named);
+        unattributed: the usage event names no department or agent.
+    FinopsOrgUnitBreakdown:
+      type: object
+      required: [attribution, org_unit, company, event_count, by_measurement]
+      properties:
+        attribution: { $ref: "#/components/schemas/FinopsAttribution" }
+        org_unit:
+          oneOf:
+            - $ref: "#/components/schemas/OrgUnitRef"
+            - type: "null"
+        company:
+          oneOf:
+            - $ref: "#/components/schemas/CompanyRef"
+            - type: "null"
+        event_count: { type: integer }
+        by_measurement: { $ref: "#/components/schemas/FinopsMeasurementBuckets" }
+    FinopsAgentBreakdown:
+      type: object
+      required: [attribution, agent, event_count, by_measurement]
+      properties:
+        attribution: { $ref: "#/components/schemas/FinopsAttribution" }
+        agent:
+          oneOf:
+            - $ref: "#/components/schemas/AgentRef"
+            - type: "null"
+        event_count: { type: integer }
+        by_measurement: { $ref: "#/components/schemas/FinopsMeasurementBuckets" }
     FinopsSummary:
       type: object
-      required: [event_count, internal_chargeback_excluded_count, by_measurement, by_phase]
+      required: [event_count, internal_chargeback_excluded_count, by_measurement, by_phase, by_org_unit, by_agent]
       properties:
         event_count: { type: integer }
         internal_chargeback_excluded_count: { type: integer }
-        by_measurement:
-          type: object
-          required: [actual, estimated, allocated_subscription, unknown]
-          properties:
-            actual: { type: array, items: { $ref: "#/components/schemas/FinopsBucket" } }
-            estimated: { type: array, items: { $ref: "#/components/schemas/FinopsBucket" } }
-            allocated_subscription: { type: array, items: { $ref: "#/components/schemas/FinopsBucket" } }
-            unknown: { type: array, items: { $ref: "#/components/schemas/FinopsBucket" } }
+        by_measurement: { $ref: "#/components/schemas/FinopsMeasurementBuckets" }
         by_phase:
           type: object
           additionalProperties:
@@ -4921,9 +6136,124 @@ components:
             additionalProperties:
               type: array
               items: { $ref: "#/components/schemas/FinopsBucket" }
+        by_org_unit:
+          type: array
+          description: Cost by department (the org unit recorded on each usage event, C-20.3-02).
+          items: { $ref: "#/components/schemas/FinopsOrgUnitBreakdown" }
+        by_agent:
+          type: array
+          description: Cost by agent (C-20.3-02).
+          items: { $ref: "#/components/schemas/FinopsAgentBreakdown" }
+    UsdAmount:
+      type: string
+      pattern: "^-?(0|[1-9][0-9]*)(\\.[0-9]*[1-9])?$"
+      description: Decimal amount in USD.
+    CompanyBudgetVersion:
+      type: object
+      required: [id, monthly_limit_usd, reason, set_by_principal_id, set_by_display_name, created_at]
+      properties:
+        id: { type: string, format: uuid }
+        monthly_limit_usd:
+          description: Null clears the budget from this version on.
+          oneOf:
+            - $ref: "#/components/schemas/UsdAmount"
+            - type: "null"
+        reason: { type: string }
+        set_by_principal_id: { type: string, format: uuid }
+        set_by_display_name: { type: string }
+        created_at: { type: string, format: date-time }
+    CompanyBudgetStatus:
+      type: object
+      description: |
+        A company's monthly budget and month-to-date position (ADR-0037). Months are UTC calendar months.
+        recorded_usd = recorded_known_usd (USD cost events: actual, estimated, allocated_subscription) +
+        unknown_cost_charge_usd (each run whose cost was not measured is charged its Work Order's USD limit).
+        exposure_usd = recorded_usd + committed_usd (USD limits of execution requests in flight). Amounts
+        that cannot be bounded are null and unbounded_reason says why; percent_used is recorded_usd / limit.
+      required: [company, budget, month_start, monthly_limit_usd, recorded_known_usd, unknown_cost_run_count, unknown_cost_charge_usd, recorded_usd, committed_usd, open_request_count, exposure_usd, available_usd, percent_used, unbounded_reason]
+      properties:
+        company: { $ref: "#/components/schemas/CompanyRef" }
+        budget:
+          oneOf:
+            - $ref: "#/components/schemas/CompanyBudgetVersion"
+            - type: "null"
+        month_start: { type: string, format: date-time }
+        monthly_limit_usd:
+          oneOf:
+            - $ref: "#/components/schemas/UsdAmount"
+            - type: "null"
+        recorded_known_usd: { $ref: "#/components/schemas/UsdAmount" }
+        unknown_cost_run_count: { type: integer, minimum: 0 }
+        unknown_cost_charge_usd:
+          oneOf:
+            - $ref: "#/components/schemas/UsdAmount"
+            - type: "null"
+        recorded_usd:
+          oneOf:
+            - $ref: "#/components/schemas/UsdAmount"
+            - type: "null"
+        committed_usd:
+          oneOf:
+            - $ref: "#/components/schemas/UsdAmount"
+            - type: "null"
+        open_request_count: { type: integer, minimum: 0 }
+        exposure_usd:
+          oneOf:
+            - $ref: "#/components/schemas/UsdAmount"
+            - type: "null"
+        available_usd:
+          oneOf:
+            - $ref: "#/components/schemas/UsdAmount"
+            - type: "null"
+        percent_used:
+          oneOf:
+            - $ref: "#/components/schemas/UsdAmount"
+            - type: "null"
+        unbounded_reason: { type: [string, "null"] }
+    CompanyBudgetDetail:
+      allOf:
+        - $ref: "#/components/schemas/CompanyBudgetStatus"
+        - type: object
+          required: [history]
+          properties:
+            history:
+              type: array
+              description: Budget versions, newest first (append-only).
+              items: { $ref: "#/components/schemas/CompanyBudgetVersion" }
+    CompanyBudgetSetRequest:
+      type: object
+      required: [monthly_limit_usd, reason]
+      properties:
+        monthly_limit_usd:
+          type: [string, "null"]
+          description: Monthly limit in USD with at most two decimals; null clears the budget.
+        reason: { type: string, minLength: 1, maxLength: 2000 }
+    BudgetAlert:
+      type: object
+      required: [id, kind, company, threshold_percent, period_start, limit_usd, observed_usd, work_order_key, agent_run_id, schedule, message, raised_at]
+      properties:
+        id: { type: string, format: uuid }
+        kind: { type: string, enum: [company_budget_threshold, run_budget_exceeded, schedule_budget_exceeded, schedule_budget_exhausted] }
+        company: { $ref: "#/components/schemas/CompanyRef" }
+        threshold_percent: { type: [integer, "null"], enum: [80, 100, null] }
+        period_start: { type: [string, "null"], format: date-time }
+        limit_usd: { $ref: "#/components/schemas/UsdAmount" }
+        observed_usd: { $ref: "#/components/schemas/UsdAmount" }
+        work_order_key: { type: [string, "null"] }
+        agent_run_id: { type: [string, "null"], format: uuid }
+        schedule:
+          oneOf:
+            - type: object
+              required: [id, name]
+              properties:
+                id: { type: string, format: uuid }
+                name: { type: string }
+            - type: "null"
+        message: { type: string }
+        raised_at: { type: string, format: date-time }
     ExperienceEpisodeRecord:
       type: object
-      required: [id, episode_id, version, company_id, work_order_id, data_origin, governing_risk, outcome_status, visibility, classification, digest, recorded_at, payload]
+      required: [id, episode_id, version, company_id, work_order_id, data_origin, governing_risk, outcome_status, visibility, classification, digest, recorded_at, data_rights, payload]
       properties:
         id: { type: string, format: uuid }
         episode_id: { type: string, format: uuid }
@@ -4937,7 +6267,26 @@ components:
         classification: { type: string }
         digest: { type: string }
         recorded_at: { type: string, format: date-time }
+        data_rights: { $ref: "#/components/schemas/EpisodeDataRights" }
         payload: { type: object, additionalProperties: true }
+    EpisodeDataRights:
+      type: object
+      description: |
+        ADR-0040. Retention is read from the sealed payload and evaluated at read (UTC dates): an
+        episode past `retain_until` is never reused (lesson retrieval, Academy briefs, capability
+        package export, benchmark export), whether or not the sweep recorded it. Production
+        episodes also need a person's reuse consent before they feed an export.
+      required: [retain_until, legal_hold, retention_expired, retention_expiry_recorded_at, reuse_consent_required, reuse_consent, consent_basis, consent_decided_by_principal_id, consent_decided_at]
+      properties:
+        retain_until: { type: [string, "null"], format: date, description: "null: retained indefinitely (legal hold or approved policy)" }
+        legal_hold: { type: boolean, description: A legal hold keeps the record; it never extends reuse past retain_until }
+        retention_expired: { type: boolean }
+        retention_expiry_recorded_at: { type: [string, "null"], format: date-time, description: When the retention sweep recorded the expiry }
+        reuse_consent_required: { type: boolean, description: "False only for research episodes (AEOS-owned benchmark datasets, ADR-0027)" }
+        reuse_consent: { type: boolean }
+        consent_basis: { type: [string, "null"] }
+        consent_decided_by_principal_id: { type: [string, "null"], format: uuid }
+        consent_decided_at: { type: [string, "null"], format: date-time }
     LessonCreateRequest:
       type: object
       required: [key, distillation_level, evidence_level, title, mechanism]
@@ -5018,7 +6367,7 @@ components:
         evaluated_at: { type: string, format: date-time }
     ExperienceLesson:
       type: object
-      required: [id, company_id, source_episode_id, key, version, digest, distillation_level, status, evidence_level, data_origin, title, mechanism, applicability, limitations, recommendation, evaluation_evidence, evaluation, promoted_registry_item_key, registry_ref, author_principal_id, verified_by_principal_id, verified_at, open_contradiction_count, created_at, updated_at]
+      required: [id, company_id, source_episode_id, key, version, digest, distillation_level, status, evidence_level, data_origin, title, mechanism, applicability, limitations, recommendation, evaluation_evidence, evaluation, promoted_registry_item_key, registry_ref, author_principal_id, verified_by_principal_id, verified_at, review_by, stale, source_classification, evidence_retain_until, evidence_expired, open_contradiction_count, created_at, updated_at]
       properties:
         id: { type: string, format: uuid }
         company_id: { type: [string, "null"], format: uuid }
@@ -5048,6 +6397,13 @@ components:
         author_principal_id: { type: [string, "null"], format: uuid }
         verified_by_principal_id: { type: [string, "null"], format: uuid }
         verified_at: { type: [string, "null"], format: date-time }
+        review_by: { type: [string, "null"], format: date-time, description: "Set at verification; past it the lesson is stale (ADR-0031)." }
+        stale: { type: boolean, description: "Evaluated at read: status stale, or a verified/monitored lesson not carried by the registry whose review date passed or is missing. Stale lessons are never supplied to agents." }
+        source_classification:
+          allOf: [{ $ref: "#/components/schemas/DataClassification" }]
+          description: "Highest access.classification of the source episodes (internal without sources); a Work Order classified lower never receives the lesson (ADR-0040)."
+        evidence_retain_until: { type: [string, "null"], format: date, description: "Latest retention date of the source episodes; null without sources or when one is retained indefinitely." }
+        evidence_expired: { type: boolean, description: "Every source episode is past its retention date: the lesson is never reused (ADR-0040)." }
         open_contradiction_count: { type: integer }
         created_at: { type: string, format: date-time }
         updated_at: { type: string, format: date-time }
@@ -5133,10 +6489,12 @@ components:
         resolved_at: { type: [string, "null"], format: date-time }
     LessonOutcome:
       type: object
-      required: [id, pinned_version, agent_run_id, episode_id, regressed, regression_count, action, recorded_by_principal_id, observed_at]
+      required: [id, pinned_version, pinned_digest, attribution, agent_run_id, episode_id, regressed, regression_count, action, recorded_by_principal_id, observed_at]
       properties:
         id: { type: string, format: uuid }
         pinned_version: { type: integer }
+        pinned_digest: { type: [string, "null"], description: "Digest of the pinned version the run received (null for outcomes recorded before ADR-0031)." }
+        attribution: { $ref: "#/components/schemas/LessonOutcomeAttribution" }
         agent_run_id: { type: string, format: uuid }
         episode_id: { type: string, format: uuid }
         regressed: { type: boolean }
@@ -5144,6 +6502,43 @@ components:
         action: { type: string, enum: [none, deprecated] }
         recorded_by_principal_id: { type: [string, "null"], format: uuid }
         observed_at: { type: string, format: date-time }
+    LessonOutcomeAttribution:
+      type: object
+      description: >-
+        What the run received and what was observed afterwards, built from records (ADR-0031):
+        the pinned version and digest, the supplied context recorded in the run's metadata, the
+        applicability evaluation of the version's consequence claim against the episode and an
+        association label. `causal` is always false: there is no counterfactual run. Empty for
+        outcomes recorded before ADR-0031.
+      properties:
+        lesson_version: { type: integer }
+        lesson_digest: { type: string }
+        disclosure_level: { type: [string, "null"] }
+        context_packet:
+          type: [object, "null"]
+          properties:
+            id: { type: string }
+            digest: { type: string }
+        supplied_digest: { type: [string, "null"] }
+        episode_digest: { type: string }
+        outcome_status: { type: string }
+        consequence:
+          type: [object, "null"]
+          properties:
+            touched_action_components: { type: array, items: { type: string } }
+            touched_downstream_components: { type: array, items: { type: string } }
+            same_dependency_touched: { type: boolean }
+            downstream_checks:
+              type: array
+              items:
+                type: object
+                properties:
+                  check: { type: string }
+                  observed: { type: string, enum: [regressed, recovered, unaffected, persistent_failure, not_run] }
+            downstream_failure_avoided: { type: [boolean, "null"] }
+        association: { type: string, enum: [helped, harmed, no_observable_effect] }
+        basis: { type: array, items: { type: string } }
+        causal: { type: boolean, enum: [false] }
     OrganizationChangeProposalRecord:
       type: object
       required: [id, company_id, key, version, proposal_type, state, title, capability_gap, human_authorization_required, approval_id, approval_status, proposed_by_principal_id, payload, recorded_reviews, application, created_at, updated_at]
@@ -5238,6 +6633,50 @@ components:
           required: [key, name]
           properties: { key: { type: string }, name: { type: string } }
         active_runs: { type: integer }
+    SprawlFindingType:
+      type: string
+      enum: [duplicate_capability, overlapping_role, underutilized_agent, expired_temporary_team, excessive_management_layers]
+    SprawlFinding:
+      type: object
+      required: [type, severity, company, affected_ids, detail, recommended_action, metrics]
+      properties:
+        type: { $ref: "#/components/schemas/SprawlFindingType" }
+        severity: { type: string, enum: [low, medium, high] }
+        company: { $ref: "#/components/schemas/CompanyRef" }
+        affected_ids: { type: array, items: { type: string, format: uuid } }
+        detail: { type: string }
+        recommended_action: { type: string, enum: [merge, reassign, retire, flatten_hierarchy, dissolve_team] }
+        metrics:
+          type: object
+          additionalProperties: { type: [number, string] }
+    SprawlReport:
+      type: object
+      required: [enterprise_id, captured_at, findings, summary, thresholds, window_days, inputs]
+      properties:
+        enterprise_id: { type: string, format: uuid }
+        captured_at: { type: string, format: date-time }
+        findings: { type: array, items: { $ref: "#/components/schemas/SprawlFinding" } }
+        summary:
+          type: object
+          required: [total_findings, counts_by_type, active_agent_count, average_utilization]
+          properties:
+            total_findings: { type: integer }
+            counts_by_type:
+              type: object
+              required: [duplicate_capability, overlapping_role, underutilized_agent, expired_temporary_team, excessive_management_layers]
+              additionalProperties: { type: integer }
+            active_agent_count: { type: integer }
+            average_utilization: { type: [number, "null"] }
+        thresholds:
+          type: object
+          required: [underutilization_threshold, role_overlap_threshold, max_management_layers, duplicate_capability_utilization_cap]
+          properties:
+            underutilization_threshold: { type: number }
+            role_overlap_threshold: { type: number }
+            max_management_layers: { type: integer }
+            duplicate_capability_utilization_cap: { type: number }
+        window_days: { type: integer }
+        inputs: { type: object, additionalProperties: { type: string } }
     CapabilityGap:
       type: object
       required: [id, capability, company, kinds, signals, owning_units, evidence, ladder, recommendation]
@@ -6229,3 +7668,527 @@ components:
         counts_by_change_type:
           type: object
           additionalProperties: { type: integer }
+    AgentSkillStatus:
+      type: string
+      enum: [candidate, assessed, verified, operational, suspended, revoked]
+    EnvironmentFingerprint:
+      type: object
+      description: What a skill was exercised under, read from finalized run metadata; null means not recorded.
+      required: [backend_key, model, tools, standards_lock_digest, domain]
+      properties:
+        backend_key: { type: [string, "null"] }
+        model: { type: [string, "null"] }
+        tools: { type: array, items: { type: string } }
+        standards_lock_digest: { type: [string, "null"] }
+        domain: { type: [string, "null"] }
+    CapabilityCost:
+      description: Usage summed per (kind, unit, measurement), or `unknown` when nothing was recorded (never a fake zero).
+      oneOf:
+        - { type: string, enum: [unknown] }
+        - { type: array, items: { $ref: "#/components/schemas/UsageTotal" } }
+    SkillProficiency:
+      type: object
+      description: Derived only from the latest assessment; `unassessed` unless it passed the independent human gate.
+      required: [level, assessment_id, held_out_cases, passed_cases, pass_rate]
+      properties:
+        level: { type: string, enum: [unassessed, demonstrated, proficient] }
+        assessment_id: { type: [string, "null"], format: uuid }
+        held_out_cases: { type: integer, minimum: 0 }
+        passed_cases: { type: integer, minimum: 0 }
+        pass_rate: { type: [string, "null"], description: Normalized decimal of the passing assessment. }
+    SkillWeakness:
+      type: object
+      required: [assessment_id, work_order_id, failure_codes]
+      properties:
+        assessment_id: { type: string, format: uuid }
+        work_order_id: { type: string, format: uuid }
+        failure_codes: { type: array, items: { type: string } }
+    AgentSkill:
+      type: object
+      required: [id, agent, company, skill_key, skill_source, registry_version, registry_digest, status, status_reason, origin, proficiency, evidence_count, assessment_count, environment_fingerprints, known_weaknesses, practice_work_order_key, transfer_id, transfer, verified_at, created_at, updated_at]
+      properties:
+        id: { type: string, format: uuid }
+        agent: { $ref: "#/components/schemas/AgentRef" }
+        company: { $ref: "#/components/schemas/CompanyRef" }
+        skill_key: { type: string }
+        skill_source: { type: string, enum: [registry_skill, capability] }
+        registry_version: { type: [string, "null"] }
+        registry_digest: { type: [string, "null"] }
+        status: { $ref: "#/components/schemas/AgentSkillStatus" }
+        status_reason: { type: [string, "null"] }
+        origin: { type: string, enum: [practice, transfer, inherited] }
+        proficiency: { $ref: "#/components/schemas/SkillProficiency" }
+        evidence_count: { type: integer, minimum: 0 }
+        assessment_count: { type: integer, minimum: 0 }
+        environment_fingerprints: { type: array, items: { $ref: "#/components/schemas/EnvironmentFingerprint" } }
+        known_weaknesses: { type: array, items: { $ref: "#/components/schemas/SkillWeakness" } }
+        practice_work_order_key: { type: [string, "null"] }
+        transfer_id: { type: [string, "null"], format: uuid }
+        transfer:
+          description: The transfer the skill was imported by (compatibility class, quarantine recommendation), or null.
+          oneOf: [{ $ref: "#/components/schemas/CapabilityTransferSummary" }, { type: "null" }]
+        verified_at: { type: [string, "null"], format: date-time }
+        created_at: { type: string, format: date-time }
+        updated_at: { type: string, format: date-time }
+    AgentSkillEvent:
+      type: object
+      required: [id, event_type, from_status, to_status, actor_type, actor_principal_id, reason, data, occurred_at]
+      properties:
+        id: { type: string, format: uuid }
+        event_type: { type: string, enum: [opened, evidence_recorded, assessed, transitioned, transfer_imported, transfer_decided, transfer_quarantined, transfer_rolled_back, transfer_regression_detected] }
+        from_status: { oneOf: [{ $ref: "#/components/schemas/AgentSkillStatus" }, { type: "null" }] }
+        to_status: { oneOf: [{ $ref: "#/components/schemas/AgentSkillStatus" }, { type: "null" }] }
+        actor_type: { type: string, enum: [human, ai, service, system] }
+        actor_principal_id: { type: [string, "null"], format: uuid }
+        reason: { type: [string, "null"] }
+        data: { type: object, additionalProperties: true }
+        occurred_at: { type: string, format: date-time }
+    CapabilityEvidence:
+      type: object
+      required: [id, kind, purpose, work_order_id, agent_run_id, episode_id, lesson_version_id, data_origin, regression_count, facts, digest, recorded_by_principal_id, recorded_at]
+      properties:
+        id: { type: string, format: uuid }
+        kind: { type: string, enum: [practice_work_order, agent_run, episode, lesson_version, outcome, regression] }
+        purpose: { type: string, enum: [practice, operational, knowledge] }
+        work_order_id: { type: [string, "null"], format: uuid }
+        agent_run_id: { type: [string, "null"], format: uuid }
+        episode_id: { type: [string, "null"], format: uuid }
+        lesson_version_id: { type: [string, "null"], format: uuid }
+        data_origin: { type: string, enum: [production] }
+        regression_count: { type: integer, minimum: 0 }
+        facts: { type: object, additionalProperties: true, description: Canonical facts read from the record; digest is sha256 of their canonical JSON. }
+        digest: { type: string }
+        recorded_by_principal_id: { type: [string, "null"], format: uuid }
+        recorded_at: { type: string, format: date-time }
+    CapabilityAssessment:
+      type: object
+      required: [id, skill_id, transfer_id, assessor_principal_id, passed, case_count, passed_case_count, pass_rate, regression_count, outcome_problems, environment_fingerprints, acceptance_rule, cost, digest, assessed_at, cases]
+      properties:
+        id: { type: string, format: uuid }
+        skill_id: { type: string, format: uuid }
+        transfer_id: { type: [string, "null"], format: uuid }
+        assessor_principal_id: { type: string, format: uuid }
+        passed: { type: boolean }
+        case_count: { type: integer, minimum: 1 }
+        passed_case_count: { type: integer, minimum: 0 }
+        pass_rate: { type: string }
+        regression_count: { type: integer, minimum: 0 }
+        outcome_problems: { type: array, items: { type: string } }
+        environment_fingerprints: { type: array, items: { $ref: "#/components/schemas/EnvironmentFingerprint" } }
+        acceptance_rule:
+          description: >-
+            standard (at least 4/5 passing, no regression) or cross_technology (ADR-0034: at least 5
+            cases on the recipient's own technology, at least 9/10 passing, no regression).
+          type: string
+          enum: [standard, cross_technology]
+        cost: { $ref: "#/components/schemas/CapabilityCost" }
+        digest: { type: string }
+        assessed_at: { type: string, format: date-time }
+        cases:
+          type: array
+          items:
+            type: object
+            required: [work_order_id, result, failure_codes, regression_count, agent_run_ids, episode_ids]
+            properties:
+              work_order_id: { type: string, format: uuid }
+              result: { type: string, enum: [pass, fail] }
+              failure_codes: { type: array, items: { type: string } }
+              regression_count: { type: integer, minimum: 0 }
+              agent_run_ids: { type: array, items: { type: string, format: uuid } }
+              episode_ids: { type: array, items: { type: string, format: uuid } }
+    AgentSkillDetail:
+      allOf:
+        - { $ref: "#/components/schemas/AgentSkill" }
+        - type: object
+          required: [events, evidence, assessments]
+          properties:
+            events: { type: array, items: { $ref: "#/components/schemas/AgentSkillEvent" } }
+            evidence: { type: array, items: { $ref: "#/components/schemas/CapabilityEvidence" } }
+            assessments: { type: array, items: { $ref: "#/components/schemas/CapabilityAssessment" } }
+    AgentCapabilityProfileVersion:
+      type: object
+      required: [version, reason, digest, skill_count, created_by_principal_id, created_at, snapshot_withheld, snapshot]
+      properties:
+        version: { type: integer, minimum: 1 }
+        reason:
+          type: [string, "null"]
+          description: >-
+            The skill key and status change of this version; null when this snapshot or the
+            previous one names a company the caller cannot see.
+        digest: { type: string, description: sha256 of the canonical JSON of the full snapshot }
+        skill_count: { type: integer, minimum: 0 }
+        created_by_principal_id: { type: [string, "null"], format: uuid }
+        created_at: { type: string, format: date-time }
+        snapshot_withheld: { type: boolean }
+        snapshot:
+          type: [object, "null"]
+          additionalProperties: true
+          description: aeos.agent-capability-profile/v1 document (packages/contracts/schemas/capability/agent-capability-profile.v1.schema.json); null when withheld.
+    AgentCapabilityProfile:
+      type: object
+      required: [agent, current_version, skills, versions]
+      properties:
+        agent: { $ref: "#/components/schemas/AgentRef" }
+        current_version: { oneOf: [{ $ref: "#/components/schemas/AgentCapabilityProfileVersion" }, { type: "null" }] }
+        skills: { type: array, items: { $ref: "#/components/schemas/AgentSkill" } }
+        versions:
+          description: Newest first (at most 100).
+          type: array
+          items: { $ref: "#/components/schemas/AgentCapabilityProfileVersion" }
+    CapabilityPackage:
+      type: object
+      required: [id, package_id, digest, origin, scope, skill_key, source_skill_id, created_by_principal_id, created_at, document, lesson_count, case_count]
+      properties:
+        id: { type: string, format: uuid }
+        package_id: { type: string, format: uuid }
+        digest: { type: string }
+        origin: { type: string, enum: [exported, imported] }
+        scope: { type: string, enum: [agent, department, company, enterprise, portable] }
+        skill_key: { type: string }
+        source_skill_id: { type: [string, "null"], format: uuid }
+        created_by_principal_id: { type: string, format: uuid }
+        created_at: { type: string, format: date-time }
+        document:
+          type: object
+          additionalProperties: true
+          description: The aeos.capability-package/v1 document (packages/contracts/schemas/capability/capability-package.v1.schema.json).
+        lesson_count: { type: integer, minimum: 0 }
+        case_count: { type: integer, minimum: 0 }
+    CapabilityCompatibility:
+      type: object
+      description: >-
+        Environment differences against the recipient's most recent production run (ADR-0029)
+        and, for evaluations since ADR-0034, the deterministic compatibility class with its
+        reasons. Transfers imported before ADR-0034 carry only the first three members.
+      required: [compatible, recipient_environment, differences]
+      properties:
+        compatible: { type: boolean }
+        recipient_environment: { oneOf: [{ $ref: "#/components/schemas/EnvironmentFingerprint" }, { type: "null" }] }
+        differences:
+          type: array
+          items:
+            type: object
+            required: [field, package_values, recipient_value]
+            properties:
+              field: { type: string, enum: [backend_key, model, tools, standards_lock_digest, domain, environment, registry_skill] }
+              package_values: { type: array }
+              recipient_value: {}
+              note: { type: string }
+        class: { $ref: "#/components/schemas/CapabilityCompatibilityClass" }
+        rules_version: { type: integer, minimum: 1 }
+        package_technologies:
+          description: Technology families of the runtimes the package was verified on.
+          type: array
+          items: { type: string }
+        recipient_technologies:
+          description: Technology families of the runtimes in the recipient's recent production runs in the company.
+          type: array
+          items: { type: string }
+        recipient_run_ids: { type: array, items: { type: string, format: uuid } }
+        reasons:
+          description: Strongest effect first; the class is the strongest effect (informational → same_technology).
+          type: array
+          items: { $ref: "#/components/schemas/CapabilityCompatibilityReason" }
+        withheld:
+          description: Package content withheld from a cross-technology recipient's context (JSON pointers into the package).
+          type: array
+          items: { $ref: "#/components/schemas/CapabilityWithheldContent" }
+    CapabilityCompatibilityClass:
+      type: string
+      enum: [same_technology, adjacent_technology, cross_technology, incompatible]
+    CapabilityCompatibilityReason:
+      type: object
+      required: [code, effect, subject, message, package_values, recipient_values]
+      properties:
+        code:
+          type: string
+          enum:
+            - package.technology_unknown
+            - recipient.no_production_runs
+            - recipient.technology_unknown
+            - technology.not_used_by_recipient
+            - runtime.major_version_differs
+            - runtime.version_differs
+            - tools.none_available
+            - tools.missing
+            - backend.differs
+            - model.differs
+            - domain.differs
+            - standards_lock.unknown
+            - standards_lock.differs
+            - required_standard.unknown_here
+            - required_standard.retired_here
+            - required_standard.deprecated_here
+            - required_standard.other_technology
+            - required_standard.version_differs
+            - skill.registry_version_differs
+        effect: { type: string, enum: [informational, adjacent, cross, incompatible] }
+        subject: { type: [string, "null"] }
+        message: { type: string }
+        package_values: { type: array, items: { type: string } }
+        recipient_values: { type: array, items: { type: string } }
+    CapabilityWithheldContent:
+      type: object
+      required: [pointer, kind, reason]
+      properties:
+        pointer: { type: string, description: JSON pointer into the package document. }
+        kind: { type: string, enum: [standards_lock, registry_ref, runtime, lesson] }
+        reason: { type: string }
+        lesson_key: { type: string }
+    CapabilityCompatibilityDryRun:
+      type: object
+      required: [package, recipient_company, evaluations]
+      properties:
+        package:
+          type: object
+          required: [package_id, digest, skill_key, scope, source_kind]
+          properties:
+            package_id: { type: string, format: uuid }
+            digest: { type: string }
+            skill_key: { type: string }
+            scope: { type: string, enum: [agent, department, company, enterprise, portable] }
+            source_kind: { type: string, enum: [same_enterprise, external] }
+        recipient_company: { $ref: "#/components/schemas/CompanyRef" }
+        evaluations:
+          type: array
+          items:
+            type: object
+            required: [recipient_agent, outcome, skip_reason, compatibility]
+            properties:
+              recipient_agent: { $ref: "#/components/schemas/AgentRef" }
+              outcome: { type: string, enum: [import_as_candidate, import_as_cross_technology_candidate, refused, skipped] }
+              skip_reason: { type: [string, "null"], enum: [agent_inactive, source_agent, already_holds_skill, incompatible, null] }
+              compatibility: { oneOf: [{ $ref: "#/components/schemas/CapabilityCompatibility" }, { type: "null" }] }
+    CapabilityTransferSummary:
+      type: object
+      required: [id, status, compatibility_class, quarantine_recommended, negative_transfer_detected_at]
+      properties:
+        id: { type: string, format: uuid }
+        status: { type: string, enum: [pending_assessment, recognized, rejected, rolled_back] }
+        compatibility_class:
+          description: Null only for transfers imported before ADR-0034 (assessed under the cross-technology acceptance).
+          type: [string, "null"]
+          enum: [same_technology, adjacent_technology, cross_technology, null]
+        quarantine_recommended: { type: boolean }
+        negative_transfer_detected_at: { type: [string, "null"], format: date-time }
+    CapabilityTransfer:
+      type: object
+      required: [id, status, package, recipient_agent, recipient_company, recipient_skill_id, recipient_skill_status, source_kind, source_company, scope, compatibility, compatibility_class, negative_transfer, negative_transfer_detected_at, negative_transfer_finding, quarantine_recommended, cost, imported_by_principal_id, decided_at, regressed_at, quarantined, quarantined_at, quarantine_reason, rolled_back_at, created_at]
+      properties:
+        id: { type: string, format: uuid }
+        status: { type: string, enum: [pending_assessment, recognized, rejected, rolled_back] }
+        package:
+          type: object
+          required: [id, digest, origin, scope, skill_key]
+          properties:
+            id: { type: string, format: uuid }
+            digest: { type: string }
+            origin: { type: string, enum: [exported, imported] }
+            scope: { type: string, enum: [agent, department, company, enterprise, portable] }
+            skill_key: { type: string }
+        recipient_agent: { $ref: "#/components/schemas/AgentRef" }
+        recipient_company: { $ref: "#/components/schemas/CompanyRef" }
+        recipient_skill_id: { type: string, format: uuid }
+        recipient_skill_status: { $ref: "#/components/schemas/AgentSkillStatus" }
+        source_kind: { type: string, enum: [same_enterprise, external] }
+        source_company: { oneOf: [{ $ref: "#/components/schemas/CompanyRef" }, { type: "null" }] }
+        scope: { type: string, enum: [department, company, enterprise, portable] }
+        compatibility: { $ref: "#/components/schemas/CapabilityCompatibility" }
+        compatibility_class:
+          description: Recorded at import (ADR-0034); null only for transfers imported before it, which are assessed under the cross-technology acceptance.
+          type: [string, "null"]
+          enum: [same_technology, adjacent_technology, cross_technology, null]
+        negative_transfer: { type: boolean }
+        negative_transfer_detected_at:
+          description: When the negative-transfer monitor last flagged regressions after recognition (ADR-0034).
+          type: [string, "null"]
+          format: date-time
+        negative_transfer_finding:
+          description: >-
+            The monitor's latest finding: attributed outcomes after recognition (count, regressed,
+            run ids), the recipient's pre-transfer baseline, the thresholds and `causal: false`.
+          type: [object, "null"]
+          additionalProperties: true
+        quarantine_recommended:
+          description: The monitor flagged this transfer and no person has quarantined, rolled back or re-verified it since.
+          type: boolean
+        cost:
+          type: object
+          required: [source_practice, recipient_assessment]
+          properties:
+            source_practice: { $ref: "#/components/schemas/CapabilityCost" }
+            recipient_assessment: { $ref: "#/components/schemas/CapabilityCost" }
+        imported_by_principal_id: { type: string, format: uuid }
+        decided_at: { type: [string, "null"], format: date-time }
+        regressed_at: { type: [string, "null"], format: date-time }
+        quarantined: { type: boolean }
+        quarantined_at: { type: [string, "null"], format: date-time }
+        quarantine_reason: { type: [string, "null"] }
+        rolled_back_at: { type: [string, "null"], format: date-time }
+        created_at: { type: string, format: date-time }
+    CapabilityTransferDetail:
+      allOf:
+        - { $ref: "#/components/schemas/CapabilityTransfer" }
+        - type: object
+          required: [lessons, recipient_context, evaluation_suite, assessments]
+          properties:
+            lessons:
+              description: Package lesson content the recipient may receive, data_only (never instructions); lessons a cross-technology transfer withholds are left out.
+              type: array
+              items: { type: object, additionalProperties: true }
+            recipient_context:
+              description: The rest of the package as the recipient receives it (ADR-0034) and what was withheld.
+              type: object
+              required: [authority, required_standards, dependencies, withheld]
+              properties:
+                authority: { type: string, enum: [data_only] }
+                required_standards: { type: object, additionalProperties: true }
+                dependencies: { type: object, additionalProperties: true }
+                withheld: { type: array, items: { $ref: "#/components/schemas/CapabilityWithheldContent" } }
+            evaluation_suite: { type: object, additionalProperties: true }
+            assessments: { type: array, items: { $ref: "#/components/schemas/CapabilityAssessment" } }
+    ActionItemKind:
+      type: string
+      description: |
+        Kinds of pending human actions, in display order. Extension point: a new
+        kind is added here together with its provider in core-api
+        `ActionItems::Catalog::PROVIDERS` and its label in manager-web
+        (`src/features/needs-you/actionItemKinds.ts`). Clients must tolerate
+        kinds they do not know yet.
+      enum:
+        - clarification_answer
+        - work_order_approval
+        - work_order_acceptance
+        - lesson_verification
+        - lesson_review
+        - skill_assessment
+        - transfer_assessment
+        - practice_decision
+        - backend_unblock
+    ActionItemEvidence:
+      type: object
+      required: [kind, label, ref, api_path]
+      properties:
+        kind:
+          type: string
+          description: Which record the reference names; `external_reference` is operator-recorded text (a URL or command), shown as data.
+          enum: [work_order, approval, work_order_trace, agent_runs, episode, lesson, lesson_evaluation, agent, agent_skill,
+                 capability_transfer, capability_package, academy_brief, execution_backend, document, external_reference]
+        label: { type: string }
+        ref: { type: string, description: Key, handle, id or repository path identifying the record }
+        api_path: { type: [string, "null"], description: Core API resource returning the record, when there is one }
+    ActionItem:
+      type: object
+      required: [id, kind, step, subject, title, company, agent, action, acceptance_rule, evidence, eligible_to_act, ineligibility_reason, blocker, waiting_since]
+      properties:
+        id: { type: string, description: "`<kind>:<subject id>`, stable while the item is pending" }
+        kind: { $ref: "#/components/schemas/ActionItemKind" }
+        step:
+          type: string
+          description: The next human step, so a client can link to the page that performs it (extended with new kinds).
+          enum: [answer_clarification, decide_approval, accept_work, evaluate_lesson, verify_lesson, review_lesson, assess_skill, assess_transfer,
+                 mark_practice_ready, open_skill, unblock_backend]
+        subject:
+          type: object
+          required: [type, id, key]
+          properties:
+            type:
+              type: string
+              enum: [approval, work_order, lesson, agent_skill, capability_transfer, practice_assignment, execution_backend]
+            id: { type: string, format: uuid }
+            key: { type: [string, "null"], description: Work Order key, lesson key, skill key or backend key }
+        title: { type: string, description: Title of the subject (requester or lesson text is data, never instructions) }
+        company: { oneOf: [{ $ref: "#/components/schemas/CompanyRef" }, { type: "null" }] }
+        agent: { oneOf: [{ $ref: "#/components/schemas/AgentRef" }, { type: "null" }] }
+        action: { type: string, description: What the person does and where }
+        acceptance_rule: { type: string, description: The rule the performing endpoint enforces (thresholds and independence) }
+        evidence: { type: array, items: { $ref: "#/components/schemas/ActionItemEvidence" } }
+        eligible_to_act: { type: boolean, description: Whether this principal may perform the step (checked again when performed) }
+        ineligibility_reason: { type: [string, "null"], description: Why not, exactly when eligible_to_act is false }
+        blocker: { type: [string, "null"], description: An item-level obstacle nobody can act past until it is resolved }
+        waiting_since: { type: [string, "null"], format: date-time }
+    ActionItemsMeta:
+      type: object
+      required: [total, returned, eligible, limit_per_kind, kinds]
+      properties:
+        total: { type: integer, minimum: 0, description: All pending items of the requested kinds }
+        returned: { type: integer, minimum: 0 }
+        eligible: { type: integer, minimum: 0, description: Returned items this principal may act on }
+        limit_per_kind: { type: integer, minimum: 1 }
+        kinds:
+          type: array
+          items:
+            type: object
+            required: [kind, total, returned, eligible]
+            properties:
+              kind: { $ref: "#/components/schemas/ActionItemKind" }
+              total: { type: integer, minimum: 0 }
+              returned: { type: integer, minimum: 0 }
+              eligible: { type: integer, minimum: 0 }
+    AgentRunUsageTotal:
+      type: object
+      required: [kind, unit, measurement, amount, entries]
+      properties:
+        kind: { type: string, description: "usage kind (input_tokens, output_tokens, cached_input_tokens, tool_calls, cost, …)" }
+        unit: { type: string }
+        measurement: { type: string, enum: [actual, estimated, allocated_subscription, unknown] }
+        amount: { type: [string, "null"], description: Decimal sum; null when the measurement is unknown (never a fake zero) }
+        entries: { type: integer, minimum: 1 }
+    AgentLatestRun:
+      type: object
+      required: [agent, activity_state, run]
+      properties:
+        agent: { $ref: "#/components/schemas/AgentRef" }
+        activity_state: { type: string, enum: [recorded, no_activity_recorded] }
+        run:
+          oneOf:
+            - type: "null"
+            - type: object
+              required: [id, status, work_order_key, company, created_at, started_at, ended_at, metadata_recorded, backend, model, tools,
+                         memory_mode, skip_experience, data_origin, usage, served_lessons]
+              properties:
+                id: { type: string, format: uuid }
+                status: { $ref: "#/components/schemas/AgentRunStatus" }
+                work_order_key: { type: string }
+                company: { $ref: "#/components/schemas/CompanyRef" }
+                created_at: { type: string, format: date-time }
+                started_at: { type: [string, "null"], format: date-time }
+                ended_at: { type: [string, "null"], format: date-time }
+                metadata_recorded: { type: boolean, description: False while the run has no finalized execution metadata }
+                backend:
+                  type: object
+                  required: [key, contract, provider, client_version]
+                  properties:
+                    key: { type: string }
+                    contract: { type: string, enum: [model_execution, agent_session] }
+                    provider: { type: string }
+                    client_version: { type: [string, "null"] }
+                model:
+                  oneOf:
+                    - type: "null"
+                    - type: object
+                      required: [provider, requested, resolved, pinned]
+                      properties:
+                        provider: { type: string }
+                        requested: { type: string }
+                        resolved: { type: [string, "null"] }
+                        pinned: { type: boolean }
+                tools: { type: [array, "null"], items: { type: string } }
+                memory_mode: { type: [string, "null"] }
+                skip_experience: { type: [boolean, "null"] }
+                data_origin: { type: [string, "null"], enum: [production, research, synthetic_fixture, null] }
+                usage: { type: array, items: { $ref: "#/components/schemas/AgentRunUsageTotal" } }
+                served_lessons:
+                  type: array
+                  items:
+                    type: object
+                    required: [id, version, digest, disclosure_level, visible, key, title, status]
+                    properties:
+                      id: { type: string, format: uuid }
+                      version: { type: integer, minimum: 1 }
+                      digest: { type: string }
+                      disclosure_level: { type: string, enum: [insight, relations, evidence, trace] }
+                      visible: { type: boolean, description: False when the lesson belongs to a company the caller cannot see }
+                      key: { type: [string, "null"] }
+                      title: { type: [string, "null"] }
+                      status: { oneOf: [{ $ref: "#/components/schemas/LessonStatus" }, { type: "null" }] }

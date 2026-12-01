@@ -138,3 +138,39 @@ read"). The work graph therefore hid recorded edges and showed edges nobody reco
 active `work_order_dependencies` edges between included Work Orders (evidence
 `record_type: work_order_dependency`, the edge id and `created_at`); the root traversal
 follows those edges in both directions; retired edges are not drawn.
+
+## Amendment (2026-12-01): a producer of `agent_interactions`
+
+The workflow worker now reports the interactions the software slice performs, after the
+runs are completed: the BA's requirements analysis to the Architect and to the Engineer,
+the Architect's plan to the Engineer (`handoff`), and the Engineer's revision to
+independent QA (`review`). `POST /api/v1/agent_runs/{id}/interactions` names the consuming
+run in the path and the source run in the body. `Execution::InteractionRecorder` records
+an interaction only when the evidence matches:
+- the source run completed;
+- both runs belong to the same Work Order and to different agents;
+- the consumer was not queued or cancelled;
+- `artifact_digests` includes the source run's recorded `execution_metadata_digest`.
+
+Each interaction stores both run ids and the digests. The migration
+`20261201300001` adds the run columns with composite foreign keys. Recording writes an
+`agent_interaction.recorded` outbox event, which becomes `started_event_id`, and an
+audit event. Only workflow-worker service principals may record, which matches
+heartbeats. A person never records collaboration that a run did not perform.
+Replays are idempotent, and a different report for the same runs and kind is refused.
+`started_at` is when the source output existed. `ended_at` is when the consumer ended,
+and is closed by run completion or cancellation.
+
+Consultation and escalation have no producer and are refused rather than recorded
+without evidence. Interactions are reported after the slice, so the Living World does not
+show them as active while the runs execute. Showing that requires reporting
+at the handoff moment inside the slice. Tested in `agent_interactions_api_test.rb`
+and in the worker's `activities.test.ts`, which uses the fake core-api. Not live verified.
+
+Two limits remain (QA2 review, 2026-12-01; behaviour unchanged). The evidence is the
+source run's `execution_metadata_digest`, which every principal that can view that run can
+read, so a matching digest proves that the reporter could read the source run, not that its
+output was passed to the consumer. And `AgentRunPolicy#interactions?` admits any service
+principal with manage rights on the run's company, not only workflow-worker tokens, so "only
+workflow-worker service principals may record" holds by how service tokens are provisioned,
+not by the policy.

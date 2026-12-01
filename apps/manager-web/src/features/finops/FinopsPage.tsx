@@ -12,6 +12,7 @@ import { EmptyState, ErrorState, LoadingState } from '../../components/States';
 import tableStyles from '../../components/Table.module.css';
 import { formatNumber, pluralize } from '../../lib/format';
 import { useDocumentTitle } from '../../lib/useDocumentTitle';
+import { BudgetAlertsPanel, CompanyBudgetsPanel, CostBreakdownPanels } from './BudgetPanels';
 import styles from './FinopsPage.module.css';
 
 type MeasurementKey = keyof FinopsSummary['by_measurement'];
@@ -134,6 +135,9 @@ export function FinopsPage() {
         </span>
       </div>
 
+      <CompanyBudgetsPanel company={company || undefined} />
+      <BudgetAlertsPanel company={company || undefined} />
+
       {finops.isPending ? (
         <Panel>
           <LoadingState label="Loading FinOps summary" rows={6} />
@@ -187,6 +191,7 @@ export function FinopsPage() {
               </section>
 
               <PhaseBreakdownPanel summary={finops.data} />
+              <CostBreakdownPanels byOrgUnit={finops.data.by_org_unit} byAgent={finops.data.by_agent} />
             </>
           )}
         </>

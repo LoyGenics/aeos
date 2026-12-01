@@ -17,7 +17,12 @@ export type {
   LimitName,
   BackendContract,
   DataOrigin,
+  ConsequenceChainRecord,
+  ConsequenceClaimRecord,
+  ConsequenceEffect,
+  ConsequenceLinkRecord,
   EpisodeEvidenceItem,
+  EpistemicStatus,
   EpisodeNode,
   EpisodePairedRun,
   EpisodePredictionAssessment,
@@ -47,6 +52,17 @@ export type {
   UsagePhase,
   UsageSource,
   VerificationReport,
+  BudgetCostMeasurement,
+  SkillEvaluationRecord,
+  SkillEvaluationSubject,
+  StandardsPinRecord,
+  CodeContextRecord,
+  CodeContextSource,
+  CodeSliceRefusal,
+  DeliveredCodeSlice,
+  WorkflowBudgetEntry,
+  WorkflowBudgetRecord,
+  WorkflowBudgetStage,
 } from './types.ts';
 
 export {
@@ -98,8 +114,11 @@ export type { CliAuthStatus, CliBackendProbe } from './adapters.ts';
 export {
   blendedPricePerMTok,
   candidatesFromRecords,
+  DATA_CLASSIFICATIONS,
   DEFAULT_RETRY_POLICY,
+  exceedsDataClassification,
   executeWithFallback,
+  isDataClassification,
   KNOWN_BACKEND_CAPABILITIES,
   routeTask,
   RoutingExhaustedError,
@@ -158,6 +177,7 @@ export {
 export type { GeminiCliOptions, GeminiStructuredOptions } from './geminiCli.ts';
 export {
   ANTHROPIC_API_VERSION,
+  ANTHROPIC_MAX_CACHE_BREAKPOINTS,
   AnthropicMessagesAdapter,
   GeminiGenerateContentAdapter,
   ModelCallError,
@@ -214,16 +234,20 @@ export {
   buildClaudeCodePrompt,
   CLAUDE_CODE_BACKEND_KEY,
   claudeGitPointerDenyRules,
+  claudeReadDenyRules,
   claudeSessionEnforcement,
   claudeToolRules,
   ClaudeCodeSessionAdapter,
   maxBudgetUsdFor,
+  planClaudeReadConfinement,
   planClaudeSession,
   usageFromResult,
 } from './claudeCode.ts';
 export type {
   ClaudeBashSandboxMode,
   ClaudeCodeAdapterOptions,
+  ClaudeReadConfinement,
+  ClaudeReadConfinementPlan,
   ClaudeSessionPlan,
   ClaudeSessionPlanInput,
   PredictionInput,
@@ -248,9 +272,33 @@ export type {
   StructuredCallResult,
   WorkOrderBrief,
 } from './claudeAgents.ts';
-export { assertModelContextForRequest, assertModelContextIntegrity, harnessContextFields, ModelContextError, quoteRequestText } from './modelContext.ts';
-export type { SuppliedModelContext } from './modelContext.ts';
+export {
+  assertCodeContextIntegrity,
+  buildCodeContext,
+  CodeContextError,
+  codeContextBudget,
+  codeContextTargets,
+  DEFAULT_MAX_CODE_SLICES,
+  isSecretLikePath,
+  MAX_CODE_BLOB_BYTES,
+  MAX_CODE_SLICE_TOKENS,
+  normalizeCodeTargetPath,
+} from './codeContext.ts';
+export type { BuildCodeContextInput, CodeContextBudget, CodeContextTarget, SuppliedCodeContext } from './codeContext.ts';
+export { assertModelContextForRequest, assertModelContextIntegrity, harnessContextFields, ModelContextError, quoteRequestText, stablePrefixText, withDisclosureCheck } from './modelContext.ts';
+export type { DisclosureCheck, ModelDisclosureStage, SuppliedModelContext } from './modelContext.ts';
 export { distillCandidateLessons, distillUnsuccessfulRunLessons } from './distill.ts';
+export {
+  analyzeStaticDependencies,
+  buildConsequenceChain,
+  checkFiles,
+  consequenceClaims,
+  DEPENDENCY_SCAN_LIMITS,
+  dependencyPath,
+  PATCH_REVERSAL_LIMITS,
+  runPatchReversals,
+} from './consequence.ts';
+export type { ConsequenceChainInput, ConsequenceComparison, DependencyAnalysis, DependencyEdge, PatchReversalRun, RecordedReversal } from './consequence.ts';
 export type { CandidateLesson, DistillationInput, DistillComparison, UnsuccessfulRunInput } from './distill.ts';
 export type {
   AgentSessionAdapter,
@@ -270,6 +318,7 @@ export type {
   ModelMessage,
   ModelProviderTelemetry,
   ModelStopReason,
+  PromptCacheUsage,
   RequiredBackendCapabilities,
 } from './adapters.ts';
 
@@ -279,6 +328,7 @@ export {
   hostGitEnvironment,
   REVISION_REF_PREFIX,
   revisionRefFor,
+  StandardsPinError,
   WorktreeIntegrityError,
   WorktreeLease,
 } from './workspace.ts';
@@ -311,14 +361,17 @@ export type {
 } from './runner.ts';
 
 export {
+  ClarificationRequiredError,
   DEFAULT_ENGINEER_BUDGETS,
   detectBeforeAfterRegressions,
   IndependentVerificationError,
   PipelineStageError,
   runSoftwareCompanyVerticalSlice,
   SyntheticFixtureCaptureError,
+  unansweredQuestions,
 } from './pipeline.ts';
 export type {
+  UnansweredQuestion,
   AgentIdentity,
   ArchitecturalPlan,
   BeforeAfterComparison,
@@ -335,3 +388,37 @@ export type {
   VerticalSliceResult,
   VerticalSliceScope,
 } from './pipeline.ts';
+
+export {
+  BudgetExhaustedError,
+  decimalToMicros,
+  estimateTokenCount,
+  MeteredSessionAdapter,
+  meterStructuredCaller,
+  microsToDecimal,
+  normalizeDecimalString,
+  sessionUsageOf,
+  WORKFLOW_BUDGET_LEDGER_SCHEMA,
+  WorkflowBudgetLedger,
+  ANTHROPIC_PROMPT_CACHE_MULTIPLIERS,
+} from './budgetLedger.ts';
+export type {
+  BudgetCostSource,
+  BudgetReservationRequest,
+  MeteredCallOptions,
+  MeteredStructuredCaller,
+  WorkflowBudgetState,
+} from './budgetLedger.ts';
+export {
+  CLAUDE_CODE_CLI_CONTEXT_CAP,
+  modelContextLimits,
+  UNKNOWN_MODEL_CONTEXT_WINDOW,
+} from './modelLimits.ts';
+export type { ContextLimitBasis, ModelContextLimits } from './modelLimits.ts';
+export {
+  createSkillOutputEvaluator,
+  EVALUATOR_FOR_SUBJECT,
+  loadSkillOutputEvaluator,
+  standardsRegistryDigest,
+} from './skillEvidence.ts';
+export type { SkillOutputEvaluator } from './skillEvidence.ts';

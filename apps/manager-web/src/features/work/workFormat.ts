@@ -1,5 +1,5 @@
 import { isApiError, isUnavailableError } from '../../api/client';
-import type { AgentRunStatus, RiskLevel, WorkOrderState } from '../../api/types';
+import type { AgentRunStatus, DataClassification, RiskLevel, WorkOrderState } from '../../api/types';
 import type { BadgeTone } from '../../components/Badge';
 
 export const WORK_ORDER_STATES: readonly WorkOrderState[] = [
@@ -78,6 +78,26 @@ export function riskLevelTone(risk: RiskLevel): BadgeTone {
     case 'high':
       return 'warning';
     case 'critical':
+      return 'danger';
+  }
+}
+
+/** Data classifications, lowest first (ADR-0040): every routing decision of the run uses it. */
+export const DATA_CLASSIFICATIONS: readonly DataClassification[] = ['internal', 'confidential', 'restricted'] as const;
+
+export const dataClassificationLabel: Record<DataClassification, string> = {
+  internal: 'Internal',
+  confidential: 'Confidential',
+  restricted: 'Restricted',
+};
+
+export function dataClassificationTone(classification: DataClassification): BadgeTone {
+  switch (classification) {
+    case 'internal':
+      return 'neutral';
+    case 'confidential':
+      return 'warning';
+    case 'restricted':
       return 'danger';
   }
 }

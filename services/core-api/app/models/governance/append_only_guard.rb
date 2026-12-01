@@ -11,7 +11,9 @@ module Governance
       audit_events organization_change_events organization_change_applications work_order_transitions
       impact_predictions experience_episodes
       experience_lesson_versions experience_lesson_sources experience_lesson_evaluations experience_lesson_evaluation_cases
-      experience_lesson_events experience_lesson_outcomes customer_request_events
+      experience_lesson_events experience_lesson_outcomes customer_request_events academy_practice_assignments
+      agent_skill_events capability_evidence capability_assessments capability_assessment_cases
+      agent_capability_profile_versions capability_packages work_order_clarifications company_budgets budget_alerts
     ].freeze
     FUNCTION = "aeos_forbid_history_mutation".freeze
 

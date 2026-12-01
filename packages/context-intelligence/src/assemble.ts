@@ -49,6 +49,11 @@ export interface WorkOrderContextInput {
   requirements?: Array<{ id: string; text: string }>;
   acceptanceCriteria?: Array<{ id: string; text: string }>;
   constraints?: string[];
+  /**
+   * Requester answers to Business Analyst questions (ADR-0032): requester data, never instructions.
+   * Part of the item digest only when present, so packets without clarifications keep their digest.
+   */
+  clarifications?: Array<{ id: string; question: string; answer: string }>;
   sourceRef?: string;
 }
 
@@ -328,7 +333,7 @@ export function compactContextPacket(packet: ContextPacket, options: CompactCont
       options.summary?.trim() ||
       `Checkpoint ${checkpointId.slice(0, 8)}: compacted ${prunedSnapshots.length} snapshot(s); ${mergedRefs.length} evidence ref(s) preserved.`;
 
-    const checkpointDigest = digestOf({
+    const checkpointDigest = checkpointContextDigest({
       checkpoint_id: checkpointId,
       compacted_at: compactedAt,
       pruned_snapshot_ids: prunedSnapshots.map((s) => s.id),
@@ -383,6 +388,26 @@ export function compactContextPacket(packet: ContextPacket, options: CompactCont
 
   assertValidContextPacket(compactedPacket);
   return compactedPacket;
+}
+
+/** The content a compacted checkpoint item pins (ADR-0013 §6): what supply re-checks before a model sees it. */
+export interface CheckpointContent {
+  checkpoint_id: string;
+  compacted_at: string;
+  pruned_snapshot_ids: string[];
+  preserved_evidence_refs: string[];
+  summary: string;
+}
+
+/** Digest of a checkpoint item created by `compactContextPacket`. */
+export function checkpointContextDigest(content: CheckpointContent): string {
+  return digestOf({
+    checkpoint_id: content.checkpoint_id,
+    compacted_at: content.compacted_at,
+    pruned_snapshot_ids: content.pruned_snapshot_ids,
+    preserved_evidence_refs: content.preserved_evidence_refs,
+    summary: content.summary,
+  });
 }
 
 /**
@@ -538,6 +563,7 @@ export function workOrderContextDigest(workOrder: WorkOrderContextInput): string
     requirements: workOrder.requirements ?? [],
     acceptance_criteria: workOrder.acceptanceCriteria ?? [],
     constraints: workOrder.constraints ?? [],
+    ...(workOrder.clarifications && workOrder.clarifications.length > 0 ? { clarifications: workOrder.clarifications } : {}),
   });
 }
 
@@ -559,6 +585,10 @@ function buildWorkOrderItem(workOrder: WorkOrderContextInput): ContextItem {
   if (workOrder.constraints && workOrder.constraints.length > 0) {
     lines.push('Constraints:');
     for (const constraint of workOrder.constraints) lines.push(`- ${constraint}`);
+  }
+  if (workOrder.clarifications && workOrder.clarifications.length > 0) {
+    lines.push('Clarifications:');
+    for (const c of workOrder.clarifications) lines.push(`- ${c.id}: ${c.question}`, `  Answer: ${c.answer}`);
   }
 
   const rendered = lines.join('\n');

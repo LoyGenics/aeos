@@ -5,6 +5,8 @@ import { createMemoryRouter, RouterProvider } from 'react-router';
 import { describe, expect, it } from 'vitest';
 import { createQueryClient } from '../api/queries';
 import type {
+  BudgetAlert,
+  CompanyBudgetStatus,
   ExperienceEpisodeRecord,
   ExperienceLesson,
   FinopsSummary,
@@ -20,7 +22,7 @@ import { EvolutionPage } from '../features/evolution/EvolutionPage';
 import { ExperiencePage } from '../features/experience/ExperiencePage';
 import { FinopsPage } from '../features/finops/FinopsPage';
 import { ResearchPage } from '../features/research/ResearchPage';
-import { agentSummaries, companies, verifiedPerformance } from '../test/fixtures';
+import { agentSummaries, companies, session, verifiedPerformance } from '../test/fixtures';
 import { installMockApi, problem } from '../test/mockApi';
 
 function renderIntelligenceRoute(initialPath: string) {
@@ -68,6 +70,7 @@ const episodesFixture: ExperienceEpisodeRecord[] = [
     classification: 'internal',
     digest: EPISODE_DIGEST_1,
     recorded_at: '2026-11-24T14:30:00Z',
+    data_rights: { retain_until: '2029-11-24', legal_hold: false, retention_expired: false, retention_expiry_recorded_at: null, reuse_consent_required: true, reuse_consent: false, consent_basis: null, consent_decided_by_principal_id: null, consent_decided_at: null },
     payload: {},
   },
   {
@@ -83,6 +86,7 @@ const episodesFixture: ExperienceEpisodeRecord[] = [
     classification: 'restricted',
     digest: EPISODE_DIGEST_2,
     recorded_at: '2026-11-25T09:15:00Z',
+    data_rights: { retain_until: '2029-11-24', legal_hold: false, retention_expired: false, retention_expiry_recorded_at: null, reuse_consent_required: true, reuse_consent: false, consent_basis: null, consent_decided_by_principal_id: null, consent_decided_at: null },
     payload: {},
   },
 ];
@@ -111,6 +115,11 @@ const initialLessonsFixture: ExperienceLesson[] = [
     author_principal_id: null,
     verified_by_principal_id: null,
     verified_at: null,
+    review_by: null,
+    stale: false,
+    source_classification: 'internal',
+    evidence_retain_until: null,
+    evidence_expired: false,
     open_contradiction_count: 0,
     created_at: '2026-11-24T15:00:00Z',
     updated_at: '2026-11-24T15:00:00Z',
@@ -138,6 +147,11 @@ const initialLessonsFixture: ExperienceLesson[] = [
     author_principal_id: null,
     verified_by_principal_id: null,
     verified_at: null,
+    review_by: null,
+    stale: false,
+    source_classification: 'internal',
+    evidence_retain_until: null,
+    evidence_expired: false,
     open_contradiction_count: 0,
     created_at: '2026-11-25T10:00:00Z',
     updated_at: '2026-11-25T10:00:00Z',
@@ -190,6 +204,11 @@ describe('ExperiencePage', () => {
           author_principal_id: null,
           verified_by_principal_id: null,
           verified_at: null,
+          review_by: null,
+          stale: false,
+          source_classification: 'internal',
+          evidence_retain_until: null,
+          evidence_expired: false,
           open_contradiction_count: 0,
           created_at: '2026-11-26T05:00:00Z',
           updated_at: '2026-11-26T05:00:00Z',
@@ -549,6 +568,44 @@ describe('EvolutionPage', () => {
     expect(row).toHaveTextContent('0.84 USD actual · 0.3 USD estimated');
     expect(screen.getByText('Agents with recorded runs, listed by handle — not ranked.')).toBeInTheDocument();
   });
+
+  it('shows the read-only anti-sprawl report with its findings and how inputs were measured', async () => {
+    const api = installMockApi();
+    const software = { key: 'software', name: 'Software & Digital Systems', short_name: 'Software', kind: 'subsidiary' as const, color: null };
+    api
+      .on('get', '/api/v1/evolution/proposals', { data: [] })
+      .on('get', '/api/v1/evolution/capability_gaps', emptyGaps)
+      .on('get', '/api/v1/evolution/performance', { data: [], meta: { agent_count: 0, data_origin: 'production', ranking: 'none' } })
+      .on('get', '/api/v1/evolution/sprawl_report', {
+        data: {
+          enterprise_id: '00000000-0000-4000-8000-000000000001',
+          captured_at: '2026-12-10T12:00:00Z',
+          findings: [
+            {
+              type: 'expired_temporary_team', severity: 'high', company: software, affected_ids: ['00000000-0000-4000-8000-0000000000e1'],
+              detail: 'Temporary team "Release taskforce" (00000000-0000-4000-8000-0000000000e1) expired at 2026-12-09T12:00:00Z and has not been retired',
+              recommended_action: 'dissolve_team', metrics: { expires_at: '2026-12-09T12:00:00Z', member_count: 0 },
+            },
+          ],
+          summary: {
+            total_findings: 1, active_agent_count: 4, average_utilization: 0.0333,
+            counts_by_type: { duplicate_capability: 0, overlapping_role: 0, underutilized_agent: 0, expired_temporary_team: 1, excessive_management_layers: 0 },
+          },
+          thresholds: { underutilization_threshold: 0.25, role_overlap_threshold: 0.7, max_management_layers: 3, duplicate_capability_utilization_cap: 0.6 },
+          window_days: 30,
+          inputs: { utilization: 'Share of the last 30 UTC days with at least one agent run started by the agent; no run is 0.' },
+        },
+      });
+
+    renderIntelligenceRoute('/evolution');
+    const findings = await screen.findByRole('list', { name: 'Sprawl findings' });
+    expect(within(findings).getByText(/Temporary team "Release taskforce"/)).toBeInTheDocument();
+    expect(within(findings).getByText('Suggested review: dissolve the team')).toBeInTheDocument();
+    expect(screen.getByRole('list', { name: 'Findings by type' })).toHaveTextContent('1 Expired temporary team');
+    expect(screen.getByText(/average utilization 0.03/)).toBeInTheDocument();
+    expect(screen.getByText(/agent run started by the agent/)).toBeInTheDocument();
+    expect(api.calls('/api/v1/evolution/sprawl_report', 'POST')).toHaveLength(0);
+  });
 });
 
 describe('FinopsPage', () => {
@@ -583,6 +640,8 @@ describe('FinopsPage', () => {
           allocated_subscription: [{ kind: 'byor_seat_quota', unit: 'credits', currency: null, event_count: 2, total: '150' }],
         },
       },
+      by_org_unit: [],
+      by_agent: [],
     };
 
     const emptySummary: FinopsSummary = {
@@ -590,6 +649,8 @@ describe('FinopsPage', () => {
       internal_chargeback_excluded_count: 2,
       by_measurement: { actual: [], estimated: [], allocated_subscription: [], unknown: [] },
       by_phase: {},
+      by_org_unit: [],
+      by_agent: [],
     };
 
     api
@@ -638,6 +699,126 @@ describe('FinopsPage', () => {
     await waitFor(() => expect(api.calls('/api/v1/finops/summary').at(-1)?.query.get('company')).toBe('holding'));
     expect(await screen.findByText('No external usage events recorded')).toBeInTheDocument();
     expect(screen.getByText(/2 internal chargeback events were excluded/)).toBeInTheDocument();
+  });
+
+  it('shows company budgets, budget alerts and cost by department and agent; admins append a budget version', async () => {
+    const api = installMockApi();
+    const software = { key: 'software', name: 'Software Co', short_name: 'Software', kind: 'subsidiary' as const, color: null };
+    const holding = { key: 'holding', name: 'AEOS Holding', short_name: 'Holding', kind: 'holding' as const, color: null };
+    const empty = { actual: [], estimated: [], allocated_subscription: [], unknown: [] };
+    const statuses: CompanyBudgetStatus[] = [
+      {
+        company: software,
+        budget: { id: '00000000-0000-4000-8000-0000000000b1', monthly_limit_usd: '100', reason: 'Plan', set_by_principal_id: '00000000-0000-4000-8000-0000000000a1', set_by_display_name: 'Morgan Lee', created_at: '2026-12-01T09:00:00Z' },
+        month_start: '2026-12-01T00:00:00Z',
+        monthly_limit_usd: '100',
+        recorded_known_usd: '15',
+        unknown_cost_run_count: 1,
+        unknown_cost_charge_usd: '70',
+        recorded_usd: '85',
+        committed_usd: '10',
+        open_request_count: 1,
+        exposure_usd: '95',
+        available_usd: '5',
+        percent_used: '85',
+        unbounded_reason: null,
+      },
+      {
+        company: holding, budget: null, month_start: '2026-12-01T00:00:00Z', monthly_limit_usd: null, recorded_known_usd: '0',
+        unknown_cost_run_count: 0, unknown_cost_charge_usd: '0', recorded_usd: '0', committed_usd: '0', open_request_count: 0,
+        exposure_usd: '0', available_usd: null, percent_used: null, unbounded_reason: null,
+      },
+    ];
+    const alerts: BudgetAlert[] = [
+      {
+        id: '00000000-0000-4000-8000-0000000000c1', kind: 'company_budget_threshold', company: software, threshold_percent: 80,
+        period_start: '2026-12-01T00:00:00Z', limit_usd: '100', observed_usd: '85', work_order_key: null, agent_run_id: null, schedule: null,
+        message: 'Software Co recorded 85.00 USD since 2026-12-01: 85% of its 100.00 USD monthly budget (80% threshold).',
+        raised_at: '2026-12-10T12:00:00Z',
+      },
+    ];
+    const summary: FinopsSummary = {
+      event_count: 3,
+      internal_chargeback_excluded_count: 0,
+      by_measurement: { ...empty, actual: [{ kind: 'cost', unit: 'USD', currency: 'USD', event_count: 2, total: '15' }] },
+      by_phase: {},
+      by_org_unit: [
+        { attribution: 'attributed', org_unit: { key: 'software.product', kind: 'department', name: 'Product' }, company: software, event_count: 2,
+          by_measurement: { ...empty, actual: [{ kind: 'cost', unit: 'USD', currency: 'USD', event_count: 2, total: '15' }] } },
+        { attribution: 'not_visible', org_unit: null, company: null, event_count: 1,
+          by_measurement: { ...empty, unknown: [{ kind: 'cost', unit: 'USD', currency: 'USD', event_count: 1, total: null }] } },
+      ],
+      by_agent: [
+        { attribution: 'unattributed', agent: null, event_count: 3, by_measurement: empty },
+      ],
+    };
+
+    api
+      .on('get', '/api/v1/csrf', { csrf_token: 'csrf-budget' })
+      .on('get', '/api/v1/session', session)
+      .on('get', '/api/v1/companies', { data: companies })
+      .on('get', '/api/v1/finops/summary', { data: summary })
+      .on('get', '/api/v1/finops/company_budgets', { data: statuses })
+      .on('get', '/api/v1/finops/budget_alerts', { data: alerts })
+      .on('post', '/api/v1/finops/company_budgets/{company_key}', ({ params }) => ({
+        data: { ...statuses[0]!, company: params.company_key === 'holding' ? holding : software, history: [] },
+      }));
+
+    const { user } = renderIntelligenceRoute('/finops');
+
+    const budgets = await screen.findByRole('table', { name: 'Company budgets' });
+    const softwareRow = within(budgets).getByRole('row', { name: /Software Co/ });
+    expect(softwareRow).toHaveTextContent('100.00 USD');
+    expect(softwareRow).toHaveTextContent('incl. 70.00 USD for 1 run with unmeasured cost');
+    expect(softwareRow).toHaveTextContent('80% reached');
+    expect(within(budgets).getByRole('row', { name: /AEOS Holding/ })).toHaveTextContent('No budget');
+
+    const alertList = await screen.findByRole('list', { name: 'Budget alerts' });
+    expect(within(alertList).getByText(/85% of its 100.00 USD monthly budget/)).toBeInTheDocument();
+    expect(within(alertList).getByText('Company budget 80%')).toBeInTheDocument();
+
+    const departments = await screen.findByRole('table', { name: 'Cost by department' });
+    expect(within(departments).getByText('Product')).toBeInTheDocument();
+    expect(within(departments).getByText('Outside your access')).toBeInTheDocument();
+    expect(within(departments).getByText('Unexposed (1 event)')).toBeInTheDocument();
+    expect(within(screen.getByRole('table', { name: 'Cost by agent' })).getByText('Not attributed')).toBeInTheDocument();
+
+    const form = screen.getByRole('form', { name: 'Set a company budget' });
+    await user.type(within(form).getByLabelText(/Monthly budget/), '12.345');
+    await user.type(within(form).getByLabelText('Reason'), 'Launch month');
+    await user.click(within(form).getByRole('button', { name: 'Save budget' }));
+    expect(await within(form).findByRole('alert')).toHaveTextContent(/at most two decimals/);
+    expect(api.calls('/api/v1/finops/company_budgets/{company_key}', 'POST')).toHaveLength(0);
+
+    await user.clear(within(form).getByLabelText(/Monthly budget/));
+    await user.type(within(form).getByLabelText(/Monthly budget/), '250');
+    await user.click(within(form).getByRole('button', { name: 'Save budget' }));
+    expect(await within(form).findByRole('status')).toHaveTextContent('Budget for Software Co recorded.');
+    const [post] = api.calls('/api/v1/finops/company_budgets/{company_key}', 'POST');
+    expect(post?.params.company_key).toBe('software');
+    expect(post?.body).toEqual({ monthly_limit_usd: '250', reason: 'Launch month' });
+  });
+
+  it('offers the budget form only to human enterprise admins', async () => {
+    const api = installMockApi();
+    api
+      .on('get', '/api/v1/session', { ...session, grants: [{ role: 'company_manager', scope_type: 'company', scope_key: 'software' }] })
+      .on('get', '/api/v1/companies', { data: companies })
+      .on('get', '/api/v1/finops/summary', { data: { event_count: 0, internal_chargeback_excluded_count: 0, by_measurement: { actual: [], estimated: [], allocated_subscription: [], unknown: [] }, by_phase: {}, by_org_unit: [], by_agent: [] } })
+      .on('get', '/api/v1/finops/budget_alerts', { data: [] })
+      .on('get', '/api/v1/finops/company_budgets', {
+        data: [{
+          company: { key: 'software', name: 'Software Co', short_name: 'Software', kind: 'subsidiary', color: null }, budget: null,
+          month_start: '2026-12-01T00:00:00Z', monthly_limit_usd: null, recorded_known_usd: '0', unknown_cost_run_count: 0,
+          unknown_cost_charge_usd: '0', recorded_usd: '0', committed_usd: '0', open_request_count: 0, exposure_usd: '0',
+          available_usd: null, percent_used: null, unbounded_reason: null,
+        }],
+      });
+
+    renderIntelligenceRoute('/finops');
+    expect(await screen.findByRole('table', { name: 'Company budgets' })).toBeInTheDocument();
+    expect(await screen.findByText('No budget alerts')).toBeInTheDocument();
+    expect(screen.queryByRole('form', { name: 'Set a company budget' })).not.toBeInTheDocument();
   });
 });
 

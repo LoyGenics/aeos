@@ -91,9 +91,20 @@ module Api
       post "/api/v1/experience/lessons/#{lesson_id}/transition", params: { to_status: "verified" }, headers: @headers[:author], as: :json
       assert_response :unprocessable_content
       assert_equal [ "verifier.is_author" ], json.dig("errors", "problems")
-      post "/api/v1/experience/lessons/#{lesson_id}/transition", params: { to_status: "verified" }, headers: @headers[:reviewer], as: :json
+      post "/api/v1/experience/lessons/#{lesson_id}/transition", params: { to_status: "verified", review_after_days: 400 }, headers: @headers[:reviewer], as: :json
+      assert_response :unprocessable_content
+      assert_equal [ "verification.review_period_invalid" ], json.dig("errors", "problems")
+      post "/api/v1/experience/lessons/#{lesson_id}/transition", params: { to_status: "verified", review_after_days: 60 }, headers: @headers[:reviewer], as: :json
       assert_response :ok
       assert_equal @reviewer.id, json.dig("data", "verified_by_principal_id")
+      # ADR-0031: a bounded review date; past it the lesson is served as stale (evaluation at read).
+      review_by = Time.iso8601(json.dig("data", "review_by"))
+      assert_in_delta (Time.iso8601(json.dig("data", "verified_at")) + 60.days).to_i, review_by.to_i, 1
+      assert_equal false, json.dig("data", "stale")
+      travel_to(review_by + 1.second) do
+        get "/api/v1/experience/lessons/#{lesson_id}", headers: @headers[:reviewer]
+        assert_equal [ "verified", true ], json["data"].values_at("status", "stale")
+      end
 
       # Promotion needs a released registry version
       skill = registry_version_for(@enterprise, item_type: "skill", key: "impact-analysis")

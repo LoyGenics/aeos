@@ -11,8 +11,21 @@ import {
   type AgentSessionAdapter,
   type AgentSessionEvent,
 } from './adapters.ts';
+import { buildCodeContext, codeContextTargets, type CodeContextBudget } from './codeContext.ts';
 import { distillCandidateLessons, distillUnsuccessfulRunLessons, type DistillComparison } from './distill.ts';
 import { harnessContextFields, type SuppliedModelContext } from './modelContext.ts';
+import {
+  analyzeStaticDependencies,
+  buildConsequenceChain,
+  checkFiles,
+  consequenceClaims,
+  dependencyPath,
+  runPatchReversals,
+  type ConsequenceComparison,
+  type DependencyAnalysis,
+  type PatchReversalRun,
+  type RecordedReversal,
+} from './consequence.ts';
 import { REDACTOR_VERSION, redactSecrets, redactSecretsWithReport } from './redactor.ts';
 import {
   InMemoryPredictionReceiptStore,
@@ -46,6 +59,7 @@ import {
   type AgentRunRequest,
   type DataOrigin,
   type EpisodeEvidenceItem,
+  type ConsequenceChainRecord,
   type EpisodePairedRun,
   type EpisodePredictionAssessment,
   type EpisodeRegression,
@@ -54,12 +68,15 @@ import {
   type ExecutionMetadata,
   type ExperienceEpisode,
   type ImpactPrediction,
+  type LimitEnforcement,
   type PredictionTarget,
   type RequirementsAnalysis,
   type RiskLevel,
   type VerificationReport,
+  type WorkflowBudgetRecord,
 } from './types.ts';
 import { createIsolatedWorktree, type CreateWorktreeOptions } from './workspace.ts';
+import type { SkillOutputEvaluator } from './skillEvidence.ts';
 
 // ------------------------------------------------------------------ Errors
 
@@ -110,6 +127,50 @@ export class PipelineStageError extends Error {
   }
 }
 
+/** An open question of a requirements analysis the requester has not answered (ADR-0032). */
+export interface UnansweredQuestion {
+  question: string;
+  blocking: boolean;
+}
+
+/**
+ * A character that makes an answer count: anything but whitespace, separators, controls and
+ * format characters. core-api uses the same class (WorkManagement::Clarifications::VISIBLE_ANSWER),
+ * so the worker never stops for a question core-api would not record, or the reverse (QA4-RT-2).
+ */
+export const VISIBLE_ANSWER = /[^\p{Z}\p{Cc}\p{Cf}\s]/u;
+
+/** Open questions without an answer (a question the analyst answered itself is part of the analysis). */
+export function unansweredQuestions(analysis: RequirementsAnalysis): UnansweredQuestion[] {
+  return analysis.open_questions
+    .filter((q) => !VISIBLE_ANSWER.test(q.answer ?? ''))
+    .map((q) => ({ question: q.question, blocking: q.blocking }));
+}
+
+/**
+ * The Business Analyst asked at least one blocking question nobody has answered
+ * (ADR-0032). Thrown right after the analyst's output is validated, so no later
+ * stage runs: no Architect, prediction, engineer or QA call is made and no
+ * engineer worktree exists. Carries the redacted analysis and its digest so the
+ * caller can record the questions bound to the analyst run.
+ */
+export class ClarificationRequiredError extends Error {
+  readonly stage = 'business_analyst' as const;
+  readonly requirementsAnalysis: RequirementsAnalysis;
+  readonly requirementsDigest: string;
+  readonly questions: UnansweredQuestion[];
+
+  constructor(requirementsAnalysis: RequirementsAnalysis, requirementsDigest: string) {
+    const questions = unansweredQuestions(requirementsAnalysis);
+    const blocking = questions.filter((q) => q.blocking).length;
+    super(`The business analyst asked ${blocking} blocking question(s) the requester has not answered; the slice stops before the solution architect.`);
+    this.name = 'ClarificationRequiredError';
+    this.requirementsAnalysis = requirementsAnalysis;
+    this.requirementsDigest = requirementsDigest;
+    this.questions = questions;
+  }
+}
+
 // ------------------------------------------------------------------ Role & Handoff Contracts (no raw chat transcripts)
 
 export interface AgentIdentity {
@@ -123,6 +184,7 @@ export interface BusinessAnalystInput {
   problemStatement: string;
   repositoryRef: string;
   constraints: ReadonlyArray<string>;
+  workspaceDir?: string;
 }
 
 export interface BusinessAnalystAgent {
@@ -156,6 +218,7 @@ export interface SolutionArchitectInput {
   requirementsDigest: string;
   repositoryRef: string;
   baseRevision: string;
+  workspaceDir?: string;
 }
 
 export interface SolutionArchitectAgent {
@@ -237,6 +300,20 @@ export interface VerticalSliceInput {
    * Recorded in the engineer metadata and as the episode's `applied_experience`.
    */
   suppliedContext?: SuppliedModelContext | null;
+  /** Wall-clock deadline of the whole workflow (epoch ms, ADR-0030): bounds the engineer session and QA. */
+  deadlineAt?: number;
+  /** Deterministic skill evaluators run on the prediction and the QA report (ADR-0030); advisory. */
+  skillEvaluator?: SkillOutputEvaluator;
+  /** Workflow budget ledger, recorded in the engineer and QA metadata (ADR-0030). */
+  workflowBudget?: () => WorkflowBudgetRecord | null;
+  /** Limits the caller enforces around the engineer run, merged into its enforcement record. */
+  engineerLimitOverrides?: LimitEnforcement[];
+  /**
+   * Code context for the engineer session (ADR-0033): the files the architect plan and the
+   * sealed impact prediction name, read at the base revision within these caps (derived by
+   * the caller from the routed model's window). Omitted: no code is placed in the prompt.
+   */
+  codeContext?: { budget: CodeContextBudget } | null;
 }
 
 export interface VerticalSliceResult {
@@ -641,7 +718,8 @@ function buildUnsuccessfulEngineerEpisode(params: {
  * Orchestrates the end-to-end Software Company vertical slice (Milestone 5)
  * using structured portable handoffs (zero raw chat transcripts):
  *
- * 1. Business Analyst -> validated `requirements-analysis.v1`
+ * 1. Business Analyst -> validated `requirements-analysis.v1` (an unanswered blocking
+ *    question stops here with `ClarificationRequiredError`, ADR-0032)
  * 2. Solution Architect -> structured `ArchitecturalPlan`
  * 3. Engineer -> `LocalRunner` in isolated git worktree with pre-action `impact-prediction.v1` gate
  * 4. Before/After Regression Detector -> paired runs on `baseRevision` & `headRevision`
@@ -680,37 +758,50 @@ export async function runSoftwareCompanyVerticalSlice(
   const runner = new LocalRunner({ receiptStore, ...(input.clock ? { clock: input.clock } : {}) });
   const pipelineStartMs = Date.now();
 
-  // Resolve base revision cleanly via a quick read-only worktree probe or rev-parse via lease.
-  const baseRevisionProbe = createIsolatedWorktree(
+  // Planning sees the same committed base as repository detection and engineering.
+  const planningWorkspace = createIsolatedWorktree(
     input.scope.repoDir,
     `probe-base-${randomUUID()}`,
     input.scope.baseRevision,
     { readOnly: true, worktreeParentDir: input.worktreeOptions?.worktreeParentDir },
   );
-  const baseRevision = baseRevisionProbe.baseRevision;
-  const detectedFacts = detectRepository(baseRevisionProbe.worktreeDir);
-  baseRevisionProbe.release();
+  const { baseRevision, worktreeDir: workspaceDir } = planningWorkspace;
+  let detectedFacts: ReturnType<typeof detectRepository>;
+  let requirementsAnalysis: RequirementsAnalysis;
+  let requirementsDigest: string;
+  let architecturalPlan: ArchitecturalPlan;
+  try {
+    detectedFacts = detectRepository(workspaceDir);
 
-  // ---------------------------------------------------------------- Stage 1: Business Analyst
-  const rawRequirements = await input.businessAnalyst.analyze({
-    workOrderId: input.scope.workOrderId,
-    problemStatement: input.problemStatement,
-    repositoryRef: input.scope.repositoryRef,
-    constraints: input.constraints ?? [],
-  });
-  const requirementsAnalysis = redactSecrets(rawRequirements);
-  assertRequirementsAnalysis(requirementsAnalysis);
-  const requirementsDigest = digestOf(requirementsAnalysis);
+    // ---------------------------------------------------------------- Stage 1: Business Analyst
+    const rawRequirements = await input.businessAnalyst.analyze({
+      workOrderId: input.scope.workOrderId,
+      problemStatement: input.problemStatement,
+      repositoryRef: input.scope.repositoryRef,
+      constraints: input.constraints ?? [],
+      workspaceDir,
+    });
+    requirementsAnalysis = redactSecrets(rawRequirements);
+    assertRequirementsAnalysis(requirementsAnalysis);
+    requirementsDigest = digestOf(requirementsAnalysis);
+    // ADR-0032: an unanswered blocking question stops the slice before any later model call.
+    if (unansweredQuestions(requirementsAnalysis).some((q) => q.blocking)) {
+      throw new ClarificationRequiredError(requirementsAnalysis, requirementsDigest);
+    }
 
-  // ---------------------------------------------------------------- Stage 2: Solution Architect
-  const rawPlan = await input.solutionArchitect.design({
-    workOrderId: input.scope.workOrderId,
-    requirements: requirementsAnalysis,
-    requirementsDigest,
-    repositoryRef: input.scope.repositoryRef,
-    baseRevision,
-  });
-  const architecturalPlan = redactSecrets(rawPlan);
+    // ---------------------------------------------------------------- Stage 2: Solution Architect
+    const rawPlan = await input.solutionArchitect.design({
+      workOrderId: input.scope.workOrderId,
+      requirements: requirementsAnalysis,
+      requirementsDigest,
+      repositoryRef: input.scope.repositoryRef,
+      baseRevision,
+      workspaceDir,
+    });
+    architecturalPlan = redactSecrets(rawPlan);
+  } finally {
+    planningWorkspace.release();
+  }
   const planDigest = digestOf(architecturalPlan);
 
   // ---------------------------------------------------------------- Stage 3: Engineer (LocalRunner)
@@ -786,6 +877,19 @@ export async function runSoftwareCompanyVerticalSlice(
     onEvent: input.onEvent,
     research: input.research,
     suppliedContext: input.suppliedContext ?? null,
+    // The workflow wall clock bounds the session too (ADR-0030): whichever ends first.
+    ...(input.deadlineAt !== undefined
+      ? { timeoutMs: Math.max(1, Math.min(engineerBudgets.max_wall_clock_minutes * 60_000, input.deadlineAt - Date.now())) }
+      : {}),
+    ...(input.skillEvaluator ? { evaluatePrediction: (prediction: ImpactPrediction) => input.skillEvaluator?.('impact_prediction', prediction) ?? [] } : {}),
+    ...(input.workflowBudget ? { workflowBudget: input.workflowBudget } : {}),
+    ...(input.engineerLimitOverrides ? { limitOverrides: input.engineerLimitOverrides } : {}),
+    ...(input.codeContext
+      ? {
+          codeContext: ({ worktreeDir, gitDir, baseRevision: base, prediction }: { worktreeDir: string; gitDir: string; baseRevision: string; prediction: ImpactPrediction | null }) =>
+            buildCodeContext({ worktreeDir, gitDir, baseRevision: base, targets: codeContextTargets(architecturalPlan, prediction), budget: (input.codeContext as { budget: CodeContextBudget }).budget }),
+        }
+      : {}),
   });
 
   if (engineerRun.result.status !== 'completed' || !engineerRun.worktreeOutcome || !engineerRun.actionStartedAt) {
@@ -839,7 +943,7 @@ export async function runSoftwareCompanyVerticalSlice(
 
   // QA wall clock: each command's timeout is capped by what remains of the QA budget.
   const qaWallClockMinutes = engineerBudgets.max_wall_clock_minutes;
-  const qaDeadlineMs = qaStartWallMs + qaWallClockMinutes * 60_000;
+  const qaDeadlineMs = Math.min(qaStartWallMs + qaWallClockMinutes * 60_000, input.deadlineAt ?? Number.POSITIVE_INFINITY);
   const sandboxTimeoutMs = input.commandSandbox.commandTimeoutMs;
   let qaDeadlineReached = false;
 
@@ -898,6 +1002,79 @@ export async function runSoftwareCompanyVerticalSlice(
           track: null,
           seed: null,
         });
+
+  const findings: VerificationReport['findings'] = [];
+  const reportCriteria: VerificationReport['criteria'] = requirementsAnalysis.acceptance_criteria.map((ac) => {
+    const runs = qaCommandResults.get(ac.id) ?? [];
+    if (runs.length === 0) {
+      findings.push({
+        ac_id: ac.id,
+        severity: 'blocker',
+        description: `Acceptance criterion ${ac.id} had no executed QA verification command.`,
+        suggested_fix: `Add an automated verification command covering ${ac.id}.`,
+      });
+      return {
+        ac_id: ac.id,
+        status: 'not_verified',
+        evidence: [],
+      };
+    }
+
+    const allPassed = runs.every((run) => run.passed);
+    if (!allPassed) {
+      const failingRun = runs.find((run) => !run.passed);
+      findings.push({
+        ac_id: ac.id,
+        severity: 'blocker',
+        description: `QA verification command failed for ${ac.id} with exit code ${String(failingRun?.exitCode ?? 1)}.`,
+        suggested_fix: `Fix the failure reported by "${failingRun?.command ?? 'verification command'}" and re-run QA.`,
+      });
+    }
+
+    return {
+      ac_id: ac.id,
+      status: allPassed ? 'pass' : 'fail',
+      evidence: runs.map((run) => ({
+        kind: 'command' as const,
+        description: `Independent QA executed "${run.command}" (exit ${run.exitCode}).`,
+        command: run.command,
+        exit_code: run.exitCode,
+        output_sha256: stripSha256Prefix(run.outputDigest),
+      })),
+    };
+  });
+
+  const firstAcId = requirementsAnalysis.acceptance_criteria[0]?.id ?? 'AC-1';
+  for (const comparison of regressionReport.comparisons) {
+    if (comparison.regressionDetected) {
+      findings.push({
+        ac_id: firstAcId,
+        severity: 'blocker',
+        description: `Before/after regression detected for "${comparison.command}": passed on base (${baseRevision.slice(0, 7)}) and failed on head (${headRevision.slice(0, 7)}).`,
+        suggested_fix: 'Investigate the regression introduced between base and head revisions before acceptance.',
+      });
+    }
+  }
+
+  const allCriteriaPassed = reportCriteria.every((c) => c.status === 'pass');
+  const verdict: VerificationReport['verdict'] =
+    allCriteriaPassed && regressionReport.regressionsDetected === 0 ? 'accepted' : 'rejected';
+
+  const rawVerificationReport: VerificationReport = {
+    schema: 'aeos.verification-report/v1',
+    work_order_ref: input.scope.workOrderId,
+    author: input.engineer.identity.handle,
+    reviewer: input.qa.identity.handle,
+    verdict,
+    criteria: reportCriteria,
+    findings,
+  };
+  const verificationReport = redactSecrets(rawVerificationReport);
+  assertVerificationReport(verificationReport);
+
+  // Skill evaluators on the real report (ADR-0030): evidence only, never a change to the verdict.
+  const qaSkillEvaluations = input.skillEvaluator?.('verification_report', verificationReport) ?? [];
+  const workflowBudgetRecord = input.workflowBudget?.() ?? null;
 
   const rawQaMetadata: ExecutionMetadata = {
     schema: 'aeos.execution-metadata/v1',
@@ -997,14 +1174,17 @@ export async function runSoftwareCompanyVerticalSlice(
           advisoryLimit('cost_limit', engineerBudgets.cost_limit),
           runtimeLimit(
             'max_wall_clock_minutes',
-            String(qaWallClockMinutes),
+            // The QA budget, or less when the workflow deadline came first (ADR-0030).
+            formatNormalizedDecimal(Math.max(1, qaDeadlineMs - qaStartWallMs) / 60_000, 4),
             'aeos independent QA: each command timeout is capped by the remaining QA wall clock',
           ),
           advisoryLimit('max_retries', 0),
         ],
         allQaCommandRuns.length > 0 ? [commandTimeoutLimit(input.commandSandbox)] : [],
       ),
+      ...(workflowBudgetRecord ? { workflow_budget: workflowBudgetRecord } : {}),
     },
+    ...(qaSkillEvaluations.length > 0 ? { skill_evaluations: qaSkillEvaluations } : {}),
   };
 
   const qaMetadata = redactSecrets(rawQaMetadata);
@@ -1018,74 +1198,55 @@ export async function runSoftwareCompanyVerticalSlice(
   }
   const qaMetadataDigest = digestOf(qaMetadata);
 
-  const findings: VerificationReport['findings'] = [];
-  const reportCriteria: VerificationReport['criteria'] = requirementsAnalysis.acceptance_criteria.map((ac) => {
-    const runs = qaCommandResults.get(ac.id) ?? [];
-    if (runs.length === 0) {
-      findings.push({
-        ac_id: ac.id,
-        severity: 'blocker',
-        description: `Acceptance criterion ${ac.id} had no executed QA verification command.`,
-        suggested_fix: `Add an automated verification command covering ${ac.id}.`,
-      });
-      return {
-        ac_id: ac.id,
-        status: 'not_verified',
-        evidence: [],
-      };
+  // ---------------------------------------------------------------- Stage 4b: consequence tracing (ADR-0031)
+  // Static import scan of the changed revision and, for regressed checks, controlled patch
+  // reversal of one changed file at a time. Tool steps only; the chain is built with the episode.
+  const changedForTrace = engineerRun.worktreeOutcome.changedFiles;
+  let dependencyAnalysis: DependencyAnalysis | null = null;
+  let dependencyAnalysisAt: string | null = null;
+  let dependencyAnalysisProblem: string | null = null;
+  let patchReversals: PatchReversalRun[] = [];
+  const regressionArgv = new Map<string, ReadonlyArray<string>>(
+    regressionReport.comparisons.map((comparison, index) => [comparison.command, regressionCommands[index] ?? []]),
+  );
+  if (changedForTrace.length > 0 && regressionReport.comparisons.length > 0) {
+    const scanLease = createIsolatedWorktree(input.scope.repoDir, `consequence-scan-${randomUUID()}`, headRevision, {
+      readOnly: true,
+      worktreeParentDir: input.worktreeOptions?.worktreeParentDir,
+    });
+    try {
+      dependencyAnalysis = analyzeStaticDependencies(scanLease.worktreeDir, headRevision);
+      dependencyAnalysisAt = toUtcSecondTimestamp(clock());
+    } catch (error) {
+      dependencyAnalysisProblem = error instanceof Error ? error.message : String(error);
+    } finally {
+      scanLease.release();
     }
-
-    const allPassed = runs.every((run) => run.passed);
-    if (!allPassed) {
-      const failingRun = runs.find((run) => !run.passed);
-      findings.push({
-        ac_id: ac.id,
-        severity: 'blocker',
-        description: `QA verification command failed for ${ac.id} with exit code ${String(failingRun?.exitCode ?? 1)}.`,
-        suggested_fix: `Fix the failure reported by "${failingRun?.command ?? 'verification command'}" and re-run QA.`,
-      });
-    }
-
-    return {
-      ac_id: ac.id,
-      status: allPassed ? 'pass' : 'fail',
-      evidence: runs.map((run) => ({
-        kind: 'command' as const,
-        description: `Independent QA executed "${run.command}" (exit ${run.exitCode}).`,
-        command: run.command,
-        exit_code: run.exitCode,
-        output_sha256: stripSha256Prefix(run.outputDigest),
-      })),
-    };
-  });
-
-  const firstAcId = requirementsAnalysis.acceptance_criteria[0]?.id ?? 'AC-1';
-  for (const comparison of regressionReport.comparisons) {
-    if (comparison.regressionDetected) {
-      findings.push({
-        ac_id: firstAcId,
-        severity: 'blocker',
-        description: `Before/after regression detected for "${comparison.command}": passed on base (${baseRevision.slice(0, 7)}) and failed on head (${headRevision.slice(0, 7)}).`,
-        suggested_fix: 'Investigate the regression introduced between base and head revisions before acceptance.',
+    const regressed = regressionReport.comparisons.filter((comparison) => comparison.regressionDetected);
+    if (regressed.length > 0 && !input.signal?.aborted) {
+      // Files on an import path from a regressed check first: those are the reversals that can isolate the effect.
+      const known = new Set(dependencyAnalysis ? [...dependencyAnalysis.edges.flatMap((e) => [e.dependent, e.dependency]), ...Object.keys(dependencyAnalysis.exports)] : []);
+      const onPath = new Set(
+        dependencyAnalysis
+          ? regressed.flatMap((comparison) =>
+              checkFiles(regressionArgv.get(comparison.command) ?? [], known).flatMap((file) => dependencyPath(dependencyAnalysis?.edges ?? [], file, changedForTrace)?.slice(-1) ?? []),
+            )
+          : [],
+      );
+      const files = [...changedForTrace.filter((file) => onPath.has(file)), ...changedForTrace.filter((file) => !onPath.has(file))];
+      patchReversals = await runPatchReversals({
+        repoDir: input.scope.repoDir,
+        baseRevision,
+        headRevision,
+        files,
+        checks: regressed.map((comparison) => ({ argv: regressionArgv.get(comparison.command) ?? [] })),
+        sandbox: input.commandSandbox,
+        ...(input.signal ? { signal: input.signal } : {}),
+        clock,
+        ...(input.worktreeOptions?.worktreeParentDir ? { worktreeParentDir: input.worktreeOptions.worktreeParentDir } : {}),
       });
     }
   }
-
-  const allCriteriaPassed = reportCriteria.every((c) => c.status === 'pass');
-  const verdict: VerificationReport['verdict'] =
-    allCriteriaPassed && regressionReport.regressionsDetected === 0 ? 'accepted' : 'rejected';
-
-  const rawVerificationReport: VerificationReport = {
-    schema: 'aeos.verification-report/v1',
-    work_order_ref: input.scope.workOrderId,
-    author: input.engineer.identity.handle,
-    reviewer: input.qa.identity.handle,
-    verdict,
-    criteria: reportCriteria,
-    findings,
-  };
-  const verificationReport = redactSecrets(rawVerificationReport);
-  assertVerificationReport(verificationReport);
 
   // ---------------------------------------------------------------- Stage 6: Episode Builder
   const evidence: EpisodeEvidenceItem[] = [];
@@ -1385,6 +1546,100 @@ export async function runSoftwareCompanyVerticalSlice(
     }
   }
 
+  // Consequence chain (ADR-0031): dependency analysis and patch reversal evidence, then the chain.
+  let consequenceChain: ConsequenceChainRecord | null = null;
+  const recordedReversals: RecordedReversal[] = [];
+  if (changedForTrace.length > 0 && distillComparisons.length > 0) {
+    let analysisEvidenceId: string | null = null;
+    if (dependencyAnalysis && dependencyAnalysisAt) {
+      analysisEvidenceId = allocEvidenceId();
+      evidence.push({
+        id: analysisEvidenceId,
+        kind: 'dependency_analysis',
+        ref: `artifact://${input.scope.workOrderId}/dependency-analysis-${analysisEvidenceId.toLowerCase()}.json`,
+        digest: dependencyAnalysis.digest,
+        command: null,
+        exit_code: null,
+        summary: `Static import scan of ${dependencyAnalysis.files} source file(s) at ${headRevision.slice(0, 7)}: ${dependencyAnalysis.edges.length} import edge(s)${dependencyAnalysis.truncated ? '; file limit reached, the graph is incomplete' : ''}.`,
+        captured_at: maxTimestamp([latestStepAt, dependencyAnalysisAt]),
+        produced_by: { type: 'tool', execution_id: engineerExecutionId, tool: 'aeos-dependency-scanner' },
+      });
+    }
+    const headRuns = new Map(regressionReport.comparisons.map((comparison) => [comparison.command, comparison.headRun]));
+    for (const reversal of patchReversals) {
+      const headRun = headRuns.get(reversal.result.command);
+      const evidenceId = allocEvidenceId();
+      const restored = headRun !== undefined && !headRun.passed && reversal.result.passed;
+      const capturedAt = maxTimestamp([latestStepAt, reversal.result.capturedAt]);
+      if (restored && headRun) {
+        const pairedRuns: EpisodePairedRun[] = [
+          { revision: headRevision, command: headRun.command, exit_code: headRun.exitCode, output_digest: headRun.outputDigest },
+          { revision: reversal.revertedRevision, command: reversal.result.command, exit_code: reversal.result.exitCode, output_digest: reversal.result.outputDigest },
+        ];
+        evidence.push({
+          id: evidenceId,
+          kind: 'patch_reversal',
+          ref: `artifact://${input.scope.workOrderId}/patch-reversal-${evidenceId.toLowerCase()}.json`,
+          digest: digestOf({ kind: 'patch_reversal', reverted_file: reversal.file, paired_runs: pairedRuns }),
+          command: null,
+          exit_code: null,
+          summary: `With only ${reversal.file} reverted on ${headRevision.slice(0, 7)} (revision ${reversal.revertedRevision.slice(0, 7)}), "${reversal.result.command}" passed again (exit ${headRun.exitCode} with the change, ${reversal.result.exitCode} without it).`,
+          captured_at: capturedAt,
+          produced_by: { type: 'tool', execution_id: engineerExecutionId, tool: 'aeos-patch-reversal' },
+          paired_runs: pairedRuns,
+        });
+      } else {
+        evidence.push({
+          id: evidenceId,
+          kind: 'test_run',
+          ref: `artifact://${input.scope.workOrderId}/patch-reversal-${evidenceId.toLowerCase()}.log`,
+          digest: reversal.result.outputDigest,
+          command: reversal.result.command,
+          exit_code: reversal.result.exitCode,
+          summary: `With only ${reversal.file} reverted on ${headRevision.slice(0, 7)}, "${reversal.result.command}" still exited ${reversal.result.exitCode}: reverting this file alone did not restore the check.`,
+          captured_at: capturedAt,
+          produced_by: { type: 'tool', execution_id: engineerExecutionId, tool: reversal.result.binary },
+        });
+      }
+      recordedReversals.push({ file: reversal.file, command: reversal.result.command, restored, evidenceId });
+    }
+    const consequenceComparisons: ConsequenceComparison[] = distillComparisons.map((comparison) => ({
+      command: comparison.command,
+      argv: regressionArgv.get(comparison.command) ?? [],
+      outcome: comparison.outcome,
+      basePassed: comparison.baseExitCode === 0,
+      headPassed: comparison.headExitCode === 0,
+      evidenceIds: [...comparison.evidenceIds],
+    }));
+    const assessments = new Map(predictionAssessments.map((assessment) => [assessment.ref, assessment.result]));
+    const commandIsolation = input.commandSandbox.describe('read_only').isolation;
+    consequenceChain = buildConsequenceChain({
+      chainId: 'CC-1',
+      repositoryRef: redactSecrets(input.scope.repositoryRef),
+      baseRevision,
+      headRevision,
+      actionStepId: engineerActionStepId,
+      diffEvidenceId,
+      changedFiles: changedForTrace,
+      comparisons: consequenceComparisons,
+      analysis: analysisEvidenceId ? dependencyAnalysis : null,
+      analysisEvidenceId,
+      reversals: recordedReversals,
+      predictedEffects: (predictionReceipt?.prediction.predicted_effects ?? []).map((effect) => {
+        const ref = `${predictionReceipt?.predictionId}#${effect.id}`;
+        const result = assessments.get(ref);
+        return { ref, target: effect.target.ref, assessment: result === 'materialized' || result === 'partially_materialized' || result === 'not_materialized' ? result : 'not_assessed' };
+      }),
+      environmentalAssumptions: [
+        `Checks ran through the run's command sandbox (${commandIsolation}, read-only workspace), once per revision.`,
+        dependencyAnalysis
+          ? 'Dependencies come from static relative imports (JavaScript/TypeScript import, export-from, import(), require; Ruby require_relative); dynamic module names and runtime data flow are not seen.'
+          : `No dependency analysis is available${dependencyAnalysisProblem ? ` (${clipText(dependencyAnalysisProblem, 200)})` : ''}; affected components are unknown.`,
+        ...environmentEntriesOf(detectedFacts.technologies).map((entry) => `Detected ${entry.name}${entry.version ? ` ${entry.version}` : ''}.`),
+      ],
+    });
+  }
+
   // Agents list (deduplicated by handle; engineer = author, qa = reviewer)
   const agentsMap = new Map<string, ExperienceEpisode['agents'][number]>();
   agentsMap.set(input.engineer.identity.handle, {
@@ -1436,6 +1691,7 @@ export async function runSoftwareCompanyVerticalSlice(
     prediction: predictionReceipt
       ? { targets: predictionReceipt.prediction.targets, unpredictedRegressions: regressions.length }
       : null,
+    consequence: consequenceChain ? { chain: consequenceChain, claims: consequenceClaims(consequenceChain, redactSecrets(input.scope.repositoryRef)) } : null,
   });
   const supplied = input.suppliedContext ? harnessContextFields(input.suppliedContext) : null;
 
@@ -1510,6 +1766,7 @@ export async function runSoftwareCompanyVerticalSlice(
       verified_by: input.qa.identity.handle,
     },
     candidate_lessons: candidateLessons,
+    ...(consequenceChain ? { consequence_chains: [consequenceChain] } : {}),
     ...(supplied && supplied.context_supply
       ? {
           applied_experience: [
@@ -1527,7 +1784,11 @@ export async function runSoftwareCompanyVerticalSlice(
     known_limitations: [
       ...(regressionReport.regressionsDetected > 0
         ? [
-            'Detected regressions are recorded as observed_after observations; causal isolation via patch reversal has not yet been performed.',
+            recordedReversals.some((reversal) => reversal.restored)
+              ? `Detected regressions are recorded as observed_after observations. Reverting single changed files restored ${new Set(recordedReversals.filter((r) => r.restored).map((r) => r.command)).size} of ${regressionReport.regressionsDetected} regressed check(s) on this revision (consequence chain, experimentally_supported); propagation through imports remains an inferred mechanism.`
+              : recordedReversals.length > 0
+                ? 'Detected regressions are recorded as observed_after observations; reverting single changed files did not restore the regressed checks, so causes remain correlated.'
+                : 'Detected regressions are recorded as observed_after observations; causal isolation via patch reversal has not yet been performed.',
           ]
         : []),
       ...(qaDeadlineReached

@@ -146,3 +146,33 @@ when the session principal is a person; every refusal, including the QA1 author 
 status, detail, problem codes). The UI mirrors the transition table to decide what to
 offer; core-api remains the only judge. Recording outcomes stays the worker's job
 (ADR-0019), so the page lists outcomes without a form.
+
+## Amendment (2026-12-01): authorship and monitoring follow content versions
+
+Evaluation, verification, promotion, rollback and contradiction resolution treat the
+original author and any contributor in the relevant revision lineage as content authors.
+A rollback resumes the restored version's lineage. The approving person who recorded
+a rollback gains no authorship from that action. Core API resolves contributors from
+immutable version records. Ruby and TypeScript use the same gate problem codes.
+
+An outcome is counted with the pinned version's other observations. Only an observation
+of the current version can start monitoring or deprecate the current lesson. The existing
+monitorable-status gate still applies when a historical outcome arrives. Monitoring
+describes observed regressions in tasks that received a pin. Generalizing the finding or
+attributing it to a lesson requires a controlled evaluation.
+
+## Amendment (2026-12-01, ADR-0031): review dates, stale lessons, attributed outcomes, consequence claims
+
+Verification sets `review_by` (default 90 days, `review_after_days` 1–365); past it, or
+without one, a verified or monitored lesson not carried by the registry is stale at read
+and never retrieved. Status `stale` (verified/monitored → stale → evaluated | deprecated |
+retired) is recorded by `Experience::LessonReviewSweeper` from the daily expiry operation;
+re-verification needs a fresh held-out evaluation and an independent person. Outcomes
+require the episode's `applied_experience` to record the pinned version
+(`outcome.applied_experience_mismatch`) and store `pinned_digest` and an `attribution`
+(supplied context, applicability of the consequence claim, helped / harmed /
+no_observable_effect, `causal: false`). A lesson's `applicability.consequence_chain` must
+name a chain of a source episode and never exceed its weakest cited link; conflicting
+claims (same component and check, regressed vs unaffected) open a contradiction like
+conflicting recommendations. Shared vectors: `lesson-gates.json` (`review`, transitions,
+outcomes, contradictions) and `consequence-chains.json`.

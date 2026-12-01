@@ -1,5 +1,6 @@
 import { useId } from 'react';
 import { Link, useLocation } from 'react-router';
+import { useActionItems } from '../api/actionItems';
 import type { SessionResponse } from '../api/types';
 import { NAV_GROUPS, type NavGroup } from './nav';
 import styles from './Sidebar.module.css';
@@ -66,6 +67,7 @@ function SidebarGroup({ group, onNavigate }: { group: NavGroup; onNavigate?: () 
                 >
                   <Icon aria-hidden size={17} className={styles.icon} />
                   <span className={styles.label}>{item.label}</span>
+                  {item.count === 'actionItems' ? <ActionItemsCount /> : null}
                 </Link>
               </li>
             );
@@ -90,5 +92,21 @@ function SidebarGroup({ group, onNavigate }: { group: NavGroup; onNavigate?: () 
         })}
       </ul>
     </div>
+  );
+}
+
+/**
+ * Pending human actions this person may perform. Nothing is shown while the
+ * count is loading, unavailable or zero; the page itself reports errors.
+ */
+function ActionItemsCount() {
+  const items = useActionItems();
+  const eligible = items.data?.meta.eligible ?? 0;
+  if (eligible === 0) return null;
+  return (
+    <span className={styles.count} data-testid="nav-count-needs-you">
+      <span aria-hidden>{eligible > 99 ? '99+' : eligible}</span>
+      <span className="visually-hidden">, {eligible} pending {eligible === 1 ? 'action' : 'actions'} you can take</span>
+    </span>
   );
 }

@@ -15,6 +15,7 @@ import {
 } from '@aeos/execution';
 import { loadConfig } from './config.ts';
 import { CoreApiClient } from './coreApi.ts';
+import { HTTP_PLANNING_PROVIDERS, httpPlanningDescriptor } from './httpPlanning.ts';
 import { structuredCallerFor } from './routing.ts';
 import type { SoftwareWorkOrderInput, SoftwareWorkOrderResult } from './types.ts';
 import { SOFTWARE_WORK_ORDER_WORKFLOW, workflowIdFor } from './names.ts';
@@ -22,9 +23,12 @@ import { createRadarScanner, resolveRepositoryDir, runRadarScan, summarizeScan }
 import { createScheduler } from './scheduler.ts';
 
 const USAGE = `Usage:
-  cli probe-backends [--out FILE] [--verified-run RUN_ID]
+  cli probe-backends [--out FILE] [--verified-run RUN_ID] [--http-planning]
       Honest local probe of the Claude Code / Codex / Gemini CLIs (execution-backend.v1 JSON);
       login state only from official status commands (printed to stderr, never account ids).
+      --http-planning emits only the HTTP planning descriptors (Anthropic Messages, OpenAI, DeepSeek and
+      Kimi chat completions, Gemini generateContent), each "unavailable" until its dedicated
+      AEOS_HTTP_PLANNING_*_API_KEY is set; makes no provider call.
       --verified-run marks that run's CLI backend "available" only when core-api shows the run
       completed on it; unattended-use terms always stay "unverified".
   cli smoke-backend --backend codex-cli|gemini-cli|claude-code-cli --supervised [--model NAME]
@@ -35,13 +39,15 @@ const USAGE = `Usage:
                 --business-analyst HANDLE --architect HANDLE --engineer HANDLE --qa HANDLE
                 --verify "CMD ARGS" [--verify ...] [--supervised] [--model ALIAS] [--max-turns N]
                 [--backend KEY] [--problem TEXT] [--constraint TEXT ...] [--data-origin production|research]
-                [--skip-experience] [--experience-arm baseline|with_experience]
+                [--skip-experience] [--experience-arm baseline|with_experience] [--strategy full|compact]
                 [--sandbox-image IMAGE] [--wait]
       Starts the softwareWorkOrderWorkflow. --verify values are split on whitespace (no shell)
       and run in a container (--sandbox-image, default per stack: node or ruby slim image).
       --backend is a preference for the capability router; it never forces an unqualified backend.
       --skip-experience runs without prior experience (memory "none"); research runs need an
       explicit --experience-arm to receive experience (ADR-0019).
+      --strategy compact skips the separate architect call for low-risk Work Orders with 1-3 acceptance
+      criteria (prediction, regression check and independent QA unchanged; default full, ADR-0030).
   cli scheduler [--once]
       Claims due schedule occurrences from core-api and fires them (ADR-0023); no Temporal needed.
       --once runs one tick and prints the result; otherwise ticks every AEOS_SCHEDULER_INTERVAL_MS (30000).
@@ -71,6 +77,8 @@ export function buildStartInput(
   if (experienceArm !== null && experienceArm !== 'baseline' && experienceArm !== 'with_experience') {
     throw new Error('--experience-arm must be baseline or with_experience');
   }
+  const strategy = (values['strategy'] as string | undefined) ?? null;
+  if (strategy !== null && strategy !== 'full' && strategy !== 'compact') throw new Error('--strategy must be full or compact');
   const maxTurns = values['max-turns'] ? Number(values['max-turns']) : null;
   if (maxTurns !== null && (!Number.isInteger(maxTurns) || maxTurns < 1)) throw new Error('--max-turns must be a positive integer');
   return {
@@ -90,6 +98,7 @@ export function buildStartInput(
     preferredBackendKey: (values['backend'] as string | undefined) ?? null,
     skipExperience: values['skip-experience'] === true,
     experienceArm,
+    ...(strategy ? { orchestrationStrategy: strategy } : {}),
     ...(typeof values['sandbox-image'] === 'string' ? { sandbox: { image: values['sandbox-image'] } } : {}),
     engineerRunId: ids?.engineerRunId ?? randomUUID(),
     qaRunId: ids?.qaRunId ?? randomUUID(),
@@ -106,11 +115,20 @@ const VERIFIED_TELEMETRY: Readonly<Record<string, ExecutionBackend['usage_teleme
 };
 
 async function probeBackends(values: Record<string, string | boolean | string[] | undefined>): Promise<void> {
-  const probes = probeCliBackends();
+  const httpPlanning = values['http-planning'] === true;
+  if (httpPlanning && typeof values['verified-run'] === 'string') {
+    throw new Error('--verified-run is available for CLI probes only.');
+  }
+  const probes = httpPlanning ? [] : probeCliBackends();
   for (const probe of probes) {
     console.error(`${probe.descriptor.key}: ${probe.descriptor.availability.status}; login ${probe.auth.status}${probe.auth.method ? ` (${probe.auth.method})` : ''} — ${probe.auth.evidence}`);
   }
   const descriptors: ExecutionBackend[] = probes.map((p) => p.descriptor);
+  if (httpPlanning) {
+    for (const provider of Object.values(HTTP_PLANNING_PROVIDERS)) {
+      descriptors.push(httpPlanningDescriptor(provider.backendKey, Boolean(process.env[provider.keyEnv]?.trim())));
+    }
+  }
   const runId = values['verified-run'];
   if (typeof runId === 'string') {
     const config = loadConfig();
@@ -262,6 +280,7 @@ export async function main(argv: string[]): Promise<void> {
     options: {
       out: { type: 'string' },
       'verified-run': { type: 'string' },
+      'http-planning': { type: 'boolean' },
       'work-order': { type: 'string' },
       repo: { type: 'string' },
       'repository-ref': { type: 'string' },
@@ -278,6 +297,7 @@ export async function main(argv: string[]): Promise<void> {
       'data-origin': { type: 'string' },
       'skip-experience': { type: 'boolean' },
       'experience-arm': { type: 'string' },
+      strategy: { type: 'string' },
       'sandbox-image': { type: 'string' },
       wait: { type: 'boolean' },
       once: { type: 'boolean' },

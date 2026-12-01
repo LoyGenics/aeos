@@ -376,6 +376,10 @@ export interface ExecutionMetadata {
     };
     skip_experience: boolean;
     standards_lock_digest: string | null;
+    /** Standards lock and instruction files compiled into the worktree, verified before and after the session (ADR-0030). */
+    standards_pin?: StandardsPinRecord;
+    /** Repository code placed in the model input as a data_only block, and what was refused (ADR-0033). */
+    code_context?: CodeContextRecord;
   };
   repository: {
     ref: string;
@@ -405,6 +409,111 @@ export interface ExecutionMetadata {
   };
   /** What the runtime actually enforced (ADR-0021); absent on records written before it. */
   enforcement?: ExecutionEnforcement;
+  /** Deterministic skill evaluations of the structured output this execution produced (ADR-0030); advisory. */
+  skill_evaluations?: SkillEvaluationRecord[];
+}
+
+/** Files compiled from the standards registry into an agent worktree (ADR-0011, ADR-0030). */
+export interface StandardsPinRecord {
+  registry_digest: string;
+  lock_digest: string;
+  instructions_digest: string;
+  files: Array<{ path: string; sha256: string }>;
+}
+
+/** Which output named a file delivered as code context (ADR-0033). */
+export type CodeContextSource = 'architect_plan' | 'impact_prediction' | 'prediction_test';
+
+/** Why a named file was not delivered as code context (ADR-0033). */
+export type CodeSliceRefusal =
+  | 'invalid_path'
+  | 'outside_worktree'
+  | 'git_internal'
+  | 'secret_like'
+  | 'not_found'
+  | 'symlink'
+  | 'not_a_file'
+  | 'too_large'
+  | 'binary'
+  | 'ignored'
+  | 'budget';
+
+/** One file excerpt placed in a model input (path, line range, blob id at the base revision, digest of what was delivered). */
+export interface DeliveredCodeSlice {
+  id: string;
+  path: string;
+  start_line: number;
+  end_line: number;
+  total_lines: number;
+  blob: string;
+  digest: string;
+  bytes: number;
+  estimated_tokens: number;
+  truncated: boolean;
+  redacted: boolean;
+  sources: CodeContextSource[];
+}
+
+/** `execution-metadata.v1` `harness.code_context` (ADR-0033). */
+export interface CodeContextRecord {
+  supplied_digest: string;
+  base_revision: string;
+  budget: { max_total_tokens: number; max_slice_tokens: number; max_slices: number };
+  estimated_tokens: number;
+  slices: DeliveredCodeSlice[];
+  refused: Array<{ path: string; source: CodeContextSource; reason: CodeSliceRefusal }>;
+}
+
+export type SkillEvaluationSubject = 'requirements_analysis' | 'impact_prediction' | 'verification_report';
+
+/** One deterministic skill evaluator run on a real output (ADR-0030). Advisory evidence, never a gate. */
+export interface SkillEvaluationRecord {
+  skill_key: string;
+  skill_version: string;
+  skill_digest: string;
+  skill_status: 'candidate' | 'verified' | 'deprecated';
+  evaluator: string;
+  subject: SkillEvaluationSubject;
+  subject_digest: string;
+  verdict: 'pass' | 'fail';
+  findings: string[];
+  effect: 'advisory';
+}
+
+export type WorkflowBudgetStage = 'business_analyst' | 'solution_architect' | 'impact_prediction' | 'engineer_session';
+export type BudgetCostMeasurement = 'actual' | 'estimated' | 'allocated_subscription' | 'unknown';
+
+/** One reservation of the workflow budget ledger (ADR-0030). */
+export interface WorkflowBudgetEntry {
+  key: string;
+  stage: WorkflowBudgetStage;
+  execution_id: string | null;
+  status: 'reserved' | 'reconciled' | 'released' | 'refused';
+  reserved_tokens: number;
+  token_cap: number | null;
+  reserved_cost: string | null;
+  cost_cap: string | null;
+  charged_tokens: number | null;
+  charged_cost: string | null;
+  token_measurement: 'actual' | 'estimated' | 'unknown' | null;
+  cost_measurement: BudgetCostMeasurement | null;
+  basis: 'reported' | 'rate_card' | 'subscription' | 'reservation' | 'remaining_budget' | 'not_charged' | null;
+}
+
+/** Workflow-wide budget ledger as recorded in `enforcement.workflow_budget` (ADR-0030). */
+export interface WorkflowBudgetRecord {
+  workflow_ref: string;
+  limits: { token_limit: number | null; cost_limit: string | null; currency: string };
+  entries: WorkflowBudgetEntry[];
+  totals: {
+    charged_tokens: number;
+    charged_cost: string;
+    cost_by_measurement: Record<BudgetCostMeasurement, string>;
+    unknown_token_calls: number;
+    unknown_cost_calls: number;
+  };
+  state: 'open' | 'exhausted';
+  refusal: string | null;
 }
 
 // ------------------------------------------------------------------ Enforcement record (ADR-0021)
@@ -462,6 +571,8 @@ export interface ExecutionEnforcement {
   agent_session: AgentSessionEnforcement | null;
   commands: CommandsEnforcement;
   limits: LimitEnforcement[];
+  /** Workflow-wide budget ledger (ADR-0030). */
+  workflow_budget?: WorkflowBudgetRecord;
 }
 
 export interface RequirementsAnalysis {
@@ -538,6 +649,50 @@ export interface EpisodePairedRun {
   command: string;
   exit_code: number;
   output_digest: string;
+}
+
+export type EpistemicStatus = 'observed' | 'correlated' | 'inferred_mechanism' | 'experimentally_supported';
+export type ConsequenceEffect = 'regressed' | 'recovered' | 'unaffected' | 'persistent_failure';
+
+/** One link of a consequence chain (experience-episode.v1 `$defs/consequenceLink`). */
+export interface ConsequenceLinkRecord {
+  id: string;
+  kind: 'dependency' | 'observation' | 'effect' | 'mechanism';
+  from: string;
+  to: string;
+  check?: string | null;
+  before?: 'pass' | 'fail' | null;
+  after?: 'pass' | 'fail' | null;
+  effect?: ConsequenceEffect | null;
+  consequence?: 'direct' | 'indirect' | 'unknown' | null;
+  via?: string[];
+  epistemic_status: EpistemicStatus;
+  evidence_refs: string[];
+  alternative_explanations: string[];
+  uncertainty: string;
+  asserted_by: { type: 'agent' | 'human' | 'tool' | 'system'; id: string };
+}
+
+export interface ConsequenceChainRecord {
+  id: string;
+  initial_conditions: { repository_ref: string; base_revision: string; checks: Array<{ check: string; result: 'pass' | 'fail'; evidence_refs: string[] }> };
+  action: { step_ref: string; components: string[]; symbols: string[]; head_revision: string; evidence_refs: string[] };
+  links: ConsequenceLinkRecord[];
+  predicted_effects: Array<{ ref: string; target: string; assessment: 'materialized' | 'partially_materialized' | 'not_materialized' | 'not_assessed' }>;
+  corrective_action: { step_ref: string | null; summary: string; evidence_refs: string[] } | null;
+  environmental_assumptions: string[];
+}
+
+export interface ConsequenceClaimRecord {
+  chain_ref: string;
+  repository_ref: string;
+  action_components: string[];
+  affected_components: string[];
+  via_components: string[];
+  checks: string[];
+  effect: 'regressed' | 'recovered' | 'unaffected';
+  epistemic_status: EpistemicStatus;
+  link_refs: string[];
 }
 
 export interface EpisodeEvidenceItem {
@@ -711,7 +866,11 @@ export interface ExperienceEpisode {
     evidence_refs?: string[];
     /** What the candidate would recommend, as data at its evidence level (never an instruction). */
     recommendation?: LessonRecommendation;
+    /** Consequence claim distilled from a chain of this episode (ADR-0031). */
+    consequence_chain?: ConsequenceClaimRecord;
   }>;
+  /** Multi-step consequence chains of the episode's changes (ADR-0031). */
+  consequence_chains?: ConsequenceChainRecord[];
   /** Experience supplied to each execution's model input (usefulness record, ADR-0019). */
   applied_experience?: Array<{
     execution_id: string;

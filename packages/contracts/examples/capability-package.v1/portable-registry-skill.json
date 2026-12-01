@@ -1,0 +1,132 @@
+{
+  "schema": "aeos.capability-package/v1",
+  "package_id": "019a7c3e-0000-7000-8000-00000000c001",
+  "exported_at": "2026-12-01T10:00:00Z",
+  "authority": "data_only",
+  "scope": "portable",
+  "skill": {
+    "key": "impact-analysis",
+    "source": "registry_skill",
+    "version": "0.2.0",
+    "registry_digest": "sha256:e8a34fb6fc5e6123b27bda0268ccaf208b2b0ec9ad5334fbd017cba31440ace4",
+    "title": "Pre-action impact analysis"
+  },
+  "lessons": [
+    {
+      "lesson_key": "seal-prediction-first",
+      "version": 2,
+      "distillation_level": "L1",
+      "status_at_export": "verified",
+      "source_digest": "sha256:2222222222222222222222222222222222222222222222222222222222222222",
+      "authority": "data_only",
+      "content": {
+        "title": "Seal the impact prediction before the first change",
+        "mechanism": "Held-out reviews accepted the work when the sealed prediction named the invariants checked afterwards.",
+        "applicability": {
+          "technologies": [
+            {
+              "name": "rails",
+              "range": ">=8.1"
+            }
+          ],
+          "conditions": [
+            "medium risk and above"
+          ],
+          "not_applicable_when": []
+        },
+        "limitations": [
+          "Observed on Rails services only."
+        ],
+        "recommendation": {
+          "action": "prefer",
+          "subject": "sealed impact prediction before the first change"
+        }
+      },
+      "content_digest": "sha256:e970d45260fd06123e546fc26ff9b2151afc6e1694df632f922e0d5c55cde8e4"
+    }
+  ],
+  "required_standards": {
+    "standards_lock_digests": [
+      "sha256:1111111111111111111111111111111111111111111111111111111111111111"
+    ],
+    "registry_refs": []
+  },
+  "evaluation_suite": {
+    "acceptance": {
+      "min_held_out_cases": 1,
+      "min_pass_rate": "4/5",
+      "max_regressions": 0,
+      "assessor": "independent_human"
+    },
+    "cases": [
+      {
+        "case_id": "019a7c3e-0000-7000-8000-0000000ca5e1",
+        "acceptance_criteria": [
+          {
+            "id": "AC-1",
+            "statement": "Totals are rounded to the nearest cent."
+          }
+        ]
+      }
+    ]
+  },
+  "dependencies": {
+    "tools": [
+      "file_edit",
+      "shell_test"
+    ],
+    "runtimes": [
+      {
+        "name": "ruby",
+        "version": "3.4.13"
+      }
+    ],
+    "registry_items": [
+      {
+        "item_type": "skill",
+        "key": "impact-analysis",
+        "version": "0.2.0",
+        "digest": "sha256:e8a34fb6fc5e6123b27bda0268ccaf208b2b0ec9ad5334fbd017cba31440ace4"
+      }
+    ]
+  },
+  "compatibility": {
+    "environments": [
+      {
+        "backend_key": "claude-code-local",
+        "model": "anthropic/claude-sonnet-4-5-20250929",
+        "tools": [
+          "file_edit",
+          "shell_test"
+        ],
+        "standards_lock_digest": "sha256:1111111111111111111111111111111111111111111111111111111111111111",
+        "domain": "Web · Mobile · APIs"
+      }
+    ]
+  },
+  "provenance": {
+    "source_enterprise_id": "019a7c3e-0000-7000-8000-0000000e0001",
+    "source_company_key": "software",
+    "source_department_key": "software.product",
+    "source_agent_handle": "software.product.business-analyst",
+    "source_skill_id": "019a7c3e-0000-7000-8000-00000005c111",
+    "source_origin": "practice",
+    "assessment_ids": [
+      "019a7c3e-0000-7000-8000-0000000a5e55"
+    ],
+    "evidence_digests": [
+      "sha256:3333333333333333333333333333333333333333333333333333333333333333"
+    ],
+    "exported_by_principal_id": "019a7c3e-0000-7000-8000-0000000b0001",
+    "practice_cost": [
+      {
+        "kind": "llm_tokens",
+        "unit": "token",
+        "measurement": "actual",
+        "amount": "25254",
+        "entries": 1
+      }
+    ]
+  },
+  "digest": "sha256:735be0eae5b14a2edc1881fb816cb98ce4da812ad0de37b59736c0166e59ee5c"
+}

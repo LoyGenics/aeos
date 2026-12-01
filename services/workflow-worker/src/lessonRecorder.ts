@@ -1,5 +1,12 @@
 import type { ExperienceEpisode } from '@aeos/execution';
-import { CoreApiError, type CreateLessonBody, type LessonOutcomeBody, type LessonOutcomeResponse, type LessonRecord } from './coreApi.ts';
+import {
+  CoreApiError,
+  type CreateLessonBody,
+  type LessonOutcomeAttribution,
+  type LessonOutcomeBody,
+  type LessonOutcomeResponse,
+  type LessonRecord,
+} from './coreApi.ts';
 import { significantTokens } from './memoryPolicy.ts';
 
 /**
@@ -51,45 +58,56 @@ export function candidateLessonBodies(context: CandidateRecordContext): CreateLe
   const fileTokens = changedFiles.flatMap((file) => significantTokens(file.split('/').pop()?.replace(/\.[^.]+$/, '') ?? ''));
   const tags = [...new Set([...significantTokens(episode.problem.statement), ...fileTokens])].slice(0, MAX_TAGS);
 
-  return episode.candidate_lessons.map((candidate) => ({
-    company_key: context.companyKey,
-    source_episode_ids: [context.episodeRecordId],
-    key: lessonKeyFor(episode.id, candidate.id),
-    version: 1,
-    distillation_level: 'L1',
-    evidence_level: candidate.evidence_level,
-    data_origin: dataOrigin,
-    // A title is at most 200 characters; the full statement's situation and outcome stay in context and consequence.
-    title: clip(candidate.statement, LIMITS.title),
-    mechanism: clip(candidate.mechanism, LIMITS.mechanism),
-    applicability: {
-      technologies: candidate.applicability.technologies.map((t) => ({ ...t, name: clip(t.name, LIMITS.technology), ...(t.range ? { range: clip(t.range, LIMITS.technology) } : {}) })),
-      conditions: clipAll(candidate.applicability.conditions),
-      not_applicable_when: clipAll(candidate.applicability.not_applicable_when),
-      repository_refs: [context.repositoryRef],
-      capabilities: [...context.capabilities],
-      risk_levels: [episode.governing_risk],
-      files: changedFiles,
-      tags,
-      ...(candidate.context ? { context: candidate.context } : {}),
-      ...(candidate.consequence ? { consequence: candidate.consequence } : {}),
-      ...(candidate.uncertainty ? { uncertainty: candidate.uncertainty } : {}),
-      evidence_refs: candidate.evidence_refs ?? [],
-      source: {
-        episode_id: episode.id,
-        episode_version: episode.provenance.version,
-        episode_digest: context.episodeDigest,
-        candidate_id: candidate.id,
-        work_order_key: context.workOrderKey,
-        execution_id: context.engineerRunId,
-        data_origin: episode.data_origin,
-        outcome: episode.outcome.status,
+  const chains = new Map((episode.consequence_chains ?? []).map((chain) => [chain.id, chain]));
+  return episode.candidate_lessons.map((candidate) => {
+    // ADR-0031: a candidate distilled from a consequence chain carries its claim (chain_ref names the
+    // recorded source episode) and the components and exported identifiers it is about, for retrieval.
+    const claim = candidate.consequence_chain;
+    const chain = claim ? chains.get(claim.chain_ref) : undefined;
+    const components = claim ? [...new Set([...claim.action_components, ...claim.via_components, ...claim.affected_components])] : [];
+    const symbols = chain ? chain.action.symbols : [];
+    const componentTokens = [...components.flatMap((file) => significantTokens(file.split('/').pop()?.replace(/\.[^.]+$/, '') ?? '')), ...symbols.map((name) => name.toLowerCase())];
+    return {
+      company_key: context.companyKey,
+      source_episode_ids: [context.episodeRecordId],
+      key: lessonKeyFor(episode.id, candidate.id),
+      version: 1,
+      distillation_level: 'L1',
+      evidence_level: candidate.evidence_level,
+      data_origin: dataOrigin,
+      // A title is at most 200 characters; the full statement's situation and outcome stay in context and consequence.
+      title: clip(candidate.statement, LIMITS.title),
+      mechanism: clip(candidate.mechanism, LIMITS.mechanism),
+      applicability: {
+        technologies: candidate.applicability.technologies.map((t) => ({ ...t, name: clip(t.name, LIMITS.technology), ...(t.range ? { range: clip(t.range, LIMITS.technology) } : {}) })),
+        conditions: clipAll(candidate.applicability.conditions),
+        not_applicable_when: clipAll(candidate.applicability.not_applicable_when),
+        repository_refs: [context.repositoryRef],
+        capabilities: [...context.capabilities],
+        risk_levels: [episode.governing_risk],
+        files: changedFiles,
+        tags: claim ? [...new Set([...componentTokens, ...tags])].slice(0, MAX_TAGS) : tags,
+        ...(claim ? { components, symbols, consequence_chain: { ...claim, chain_ref: `${context.episodeRecordId}#${claim.chain_ref}` } } : {}),
+        ...(candidate.context ? { context: candidate.context } : {}),
+        ...(candidate.consequence ? { consequence: candidate.consequence } : {}),
+        ...(candidate.uncertainty ? { uncertainty: candidate.uncertainty } : {}),
+        evidence_refs: candidate.evidence_refs ?? [],
+        source: {
+          episode_id: episode.id,
+          episode_version: episode.provenance.version,
+          episode_digest: context.episodeDigest,
+          candidate_id: candidate.id,
+          work_order_key: context.workOrderKey,
+          execution_id: context.engineerRunId,
+          data_origin: episode.data_origin,
+          outcome: episode.outcome.status,
+        },
       },
-    },
-    limitations: clipAll(candidate.limitations),
-    // Only when the episode's evidence supports one; the candidate (and so the recommendation) is a hypothesis.
-    ...(candidate.recommendation ? { recommendation: { action: candidate.recommendation.action, subject: candidate.recommendation.subject } } : {}),
-  }));
+      limitations: clipAll(candidate.limitations),
+      // Only when the episode's evidence supports one; the candidate (and so the recommendation) is a hypothesis.
+      ...(candidate.recommendation ? { recommendation: { action: candidate.recommendation.action, subject: candidate.recommendation.subject } } : {}),
+    };
+  });
 }
 
 export interface CandidateRecordResult {
@@ -143,6 +161,12 @@ export interface LessonOutcomeReport {
   outcomeId: string | null;
   regressed: boolean | null;
   action: 'none' | 'deprecated' | null;
+  /**
+   * core-api's attribution of the recorded outcome (ADR-0031): the exact version and digest the
+   * run received, the supplied context, whether the run touched the lesson's component and what
+   * its checks showed, and an association label (helped, harmed, no observable effect) — never causal.
+   */
+  attribution: LessonOutcomeAttribution | null;
 }
 
 export function lessonOutcomeBody(agentRunId: string, episodeRecordId: string): LessonOutcomeBody {
@@ -166,7 +190,7 @@ export async function reportLessonOutcomes(
     if (seen.has(pin.id)) continue;
     seen.add(pin.id);
     const base = { lessonId: pin.id, pinnedVersion: pin.version, pinnedDigest: pin.digest, agentRunId, episodeId: episodeRecordId };
-    const empty = { problems: [], detail: null, outcomeId: null, regressed: null, action: null };
+    const empty = { problems: [], detail: null, outcomeId: null, regressed: null, action: null, attribution: null };
     if (episodeRecordId === null) {
       reports.push({ ...base, ...empty, status: 'not_reported', detail: 'No experience episode was recorded for this run, so there is no outcome to report.' });
       continue;
@@ -181,6 +205,7 @@ export async function reportLessonOutcomes(
         outcomeId: response.outcome.id,
         regressed: response.outcome.regressed,
         action: response.outcome.action,
+        attribution: response.outcome.attribution ?? null,
       });
     } catch (error) {
       if (error instanceof CoreApiError && error.permanent) {

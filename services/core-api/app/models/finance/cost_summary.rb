@@ -6,7 +6,9 @@ module Finance
   module CostSummary
     module_function
 
-    def call(enterprise:, company_ids:, company_key: nil, work_order_key: nil)
+    # `agent_scope` is the principal's visible agents (Workforce::AgentPolicy):
+    # cost of other agents is still counted, but grouped as `not_visible`.
+    def call(enterprise:, company_ids:, company_key: nil, work_order_key: nil, agent_scope: nil)
       base = UsageEvent.where(enterprise:, company_id: company_ids)
       if company_key.present?
         company = Organizations::Company.find_by(enterprise:, id: company_ids, key: company_key)
@@ -40,9 +42,43 @@ module Finance
         event_count: events.size,
         internal_chargeback_excluded_count:,
         by_measurement:,
-        by_phase:
+        by_phase:,
+        by_org_unit: by_org_unit(events, company_ids),
+        by_agent: by_agent(events, agent_scope)
       }
     end
+
+    # Department breakdown (C-20.3-02): the org unit recorded on each usage
+    # event (the agent's primary unit when the run completed).
+    def by_org_unit(events, company_ids)
+      ids = events.filter_map(&:org_unit_id).uniq
+      units = Organizations::OrgUnit.where(id: ids, company_id: company_ids).includes(:company).index_by(&:id)
+      breakdown(events) { |e| e.org_unit_id.nil? ? [ "unattributed", nil ] : [ units[e.org_unit_id] ? "attributed" : "not_visible", units[e.org_unit_id] ] }
+        .sort_by { |entry| [ ATTRIBUTION_ORDER.index(entry[:attribution]), entry[:subject]&.key.to_s ] }
+        .map { |entry| entry.merge(org_unit: entry.delete(:subject)) }
+    end
+
+    def by_agent(events, agent_scope)
+      ids = events.filter_map(&:agent_id).uniq
+      agents = agent_scope ? agent_scope.where(id: ids).index_by(&:id) : {}
+      breakdown(events) { |e| e.agent_id.nil? ? [ "unattributed", nil ] : [ agents[e.agent_id] ? "attributed" : "not_visible", agents[e.agent_id] ] }
+        .sort_by { |entry| [ ATTRIBUTION_ORDER.index(entry[:attribution]), entry[:subject]&.handle.to_s ] }
+        .map { |entry| entry.merge(agent: entry.delete(:subject)) }
+    end
+
+    ATTRIBUTION_ORDER = %w[attributed not_visible unattributed].freeze
+
+    # Groups events by the yielded [attribution, subject] and keeps every
+    # measurement provenance separate, as the top-level summary does.
+    def breakdown(events)
+      events.group_by { |event| yield(event) }.map do |(attribution, subject), group|
+        {
+          attribution:, subject:, event_count: group.size,
+          by_measurement: UsageEvent::MEASUREMENTS.to_h { |m| [ m, summarize_group(group.select { _1.measurement == m }, unknown: m == "unknown") ] }
+        }
+      end
+    end
+    private_class_method :by_org_unit, :by_agent, :breakdown
 
     def summarize_group(events, unknown:)
       grouped = events.group_by { |e| [ e.kind, e.unit, e.currency ] }

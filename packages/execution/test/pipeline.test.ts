@@ -5,6 +5,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { checkEpisode, digestOf, scanSecrets, sha256Hex } from '@aeos/contracts';
 import {
   activeWorktreeExecutionIds,
+  ClarificationRequiredError,
   DETERMINISTIC_LOCAL_RUNNER_DESCRIPTOR,
   HostCommandSandbox,
   IndependentVerificationError,
@@ -12,6 +13,7 @@ import {
   runSoftwareCompanyVerticalSlice,
   sealImpactPrediction,
   SyntheticFixtureCaptureError,
+  unansweredQuestions,
   validateExperienceEpisode,
   validateRequirementsAnalysis,
   validateVerificationReport,
@@ -665,5 +667,74 @@ describe('Software Company Vertical Slice Coordinator (M5)', () => {
         clock,
       }),
     ).rejects.toThrow(SyntheticFixtureCaptureError);
+  });
+
+  it('stops after the business analyst when a blocking question is unanswered (ADR-0032): no later stage runs', async () => {
+    const repo = makeVerticalSliceRepo();
+    repos.push(repo);
+    const clock = createAdvancingClock('2026-11-26T17:00:00Z', 3);
+    const participants = makeAgents(clock, 'fix_cleanly');
+    const calls: string[] = [];
+    const baseAnalysis = await participants.businessAnalyst.analyze({ workOrderId: 'x', problemStatement: 'x', repositoryRef: 'x', constraints: [] });
+    const questions = [
+      { question: 'Should enterprise_id be quoted in the CSV?', blocking: true, answer: null },
+      { question: 'Is a header row expected?', blocking: false },
+      { question: 'Which delimiter applies?', blocking: true, answer: 'Comma, as in REQ-1.' },
+    ];
+    const businessAnalyst: BusinessAnalystAgent = {
+      identity: participants.businessAnalyst.identity,
+      analyze: () => ({ ...baseAnalysis, open_questions: questions }),
+    };
+    const solutionArchitect: SolutionArchitectAgent = {
+      identity: participants.solutionArchitect.identity,
+      design: (input) => {
+        calls.push('architect');
+        return participants.solutionArchitect.design(input);
+      },
+    };
+    const prepare = participants.engineer.adapter.preparePrediction;
+    if (!prepare) throw new Error('the fixture engineer prepares a prediction');
+    const adapter: AgentSessionAdapter = {
+      ...participants.engineer.adapter,
+      preparePrediction: (input) => {
+        calls.push('prediction');
+        return prepare.call(participants.engineer.adapter, input);
+      },
+      execute: (context) => {
+        calls.push('engineer');
+        return participants.engineer.adapter.execute(context);
+      },
+    };
+
+    const error = await runSoftwareCompanyVerticalSlice({
+      scope: {
+        enterpriseId: randomUUID(), companyId: randomUUID(), companyKey: 'software', projectKey: 'member-reports',
+        workOrderId: randomUUID(), repositoryRef: 'github.com/aeos-test/member-reports', repoDir: repo.dir,
+      },
+      dataOrigin: 'production',
+      governingRisk: 'medium',
+      problemStatement: 'Include enterprise_id in CSV rows.',
+      standardsLockDigest: 'sha256:3333333333333333333333333333333333333333333333333333333333333333',
+      businessAnalyst,
+      solutionArchitect,
+      engineer: { identity: participants.engineer.identity, adapter },
+      qa: participants.qa,
+      commandSandbox: participants.commandSandbox,
+      clock,
+    }).catch((e: unknown) => e);
+
+    expect(error).toBeInstanceOf(ClarificationRequiredError);
+    const stopped = error as ClarificationRequiredError;
+    expect(stopped.stage).toBe('business_analyst');
+    expect(calls).toEqual([]);
+    expect(stopped.questions).toEqual([
+      { question: 'Should enterprise_id be quoted in the CSV?', blocking: true },
+      { question: 'Is a header row expected?', blocking: false },
+    ]);
+    expect(stopped.requirementsDigest).toBe(digestOf(stopped.requirementsAnalysis));
+    expect(validateRequirementsAnalysis(stopped.requirementsAnalysis)).toEqual([]);
+    expect(activeWorktreeExecutionIds()).toEqual([]);
+    // A blocking question the analyst answered itself, or only non-blocking questions, do not stop the slice.
+    expect(unansweredQuestions({ ...baseAnalysis, open_questions: questions.slice(2) })).toEqual([]);
   });
 });

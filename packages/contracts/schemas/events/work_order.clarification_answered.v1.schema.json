@@ -1,0 +1,28 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:aeos:schema:events:work_order.clarification_answered:v1",
+  "title": "work_order.clarification_answered v1 — data payload",
+  "description": "A person answered (or corrected the answer to) a Business Analyst question about a Work Order (ADR-0032). The answer is a new revision superseding the previous one. Ids only; never the question or answer text.",
+  "type": "object",
+  "required": [
+    "clarification_id",
+    "supersedes_clarification_id",
+    "work_order_id",
+    "work_order_key",
+    "sequence",
+    "revision",
+    "blocking",
+    "answered_by_principal_id"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "clarification_id": { "type": "string", "format": "uuid" },
+    "supersedes_clarification_id": { "type": "string", "format": "uuid" },
+    "work_order_id": { "type": "string", "format": "uuid" },
+    "work_order_key": { "type": "string", "minLength": 1, "maxLength": 64 },
+    "sequence": { "type": "integer", "minimum": 1 },
+    "revision": { "type": "integer", "minimum": 2 },
+    "blocking": { "type": "boolean" },
+    "answered_by_principal_id": { "type": "string", "format": "uuid" }
+  }
+}

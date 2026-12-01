@@ -16,7 +16,9 @@ module Scheduling
   #   cannot break the policy.
   # - Budget: each claim commits the occurrence's cost ceiling (a Work Order's
   #   template budget limit; 0 for deterministic operations); an occurrence that
-  #   would exceed the schedule's budget for the current period is skipped.
+  #   would exceed the schedule's budget for the current period is skipped
+  #   (and raises a schedule_budget_exhausted alert), as is a Work Order the
+  #   company's monthly budget cannot cover (ADR-0037).
   # - Missed run times (no worker was polling) are not replayed one by one: the
   #   latest due time fires and the owner is notified how many were missed.
   module Dispatcher
@@ -146,7 +148,7 @@ module Scheduling
 
       schedule = occurrence.schedule
       kind = notification_kind || "occurrence_#{status}"
-      always = %w[budget_exhausted owner_unauthorized].include?(kind)
+      always = %w[budget_exhausted company_budget_exhausted owner_unauthorized].include?(kind)
       if always || (FINISH_NOTIFY_KEY[status] && Array(schedule.notify_on).include?(FINISH_NOTIFY_KEY[status]))
         level = status == "failed" ? "error" : (status == "skipped" ? "warning" : "info")
         notify!(schedule, occurrence, kind:, level:, actor:, now:, message: notification_message(schedule, occurrence, status, reason))
@@ -336,6 +338,12 @@ module Scheduling
             finish!(occurrence, status: "skipped", actor:, now:, notification_kind: "budget_exhausted",
                                 reason: "Budget exhausted: #{spent.to_s('F')} of #{schedule.budget_limit_usd.to_s('F')} USD committed this " \
                                         "#{schedule.budget_period}; this occurrence would commit #{committed.to_s('F')} USD.")
+            Finance::BudgetAlerts.schedule_exhausted!(schedule:, committed:, spent:, actor:, now:)
+            next
+          end
+          # A Work Order the company's monthly budget cannot cover is not created (ADR-0037).
+          if committed.positive? && (refusal = Finance::CompanyBudgets.refusal_for(company: schedule.company, amount: committed, now:))
+            finish!(occurrence, status: "skipped", actor:, now:, notification_kind: "company_budget_exhausted", reason: refusal)
             next
           end
 
@@ -390,9 +398,14 @@ module Scheduling
     def execute_operation!(schedule, occurrence, actor:, now:)
       case schedule.target_kind
       when "evolution_expire_temporary"
-        swept = Evolution::ExpirySweeper.call(enterprise: occurrence.enterprise, actor:, now:,
-                                              context: { "schedule_id" => schedule.id, "occurrence_id" => occurrence.id })
-        { "operation" => schedule.target_kind }.merge(swept.to_h.stringify_keys)
+        context = { "schedule_id" => schedule.id, "occurrence_id" => occurrence.id }
+        swept = Evolution::ExpirySweeper.call(enterprise: occurrence.enterprise, actor:, now:, context:)
+        # The same daily sweep records lessons whose review date passed (ADR-0031).
+        stale = Experience::LessonReviewSweeper.call(enterprise: occurrence.enterprise, actor:, now:, context:)
+        # And episodes whose retention date passed (ADR-0040).
+        expired = Experience::RetentionSweeper.call(enterprise: occurrence.enterprise, actor:, now:, context:)
+        { "operation" => schedule.target_kind }.merge(swept.to_h.stringify_keys).merge("lessons_marked_stale" => stale)
+                                               .merge(expired.to_h.stringify_keys)
       else
         raise Error, "no core-api operation for target #{schedule.target_kind}"
       end
@@ -438,7 +451,8 @@ module Scheduling
           if occurrence.work_order then "created #{occurrence.work_order.key}"
           elsif occurrence.radar_scan_id then "recorded radar scan #{occurrence.radar_scan_id}"
           elsif occurrence.result["operation"] == "evolution_expire_temporary"
-            counts = occurrence.result.slice("units_retired", "positions_retired", "assignments_ended", "agents_retired")
+            counts = occurrence.result.slice("units_retired", "positions_retired", "assignments_ended", "agents_retired", "lessons_marked_stale",
+                                             "episodes_marked_expired", "lesson_briefs_retired")
             "expired temporary structure (#{counts.map { |key, value| "#{key.tr('_', ' ')}: #{value}" }.join(', ')})"
           else "succeeded"
           end

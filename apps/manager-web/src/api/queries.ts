@@ -14,6 +14,7 @@ import type {
   AgentRunCreateRequest,
   AiConnection,
   AiConnectionCreateRequest,
+  CompanyBudgetSetRequest,
   OperationsGraph,
   CustomerRequestCreateRequest,
   CustomerRequestPlanSubmission,
@@ -35,6 +36,7 @@ import type {
   SessionResponse,
   WorkOrderCreateRequest,
   WorkOrderSummary,
+  WorkOrderDataClassificationRequest,
   WorkOrderTransitionRequest,
 } from './types';
 
@@ -57,26 +59,33 @@ export const queryKeys = {
   registrySkills: ['registry', 'skills'] as const,
   registryGoldenPaths: ['registry', 'golden-paths'] as const,
   workOrders: (params: WorkOrdersParams) => ['work-orders', 'list', params] as const,
+  orgUnitWorkOrders: (params: WorkOrdersParams) => ['work-orders', 'org-unit', params] as const,
   workOrder: (key: string) => ['work-orders', 'detail', key] as const,
   customerRequests: (params: CustomerRequestsParams) => ['customer-requests', 'list', params] as const,
   customerRequest: (key: string) => ['customer-requests', 'detail', key] as const,
   allocationSuggestions: (capabilities: string, company: string) => ['allocation', capabilities, company] as const,
   approvals: (params: ApprovalsParams) => ['approvals', params] as const,
   executionRequests: (workOrderKey: string) => ['execution-requests', workOrderKey] as const,
+  clarifications: (workOrderKey: string) => ['work-orders', 'clarifications', workOrderKey] as const,
   standingApprovalPolicies: ['standing-approval-policies'] as const,
   executionBackends: ['execution-backends'] as const,
   aiConnections: (status: 'active' | 'retired') => ['ai-connections', status] as const,
   agentRuns: (params: AgentRunsParams) => ['agent-runs', 'list', params] as const,
   agentRun: (id: string) => ['agent-runs', 'detail', id] as const,
   finops: (params: FinopsParams) => ['finops', params] as const,
+  companyBudgets: (params: CompanyBudgetsParams) => ['finops', 'company-budgets', params] as const,
+  budgetAlerts: (params: BudgetAlertsParams) => ['finops', 'budget-alerts', params] as const,
   episodes: (params: EpisodesParams) => ['experience', 'episodes', params] as const,
   lessons: (params: LessonsParams) => ['experience', 'lessons', params] as const,
   /** Under the lessons prefix, so every lesson mutation refreshes lists and details alike. */
   lesson: (id: string) => ['experience', 'lessons', 'detail', id] as const,
   proposals: (params: ProposalsParams) => ['evolution', 'proposals', params] as const,
   capabilityGaps: (params: CapabilityGapsParams) => ['evolution', 'capability-gaps', params] as const,
+  sprawlReport: (params: SprawlReportParams) => ['evolution', 'sprawl-report', params] as const,
   performance: (params: PerformanceParams) => ['evolution', 'performance', params] as const,
   agentPerformance: (handle: string) => ['agents', 'performance', handle] as const,
+  agentCapabilityProfile: (handle: string) => ['agents', 'capability-profile', handle] as const,
+  agentLatestRun: (handle: string) => ['agents', 'latest-run', handle] as const,
   experiments: (params: ExperimentsParams) => ['research', 'experiments', params] as const,
   worldScene: (params: WorldSceneParams) => ['world', 'scene', params] as const,
   worldProjection: (params: WorldProjectionParams) => ['world', 'projection', params] as const,
@@ -97,10 +106,13 @@ export type CustomerRequestsParams = QueryParams<'/api/v1/customer_requests'>;
 export type ApprovalsParams = QueryParams<'/api/v1/approvals'>;
 export type AgentRunsParams = QueryParams<'/api/v1/agent_runs'>;
 export type FinopsParams = QueryParams<'/api/v1/finops/summary'>;
+export type CompanyBudgetsParams = QueryParams<'/api/v1/finops/company_budgets'>;
+export type BudgetAlertsParams = QueryParams<'/api/v1/finops/budget_alerts'>;
 export type EpisodesParams = QueryParams<'/api/v1/experience/episodes'>;
 export type LessonsParams = QueryParams<'/api/v1/experience/lessons'>;
 export type ProposalsParams = QueryParams<'/api/v1/evolution/proposals'>;
 export type CapabilityGapsParams = QueryParams<'/api/v1/evolution/capability_gaps'>;
+export type SprawlReportParams = QueryParams<'/api/v1/evolution/sprawl_report'>;
 export type PerformanceParams = QueryParams<'/api/v1/evolution/performance'>;
 export type ExperimentsParams = QueryParams<'/api/v1/research/experiments'>;
 export type WorldSceneParams = QueryParams<'/api/v1/world/scene'>;
@@ -335,6 +347,22 @@ export function useWorkOrders(params: WorkOrdersParams = {}) {
   });
 }
 
+/** Page size for one department's Work Orders in the Living World department workspace (API maximum). */
+export const ORG_UNIT_WORK_ORDERS_PAGE_SIZE = 200;
+
+/**
+ * Work Orders a department (org unit) is responsible for, newest first. Keeps
+ * `meta` so the department workspace can say when more exist than one page.
+ */
+export function useOrgUnitWorkOrders(orgUnitKey: string | null | undefined) {
+  const params: WorkOrdersParams = { org_unit: orgUnitKey ?? '', per_page: ORG_UNIT_WORK_ORDERS_PAGE_SIZE };
+  return useQuery({
+    queryKey: queryKeys.orgUnitWorkOrders(params),
+    queryFn: ({ signal }) => api.get('/api/v1/work_orders', { query: params, signal }),
+    enabled: Boolean(orgUnitKey),
+  });
+}
+
 export function useWorkOrder(key: string | undefined) {
   return useQuery({
     queryKey: queryKeys.workOrder(key ?? ''),
@@ -363,6 +391,18 @@ export function useTransitionWorkOrder(key: string) {
       void queryClient.invalidateQueries({ queryKey: ['work-orders'] });
       void queryClient.invalidateQueries({ queryKey: ['approvals'] });
       void queryClient.invalidateQueries({ queryKey: ['world'] });
+    },
+  });
+}
+
+/** ADR-0040: a person changes the data classification before execution is approved. */
+export function useClassifyWorkOrder(key: string) {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (body: WorkOrderDataClassificationRequest) =>
+      api.post('/api/v1/work_orders/{key}/data_classification', { path: { key }, body }).then((r) => r.data),
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: ['work-orders'] });
     },
   });
 }
@@ -500,6 +540,26 @@ export function useRevokeStandingApprovalPolicy() {
 }
 
 // Execution requests (ADR-0017): a person asks; a workflow worker claims and runs.
+/** Business Analyst questions and the requester's answers (ADR-0032), with the caller's permission to answer. */
+export function useWorkOrderClarifications(workOrderKey: string) {
+  return useQuery({
+    queryKey: queryKeys.clarifications(workOrderKey),
+    queryFn: ({ signal }) => api.get('/api/v1/work_orders/{key}/clarifications', { path: { key: workOrderKey }, signal }),
+  });
+}
+
+export function useAnswerClarification(workOrderKey: string) {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: ({ id, answer }: { id: string; answer: string }) =>
+      api.post('/api/v1/work_orders/{key}/clarifications/{id}/answer', { path: { key: workOrderKey, id }, body: { answer } }).then((r) => r.data),
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: queryKeys.clarifications(workOrderKey) });
+      void queryClient.invalidateQueries({ queryKey: queryKeys.workOrder(workOrderKey) });
+    },
+  });
+}
+
 export function useExecutionRequests(workOrderKey: string) {
   return useQuery({
     queryKey: queryKeys.executionRequests(workOrderKey),
@@ -660,6 +720,33 @@ export function useFinopsSummary(params: FinopsParams = {}) {
   });
 }
 
+/** Monthly budgets and month-to-date position of the visible companies (ADR-0037). */
+export function useCompanyBudgets(params: CompanyBudgetsParams = {}) {
+  return useQuery({
+    queryKey: queryKeys.companyBudgets(params),
+    queryFn: ({ signal }) => api.get('/api/v1/finops/company_budgets', { query: params, signal }).then((r) => r.data),
+  });
+}
+
+/** Appends a company budget version; the server allows human enterprise admins only. */
+export function useSetCompanyBudget() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: ({ companyKey, ...body }: { companyKey: string } & CompanyBudgetSetRequest) =>
+      api.post('/api/v1/finops/company_budgets/{company_key}', { path: { company_key: companyKey }, body }).then((r) => r.data),
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: ['finops'] });
+    },
+  });
+}
+
+export function useBudgetAlerts(params: BudgetAlertsParams = {}) {
+  return useQuery({
+    queryKey: queryKeys.budgetAlerts(params),
+    queryFn: ({ signal }) => api.get('/api/v1/finops/budget_alerts', { query: params, signal }).then((r) => r.data),
+  });
+}
+
 export function useExperienceEpisodes(params: EpisodesParams = {}) {
   return useQuery({
     queryKey: queryKeys.episodes(params),
@@ -815,6 +902,14 @@ export function useCapabilityGaps(params: CapabilityGapsParams = {}) {
   });
 }
 
+/** Read-only anti-sprawl report over the visible organization (ADR-0037). */
+export function useSprawlReport(params: SprawlReportParams = {}) {
+  return useQuery({
+    queryKey: queryKeys.sprawlReport(params),
+    queryFn: ({ signal }) => api.get('/api/v1/evolution/sprawl_report', { query: params, signal }).then((r) => r.data),
+  });
+}
+
 export function useWorkforcePerformance(params: PerformanceParams = {}) {
   return useQuery({
     queryKey: queryKeys.performance(params),
@@ -827,6 +922,27 @@ export function useAgentPerformance(handle: string | undefined) {
     queryKey: queryKeys.agentPerformance(handle ?? ''),
     queryFn: ({ signal }) =>
       api.get('/api/v1/agents/{handle}/performance', { path: { handle: handle ?? '' }, signal }).then((r) => r.data),
+    enabled: Boolean(handle),
+  });
+}
+
+export function useAgentCapabilityProfile(handle: string | undefined) {
+  return useQuery({
+    queryKey: queryKeys.agentCapabilityProfile(handle ?? ''),
+    queryFn: ({ signal }) =>
+      api
+        .get('/api/v1/agents/{handle}/capability_profile', { path: { handle: handle ?? '' }, signal })
+        .then((r) => r.data),
+    enabled: Boolean(handle),
+  });
+}
+
+/** Agent Inspector: the newest visible run's backend, model, tools, usage and served lessons, or no_activity_recorded. */
+export function useAgentLatestRun(handle: string | undefined) {
+  return useQuery({
+    queryKey: queryKeys.agentLatestRun(handle ?? ''),
+    queryFn: ({ signal }) =>
+      api.get('/api/v1/agents/{handle}/latest_run', { path: { handle: handle ?? '' }, signal }).then((r) => r.data),
     enabled: Boolean(handle),
   });
 }

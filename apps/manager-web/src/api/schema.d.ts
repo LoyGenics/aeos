@@ -484,6 +484,805 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/agents/{handle}/capability_profile": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Evidence-backed capability profile of one AI employee (current skills and profile version history)
+         * @description Skills are listed with their status and a proficiency derived only from
+         *     the latest held-out assessment (`unassessed` unless it passed the
+         *     independent human gate; ADR-0029). A skill name never implies
+         *     proficiency. Profile versions are append-only snapshots
+         *     (`aeos.agent-capability-profile/v1`) written whenever a skill of the
+         *     agent changes status; a snapshot naming a company the caller cannot see
+         *     is withheld (its digest is still shown).
+         */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    handle: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Capability profile */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            data: components["schemas"]["AgentCapabilityProfile"];
+                        };
+                    };
+                };
+                401: components["responses"]["Unauthorized"];
+                404: components["responses"]["NotFound"];
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/agents/{handle}/latest_run": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Latest recorded run of one AI employee (Agent Inspector)
+         * @description The agent's newest agent run in a company the caller can see, with its
+         *     execution backend, the model and tools from its finalized execution
+         *     metadata, recorded usage by measurement class (FinOps usage events) and
+         *     the lessons pinned into its context (`harness.experience_refs`). A run
+         *     still in progress has no execution metadata: model and tools are null
+         *     (not reported), never invented. Without any visible run,
+         *     `activity_state` is `no_activity_recorded` and `run` is null (ADR-0014:
+         *     the inspector never fabricates activity). A served lesson in a company
+         *     the caller cannot see is listed by its pinned digest only.
+         */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    handle: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Latest run, or no_activity_recorded */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            data: components["schemas"]["AgentLatestRun"];
+                        };
+                    };
+                };
+                401: components["responses"]["Unauthorized"];
+                404: components["responses"]["NotFound"];
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/agents/{agent_handle}/skills": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                agent_handle: string;
+            };
+            cookie?: never;
+        };
+        /** Skills of one AI employee in the companies the caller can see */
+        get: {
+            parameters: {
+                query?: {
+                    include_revoked?: boolean;
+                };
+                header?: never;
+                path: {
+                    agent_handle: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Agent skills */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            data: components["schemas"]["AgentSkill"][];
+                        };
+                    };
+                };
+                401: components["responses"]["Unauthorized"];
+                404: components["responses"]["NotFound"];
+            };
+        };
+        put?: never;
+        /**
+         * Open a candidate skill from an accepted Academy practice Work Order
+         * @description The Work Order must be an Academy practice assignment of this agent, accepted or delivered, with at least one completed production run of the agent. Its Work Order, runs and production episodes are attached as practice evidence (synthetic_fixture and research runs are ignored). `skill_key` is a released Standards registry skill or an enterprise capability key. People and services with manage rights may open a skill; AI principals may not. The skill is `candidate` and `unassessed` until an independent person records a passing held-out assessment.
+         */
+        post: {
+            parameters: {
+                query?: never;
+                header?: {
+                    /** @description Required for cookie-authenticated, state-changing requests. */
+                    "X-CSRF-Token"?: components["parameters"]["CsrfHeader"];
+                };
+                path: {
+                    agent_handle: string;
+                };
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": {
+                        skill_key: string;
+                        practice_work_order_key: string;
+                    };
+                };
+            };
+            responses: {
+                /** @description Candidate skill with its practice evidence */
+                201: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            data: components["schemas"]["AgentSkillDetail"];
+                        };
+                    };
+                };
+                401: components["responses"]["Unauthorized"];
+                403: components["responses"]["Forbidden"];
+                404: components["responses"]["NotFound"];
+                422: components["responses"]["UnprocessableContent"];
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/agents/{agent_handle}/skills/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Skill detail with events, evidence and assessments */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    agent_handle: string;
+                    id: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Skill detail */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            data: components["schemas"]["AgentSkillDetail"];
+                        };
+                    };
+                };
+                401: components["responses"]["Unauthorized"];
+                404: components["responses"]["NotFound"];
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/agents/{agent_handle}/skills/{id}/assessments": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Record a held-out assessment (a person independent of the practice or transfer)
+         * @description At most 50 cases (`assessment.too_many_cases`). Each case is a Work Order of the skill's company, decided (accepted, delivered, rejected or failed), with a completed production run of the agent that authored a recorded episode of it. It is new held-out work: never Academy practice of the agent, evidence of any record of this agent and skill key (`assessment.case_is_practice_evidence`), or a case of an earlier assessment of such a record (`assessment.case_previously_assessed`). For a transferred skill the authored run started, and the Work Order was decided, at or after the import (`assessment.case_before_transfer`); a package quarantined for the company blocks recognition (`assessment.transfer_quarantined`). The assessor must be a person who did not assign the practice, open the skill, or import/export its package. Integrity problems reject the request and record nothing. The assessment passes at ≥ 4/5 passing cases and zero regressions: the skill becomes `verified` (a pending transfer becomes `recognized`). A failed assessment is kept as a negative result: the skill becomes `assessed` (a pending transfer is `rejected`, a negative transfer is recorded and the candidate is revoked). Problem codes are listed in `errors.problems`.
+         */
+        post: {
+            parameters: {
+                query?: never;
+                header?: {
+                    /** @description Required for cookie-authenticated, state-changing requests. */
+                    "X-CSRF-Token"?: components["parameters"]["CsrfHeader"];
+                };
+                path: {
+                    agent_handle: string;
+                    id: string;
+                };
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": {
+                        held_out_work_order_keys: string[];
+                    };
+                };
+            };
+            responses: {
+                /** @description Assessment recorded; the skill after the decision */
+                201: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            data: components["schemas"]["AgentSkillDetail"];
+                        };
+                    };
+                };
+                401: components["responses"]["Unauthorized"];
+                403: components["responses"]["Forbidden"];
+                404: components["responses"]["NotFound"];
+                422: components["responses"]["UnprocessableContent"];
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/agents/{agent_handle}/skills/{id}/evidence": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Record operational outcome or verified lesson evidence for a skill
+         * @description `outcome`: a completed production run of the agent in the skill's company and the sealed episode that includes it; whether it regressed is read from the episode. A regression suspends a verified or operational skill. `lesson_version`: a verified, promoted or monitored production lesson (L1+) of the skill's company or enterprise-wide; it becomes exportable knowledge. People, services and AI principals with manage rights may record evidence; evidence never verifies a skill.
+         */
+        post: {
+            parameters: {
+                query?: never;
+                header?: {
+                    /** @description Required for cookie-authenticated, state-changing requests. */
+                    "X-CSRF-Token"?: components["parameters"]["CsrfHeader"];
+                };
+                path: {
+                    agent_handle: string;
+                    id: string;
+                };
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": {
+                        /** @enum {string} */
+                        kind: "outcome" | "lesson_version";
+                        agent_run_id?: string;
+                        episode_id?: string;
+                        lesson_id?: string;
+                        lesson_version?: number;
+                    };
+                };
+            };
+            responses: {
+                /** @description Recorded evidence and the skill after it */
+                201: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            data: {
+                                evidence: components["schemas"]["CapabilityEvidence"];
+                                skill: components["schemas"]["AgentSkill"];
+                            };
+                        };
+                    };
+                };
+                401: components["responses"]["Unauthorized"];
+                403: components["responses"]["Forbidden"];
+                404: components["responses"]["NotFound"];
+                422: components["responses"]["UnprocessableContent"];
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/agents/{agent_handle}/skills/{id}/transitions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** A person puts a verified skill into operation, suspends or revokes a skill */
+        post: {
+            parameters: {
+                query?: never;
+                header?: {
+                    /** @description Required for cookie-authenticated, state-changing requests. */
+                    "X-CSRF-Token"?: components["parameters"]["CsrfHeader"];
+                };
+                path: {
+                    agent_handle: string;
+                    id: string;
+                };
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": {
+                        /** @description operational, suspended or revoked; candidate, assessed and verified are reached only through assessments (transition.requires_assessment). */
+                        to_status: components["schemas"]["AgentSkillStatus"];
+                        reason?: string | null;
+                    };
+                };
+            };
+            responses: {
+                /** @description Skill after the transition */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            data: components["schemas"]["AgentSkill"];
+                        };
+                    };
+                };
+                401: components["responses"]["Unauthorized"];
+                403: components["responses"]["Forbidden"];
+                404: components["responses"]["NotFound"];
+                422: components["responses"]["UnprocessableContent"];
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/capability_packages": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Export a verified or operational skill as a portable capability package (people only)
+         * @description Builds an `aeos.capability-package/v1` document: skill definition, verified lesson content (data_only), required standards, evaluation-suite descriptors (case ids and acceptance criteria only, never oracles or transcripts), dependencies, the environments the skill was verified under, provenance and a canonical digest. Content that looks like a credential or personal/customer data is refused (`export.secret_detected`, `export.private_data`).
+         */
+        post: {
+            parameters: {
+                query?: never;
+                header?: {
+                    /** @description Required for cookie-authenticated, state-changing requests. */
+                    "X-CSRF-Token"?: components["parameters"]["CsrfHeader"];
+                };
+                path?: never;
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": {
+                        /** Format: uuid */
+                        skill_id: string;
+                        /** @enum {string} */
+                        scope: "agent" | "department" | "company" | "enterprise" | "portable";
+                    };
+                };
+            };
+            responses: {
+                /** @description Stored package */
+                201: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            data: components["schemas"]["CapabilityPackage"];
+                        };
+                    };
+                };
+                401: components["responses"]["Unauthorized"];
+                403: components["responses"]["Forbidden"];
+                404: components["responses"]["NotFound"];
+                422: components["responses"]["UnprocessableContent"];
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/capability_packages/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** A stored capability package (exported here or imported from another environment) */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    id: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Package */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            data: components["schemas"]["CapabilityPackage"];
+                        };
+                    };
+                };
+                401: components["responses"]["Unauthorized"];
+                404: components["responses"]["NotFound"];
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/capability_packages/import": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Import a capability package into recipient agents as candidate skills (people only)
+         * @description Send `package_record_id` (a package stored here) or `package` (a document, e.g. from another AEOS environment). core-api checks the schema, the digest, the content screen, the origin (a package naming this enterprise must have been exported here; a package naming another environment is refused with `package.origin_mismatch` when this enterprise already holds its package_id, lesson content or provenance records), the scope (agent: never; department: agents of the source department; company: the source company; enterprise: any company here; portable: also other environments), quarantine (by digest, package_id or shared lesson content), and authority: manage rights on the recipient company and, across companies, on the source company too. A package from a company the caller cannot see is not found. The recipient is one agent, all agents of an org unit, or all agents of a company; each gets a `candidate` skill (origin `transfer`) and a transfer `pending_assessment`, with the compatibility differences between the package environments and the recipient's own. Each recipient's compatibility is evaluated first (ADR-0034, see `POST /capability_packages/compatibility`): incompatible recipients are skipped, and when no evaluated recipient is compatible the import is refused (`compatibility.incompatible`, reason codes in `errors.compatibility_reasons`). A cross-technology transfer withholds the package's technology-specific content from the recipient and is recognized only under the stricter cross-technology acceptance. Import never verifies a skill.
+         */
+        post: {
+            parameters: {
+                query?: never;
+                header?: {
+                    /** @description Required for cookie-authenticated, state-changing requests. */
+                    "X-CSRF-Token"?: components["parameters"]["CsrfHeader"];
+                };
+                path?: never;
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": {
+                        /** Format: uuid */
+                        package_record_id?: string;
+                        /** @description An aeos.capability-package/v1 document (packages/contracts/schemas/capability/capability-package.v1.schema.json). */
+                        package?: {
+                            [key: string]: unknown;
+                        };
+                        recipient: {
+                            agent_handle?: string;
+                            org_unit_key?: string;
+                            /** @description With agent_handle */
+                            company_key?: string;
+                        };
+                        reason?: string | null;
+                    };
+                };
+            };
+            responses: {
+                /** @description Transfers created and recipients skipped */
+                201: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            data: {
+                                package: components["schemas"]["CapabilityPackage"];
+                                transfers: components["schemas"]["CapabilityTransfer"][];
+                                skipped: {
+                                    agent_handle: string;
+                                    /** @enum {string} */
+                                    reason: "agent_inactive" | "source_agent" | "already_holds_skill" | "incompatible";
+                                    /** @description For `incompatible`, the codes of the reasons with effect `incompatible` (ADR-0034). */
+                                    compatibility_reasons?: string[];
+                                }[];
+                            };
+                        };
+                    };
+                };
+                401: components["responses"]["Unauthorized"];
+                403: components["responses"]["Forbidden"];
+                404: components["responses"]["NotFound"];
+                422: components["responses"]["UnprocessableContent"];
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/capability_packages/compatibility": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Dry run of an import — each recipient's compatibility with the package; nothing is written (people only)
+         * @description Same request body, checks and authority as `POST /capability_packages/import` (schema, digest, content screen, origin, scope, quarantine; manage rights on the recipient company and, across companies, on the source company), but nothing is recorded. For each recipient it returns the deterministic compatibility evaluation (ADR-0034): `same_technology`, `adjacent_technology`, `cross_technology` or `incompatible`, with machine-readable reasons, the technology families on both sides and, for a cross-technology recipient, the package content that would be withheld from its context. An import refuses incompatible recipients (`compatibility.incompatible`).
+         */
+        post: {
+            parameters: {
+                query?: never;
+                header?: {
+                    /** @description Required for cookie-authenticated, state-changing requests. */
+                    "X-CSRF-Token"?: components["parameters"]["CsrfHeader"];
+                };
+                path?: never;
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": {
+                        /** Format: uuid */
+                        package_record_id?: string;
+                        /** @description An aeos.capability-package/v1 document. */
+                        package?: {
+                            [key: string]: unknown;
+                        };
+                        recipient: {
+                            agent_handle?: string;
+                            org_unit_key?: string;
+                            company_key?: string;
+                        };
+                    };
+                };
+            };
+            responses: {
+                /** @description Compatibility of each recipient */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            data: components["schemas"]["CapabilityCompatibilityDryRun"];
+                        };
+                    };
+                };
+                401: components["responses"]["Unauthorized"];
+                403: components["responses"]["Forbidden"];
+                404: components["responses"]["NotFound"];
+                422: components["responses"]["UnprocessableContent"];
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/capability_transfers/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Capability transfer with the package content its recipient receives (data_only; a cross-technology transfer withholds technology-specific content), evaluation-suite descriptors, recipient assessments and the negative-transfer finding */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    id: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Transfer detail */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            data: components["schemas"]["CapabilityTransferDetail"];
+                        };
+                    };
+                };
+                401: components["responses"]["Unauthorized"];
+                404: components["responses"]["NotFound"];
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/capability_transfers/{id}/quarantine": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** A person quarantines the package for the recipient company (blocks re-import and recognition; suspends a verified or operational recipient skill) */
+        post: {
+            parameters: {
+                query?: never;
+                header?: {
+                    /** @description Required for cookie-authenticated, state-changing requests. */
+                    "X-CSRF-Token"?: components["parameters"]["CsrfHeader"];
+                };
+                path: {
+                    id: string;
+                };
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": {
+                        reason: string;
+                    };
+                };
+            };
+            responses: {
+                /** @description Quarantined transfer */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            data: components["schemas"]["CapabilityTransferDetail"];
+                        };
+                    };
+                };
+                401: components["responses"]["Unauthorized"];
+                403: components["responses"]["Forbidden"];
+                404: components["responses"]["NotFound"];
+                422: components["responses"]["UnprocessableContent"];
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/capability_transfers/{id}/rollback": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** A person rolls back a pending or recognized transfer (revokes the recipient skill) */
+        post: {
+            parameters: {
+                query?: never;
+                header?: {
+                    /** @description Required for cookie-authenticated, state-changing requests. */
+                    "X-CSRF-Token"?: components["parameters"]["CsrfHeader"];
+                };
+                path: {
+                    id: string;
+                };
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": {
+                        reason: string;
+                    };
+                };
+            };
+            responses: {
+                /** @description Rolled-back transfer */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            data: components["schemas"]["CapabilityTransferDetail"];
+                        };
+                    };
+                };
+                401: components["responses"]["Unauthorized"];
+                403: components["responses"]["Forbidden"];
+                404: components["responses"]["NotFound"];
+                422: components["responses"]["UnprocessableContent"];
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/roles": {
         parameters: {
             query?: never;
@@ -922,6 +1721,8 @@ export interface paths {
                 query?: {
                     state?: components["schemas"]["WorkOrderState"];
                     company?: string;
+                    /** @description Responsible org unit key; Work Orders outside the caller's visible companies stay hidden */
+                    org_unit?: string;
                     page?: number;
                     per_page?: number;
                 };
@@ -956,6 +1757,8 @@ export interface paths {
          *     `parent_work_order_id` and `responsible_agent_handle` must name records the caller can see
          *     (otherwise they are unknown, 422); the agent must hold a position in the Work Order's company.
          *     `approval_policy.independent_review_required: false` is accepted for low-risk work only.
+         *     `data_classification` (ADR-0040) defaults to the parent Work Order's classification, else
+         *     `internal`; a child is never classified below its parent (422).
          */
         post: {
             parameters: {
@@ -1049,6 +1852,67 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/work_orders/{key}/data_classification": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Change a Work Order's data classification (people only, before execution is approved)
+         * @description ADR-0040. Every routing decision for the Work Order's model calls uses this classification
+         *     against each AI connection's `max_data_classification`, and its episodes take it. Only a
+         *     person with manage rights on the company may change it (agents and services: 403), only
+         *     while the Work Order is `draft`, `clarifying` or `ready` and no before_execution approval
+         *     was granted; afterwards the change is refused (422,
+         *     `urn:aeos:problem:work-order-classification-locked`). A child is never classified below its
+         *     parent (422). Each change is audited with its reason; an unchanged value is a no-op.
+         */
+        post: {
+            parameters: {
+                query?: never;
+                header?: {
+                    /** @description Required for cookie-authenticated, state-changing requests. */
+                    "X-CSRF-Token"?: components["parameters"]["CsrfHeader"];
+                };
+                path: {
+                    /** @example WO-0001 */
+                    key: string;
+                };
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["WorkOrderDataClassificationRequest"];
+                };
+            };
+            responses: {
+                /** @description Classification recorded */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            data: components["schemas"]["WorkOrderSummary"];
+                        };
+                    };
+                };
+                401: components["responses"]["Unauthorized"];
+                403: components["responses"]["Forbidden"];
+                404: components["responses"]["NotFound"];
+                422: components["responses"]["UnprocessableContent"];
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/work_orders/{key}/transitions": {
         parameters: {
             query?: never;
@@ -1089,6 +1953,162 @@ export interface paths {
                                 work_order: components["schemas"]["WorkOrderSummary"];
                                 transition: components["schemas"]["WorkOrderTransition"];
                             };
+                        };
+                    };
+                };
+                401: components["responses"]["Unauthorized"];
+                403: components["responses"]["Forbidden"];
+                404: components["responses"]["NotFound"];
+                422: components["responses"]["UnprocessableContent"];
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/work_orders/{key}/clarifications": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Business Analyst questions about a Work Order and the requester's answers (ADR-0032)
+         * @description The current revision of every question, oldest first, with its earlier revisions in `history`. `meta.can_answer` is the caller's permission to answer (a person with transition rights while the Work Order is draft, clarifying or blocked).
+         */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    /** @example WO-0001 */
+                    key: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Clarifications */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            data: components["schemas"]["WorkOrderClarification"][];
+                            meta: components["schemas"]["WorkOrderClarificationsMeta"];
+                        };
+                    };
+                };
+                401: components["responses"]["Unauthorized"];
+                404: components["responses"]["NotFound"];
+            };
+        };
+        put?: never;
+        /**
+         * Record the open questions of a Business Analyst run (workflow worker service principals only)
+         * @description `agent_run_id` must be a completed run of this Work Order whose recorded execution metadata carries a `requirements_analysis` skill evaluation with the canonical digest of `requirements_analysis` (ADR-0030). The recorded questions are the analysis's open questions without an answer: at most 10 per analysis (blocking first; the rest are counted in `meta.omitted_count`), each at most 1000 characters, at most 20 open per Work Order (problem type `clarification-open-limit`). Refused with problem type `clarification-analysis-not-recorded` when the digest does not match. A question already recorded from the same run, or still open from an earlier run, is returned instead of recorded again (200 when nothing new was recorded). Writes one `work_order.clarification_requested` event and audit event per recorded question.
+         */
+        post: {
+            parameters: {
+                query?: never;
+                header?: {
+                    /** @description Required for cookie-authenticated, state-changing requests. */
+                    "X-CSRF-Token"?: components["parameters"]["CsrfHeader"];
+                };
+                path: {
+                    key: string;
+                };
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": {
+                        /** Format: uuid */
+                        agent_run_id: string;
+                        /** @description aeos.requirements-analysis/v1 as produced by the run (validated by core-api against the contract schema) */
+                        requirements_analysis: {
+                            [key: string]: unknown;
+                        };
+                    };
+                };
+            };
+            responses: {
+                /** @description Every question was already recorded */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["WorkOrderClarificationsRecorded"];
+                    };
+                };
+                /** @description Questions recorded */
+                201: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["WorkOrderClarificationsRecorded"];
+                    };
+                };
+                401: components["responses"]["Unauthorized"];
+                403: components["responses"]["Forbidden"];
+                404: components["responses"]["NotFound"];
+                422: components["responses"]["UnprocessableContent"];
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/work_orders/{key}/clarifications/{id}/answer": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Answer a Business Analyst question (people with transition rights only; ADR-0032)
+         * @description Records the answer as the next revision of the question, superseding the current one; nothing is edited. `id` must be the current revision (problem type `clarification-superseded` otherwise). Allowed while the Work Order is draft, clarifying or blocked (problem type `clarification-closed` otherwise). Writes a `work_order.clarification_answered` event and an audit event.
+         */
+        post: {
+            parameters: {
+                query?: never;
+                header?: {
+                    /** @description Required for cookie-authenticated, state-changing requests. */
+                    "X-CSRF-Token"?: components["parameters"]["CsrfHeader"];
+                };
+                path: {
+                    key: string;
+                    id: string;
+                };
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": {
+                        answer: string;
+                    };
+                };
+            };
+            responses: {
+                /** @description Answer recorded as a new revision */
+                201: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            data: components["schemas"]["WorkOrderClarification"];
                         };
                     };
                 };
@@ -1211,7 +2231,14 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Ask for an approved Work Order to be executed by AI agents (people only; ADR-0017) */
+        /**
+         * Ask for an approved Work Order to be executed by AI agents (people only; ADR-0017)
+         * @description Accepting the request reserves the Work Order's USD budget limit against its company's monthly
+         *     budget (ADR-0037). It is refused with 422 `urn:aeos:problem:company-budget-exceeded` when the
+         *     company's month-to-date recorded cost (UTC month; unmeasured costs charged at their Work Order's
+         *     limit) plus the limits of executions in flight plus this Work Order's limit would exceed the budget,
+         *     when the Work Order has no USD limit while a budget applies, or when the month's spending cannot be bounded.
+         */
         post: {
             parameters: {
                 query?: never;
@@ -1570,6 +2597,75 @@ export interface paths {
                 422: components["responses"]["UnprocessableContent"];
             };
         };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/action_items": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Pending human actions for the signed-in principal (read-only)
+         * @description Aggregates the human-only steps waiting in the companies the caller can
+         *     see: Work Order approvals, Work Orders in review awaiting acceptance,
+         *     candidate/evaluated lessons awaiting held-out evaluation and independent
+         *     verification, stale or overdue lessons awaiting re-evaluation, candidate
+         *     skills awaiting a held-out assessment, transfers `pending_assessment`,
+         *     Academy practice awaiting a decision, and execution backends recorded as
+         *     unavailable or unverified with the owner's unblock step. Each item gives
+         *     what to do, the acceptance rule the performing endpoint enforces, typed
+         *     evidence references, and `eligible_to_act` / `ineligibility_reason` for
+         *     this principal (answered by the same policies and gates; the performing
+         *     endpoint checks them again). `blocker` names an item-level obstacle
+         *     nobody can act past yet. Nothing is performed here, and agents and
+         *     services are never eligible for a person-only step.
+         *
+         *     Items are grouped by kind (the order of `ActionItemKind`) and oldest
+         *     first within a kind; at most `meta.limit_per_kind` items are returned
+         *     per kind, while `meta.kinds[].total` counts all of them. New kinds are
+         *     added to `ActionItemKind` together with a provider in
+         *     `ActionItems::Catalog` (core-api).
+         */
+        get: {
+            parameters: {
+                query?: {
+                    /**
+                     * @description Comma-separated `ActionItemKind` values to return (default all)
+                     * @example lesson_verification,lesson_review
+                     */
+                    kind?: string;
+                };
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Pending human actions */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            data: components["schemas"]["ActionItem"][];
+                            meta: components["schemas"]["ActionItemsMeta"];
+                        };
+                    };
+                };
+                401: components["responses"]["Unauthorized"];
+                403: components["responses"]["Forbidden"];
+                422: components["responses"]["UnprocessableContent"];
+            };
+        };
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -2887,6 +3983,77 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/agent_runs/{id}/interactions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Record that a completed run's output was passed to this run (workflow worker service principals only)
+         * @description The run in the path is the consumer. `source_agent_run_id` must be a completed run of a different agent in the same Work Order, and `artifact_digests` must include that run's recorded `execution_metadata_digest`, so every interaction is bound to evidence (ADR-0026 amendment). Only `handoff` and `review` are produced. A cancelled or queued consumer is refused because it never used the output. Replaying the same report returns 200 with the recorded interaction. A different report for the same runs and kind is refused (422, problem type `interaction-conflict`). Writes an `agent_interaction.recorded` outbox event and an audit event.
+         */
+        post: {
+            parameters: {
+                query?: never;
+                header?: {
+                    /** @description Required for cookie-authenticated, state-changing requests. */
+                    "X-CSRF-Token"?: components["parameters"]["CsrfHeader"];
+                };
+                path: {
+                    id: string;
+                };
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": {
+                        /** Format: uuid */
+                        source_agent_run_id: string;
+                        /** @enum {string} */
+                        kind: "handoff" | "review";
+                        artifact_digests: string[];
+                    };
+                };
+            };
+            responses: {
+                /** @description The interaction was already recorded with the same evidence */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            data: components["schemas"]["AgentInteraction"];
+                        };
+                    };
+                };
+                /** @description Interaction recorded */
+                201: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            data: components["schemas"]["AgentInteraction"];
+                        };
+                    };
+                };
+                401: components["responses"]["Unauthorized"];
+                403: components["responses"]["Forbidden"];
+                404: components["responses"]["NotFound"];
+                422: components["responses"]["UnprocessableContent"];
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/schedules": {
         parameters: {
             query?: never;
@@ -3962,6 +5129,103 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/academy/briefs/{brief_id}/practice_assignments": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                brief_id: string;
+            };
+            cookie?: never;
+        };
+        /** Practice Assignments for a specific brief version, including the current Work Order state */
+        get: {
+            parameters: {
+                query?: {
+                    page?: number;
+                    per_page?: number;
+                };
+                header?: never;
+                path: {
+                    brief_id: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Practice Assignments page */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            data: components["schemas"]["AcademyPracticeAssignment"][];
+                            meta: components["schemas"]["PageMeta"];
+                        };
+                    };
+                };
+                401: components["responses"]["Unauthorized"];
+                404: components["responses"]["NotFound"];
+            };
+        };
+        put?: never;
+        /**
+         * Assign a practice exercise to an active agent through a draft Work Order
+         * @description A person with company manage rights supplies the objective, acceptance criteria and budget. The brief must be fresh when the assignment is created. Its content is kept as data_only in Academy and is never copied into the Work Order. The Work Order follows its normal approval and review lifecycle. An identical request with the same key and brief version returns its existing assignment; changing the request requires a new key.
+         */
+        post: {
+            parameters: {
+                query?: never;
+                header?: {
+                    /** @description Required for cookie-authenticated, state-changing requests. */
+                    "X-CSRF-Token"?: components["parameters"]["CsrfHeader"];
+                };
+                path: {
+                    brief_id: string;
+                };
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["AcademyPracticeAssignmentRequest"];
+                };
+            };
+            responses: {
+                /** @description Previously assigned practice (identical replay) */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            data: components["schemas"]["AcademyPracticeAssignment"];
+                        };
+                    };
+                };
+                /** @description A new draft Work Order and its Practice Assignment */
+                201: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            data: components["schemas"]["AcademyPracticeAssignment"];
+                        };
+                    };
+                };
+                401: components["responses"]["Unauthorized"];
+                403: components["responses"]["Forbidden"];
+                404: components["responses"]["NotFound"];
+                422: components["responses"]["UnprocessableContent"];
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/academy/study_queues": {
         parameters: {
             query?: never;
@@ -4033,6 +5297,174 @@ export interface paths {
                     content: {
                         "application/json": {
                             data: components["schemas"]["FinopsSummary"];
+                        };
+                    };
+                };
+                401: components["responses"]["Unauthorized"];
+                403: components["responses"]["Forbidden"];
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/finops/company_budgets": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Monthly budgets and month-to-date position of the visible companies (ADR-0037) */
+        get: {
+            parameters: {
+                query?: {
+                    company?: string;
+                };
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Company budget statuses */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            data: components["schemas"]["CompanyBudgetStatus"][];
+                        };
+                    };
+                };
+                401: components["responses"]["Unauthorized"];
+                403: components["responses"]["Forbidden"];
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/finops/company_budgets/{company_key}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                company_key: string;
+            };
+            cookie?: never;
+        };
+        /** A visible company's budget, month-to-date position and budget history */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    company_key: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Company budget detail */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            data: components["schemas"]["CompanyBudgetDetail"];
+                        };
+                    };
+                };
+                401: components["responses"]["Unauthorized"];
+                404: components["responses"]["NotFound"];
+            };
+        };
+        put?: never;
+        /**
+         * Set a new version of a company's monthly budget (human enterprise admins only)
+         * @description Appends a budget version; earlier versions are kept. Agents, services and company managers are
+         *     refused with 403. A company the principal cannot see is 404.
+         */
+        post: {
+            parameters: {
+                query?: never;
+                header?: {
+                    /** @description Required for cookie-authenticated, state-changing requests. */
+                    "X-CSRF-Token"?: components["parameters"]["CsrfHeader"];
+                };
+                path: {
+                    company_key: string;
+                };
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["CompanyBudgetSetRequest"];
+                };
+            };
+            responses: {
+                /** @description Budget version recorded */
+                201: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            data: components["schemas"]["CompanyBudgetDetail"];
+                        };
+                    };
+                };
+                401: components["responses"]["Unauthorized"];
+                403: components["responses"]["Forbidden"];
+                404: components["responses"]["NotFound"];
+                422: components["responses"]["UnprocessableContent"];
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/finops/budget_alerts": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Budget alerts of the visible companies, newest first (ADR-0037) */
+        get: {
+            parameters: {
+                query?: {
+                    company?: string;
+                    kind?: "company_budget_threshold" | "run_budget_exceeded" | "schedule_budget_exceeded" | "schedule_budget_exhausted";
+                };
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Budget alerts (at most 200) */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            data: components["schemas"]["BudgetAlert"][];
                         };
                     };
                 };
@@ -4128,6 +5560,70 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/experience/episodes/{id}/reuse_consent": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Record a person's reuse-consent decision for an episode (ADR-0040)
+         * @description Consent (ownership, consent and licensing basis) is required before a production episode
+         *     feeds a capability package export or a benchmark export. Only a person with manage rights
+         *     on the episode's company decides (an enterprise admin for an episode without a company);
+         *     agents and services get 403. `granted: false` withdraws an earlier consent; packages
+         *     already exported are not recalled. Every decision is audited. Consent never extends
+         *     reuse past the episode's retention date.
+         */
+        post: {
+            parameters: {
+                query?: never;
+                header?: {
+                    /** @description Required for cookie-authenticated, state-changing requests. */
+                    "X-CSRF-Token"?: components["parameters"]["CsrfHeader"];
+                };
+                path: {
+                    /** @description core-api record id of the episode */
+                    id: string;
+                };
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": {
+                        granted: boolean;
+                        /** @description Ownership */
+                        basis: string;
+                    };
+                };
+            };
+            responses: {
+                /** @description Decision recorded */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            data: components["schemas"]["ExperienceEpisodeRecord"];
+                        };
+                    };
+                };
+                401: components["responses"]["Unauthorized"];
+                403: components["responses"]["Forbidden"];
+                404: components["responses"]["NotFound"];
+                422: components["responses"]["UnprocessableContent"];
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/experience/lessons": {
         parameters: {
             query?: never;
@@ -4135,12 +5631,24 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** List distilled experience lessons (each with its current version and digest) */
+        /**
+         * List distilled experience lessons (each with its current version and digest)
+         * @description With `for_work_order`, only lessons that Work Order may receive (ADR-0040): lessons whose
+         *     source episodes are classified above the Work Order's `data_classification`, and lessons
+         *     whose evidence relies only on episodes past their retention date, are left out. An
+         *     unknown or invisible Work Order is 404. Status, company and review-date screening stay
+         *     with the caller (ADR-0019, ADR-0031).
+         */
         get: {
             parameters: {
                 query?: {
                     status?: components["schemas"]["LessonStatus"];
                     distillation_level?: components["schemas"]["DistillationLevel"];
+                    /**
+                     * @description Key of the requesting Work Order
+                     * @example WO-0001
+                     */
+                    for_work_order?: string;
                 };
                 header?: never;
                 path?: never;
@@ -4161,12 +5669,13 @@ export interface paths {
                 };
                 401: components["responses"]["Unauthorized"];
                 403: components["responses"]["Forbidden"];
+                404: components["responses"]["NotFound"];
             };
         };
         put?: never;
         /**
          * Create a candidate lesson (L0 or L1) distilled from recorded episodes
-         * @description The lesson starts as `candidate` at version 1. Source episodes must be recorded episodes of the same enterprise (and the lesson's company), all production or all research. Submitted evaluation evidence is rejected: evaluation is recorded only by a held-out evaluation of recorded episodes (ADR-0020).
+         * @description The lesson starts as `candidate` at version 1. Source episodes must be recorded episodes of the same enterprise (and the lesson's company), all production or all research, none past its retention date (ADR-0040). Submitted evaluation evidence is rejected: evaluation is recorded only by a held-out evaluation of recorded episodes (ADR-0020).
          */
         post: {
             parameters: {
@@ -4259,7 +5768,7 @@ export interface paths {
         put?: never;
         /**
          * Move a lesson through the evidence-gated lifecycle
-         * @description `evaluated` records an independent held-out evaluation of recorded episodes from other Work Orders (`held_out_episode_ids`); integrity problems are rejected, real negative results are kept as a failed evaluation. `verified` needs a passed evaluation of the current version, a structured recommendation, no open contradiction and an independent person. `promoted` (L2/L3) needs `registry_ref` resolving to a released Standards registry version with the same digest; it appends a version. `monitored`, `deprecated`, `retired` and `rejected` follow the transition table. Claimed metadata (`evaluation_evidence`) and a bare `promoted_registry_item_key` are refused. Rejections list problem codes in `errors.problems` (ADR-0020).
+         * @description `evaluated` records an independent held-out evaluation of recorded episodes from other Work Orders (`held_out_episode_ids`); integrity problems are rejected, real negative results are kept as a failed evaluation. `verified` needs a passed evaluation of the current version, a structured recommendation, no open contradiction and an independent person. `promoted` (L2/L3) needs `registry_ref` resolving to a released Standards registry version with the same digest; it appends a version. `monitored`, `deprecated`, `retired` and `rejected` follow the transition table. Claimed metadata (`evaluation_evidence`) and a bare `promoted_registry_item_key` are refused. Rejections list problem codes in `errors.problems` (ADR-0020). Verification sets `review_by` (default 90 days, `review_after_days` 1–365); past it the lesson is `stale` and is no longer supplied to agents. A stale lesson returns to `verified` only through a fresh held-out evaluation (ADR-0031).
          */
         post: {
             parameters: {
@@ -4288,6 +5797,8 @@ export interface paths {
                         } | null;
                         /** @deprecated */
                         promoted_registry_item_key?: string | null;
+                        /** @description Only with to_status verified: days until the lesson must be re-verified (default 90). */
+                        review_after_days?: number;
                     };
                 };
             };
@@ -4434,7 +5945,7 @@ export interface paths {
         put?: never;
         /**
          * Record the outcome of a completed run that pinned this lesson
-         * @description The run's finalized execution metadata must pin this lesson (id, version, digest) and the episode must include the run. Whether the outcome regressed is read from the recorded episode. Two consecutive regressions, or more than 1 in 4 over at least 3 outcomes, deprecate a verified, promoted or monitored lesson.
+         * @description The run's finalized execution metadata must pin this lesson (id, version, digest) and the episode must include the run. Whether the outcome regressed is read from the recorded episode. Two consecutive regressions, or more than 1 in 4 over at least 3 outcomes, deprecate a verified, promoted, monitored or stale lesson. The episode's `applied_experience` must record the pinned version as supplied to the run (`outcome.applied_experience_mismatch` otherwise). The outcome's `attribution` names the exact version, digest and supplied context, evaluates the version's consequence claim against the episode and labels the association (helped, harmed, no observable effect); it is never a causal claim (ADR-0031).
          */
         post: {
             parameters: {
@@ -4915,6 +6426,53 @@ export interface paths {
                                     [key: string]: number;
                                 };
                             };
+                        };
+                    };
+                };
+                401: components["responses"]["Unauthorized"];
+                403: components["responses"]["Forbidden"];
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/evolution/sprawl_report": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Anti-sprawl report over the visible companies' organization (read-only; ADR-0037)
+         * @description Port of @aeos/intelligence detectSprawl run on a snapshot of the organization tables of the
+         *     companies the principal can see. Findings are measurements; acting on one is an Organization
+         *     Change Proposal. `inputs` states how every input was derived.
+         */
+        get: {
+            parameters: {
+                query?: {
+                    company?: string;
+                };
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Sprawl report */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            data: components["schemas"]["SprawlReport"];
                         };
                     };
                 };
@@ -5988,8 +7546,11 @@ export interface components {
         WorkOrderState: "draft" | "clarifying" | "ready" | "approved" | "queued" | "running" | "review" | "rework_required" | "accepted" | "delivered" | "blocked" | "failed" | "rejected" | "cancelled";
         /** @enum {string} */
         AgentRunStatus: "queued" | "running" | "completed" | "failed" | "cancelled" | "timed_out" | "blocked";
-        /** @enum {string} */
-        LessonStatus: "candidate" | "evaluated" | "verified" | "promoted" | "monitored" | "deprecated" | "retired" | "rejected";
+        /**
+         * @description `stale`: past its review date, never supplied to agents until re-verified (stale → evaluated → verified) or retired (ADR-0031).
+         * @enum {string}
+         */
+        LessonStatus: "candidate" | "evaluated" | "verified" | "promoted" | "monitored" | "stale" | "deprecated" | "retired" | "rejected";
         /**
          * @description L0 raw episode pointer, L1 verified insight, L2 procedure, L3 executable capability (L2/L3 carried by a released registry version).
          * @enum {string}
@@ -6058,9 +7619,21 @@ export interface components {
             approval_policy?: {
                 [key: string]: unknown;
             };
+            data_classification?: components["schemas"]["DataClassification"] | null;
             /** Format: date-time */
             deadline_at?: string | null;
             idempotency_key?: string | null;
+        };
+        /**
+         * @description Highest sensitivity of the data a Work Order's execution may handle, lowest first (ADR-0040).
+         *     Same vocabulary as an AI connection's `max_data_classification` and an episode's
+         *     `access.classification`.
+         * @enum {string}
+         */
+        DataClassification: "internal" | "confidential" | "restricted";
+        WorkOrderDataClassificationRequest: {
+            data_classification: components["schemas"]["DataClassification"];
+            reason: string;
         };
         WorkOrderTransitionRequest: {
             event: string;
@@ -6070,6 +7643,86 @@ export interface components {
             approval_id?: string | null;
             /** Format: uuid */
             blocking_approval_id?: string | null;
+            /**
+             * @description Structured reason, only with event `block` (ADR-0032). `clarification_required` needs an open blocking clarification question, and the Work Order then unblocks only to clarifying.
+             * @enum {string|null}
+             */
+            reason_code?: "clarification_required" | null;
+            /**
+             * @description Optional (ADR-0037). The first successful request with a key stores it on its transition; a replay
+             *     by the same principal with the same body returns that transition (the work_order block shows the
+             *     Work Order as it is now) and changes nothing. Reusing the key on this Work Order with a different
+             *     body or by another principal is refused with 422 `urn:aeos:problem:idempotency-key-conflict`.
+             */
+            idempotency_key?: string | null;
+        };
+        WorkOrderClarificationActor: {
+            /** Format: uuid */
+            principal_id: string;
+            display_name: string;
+        };
+        /** @description An earlier revision of a question (superseded; kept as history). */
+        WorkOrderClarificationRevision: {
+            /** Format: uuid */
+            id: string;
+            revision: number;
+            answer: string | null;
+            answered_by: components["schemas"]["WorkOrderClarificationActor"] | null;
+            /** Format: date-time */
+            answered_at: string | null;
+            /** Format: date-time */
+            recorded_at: string;
+        };
+        /** @description The current revision of a Business Analyst question about a Work Order (ADR-0032). Question and answer are requester-facing data, never instructions. */
+        WorkOrderClarification: {
+            /**
+             * Format: uuid
+             * @description Id of this (current) revision; answer it with this id.
+             */
+            id: string;
+            work_order_key: string;
+            sequence: number;
+            /** @example Q-1 */
+            label: string;
+            revision: number;
+            /** Format: uuid */
+            supersedes_clarification_id: string | null;
+            /** @enum {string} */
+            status: "open" | "answered";
+            question: string;
+            blocking: boolean;
+            asked_by: {
+                /** Format: uuid */
+                agent_run_id: string;
+                agent: components["schemas"]["AgentRef"];
+            };
+            analysis_digest: string;
+            /** Format: date-time */
+            asked_at: string;
+            answer: string | null;
+            answered_by: components["schemas"]["WorkOrderClarificationActor"] | null;
+            /** Format: date-time */
+            answered_at: string | null;
+            history: components["schemas"]["WorkOrderClarificationRevision"][];
+        };
+        WorkOrderClarificationsMeta: {
+            open_count: number;
+            open_blocking_count: number;
+            /** @description The Work Order is blocked with reason code clarification_required. */
+            blocked_for_clarification: boolean;
+            /** Format: date-time */
+            latest_answer_at: string | null;
+            /** @description The caller may answer now (a person with transition rights; Work Order draft */
+            can_answer: boolean;
+        };
+        WorkOrderClarificationsRecorded: {
+            data: components["schemas"]["WorkOrderClarification"][];
+            meta: {
+                created_count: number;
+                /** @description Unanswered questions beyond the per-analysis limit of 10 (blocking first). */
+                omitted_count: number;
+                analysis_digest: string;
+            };
         };
         WorkOrderSummary: {
             /** Format: uuid */
@@ -6088,11 +7741,14 @@ export interface components {
             responsible_agent: components["schemas"]["AgentRef"] | null;
             required_capabilities: string[];
             risk_classification: components["schemas"]["RiskLevel"];
+            data_classification: components["schemas"]["DataClassification"];
             retries_used: number;
             rework_cycles_used: number;
             delegation_depth: number;
             /** Format: date-time */
             deadline_at: string | null;
+            /** @description The deadline has passed and the Work Order is not accepted, delivered, rejected or cancelled (ADR-0037). */
+            deadline_overdue: boolean;
             /** Format: date-time */
             created_at: string;
             /** Format: date-time */
@@ -6105,6 +7761,8 @@ export interface components {
             to_state: components["schemas"]["WorkOrderState"];
             event: string;
             reason: string | null;
+            /** @enum {string|null} */
+            reason_code: "clarification_required" | null;
             /** Format: uuid */
             actor_principal_id: string | null;
             actor_display: string;
@@ -6597,6 +8255,30 @@ export interface components {
                 [key: string]: unknown;
             };
         };
+        /** @description A recorded inter-agent interaction bound to the two runs and the artifact digests passed between them. */
+        AgentInteraction: {
+            /** Format: uuid */
+            id: string;
+            /** @enum {string} */
+            kind: "handoff" | "review" | "consultation" | "escalation";
+            /** Format: uuid */
+            work_order_id: string;
+            /** Format: uuid */
+            source_agent_id: string;
+            /** Format: uuid */
+            target_agent_id: string;
+            /** Format: uuid */
+            source_agent_run_id: string | null;
+            /** Format: uuid */
+            target_agent_run_id: string | null;
+            artifact_digests: string[];
+            /** Format: uuid */
+            started_event_id: string;
+            /** Format: date-time */
+            started_at: string;
+            /** Format: date-time */
+            ended_at: string | null;
+        };
         AgentRunSummary: {
             /** Format: uuid */
             id: string;
@@ -6663,6 +8345,13 @@ export interface components {
             impact_predictions: components["schemas"]["ImpactPredictionRecord"][];
         };
         WorkOrderDetail: components["schemas"]["WorkOrderSummary"] & {
+            /**
+             * @description Reason code of the current block (`clarification_required`, ADR-0032); null when not blocked or blocked without a code.
+             * @enum {string|null}
+             */
+            blocked_reason_code: "clarification_required" | null;
+            /** @description True once the Work Order left draft, clarifying or ready, or a before_execution approval was granted (ADR-0040). */
+            data_classification_locked: boolean;
             requirements: {
                 [key: string]: unknown;
             }[];
@@ -6683,6 +8372,14 @@ export interface components {
             };
             approval_policy: {
                 [key: string]: unknown;
+            };
+            /** @description Present on Work Orders created by an Academy practice assignment */
+            academy_practice?: {
+                /** Format: uuid */
+                assignment_id: string;
+                learner: components["schemas"]["AgentRef"];
+                /** @description The learner is active and holds a position in the Work Order company */
+                learner_eligible: boolean;
             };
             transitions: components["schemas"]["WorkOrderTransition"][];
             approvals: components["schemas"]["Approval"][];
@@ -7180,6 +8877,33 @@ export interface components {
                 brief_id: string;
             }[];
         };
+        AcademyPracticeAssignmentRequest: {
+            agent_handle: string;
+            title: string;
+            objective: string;
+            acceptance_criteria: string[];
+            /** @description Work Order budget limits, subject to the execution backend's existing enforcement. */
+            budget: {
+                /** @description Cost limit in USD */
+                limit: string;
+                token_limit: number;
+                max_wall_clock_minutes: number;
+            };
+            idempotency_key: string;
+        };
+        AcademyPracticeAssignment: {
+            /** Format: uuid */
+            id: string;
+            /** Format: uuid */
+            brief_id: string;
+            brief_version: number;
+            brief_digest: string;
+            learner: components["schemas"]["AgentRef"];
+            /** @description Recorded work state. Acceptance does not verify a capability or grant proficiency. */
+            work_order: components["schemas"]["WorkOrderSummary"];
+            /** Format: date-time */
+            created_at: string;
+        };
         AcademyStudyItem: {
             /** Format: uuid */
             brief_id: string;
@@ -7231,20 +8955,116 @@ export interface components {
             event_count: number;
             total: string | null;
         };
+        FinopsMeasurementBuckets: {
+            actual: components["schemas"]["FinopsBucket"][];
+            estimated: components["schemas"]["FinopsBucket"][];
+            allocated_subscription: components["schemas"]["FinopsBucket"][];
+            unknown: components["schemas"]["FinopsBucket"][];
+        };
+        /**
+         * @description attributed: the department or agent is visible to the principal; not_visible: cost recorded in a
+         *     visible company by a department or agent the principal may not see (grouped, never named);
+         *     unattributed: the usage event names no department or agent.
+         * @enum {string}
+         */
+        FinopsAttribution: "attributed" | "not_visible" | "unattributed";
+        FinopsOrgUnitBreakdown: {
+            attribution: components["schemas"]["FinopsAttribution"];
+            org_unit: components["schemas"]["OrgUnitRef"] | null;
+            company: components["schemas"]["CompanyRef"] | null;
+            event_count: number;
+            by_measurement: components["schemas"]["FinopsMeasurementBuckets"];
+        };
+        FinopsAgentBreakdown: {
+            attribution: components["schemas"]["FinopsAttribution"];
+            agent: components["schemas"]["AgentRef"] | null;
+            event_count: number;
+            by_measurement: components["schemas"]["FinopsMeasurementBuckets"];
+        };
         FinopsSummary: {
             event_count: number;
             internal_chargeback_excluded_count: number;
-            by_measurement: {
-                actual: components["schemas"]["FinopsBucket"][];
-                estimated: components["schemas"]["FinopsBucket"][];
-                allocated_subscription: components["schemas"]["FinopsBucket"][];
-                unknown: components["schemas"]["FinopsBucket"][];
-            };
+            by_measurement: components["schemas"]["FinopsMeasurementBuckets"];
             by_phase: {
                 [key: string]: {
                     [key: string]: components["schemas"]["FinopsBucket"][];
                 };
             };
+            /** @description Cost by department (the org unit recorded on each usage event, C-20.3-02). */
+            by_org_unit: components["schemas"]["FinopsOrgUnitBreakdown"][];
+            /** @description Cost by agent (C-20.3-02). */
+            by_agent: components["schemas"]["FinopsAgentBreakdown"][];
+        };
+        /** @description Decimal amount in USD. */
+        UsdAmount: string;
+        CompanyBudgetVersion: {
+            /** Format: uuid */
+            id: string;
+            /** @description Null clears the budget from this version on. */
+            monthly_limit_usd: components["schemas"]["UsdAmount"] | null;
+            reason: string;
+            /** Format: uuid */
+            set_by_principal_id: string;
+            set_by_display_name: string;
+            /** Format: date-time */
+            created_at: string;
+        };
+        /**
+         * @description A company's monthly budget and month-to-date position (ADR-0037). Months are UTC calendar months.
+         *     recorded_usd = recorded_known_usd (USD cost events: actual, estimated, allocated_subscription) +
+         *     unknown_cost_charge_usd (each run whose cost was not measured is charged its Work Order's USD limit).
+         *     exposure_usd = recorded_usd + committed_usd (USD limits of execution requests in flight). Amounts
+         *     that cannot be bounded are null and unbounded_reason says why; percent_used is recorded_usd / limit.
+         */
+        CompanyBudgetStatus: {
+            company: components["schemas"]["CompanyRef"];
+            budget: components["schemas"]["CompanyBudgetVersion"] | null;
+            /** Format: date-time */
+            month_start: string;
+            monthly_limit_usd: components["schemas"]["UsdAmount"] | null;
+            recorded_known_usd: components["schemas"]["UsdAmount"];
+            unknown_cost_run_count: number;
+            unknown_cost_charge_usd: components["schemas"]["UsdAmount"] | null;
+            recorded_usd: components["schemas"]["UsdAmount"] | null;
+            committed_usd: components["schemas"]["UsdAmount"] | null;
+            open_request_count: number;
+            exposure_usd: components["schemas"]["UsdAmount"] | null;
+            available_usd: components["schemas"]["UsdAmount"] | null;
+            percent_used: components["schemas"]["UsdAmount"] | null;
+            unbounded_reason: string | null;
+        };
+        CompanyBudgetDetail: components["schemas"]["CompanyBudgetStatus"] & {
+            /** @description Budget versions, newest first (append-only). */
+            history: components["schemas"]["CompanyBudgetVersion"][];
+        };
+        CompanyBudgetSetRequest: {
+            /** @description Monthly limit in USD with at most two decimals; null clears the budget. */
+            monthly_limit_usd: string | null;
+            reason: string;
+        };
+        BudgetAlert: {
+            /** Format: uuid */
+            id: string;
+            /** @enum {string} */
+            kind: "company_budget_threshold" | "run_budget_exceeded" | "schedule_budget_exceeded" | "schedule_budget_exhausted";
+            company: components["schemas"]["CompanyRef"];
+            /** @enum {integer|null} */
+            threshold_percent: 80 | 100 | null;
+            /** Format: date-time */
+            period_start: string | null;
+            limit_usd: components["schemas"]["UsdAmount"];
+            observed_usd: components["schemas"]["UsdAmount"];
+            work_order_key: string | null;
+            /** Format: uuid */
+            agent_run_id: string | null;
+            schedule: {
+                /** Format: uuid */
+                id: string;
+                name: string;
+            } | null;
+            message: string;
+            /** Format: date-time */
+            raised_at: string;
         };
         ExperienceEpisodeRecord: {
             /** Format: uuid */
@@ -7266,9 +9086,39 @@ export interface components {
             digest: string;
             /** Format: date-time */
             recorded_at: string;
+            data_rights: components["schemas"]["EpisodeDataRights"];
             payload: {
                 [key: string]: unknown;
             };
+        };
+        /**
+         * @description ADR-0040. Retention is read from the sealed payload and evaluated at read (UTC dates): an
+         *     episode past `retain_until` is never reused (lesson retrieval, Academy briefs, capability
+         *     package export, benchmark export), whether or not the sweep recorded it. Production
+         *     episodes also need a person's reuse consent before they feed an export.
+         */
+        EpisodeDataRights: {
+            /**
+             * Format: date
+             * @description null: retained indefinitely (legal hold or approved policy)
+             */
+            retain_until: string | null;
+            /** @description A legal hold keeps the record; it never extends reuse past retain_until */
+            legal_hold: boolean;
+            retention_expired: boolean;
+            /**
+             * Format: date-time
+             * @description When the retention sweep recorded the expiry
+             */
+            retention_expiry_recorded_at: string | null;
+            /** @description False only for research episodes (AEOS-owned benchmark datasets, ADR-0027) */
+            reuse_consent_required: boolean;
+            reuse_consent: boolean;
+            consent_basis: string | null;
+            /** Format: uuid */
+            consent_decided_by_principal_id: string | null;
+            /** Format: date-time */
+            consent_decided_at: string | null;
         };
         LessonCreateRequest: {
             company_key?: string | null;
@@ -7408,6 +9258,22 @@ export interface components {
             verified_by_principal_id: string | null;
             /** Format: date-time */
             verified_at: string | null;
+            /**
+             * Format: date-time
+             * @description Set at verification; past it the lesson is stale (ADR-0031).
+             */
+            review_by: string | null;
+            /** @description Evaluated at read: status stale, or a verified/monitored lesson not carried by the registry whose review date passed or is missing. Stale lessons are never supplied to agents. */
+            stale: boolean;
+            /** @description Highest access.classification of the source episodes (internal without sources); a Work Order classified lower never receives the lesson (ADR-0040). */
+            source_classification: components["schemas"]["DataClassification"];
+            /**
+             * Format: date
+             * @description Latest retention date of the source episodes; null without sources or when one is retained indefinitely.
+             */
+            evidence_retain_until: string | null;
+            /** @description Every source episode is past its retention date: the lesson is never reused (ADR-0040). */
+            evidence_expired: boolean;
             open_contradiction_count: number;
             /** Format: date-time */
             created_at: string;
@@ -7493,6 +9359,9 @@ export interface components {
             /** Format: uuid */
             id: string;
             pinned_version: number;
+            /** @description Digest of the pinned version the run received (null for outcomes recorded before ADR-0031). */
+            pinned_digest: string | null;
+            attribution: components["schemas"]["LessonOutcomeAttribution"];
             /** Format: uuid */
             agent_run_id: string;
             /** Format: uuid */
@@ -7505,6 +9374,35 @@ export interface components {
             recorded_by_principal_id: string | null;
             /** Format: date-time */
             observed_at: string;
+        };
+        /** @description What the run received and what was observed afterwards, built from records (ADR-0031): the pinned version and digest, the supplied context recorded in the run's metadata, the applicability evaluation of the version's consequence claim against the episode and an association label. `causal` is always false: there is no counterfactual run. Empty for outcomes recorded before ADR-0031. */
+        LessonOutcomeAttribution: {
+            lesson_version?: number;
+            lesson_digest?: string;
+            disclosure_level?: string | null;
+            context_packet?: {
+                id?: string;
+                digest?: string;
+            } | null;
+            supplied_digest?: string | null;
+            episode_digest?: string;
+            outcome_status?: string;
+            consequence?: {
+                touched_action_components?: string[];
+                touched_downstream_components?: string[];
+                same_dependency_touched?: boolean;
+                downstream_checks?: {
+                    check?: string;
+                    /** @enum {string} */
+                    observed?: "regressed" | "recovered" | "unaffected" | "persistent_failure" | "not_run";
+                }[];
+                downstream_failure_avoided?: boolean | null;
+            } | null;
+            /** @enum {string} */
+            association?: "helped" | "harmed" | "no_observable_effect";
+            basis?: string[];
+            /** @enum {boolean} */
+            causal?: false;
         };
         OrganizationChangeProposalRecord: {
             /** Format: uuid */
@@ -7606,6 +9504,46 @@ export interface components {
                 name: string;
             };
             active_runs: number;
+        };
+        /** @enum {string} */
+        SprawlFindingType: "duplicate_capability" | "overlapping_role" | "underutilized_agent" | "expired_temporary_team" | "excessive_management_layers";
+        SprawlFinding: {
+            type: components["schemas"]["SprawlFindingType"];
+            /** @enum {string} */
+            severity: "low" | "medium" | "high";
+            company: components["schemas"]["CompanyRef"];
+            affected_ids: string[];
+            detail: string;
+            /** @enum {string} */
+            recommended_action: "merge" | "reassign" | "retire" | "flatten_hierarchy" | "dissolve_team";
+            metrics: {
+                [key: string]: number | string;
+            };
+        };
+        SprawlReport: {
+            /** Format: uuid */
+            enterprise_id: string;
+            /** Format: date-time */
+            captured_at: string;
+            findings: components["schemas"]["SprawlFinding"][];
+            summary: {
+                total_findings: number;
+                counts_by_type: {
+                    [key: string]: number;
+                };
+                active_agent_count: number;
+                average_utilization: number | null;
+            };
+            thresholds: {
+                underutilization_threshold: number;
+                role_overlap_threshold: number;
+                max_management_layers: number;
+                duplicate_capability_utilization_cap: number;
+            };
+            window_days: number;
+            inputs: {
+                [key: string]: string;
+            };
         };
         CapabilityGap: {
             id: string;
@@ -8452,6 +10390,496 @@ export interface components {
             to: string | null;
             counts_by_change_type: {
                 [key: string]: number;
+            };
+        };
+        /** @enum {string} */
+        AgentSkillStatus: "candidate" | "assessed" | "verified" | "operational" | "suspended" | "revoked";
+        /** @description What a skill was exercised under, read from finalized run metadata; null means not recorded. */
+        EnvironmentFingerprint: {
+            backend_key: string | null;
+            model: string | null;
+            tools: string[];
+            standards_lock_digest: string | null;
+            domain: string | null;
+        };
+        /** @description Usage summed per (kind, unit, measurement), or `unknown` when nothing was recorded (never a fake zero). */
+        CapabilityCost: "unknown" | components["schemas"]["UsageTotal"][];
+        /** @description Derived only from the latest assessment; `unassessed` unless it passed the independent human gate. */
+        SkillProficiency: {
+            /** @enum {string} */
+            level: "unassessed" | "demonstrated" | "proficient";
+            /** Format: uuid */
+            assessment_id: string | null;
+            held_out_cases: number;
+            passed_cases: number;
+            /** @description Normalized decimal of the passing assessment. */
+            pass_rate: string | null;
+        };
+        SkillWeakness: {
+            /** Format: uuid */
+            assessment_id: string;
+            /** Format: uuid */
+            work_order_id: string;
+            failure_codes: string[];
+        };
+        AgentSkill: {
+            /** Format: uuid */
+            id: string;
+            agent: components["schemas"]["AgentRef"];
+            company: components["schemas"]["CompanyRef"];
+            skill_key: string;
+            /** @enum {string} */
+            skill_source: "registry_skill" | "capability";
+            registry_version: string | null;
+            registry_digest: string | null;
+            status: components["schemas"]["AgentSkillStatus"];
+            status_reason: string | null;
+            /** @enum {string} */
+            origin: "practice" | "transfer" | "inherited";
+            proficiency: components["schemas"]["SkillProficiency"];
+            evidence_count: number;
+            assessment_count: number;
+            environment_fingerprints: components["schemas"]["EnvironmentFingerprint"][];
+            known_weaknesses: components["schemas"]["SkillWeakness"][];
+            practice_work_order_key: string | null;
+            /** Format: uuid */
+            transfer_id: string | null;
+            /** @description The transfer the skill was imported by (compatibility class, quarantine recommendation), or null. */
+            transfer: components["schemas"]["CapabilityTransferSummary"] | null;
+            /** Format: date-time */
+            verified_at: string | null;
+            /** Format: date-time */
+            created_at: string;
+            /** Format: date-time */
+            updated_at: string;
+        };
+        AgentSkillEvent: {
+            /** Format: uuid */
+            id: string;
+            /** @enum {string} */
+            event_type: "opened" | "evidence_recorded" | "assessed" | "transitioned" | "transfer_imported" | "transfer_decided" | "transfer_quarantined" | "transfer_rolled_back" | "transfer_regression_detected";
+            from_status: components["schemas"]["AgentSkillStatus"] | null;
+            to_status: components["schemas"]["AgentSkillStatus"] | null;
+            /** @enum {string} */
+            actor_type: "human" | "ai" | "service" | "system";
+            /** Format: uuid */
+            actor_principal_id: string | null;
+            reason: string | null;
+            data: {
+                [key: string]: unknown;
+            };
+            /** Format: date-time */
+            occurred_at: string;
+        };
+        CapabilityEvidence: {
+            /** Format: uuid */
+            id: string;
+            /** @enum {string} */
+            kind: "practice_work_order" | "agent_run" | "episode" | "lesson_version" | "outcome" | "regression";
+            /** @enum {string} */
+            purpose: "practice" | "operational" | "knowledge";
+            /** Format: uuid */
+            work_order_id: string | null;
+            /** Format: uuid */
+            agent_run_id: string | null;
+            /** Format: uuid */
+            episode_id: string | null;
+            /** Format: uuid */
+            lesson_version_id: string | null;
+            /** @enum {string} */
+            data_origin: "production";
+            regression_count: number;
+            /** @description Canonical facts read from the record; digest is sha256 of their canonical JSON. */
+            facts: {
+                [key: string]: unknown;
+            };
+            digest: string;
+            /** Format: uuid */
+            recorded_by_principal_id: string | null;
+            /** Format: date-time */
+            recorded_at: string;
+        };
+        CapabilityAssessment: {
+            /** Format: uuid */
+            id: string;
+            /** Format: uuid */
+            skill_id: string;
+            /** Format: uuid */
+            transfer_id: string | null;
+            /** Format: uuid */
+            assessor_principal_id: string;
+            passed: boolean;
+            case_count: number;
+            passed_case_count: number;
+            pass_rate: string;
+            regression_count: number;
+            outcome_problems: string[];
+            environment_fingerprints: components["schemas"]["EnvironmentFingerprint"][];
+            /**
+             * @description standard (at least 4/5 passing, no regression) or cross_technology (ADR-0034: at least 5 cases on the recipient's own technology, at least 9/10 passing, no regression).
+             * @enum {string}
+             */
+            acceptance_rule: "standard" | "cross_technology";
+            cost: components["schemas"]["CapabilityCost"];
+            digest: string;
+            /** Format: date-time */
+            assessed_at: string;
+            cases: {
+                /** Format: uuid */
+                work_order_id: string;
+                /** @enum {string} */
+                result: "pass" | "fail";
+                failure_codes: string[];
+                regression_count: number;
+                agent_run_ids: string[];
+                episode_ids: string[];
+            }[];
+        };
+        AgentSkillDetail: components["schemas"]["AgentSkill"] & {
+            events: components["schemas"]["AgentSkillEvent"][];
+            evidence: components["schemas"]["CapabilityEvidence"][];
+            assessments: components["schemas"]["CapabilityAssessment"][];
+        };
+        AgentCapabilityProfileVersion: {
+            version: number;
+            /** @description The skill key and status change of this version; null when this snapshot or the previous one names a company the caller cannot see. */
+            reason: string | null;
+            /** @description sha256 of the canonical JSON of the full snapshot */
+            digest: string;
+            skill_count: number;
+            /** Format: uuid */
+            created_by_principal_id: string | null;
+            /** Format: date-time */
+            created_at: string;
+            snapshot_withheld: boolean;
+            /** @description aeos.agent-capability-profile/v1 document (packages/contracts/schemas/capability/agent-capability-profile.v1.schema.json); null when withheld. */
+            snapshot: {
+                [key: string]: unknown;
+            } | null;
+        };
+        AgentCapabilityProfile: {
+            agent: components["schemas"]["AgentRef"];
+            current_version: components["schemas"]["AgentCapabilityProfileVersion"] | null;
+            skills: components["schemas"]["AgentSkill"][];
+            /** @description Newest first (at most 100). */
+            versions: components["schemas"]["AgentCapabilityProfileVersion"][];
+        };
+        CapabilityPackage: {
+            /** Format: uuid */
+            id: string;
+            /** Format: uuid */
+            package_id: string;
+            digest: string;
+            /** @enum {string} */
+            origin: "exported" | "imported";
+            /** @enum {string} */
+            scope: "agent" | "department" | "company" | "enterprise" | "portable";
+            skill_key: string;
+            /** Format: uuid */
+            source_skill_id: string | null;
+            /** Format: uuid */
+            created_by_principal_id: string;
+            /** Format: date-time */
+            created_at: string;
+            /** @description The aeos.capability-package/v1 document (packages/contracts/schemas/capability/capability-package.v1.schema.json). */
+            document: {
+                [key: string]: unknown;
+            };
+            lesson_count: number;
+            case_count: number;
+        };
+        /** @description Environment differences against the recipient's most recent production run (ADR-0029) and, for evaluations since ADR-0034, the deterministic compatibility class with its reasons. Transfers imported before ADR-0034 carry only the first three members. */
+        CapabilityCompatibility: {
+            compatible: boolean;
+            recipient_environment: components["schemas"]["EnvironmentFingerprint"] | null;
+            differences: {
+                /** @enum {string} */
+                field: "backend_key" | "model" | "tools" | "standards_lock_digest" | "domain" | "environment" | "registry_skill";
+                package_values: unknown[];
+                recipient_value: unknown;
+                note?: string;
+            }[];
+            class?: components["schemas"]["CapabilityCompatibilityClass"];
+            rules_version?: number;
+            /** @description Technology families of the runtimes the package was verified on. */
+            package_technologies?: string[];
+            /** @description Technology families of the runtimes in the recipient's recent production runs in the company. */
+            recipient_technologies?: string[];
+            recipient_run_ids?: string[];
+            /** @description Strongest effect first; the class is the strongest effect (informational → same_technology). */
+            reasons?: components["schemas"]["CapabilityCompatibilityReason"][];
+            /** @description Package content withheld from a cross-technology recipient's context (JSON pointers into the package). */
+            withheld?: components["schemas"]["CapabilityWithheldContent"][];
+        };
+        /** @enum {string} */
+        CapabilityCompatibilityClass: "same_technology" | "adjacent_technology" | "cross_technology" | "incompatible";
+        CapabilityCompatibilityReason: {
+            /** @enum {string} */
+            code: "package.technology_unknown" | "recipient.no_production_runs" | "recipient.technology_unknown" | "technology.not_used_by_recipient" | "runtime.major_version_differs" | "runtime.version_differs" | "tools.none_available" | "tools.missing" | "backend.differs" | "model.differs" | "domain.differs" | "standards_lock.unknown" | "standards_lock.differs" | "required_standard.unknown_here" | "required_standard.retired_here" | "required_standard.deprecated_here" | "required_standard.other_technology" | "required_standard.version_differs" | "skill.registry_version_differs";
+            /** @enum {string} */
+            effect: "informational" | "adjacent" | "cross" | "incompatible";
+            subject: string | null;
+            message: string;
+            package_values: string[];
+            recipient_values: string[];
+        };
+        CapabilityWithheldContent: {
+            /** @description JSON pointer into the package document. */
+            pointer: string;
+            /** @enum {string} */
+            kind: "standards_lock" | "registry_ref" | "runtime" | "lesson";
+            reason: string;
+            lesson_key?: string;
+        };
+        CapabilityCompatibilityDryRun: {
+            package: {
+                /** Format: uuid */
+                package_id: string;
+                digest: string;
+                skill_key: string;
+                /** @enum {string} */
+                scope: "agent" | "department" | "company" | "enterprise" | "portable";
+                /** @enum {string} */
+                source_kind: "same_enterprise" | "external";
+            };
+            recipient_company: components["schemas"]["CompanyRef"];
+            evaluations: {
+                recipient_agent: components["schemas"]["AgentRef"];
+                /** @enum {string} */
+                outcome: "import_as_candidate" | "import_as_cross_technology_candidate" | "refused" | "skipped";
+                /** @enum {string|null} */
+                skip_reason: "agent_inactive" | "source_agent" | "already_holds_skill" | "incompatible" | null;
+                compatibility: components["schemas"]["CapabilityCompatibility"] | null;
+            }[];
+        };
+        CapabilityTransferSummary: {
+            /** Format: uuid */
+            id: string;
+            /** @enum {string} */
+            status: "pending_assessment" | "recognized" | "rejected" | "rolled_back";
+            /**
+             * @description Null only for transfers imported before ADR-0034 (assessed under the cross-technology acceptance).
+             * @enum {string|null}
+             */
+            compatibility_class: "same_technology" | "adjacent_technology" | "cross_technology" | null;
+            quarantine_recommended: boolean;
+            /** Format: date-time */
+            negative_transfer_detected_at: string | null;
+        };
+        CapabilityTransfer: {
+            /** Format: uuid */
+            id: string;
+            /** @enum {string} */
+            status: "pending_assessment" | "recognized" | "rejected" | "rolled_back";
+            package: {
+                /** Format: uuid */
+                id: string;
+                digest: string;
+                /** @enum {string} */
+                origin: "exported" | "imported";
+                /** @enum {string} */
+                scope: "agent" | "department" | "company" | "enterprise" | "portable";
+                skill_key: string;
+            };
+            recipient_agent: components["schemas"]["AgentRef"];
+            recipient_company: components["schemas"]["CompanyRef"];
+            /** Format: uuid */
+            recipient_skill_id: string;
+            recipient_skill_status: components["schemas"]["AgentSkillStatus"];
+            /** @enum {string} */
+            source_kind: "same_enterprise" | "external";
+            source_company: components["schemas"]["CompanyRef"] | null;
+            /** @enum {string} */
+            scope: "department" | "company" | "enterprise" | "portable";
+            compatibility: components["schemas"]["CapabilityCompatibility"];
+            /**
+             * @description Recorded at import (ADR-0034); null only for transfers imported before it, which are assessed under the cross-technology acceptance.
+             * @enum {string|null}
+             */
+            compatibility_class: "same_technology" | "adjacent_technology" | "cross_technology" | null;
+            negative_transfer: boolean;
+            /**
+             * Format: date-time
+             * @description When the negative-transfer monitor last flagged regressions after recognition (ADR-0034).
+             */
+            negative_transfer_detected_at: string | null;
+            /** @description The monitor's latest finding: attributed outcomes after recognition (count, regressed, run ids), the recipient's pre-transfer baseline, the thresholds and `causal: false`. */
+            negative_transfer_finding: {
+                [key: string]: unknown;
+            } | null;
+            /** @description The monitor flagged this transfer and no person has quarantined, rolled back or re-verified it since. */
+            quarantine_recommended: boolean;
+            cost: {
+                source_practice: components["schemas"]["CapabilityCost"];
+                recipient_assessment: components["schemas"]["CapabilityCost"];
+            };
+            /** Format: uuid */
+            imported_by_principal_id: string;
+            /** Format: date-time */
+            decided_at: string | null;
+            /** Format: date-time */
+            regressed_at: string | null;
+            quarantined: boolean;
+            /** Format: date-time */
+            quarantined_at: string | null;
+            quarantine_reason: string | null;
+            /** Format: date-time */
+            rolled_back_at: string | null;
+            /** Format: date-time */
+            created_at: string;
+        };
+        CapabilityTransferDetail: components["schemas"]["CapabilityTransfer"] & {
+            /** @description Package lesson content the recipient may receive, data_only (never instructions); lessons a cross-technology transfer withholds are left out. */
+            lessons: {
+                [key: string]: unknown;
+            }[];
+            /** @description The rest of the package as the recipient receives it (ADR-0034) and what was withheld. */
+            recipient_context: {
+                /** @enum {string} */
+                authority: "data_only";
+                required_standards: {
+                    [key: string]: unknown;
+                };
+                dependencies: {
+                    [key: string]: unknown;
+                };
+                withheld: components["schemas"]["CapabilityWithheldContent"][];
+            };
+            evaluation_suite: {
+                [key: string]: unknown;
+            };
+            assessments: components["schemas"]["CapabilityAssessment"][];
+        };
+        /**
+         * @description Kinds of pending human actions, in display order. Extension point: a new
+         *     kind is added here together with its provider in core-api
+         *     `ActionItems::Catalog::PROVIDERS` and its label in manager-web
+         *     (`src/features/needs-you/actionItemKinds.ts`). Clients must tolerate
+         *     kinds they do not know yet.
+         * @enum {string}
+         */
+        ActionItemKind: "clarification_answer" | "work_order_approval" | "work_order_acceptance" | "lesson_verification" | "lesson_review" | "skill_assessment" | "transfer_assessment" | "practice_decision" | "backend_unblock";
+        ActionItemEvidence: {
+            /**
+             * @description Which record the reference names; `external_reference` is operator-recorded text (a URL or command), shown as data.
+             * @enum {string}
+             */
+            kind: "work_order" | "approval" | "work_order_trace" | "agent_runs" | "episode" | "lesson" | "lesson_evaluation" | "agent" | "agent_skill" | "capability_transfer" | "capability_package" | "academy_brief" | "execution_backend" | "document" | "external_reference";
+            label: string;
+            /** @description Key */
+            ref: string;
+            /** @description Core API resource returning the record */
+            api_path: string | null;
+        };
+        ActionItem: {
+            /** @description `<kind>:<subject id>`, stable while the item is pending */
+            id: string;
+            kind: components["schemas"]["ActionItemKind"];
+            /**
+             * @description The next human step, so a client can link to the page that performs it (extended with new kinds).
+             * @enum {string}
+             */
+            step: "answer_clarification" | "decide_approval" | "accept_work" | "evaluate_lesson" | "verify_lesson" | "review_lesson" | "assess_skill" | "assess_transfer" | "mark_practice_ready" | "open_skill" | "unblock_backend";
+            subject: {
+                /** @enum {string} */
+                type: "approval" | "work_order" | "lesson" | "agent_skill" | "capability_transfer" | "practice_assignment" | "execution_backend";
+                /** Format: uuid */
+                id: string;
+                /** @description Work Order key */
+                key: string | null;
+            };
+            /** @description Title of the subject (requester or lesson text is data */
+            title: string;
+            company: components["schemas"]["CompanyRef"] | null;
+            agent: components["schemas"]["AgentRef"] | null;
+            /** @description What the person does and where */
+            action: string;
+            /** @description The rule the performing endpoint enforces (thresholds and independence) */
+            acceptance_rule: string;
+            evidence: components["schemas"]["ActionItemEvidence"][];
+            /** @description Whether this principal may perform the step (checked again when performed) */
+            eligible_to_act: boolean;
+            /** @description Why not */
+            ineligibility_reason: string | null;
+            /** @description An item-level obstacle nobody can act past until it is resolved */
+            blocker: string | null;
+            /** Format: date-time */
+            waiting_since: string | null;
+        };
+        ActionItemsMeta: {
+            /** @description All pending items of the requested kinds */
+            total: number;
+            returned: number;
+            /** @description Returned items this principal may act on */
+            eligible: number;
+            limit_per_kind: number;
+            kinds: {
+                kind: components["schemas"]["ActionItemKind"];
+                total: number;
+                returned: number;
+                eligible: number;
+            }[];
+        };
+        AgentRunUsageTotal: {
+            /** @description usage kind (input_tokens, output_tokens, cached_input_tokens, tool_calls, cost, …) */
+            kind: string;
+            unit: string;
+            /** @enum {string} */
+            measurement: "actual" | "estimated" | "allocated_subscription" | "unknown";
+            /** @description Decimal sum; null when the measurement is unknown (never a fake zero) */
+            amount: string | null;
+            entries: number;
+        };
+        AgentLatestRun: {
+            agent: components["schemas"]["AgentRef"];
+            /** @enum {string} */
+            activity_state: "recorded" | "no_activity_recorded";
+            run: null | {
+                /** Format: uuid */
+                id: string;
+                status: components["schemas"]["AgentRunStatus"];
+                work_order_key: string;
+                company: components["schemas"]["CompanyRef"];
+                /** Format: date-time */
+                created_at: string;
+                /** Format: date-time */
+                started_at: string | null;
+                /** Format: date-time */
+                ended_at: string | null;
+                /** @description False while the run has no finalized execution metadata */
+                metadata_recorded: boolean;
+                backend: {
+                    key: string;
+                    /** @enum {string} */
+                    contract: "model_execution" | "agent_session";
+                    provider: string;
+                    client_version: string | null;
+                };
+                model: null | {
+                    provider: string;
+                    requested: string;
+                    resolved: string | null;
+                    pinned: boolean;
+                };
+                tools: string[] | null;
+                memory_mode: string | null;
+                skip_experience: boolean | null;
+                /** @enum {string|null} */
+                data_origin: "production" | "research" | "synthetic_fixture" | null;
+                usage: components["schemas"]["AgentRunUsageTotal"][];
+                served_lessons: {
+                    /** Format: uuid */
+                    id: string;
+                    version: number;
+                    digest: string;
+                    /** @enum {string} */
+                    disclosure_level: "insight" | "relations" | "evidence" | "trace";
+                    /** @description False when the lesson belongs to a company the caller cannot see */
+                    visible: boolean;
+                    key: string | null;
+                    title: string | null;
+                    status: components["schemas"]["LessonStatus"] | null;
+                }[];
             };
         };
     };

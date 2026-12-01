@@ -37,6 +37,7 @@ function episode(n: number, overrides: Partial<ExperienceEpisodeRecord> = {}): E
     classification: 'internal',
     digest: D(String(n)),
     recorded_at: T,
+    data_rights: { retain_until: '2029-11-24', legal_hold: false, retention_expired: false, retention_expiry_recorded_at: null, reuse_consent_required: true, reuse_consent: false, consent_basis: null, consent_decided_by_principal_id: null, consent_decided_at: null },
     payload: {},
     ...overrides,
   };
@@ -73,6 +74,11 @@ function lessonDetail(overrides: Partial<ExperienceLessonDetail> = {}): Experien
     author_principal_id: '76000000-0000-4000-8000-000000000001',
     verified_by_principal_id: personSession.principal.id,
     verified_at: T,
+    review_by: '2027-02-24T12:00:00Z',
+    stale: false,
+    source_classification: 'internal',
+    evidence_retain_until: null,
+    evidence_expired: false,
     open_contradiction_count: 1,
     created_at: '2026-11-26T09:00:00Z',
     updated_at: T,
@@ -115,7 +121,7 @@ function lessonDetail(overrides: Partial<ExperienceLessonDetail> = {}): Experien
       { id: CONTRADICTION_ID, lesson_id: LESSON_ID, conflicting_lesson_id: COUNTERPART_ID, lesson_version: 3, status: 'open', resolution: null, note: null, resolved_by_principal_id: null, detected_at: T, resolved_at: null },
     ],
     outcomes: [
-      { id: '79000000-0000-4000-8000-000000000001', pinned_version: 2, agent_run_id: '7a000000-0000-4000-8000-000000000001', episode_id: episodes[3]!.id, regressed: true, regression_count: 1, action: 'none', recorded_by_principal_id: null, observed_at: '2026-11-27T18:00:00Z' },
+      { id: '79000000-0000-4000-8000-000000000001', pinned_version: 2, agent_run_id: '7a000000-0000-4000-8000-000000000001', episode_id: episodes[3]!.id, regressed: true, regression_count: 1, action: 'none', recorded_by_principal_id: null, observed_at: '2026-11-27T18:00:00Z', pinned_digest: null, attribution: {} },
     ],
     ...overrides,
   };
@@ -384,6 +390,22 @@ describe('Lesson management', () => {
     expect(screen.queryByRole('form', { name: 'Promotion' })).not.toBeInTheDocument();
     expect(screen.queryByRole('form', { name: 'Rollback' })).not.toBeInTheDocument();
     expect(screen.queryByRole('form', { name: /Resolve contradiction/ })).not.toBeInTheDocument();
+  });
+
+  it('shows a lesson past its review date as stale before the sweep records the status (ADR-0031)', async () => {
+    installLessonApi(lessonDetail({ status: 'verified', stale: true, review_by: '2026-11-01T00:00:00Z' }));
+    renderLessons(lessonPath);
+
+    const facts = await screen.findByRole('complementary', { name: 'Lesson facts' });
+    expect(within(facts).getByText(/stale: not supplied to agents until re-verified/)).toBeInTheDocument();
+    expect(screen.getAllByText('Stale (review due)').length).toBeGreaterThan(0);
+  });
+
+  it('offers a fresh held-out evaluation for a lesson the sweep marked stale', async () => {
+    installLessonApi(lessonDetail({ status: 'stale', stale: true }));
+    renderLessons(lessonPath);
+    expect(await screen.findByRole('form', { name: 'Held-out evaluation' })).toBeInTheDocument();
+    expect(screen.queryByRole('form', { name: 'Verification' })).not.toBeInTheDocument();
   });
 
   it('shows a 404 for a lesson the principal cannot see', async () => {

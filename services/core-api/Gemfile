@@ -40,3 +40,12 @@ gem "pundit", "~> 2.5"
 gem "json_schemer", "~> 2.5"
 
 gem "openapi_first", "~> 4.4", group: :test
+
+# OpenTelemetry tracing (ADR-0038). Nothing is required at boot: config/initializers/opentelemetry.rb
+# loads these only when OTEL_TRACES_EXPORTER is set explicitly, so export is off by default.
+gem "opentelemetry-sdk", "~> 1.13", require: false
+gem "opentelemetry-exporter-otlp", "~> 0.37", require: false
+gem "opentelemetry-instrumentation-rack", "~> 0.32", require: false
+gem "opentelemetry-instrumentation-action_pack", "~> 0.19", require: false
+gem "opentelemetry-instrumentation-active_record", "~> 0.13", require: false
+gem "opentelemetry-instrumentation-pg", "~> 0.37", require: false

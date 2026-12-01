@@ -95,6 +95,27 @@ module Api
         render json: { data: OperationsSerializer.impact_prediction(prediction) }, status: :created
       end
 
+      # Records that a completed run's output was passed to this run (ADR-0026 amendment).
+      def interactions
+        run = policy_scope(Execution::AgentRun).includes(:work_order).find(params[:id])
+        authorize run, :interactions?
+
+        body = json_body
+        source = policy_scope(Execution::AgentRun).find_by(id: body["source_agent_run_id"].to_s)
+        unless source
+          return render_problem(:unprocessable_content, "invalid-parameters", "source_agent_run_id must identify a visible agent run")
+        end
+
+        interaction, created = Execution::InteractionRecorder.record!(
+          target_run: run, source_run: source, kind: body["kind"], artifact_digests: body["artifact_digests"], actor: current_actor
+        )
+        render json: { data: OperationsSerializer.agent_interaction(interaction) }, status: created ? :created : :ok
+      rescue Execution::InteractionRecorder::Conflict => e
+        render_problem(:unprocessable_content, "interaction-conflict", "Interaction already recorded differently", detail: e.message)
+      rescue Execution::InteractionRecorder::Error => e
+        render_problem(:unprocessable_content, "interaction-rejected", "Interaction rejected", detail: e.message)
+      end
+
       def complete
         run = policy_scope(Execution::AgentRun).includes(SUMMARY_INCLUDES).find(params[:id])
         authorize run, :mutate?

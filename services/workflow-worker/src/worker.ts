@@ -1,5 +1,6 @@
 import { fileURLToPath } from 'node:url';
 import { Client, Connection, WorkflowExecutionAlreadyStartedError } from '@temporalio/client';
+import { Context } from '@temporalio/activity';
 import { NativeConnection, Worker } from '@temporalio/worker';
 import { createActivities } from './activities.ts';
 import { loadConfig } from './config.ts';
@@ -7,7 +8,18 @@ import { CoreApiClient } from './coreApi.ts';
 import { createDispatcher, loadRepositoryRegistry } from './dispatcher.ts';
 import { SOFTWARE_WORK_ORDER_WORKFLOW } from './names.ts';
 import { createRadarScanner } from './radar/scan.ts';
+import { HTTP_PLANNING_KEY_ENVS } from './httpPlanning.ts';
 import { createScheduler } from './scheduler.ts';
+import type { TelemetryHandle } from './telemetrySdk.ts';
+
+/** The Temporal workflow id when called inside an activity; undefined elsewhere (dispatcher, scheduler ticks). */
+export function activityWorkflowId(): string | undefined {
+  try {
+    return Context.current().info.workflowExecution?.workflowId;
+  } catch {
+    return undefined;
+  }
+}
 
 /** Starts the AEOS Software Work Order worker (`pnpm --filter @aeos/workflow-worker worker`). */
 export async function runWorker(): Promise<void> {
@@ -18,10 +30,15 @@ export async function runWorker(): Promise<void> {
   delete process.env['ANTHROPIC_API_KEY'];
   delete process.env['CODEX_API_KEY'];
   delete process.env['GEMINI_API_KEY'];
+  for (const name of HTTP_PLANNING_KEY_ENVS) Reflect.deleteProperty(process.env, name);
+  // OpenTelemetry (ADR-0038): the SDK is loaded only when an OTEL_*_EXPORTER variable turns a signal on.
+  const sdk = config.telemetry.traces || config.telemetry.metrics ? await import('./telemetrySdk.ts') : null;
+  const telemetry: TelemetryHandle | null = sdk ? sdk.startTelemetry(config.telemetry) : null;
   const connection = await NativeConnection.connect({ address: config.temporalAddress });
   const clientConnection = await Connection.connect({ address: config.temporalAddress });
-  const coreApi = new CoreApiClient({ baseUrl: config.coreApiUrl, token: config.apiToken });
-  const client = new Client({ connection: clientConnection, namespace: config.temporalNamespace });
+  const coreApi = new CoreApiClient({ baseUrl: config.coreApiUrl, token: config.apiToken, correlationId: activityWorkflowId });
+  const clientInterceptors = sdk?.clientTracingInterceptors(telemetry);
+  const client = new Client({ connection: clientConnection, namespace: config.temporalNamespace, ...(clientInterceptors ? { interceptors: clientInterceptors } : {}) });
   const dispatcher = createDispatcher({
     coreApi,
     repositories: () => loadRepositoryRegistry(config.repositoriesFile),
@@ -81,6 +98,7 @@ export async function runWorker(): Promise<void> {
         claude: config.claude,
         ...(config.codex ? { codex: config.codex } : {}),
         ...(config.gemini ? { gemini: config.gemini } : {}),
+        httpPlanningKeys: config.httpPlanningKeys,
         registryRoot: config.registryRoot,
         isolation: config.isolation,
         ...(config.worktreeParentDir ? { worktreeParentDir: config.worktreeParentDir } : {}),
@@ -88,9 +106,11 @@ export async function runWorker(): Promise<void> {
       }),
       // At most two activities at once (two agent sessions can overlap); this bounds subscription quota and host load.
       maxConcurrentActivityTaskExecutions: 2,
+      // Workflow and activity spans; nothing when traces are off.
+      ...(sdk ? sdk.workerTracingOptions(telemetry) : {}),
     });
     console.log(
-      `[workflow-worker] polling ${config.taskQueue} on ${config.temporalAddress}/${config.temporalNamespace}; core-api ${config.coreApiUrl}; claude auth ${config.claude.bare ? 'ANTHROPIC_API_KEY (--bare)' : 'local CLI login'}; commands in containers via ${config.isolation.dockerBinary}${config.isolation.allowSupervisedHost ? ' (supervised host fallback allowed)' : ''}; claude bash sandbox ${config.claude.bashSandbox ?? 'native'}; repositories ${Object.keys(loadRepositoryRegistry(config.repositoriesFile)).join(', ') || 'none registered'}; scheduler ${config.schedulerIntervalMs > 0 ? `every ${config.schedulerIntervalMs} ms` : 'disabled'}`,
+      `[workflow-worker] polling ${config.taskQueue} on ${config.temporalAddress}/${config.temporalNamespace}; core-api ${config.coreApiUrl}; claude auth ${config.claude.bare ? 'ANTHROPIC_API_KEY (--bare)' : 'local CLI login'}; commands in containers via ${config.isolation.dockerBinary}${config.isolation.allowSupervisedHost ? ' (supervised host fallback allowed)' : ''}; claude bash sandbox ${config.claude.bashSandbox ?? 'native'}; repositories ${Object.keys(loadRepositoryRegistry(config.repositoriesFile)).join(', ') || 'none registered'}; scheduler ${config.schedulerIntervalMs > 0 ? `every ${config.schedulerIntervalMs} ms` : 'disabled'}; telemetry traces ${config.telemetry.traces ?? 'off'}, metrics ${config.telemetry.metrics ?? 'off'}`,
     );
     await worker.run();
   } finally {
@@ -98,6 +118,7 @@ export async function runWorker(): Promise<void> {
     if (schedulerTimer) clearInterval(schedulerTimer);
     await clientConnection.close();
     await connection.close();
+    await telemetry?.shutdown();
   }
 }
 

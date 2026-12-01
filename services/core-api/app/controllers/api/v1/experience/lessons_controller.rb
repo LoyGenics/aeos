@@ -16,11 +16,18 @@ module Api
           scope = scope.where(status: params[:status]) if params[:status].present?
           scope = scope.where(distillation_level: params[:distillation_level]) if params[:distillation_level].present?
 
+          # ADR-0040: the requesting Work Order must be visible (else 404, like its detail).
+          work_order = params[:for_work_order].present? ? policy_scope(WorkManagement::WorkOrder).find_by!(key: params[:for_work_order].to_s) : nil
+
           lessons = scope.to_a
+          reuse = ::Experience::LessonReuse.facts(lessons)
+          lessons = lessons.reject { ::Experience::LessonReuse.work_order_refusal(reuse[_1.id], work_order) } if work_order
           counts = ::Experience::Lesson.open_contradiction_counts(lessons)
           evaluations = ::Experience::Lesson.latest_evaluations(lessons)
           render json: {
-            data: lessons.map { IntelligenceSerializer.lesson(_1, open_contradiction_count: counts[_1.id], latest_evaluation: evaluations[_1.id]) }
+            data: lessons.map do |lesson|
+              IntelligenceSerializer.lesson(lesson, open_contradiction_count: counts[lesson.id], latest_evaluation: evaluations[lesson.id], reuse: reuse[lesson.id])
+            end
           }
         end
 
@@ -71,7 +78,8 @@ module Api
             target_level: body["target_level"],
             reason: body["reason"],
             evaluation_evidence: body["evaluation_evidence"],
-            promoted_registry_item_key: body["promoted_registry_item_key"]
+            promoted_registry_item_key: body["promoted_registry_item_key"],
+            review_after_days: body["review_after_days"]
           )
           render json: { data: serialize(updated) }
         end
@@ -95,9 +103,14 @@ module Api
         def record_outcome
           lesson = find_lesson(:record_outcome?)
           body = json_body
-          updated, outcome, decision = ::Experience::LessonManager.record_outcome!(
-            lesson:, agent_run_id: body["agent_run_id"], episode_id: body["episode_id"], principal: current_principal
-          )
+          updated, outcome, decision = ApplicationRecord.transaction do
+            recorded = ::Experience::LessonManager.record_outcome!(
+              lesson:, agent_run_id: body["agent_run_id"], episode_id: body["episode_id"], principal: current_principal
+            )
+            # An outcome of a lesson a capability transfer delivered also counts for that transfer (ADR-0034).
+            ::Capabilities::TransferMonitor.observe_lesson_outcome!(recorded[1])
+            recorded
+          end
           render json: { data: { outcome: IntelligenceSerializer.lesson_outcome(outcome), decision:, lesson: serialize(updated) } }, status: :created
         end
 

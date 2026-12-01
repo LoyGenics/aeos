@@ -69,10 +69,12 @@ function makeWorkOrderSummary(overrides: Partial<WorkOrderSummary> = {}): WorkOr
     responsible_agent: fx.agents.businessAnalyst,
     required_capabilities: ['software.requirements-engineering'],
     risk_classification: 'medium',
+    data_classification: 'internal',
     retries_used: 0,
     rework_cycles_used: 0,
     delegation_depth: 0,
     deadline_at: null,
+    deadline_overdue: false,
     created_at: T0,
     updated_at: T0,
     ...overrides,
@@ -123,6 +125,7 @@ describe('operations UI (Work Orders, Approvals, AI Connections & Runners)', () 
         title: 'Harden monthly report query',
         state: 'draft',
         risk_classification: 'medium',
+        data_classification: 'internal',
       }),
       makeWorkOrderSummary({
         id: '11111111-1111-4111-8111-111111111102',
@@ -130,6 +133,7 @@ describe('operations UI (Work Orders, Approvals, AI Connections & Runners)', () 
         title: 'Audit billing webhook signature verification',
         state: 'running',
         risk_classification: 'high',
+        data_classification: 'internal',
         retries_used: 1,
         rework_cycles_used: 0,
       }),
@@ -190,6 +194,8 @@ describe('operations UI (Work Orders, Approvals, AI Connections & Runners)', () 
     await user.type(screen.getByLabelText('Title'), 'Verify quarterly export retention policy');
     await user.selectOptions(screen.getByRole('combobox', { name: 'Lead company' }), 'software');
     await user.selectOptions(screen.getByRole('combobox', { name: 'Risk classification' }), 'high');
+    expect(screen.getByRole('combobox', { name: 'Data classification' })).toHaveValue('internal');
+    await user.selectOptions(screen.getByRole('combobox', { name: 'Data classification' }), 'confidential');
     const budgetInput = screen.getByLabelText('Budget limit (USD)');
     await user.clear(budgetInput);
     await user.type(budgetInput, '125.50');
@@ -207,6 +213,7 @@ describe('operations UI (Work Orders, Approvals, AI Connections & Runners)', () 
       title: 'Verify quarterly export retention policy',
       description: 'Enforce 90-day retention cap across exports.',
       risk: { classification: 'high', domains: [] },
+      data_classification: 'confidential',
       budget: { currency: 'USD', limit: '125.50' },
       required_capabilities: ['software-architecture', 'qa-testing'],
     });
@@ -243,6 +250,7 @@ describe('operations UI (Work Orders, Approvals, AI Connections & Runners)', () 
       to_state: 'running',
       event: 'start',
       reason: 'Runner picked up queued work order',
+      reason_code: null,
       actor_principal_id: null,
       actor_display: 'Morgan Lee',
       correlation_id: '66666666-6666-4666-8666-666666666601',
@@ -256,6 +264,7 @@ describe('operations UI (Work Orders, Approvals, AI Connections & Runners)', () 
         title: 'Audit billing webhook signature verification',
         state: 'running',
         risk_classification: 'high',
+        data_classification: 'internal',
         retries_used: 1,
         rework_cycles_used: 0,
       }),
@@ -294,11 +303,13 @@ describe('operations UI (Work Orders, Approvals, AI Connections & Runners)', () 
         domains: ['security', 'financial'],
         rationale: 'Payment webhook authentication boundary.',
       },
+      data_classification_locked: false,
       approval_policy: {
         key: 'high-risk-independent',
         required_approvals: [],
         independent_review_required: true,
       },
+      blocked_reason_code: null,
       transitions: [initialTransition],
       approvals: [],
       agent_runs: [activeRun],
@@ -316,6 +327,7 @@ describe('operations UI (Work Orders, Approvals, AI Connections & Runners)', () 
           to_state: 'review',
           event: req.event,
           reason: req.reason ?? null,
+          reason_code: null,
           actor_principal_id: null,
           actor_display: 'Morgan Lee',
           correlation_id: '66666666-6666-4666-8666-666666666602',
@@ -628,7 +640,9 @@ describe('AI execution requests on the Work Order detail', () => {
       dependencies: [],
       budget: {},
       risk: { classification: 'low' },
+      data_classification_locked: false,
       approval_policy: {},
+      blocked_reason_code: null,
       transitions: [],
       approvals: [],
       agent_runs: [],
@@ -754,6 +768,66 @@ describe('AI execution requests on the Work Order detail', () => {
     expect(screen.getByRole('list', { name: 'Execution requests' })).toHaveTextContent('without prior experience');
   });
 
+  it('uses the Academy learner as the engineer even when their assigned role differs', async () => {
+    const api = installMockApi();
+    const learner = fx.agents.productManager;
+    const order = approvedDetail('approved');
+    order.academy_practice = { assignment_id: '88888888-8888-4888-8888-888888888801', learner, learner_eligible: true };
+    api
+      .on('get', '/api/v1/csrf', { csrf_token: 'csrf-exec' })
+      .on('get', '/api/v1/work_orders/{key}', { data: order })
+      .on('get', '/api/v1/execution_backends', { data: [] })
+      .on('get', '/api/v1/agents', ({ query }) =>
+        fx.agentsPage([{ ...(fx.agentSummaries[0] as AgentSummary), handle: handlesByRole[query.get('role') ?? ''] ?? 'unknown' }]),
+      )
+      .on('get', '/api/v1/execution_requests', { data: [] })
+      .on('post', '/api/v1/work_orders/{key}/execution_requests', problem(422, 'Execution request rejected', { detail: 'Sandbox repository not found.' }));
+
+    const { user } = renderOperations('/work-orders/WO-0003');
+    const form = await screen.findByRole('form', { name: 'Request AI execution' });
+    expect(within(form).getByText(/Engineer for this practice run is Product Manager Agent/)).toBeInTheDocument();
+    expect(within(form).queryByLabelText('Engineer')).not.toBeInTheDocument();
+    await waitFor(() => expect(within(form).getByLabelText('Independent QA')).toHaveValue(handlesByRole['qa-engineer']));
+    await user.type(within(form).getByLabelText('Repository key'), 'practice-invoices');
+    await user.click(within(form).getByRole('button', { name: /Request AI execution/ }));
+    expect(await within(form).findByRole('alert')).toHaveTextContent('Sandbox repository not found.');
+    expect(api.calls('/api/v1/work_orders/{key}/execution_requests', 'POST')[0]?.body).toMatchObject({ agents: { engineer: learner.handle } });
+  });
+
+  it('shows a company budget refusal from the server', async () => {
+    const api = installMockApi();
+    api
+      .on('get', '/api/v1/csrf', { csrf_token: 'csrf-exec' })
+      .on('get', '/api/v1/work_orders/{key}', () => ({ data: approvedDetail('approved') }))
+      .on('get', '/api/v1/execution_backends', { data: [] })
+      .on('get', '/api/v1/agents', ({ query }) =>
+        fx.agentsPage([{ ...(fx.agentSummaries[0] as AgentSummary), handle: handlesByRole[query.get('role') ?? ''] ?? 'unknown' }]),
+      )
+      .on('get', '/api/v1/execution_requests', { data: [] })
+      .on('post', '/api/v1/work_orders/{key}/execution_requests', problem(422, 'Company monthly budget exceeded', {
+        detail: 'WO-0003 would exceed Software Co\'s monthly budget: 90.00 USD recorded since 2026-12-01 + 0.00 USD committed to 0 execution(s) in flight + 20.00 USD for this Work Order > 100.00 USD',
+      }));
+
+    const { user } = renderOperations('/work-orders/WO-0003');
+    const form = await screen.findByRole('form', { name: 'Request AI execution' });
+    await waitFor(() => expect(within(form).getByLabelText('Independent QA')).toHaveValue(handlesByRole['qa-engineer']));
+    await user.type(within(form).getByLabelText('Repository key'), 'invoice-utils');
+    await user.click(within(form).getByRole('button', { name: /Request AI execution/ }));
+    expect(await within(form).findByRole('alert')).toHaveTextContent(/would exceed Software Co's monthly budget/);
+  });
+
+  it('flags a Work Order whose deadline has passed', async () => {
+    const api = installMockApi();
+    const overdue = { ...approvedDetail('running'), deadline_at: '2026-11-25T17:00:00Z', deadline_overdue: true };
+    api
+      .on('get', '/api/v1/work_orders/{key}', { data: overdue })
+      .on('get', '/api/v1/execution_backends', { data: [] })
+      .on('get', '/api/v1/execution_requests', { data: [] });
+    renderOperations('/work-orders/WO-0003');
+    expect(await screen.findByText(/^Overdue since/)).toBeInTheDocument();
+    expect(screen.queryByText(/^Due /)).not.toBeInTheDocument();
+  });
+
   it('explains that execution needs a human approval first', async () => {
     const api = installMockApi();
     api
@@ -829,6 +903,7 @@ describe('Work Orders awaiting review on the Approvals page', () => {
       id: `${workOrderId.slice(0, -1)}9`, episode_id: workOrderId, version: 1, company_id: null, work_order_id: workOrderId,
       data_origin: 'production', governing_risk: 'low', outcome_status: outcome, visibility: 'company', classification: 'internal',
       digest: `sha256:${'a'.repeat(64)}`, recorded_at: T1, payload: {},
+      data_rights: { retain_until: '2029-11-24', legal_hold: false, retention_expired: false, retention_expiry_recorded_at: null, reuse_consent_required: true, reuse_consent: false, consent_basis: null, consent_decided_by_principal_id: null, consent_decided_at: null },
     });
     api
       .on('get', '/api/v1/csrf', { csrf_token: 'csrf-review' })
@@ -851,7 +926,7 @@ describe('Work Orders awaiting review on the Approvals page', () => {
         const toState: WorkOrderSummary['state'] = event === 'accept' ? 'accepted' : 'rework_required';
         inReview = inReview.filter((wo) => wo.key !== params.key);
         const transition: WorkOrderTransition = {
-          id: '55555555-5555-4555-8555-555555555509', from_state: 'review', to_state: toState, event, reason: null,
+          id: '55555555-5555-4555-8555-555555555509', from_state: 'review', to_state: toState, event, reason: null, reason_code: null,
           actor_principal_id: null, actor_display: 'Independent Reviewer', correlation_id: null, occurred_at: T2,
         };
         return { data: { work_order: { ...current, state: toState }, transition } };
@@ -881,5 +956,87 @@ describe('Work Orders awaiting review on the Approvals page', () => {
       ['WO-0001', 'accept', null],
       ['WO-0002', 'request_rework', 'Independent QA rejected the revision.'],
     ]);
+  });
+});
+
+describe('Data classification on the Work Order detail (ADR-0040)', () => {
+  function detail(overrides: Partial<WorkOrderDetail> = {}): WorkOrderDetail {
+    return {
+      ...makeWorkOrderSummary({ key: 'WO-0004', title: 'Reconcile customer invoices', state: 'draft' }),
+      requirements: [],
+      acceptance_criteria: [],
+      deliverables: [],
+      dependencies: [],
+      budget: {},
+      risk: { classification: 'medium' },
+      data_classification_locked: false,
+      approval_policy: {},
+      transitions: [],
+      approvals: [],
+      agent_runs: [],
+      ...overrides,
+    } as WorkOrderDetail;
+  }
+
+  it('lets a person change the classification with a reason before approval and shows server refusals', async () => {
+    const api = installMockApi();
+    let current = detail();
+    let refuse = true;
+    api
+      .on('get', '/api/v1/csrf', { csrf_token: 'csrf-classify' })
+      .on('get', '/api/v1/work_orders/{key}', () => ({ data: current }))
+      .on('get', '/api/v1/execution_backends', { data: [] })
+      .on('get', '/api/v1/execution_requests', { data: [] })
+      .on('post', '/api/v1/work_orders/{key}/data_classification', ({ body }) => {
+        if (refuse) {
+          refuse = false;
+          return problem(403, 'Forbidden', { detail: 'Only a person with manage rights may reclassify work.' });
+        }
+        const req = body as { data_classification: WorkOrderSummary['data_classification'] };
+        current = { ...current, data_classification: req.data_classification };
+        return { data: current };
+      });
+
+    const { user } = renderOperations('/work-orders/WO-0004');
+    const panel = await screen.findByRole('region', { name: 'Data classification' });
+    expect(screen.getByText('Internal data')).toBeInTheDocument();
+    expect(within(panel).getByRole('combobox', { name: 'New classification' })).toHaveValue('internal');
+    const submit = within(panel).getByRole('button', { name: 'Change classification' });
+    expect(submit).toBeDisabled();
+
+    await user.selectOptions(within(panel).getByRole('combobox', { name: 'New classification' }), 'confidential');
+    await user.click(submit);
+    expect(within(panel).getByRole('alert')).toHaveTextContent(/reason/);
+    expect(api.calls('/api/v1/work_orders/{key}/data_classification', 'POST')).toHaveLength(0);
+
+    await user.type(within(panel).getByLabelText('Reason'), 'Customer invoices are confidential');
+    await user.click(submit);
+    expect(await within(panel).findByRole('alert')).toHaveTextContent('Only a person with manage rights may reclassify work.');
+
+    await user.click(submit);
+    await waitFor(() => expect(api.calls('/api/v1/work_orders/{key}/data_classification', 'POST')).toHaveLength(2));
+    expect(api.calls('/api/v1/work_orders/{key}/data_classification', 'POST')[1]?.body).toEqual({
+      data_classification: 'confidential',
+      reason: 'Customer invoices are confidential',
+    });
+    expect(await screen.findByText('Confidential data')).toBeInTheDocument();
+  });
+
+  it('shows the classification as locked once execution is approved', async () => {
+    const api = installMockApi();
+    api
+      .on('get', '/api/v1/csrf', { csrf_token: 'csrf-locked' })
+      .on('get', '/api/v1/work_orders/{key}', {
+        data: detail({ state: 'approved', data_classification: 'restricted', data_classification_locked: true }),
+      })
+      .on('get', '/api/v1/execution_backends', { data: [] })
+      .on('get', '/api/v1/execution_requests', { data: [] });
+
+    renderOperations('/work-orders/WO-0004');
+    const panel = await screen.findByRole('region', { name: 'Data classification' });
+    expect(within(panel).getByText('Restricted')).toBeInTheDocument();
+    expect(within(panel).getByText(/Locked: execution was approved/)).toBeInTheDocument();
+    expect(within(panel).queryByRole('button', { name: 'Change classification' })).not.toBeInTheDocument();
+    expect(api.calls('/api/v1/work_orders/{key}/data_classification', 'POST')).toHaveLength(0);
   });
 });

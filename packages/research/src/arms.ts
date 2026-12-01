@@ -1,5 +1,5 @@
 import type { ExperienceCandidate, MemoryMode } from '@aeos/context-intelligence';
-import { digestOf } from '@aeos/contracts';
+import { digestOf, LESSON_REVIEW_DEFAULT_DAYS } from '@aeos/contracts';
 import { decideMemory, significantTokens, type LessonContent } from '@aeos/workflow-worker/memory-policy';
 import type { CandidateLesson, ExperienceEpisode } from '@aeos/execution';
 import type { Dataset, DatasetTask } from './dataset.ts';
@@ -100,6 +100,14 @@ function researchLesson(
     author_principal_id: null,
     verified_by_principal_id: null,
     verified_at: null,
+    // Review dates (ADR-0031) count from when the experiment recorded the lesson; prepareArmContext
+    // evaluates them at that reference time, so a locked manifest replays the same regardless of the wall clock.
+    review_by: new Date(Date.parse(recordedAt) + LESSON_REVIEW_DEFAULT_DAYS * 86_400_000).toISOString().replace(/\.\d{3}Z$/, 'Z'),
+    stale: false,
+    // In-memory research lessons (ADR-0040): internal dataset content, retention not modelled within an experiment.
+    source_classification: 'internal',
+    evidence_retain_until: null,
+    evidence_expired: false,
     open_contradiction_count: 0,
     created_at: recordedAt,
     updated_at: recordedAt,
@@ -246,11 +254,18 @@ export function prepareArmContext(params: {
     repositoryRef: params.repositoryRef,
     capabilities: [],
   };
+  // Review dates are evaluated at the earliest recording time of the experiment's lessons, never the wall clock:
+  // every lesson an experiment records is within its review period, and replays do not depend on when they run.
+  const recorded = params.pools.lessons.map((lesson) => lesson.record.created_at).sort();
+  const reviewReference = recorded[0] ?? '2026-01-01T00:00:00Z';
   const policy = (experienceArm: 'baseline' | 'with_experience', skip: boolean, lessons: ResearchLesson[] | null) =>
     decideMemory({
+      now: reviewReference,
       skipExperience: skip,
       experienceArm,
       dataOrigin: 'research',
+      // AEOS-owned benchmark data (ADR-0027): research Work Orders are internal (ADR-0040).
+      dataClassification: 'internal',
       enterpriseId: tenant.enterprise_id,
       companyId: tenant.company_id,
       companyKey: tenant.company_key,

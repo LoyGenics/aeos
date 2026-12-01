@@ -1,0 +1,83 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:aeos:schema:capability:agent-capability-profile:v1",
+  "title": "AEOS agent capability profile version (aeos.agent-capability-profile/v1)",
+  "description": "One immutable version of an agent's evidence-backed capability profile (ADR-0029). core-api appends a version whenever one of the agent's skills changes status and stores this document verbatim with digest = sha256 of its canonical JSON. Revoked skills are left out of later versions; earlier versions keep them. Proficiency is derived from the latest assessment of the skill and is `unassessed` unless that assessment passed the independent human gate: a skill name never implies proficiency.",
+  "type": "object",
+  "required": ["schema", "enterprise_id", "agent_id", "agent_handle", "version", "reason", "skills"],
+  "additionalProperties": false,
+  "properties": {
+    "schema": { "const": "aeos.agent-capability-profile/v1" },
+    "enterprise_id": { "$ref": "#/$defs/uuid" },
+    "agent_id": { "$ref": "#/$defs/uuid" },
+    "agent_handle": { "type": "string", "minLength": 1, "maxLength": 200 },
+    "version": { "type": "integer", "minimum": 1, "maximum": 9007199254740991 },
+    "reason": { "type": "string", "minLength": 1, "maxLength": 200 },
+    "skills": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["skill_id", "skill_key", "skill_source", "registry_version", "registry_digest", "company_id", "status", "origin", "proficiency", "evidence_ids", "assessment_ids", "environment_fingerprints", "known_weaknesses"],
+        "additionalProperties": false,
+        "properties": {
+          "skill_id": { "$ref": "#/$defs/uuid" },
+          "skill_key": { "type": "string", "minLength": 1, "maxLength": 200 },
+          "skill_source": { "enum": ["registry_skill", "capability"] },
+          "registry_version": { "type": ["string", "null"] },
+          "registry_digest": { "anyOf": [{ "type": "null" }, { "$ref": "#/$defs/digest" }] },
+          "company_id": { "$ref": "#/$defs/uuid" },
+          "status": { "enum": ["candidate", "assessed", "verified", "operational", "suspended"] },
+          "origin": { "enum": ["practice", "transfer", "inherited"] },
+          "proficiency": {
+            "type": "object",
+            "required": ["level", "assessment_id", "held_out_cases", "passed_cases"],
+            "additionalProperties": false,
+            "properties": {
+              "level": { "enum": ["unassessed", "demonstrated", "proficient"] },
+              "assessment_id": { "anyOf": [{ "type": "null" }, { "$ref": "#/$defs/uuid" }] },
+              "held_out_cases": { "type": "integer", "minimum": 0 },
+              "passed_cases": { "type": "integer", "minimum": 0 }
+            }
+          },
+          "evidence_ids": { "type": "array", "items": { "$ref": "#/$defs/uuid" } },
+          "assessment_ids": { "type": "array", "items": { "$ref": "#/$defs/uuid" } },
+          "environment_fingerprints": {
+            "type": "array",
+            "items": { "$ref": "#/$defs/environmentFingerprint" }
+          },
+          "known_weaknesses": {
+            "description": "Failed held-out cases of the skill's assessments, by failure code.",
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": ["assessment_id", "work_order_id", "failure_codes"],
+              "additionalProperties": false,
+              "properties": {
+                "assessment_id": { "$ref": "#/$defs/uuid" },
+                "work_order_id": { "$ref": "#/$defs/uuid" },
+                "failure_codes": { "type": "array", "items": { "type": "string", "minLength": 1 } }
+              }
+            }
+          }
+        }
+      }
+    }
+  },
+  "$defs": {
+    "uuid": { "type": "string", "format": "uuid" },
+    "digest": { "type": "string", "pattern": "^sha256:[0-9a-f]{64}$" },
+    "environmentFingerprint": {
+      "description": "Same shape as aeos.capability-package/v1 $defs/environmentFingerprint.",
+      "type": "object",
+      "required": ["backend_key", "model", "tools", "standards_lock_digest", "domain"],
+      "additionalProperties": false,
+      "properties": {
+        "backend_key": { "type": ["string", "null"], "maxLength": 200 },
+        "model": { "type": ["string", "null"], "maxLength": 300 },
+        "tools": { "type": "array", "items": { "type": "string", "minLength": 1, "maxLength": 200 } },
+        "standards_lock_digest": { "anyOf": [{ "type": "null" }, { "$ref": "#/$defs/digest" }] },
+        "domain": { "type": ["string", "null"], "maxLength": 200 }
+      }
+    }
+  }
+}

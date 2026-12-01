@@ -29,9 +29,18 @@ module Experience
 
       resolved_company = resolve_company!(enterprise, scope, company)
       resolved_work_order = resolve_work_order!(enterprise, scope, work_order)
-
       execution_ids = normalized["executions"].map { _1["execution_id"] }.uniq
       runs = Execution::AgentRun.where(enterprise:, id: execution_ids).to_a
+
+      # ADR-0040: an episode takes (at least) the data classification of its Work Order
+      # and of every Work Order whose runs it records, also when scope.work_order_id is
+      # omitted (QA4-CP-4).
+      classification = normalized.dig("access", "classification")
+      floors = ([ resolved_work_order ] + WorkManagement::WorkOrder.where(enterprise:, id: runs.map(&:work_order_id).compact.uniq).to_a).compact
+      if (above = floors.find { Aeos::DataClassification.exceeds?(_1.data_classification, classification) })
+        raise Error, "episode access.classification \"#{classification}\" is below its Work Order's data classification " \
+                     "\"#{above.data_classification}\" (#{above.key})"
+      end
       metadata_records = runs.filter_map { |run| run.execution_metadata.presence }
 
       prediction_ids = normalized["predictions"].map { _1["prediction_id"] }.uniq

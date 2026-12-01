@@ -1,0 +1,21 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:aeos:schema:events:agent_skill.status_changed:v1",
+  "title": "agent_skill.status_changed v1 — data payload",
+  "description": "An agent skill was opened (from_status null) or changed status (ADR-0029). profile_version is the agent capability profile version appended for the change.",
+  "type": "object",
+  "required": ["skill_id", "agent_id", "agent_handle", "skill_key", "origin", "from_status", "to_status", "reason", "profile_version", "profile_digest"],
+  "additionalProperties": false,
+  "properties": {
+    "skill_id": { "type": "string", "format": "uuid" },
+    "agent_id": { "type": "string", "format": "uuid" },
+    "agent_handle": { "type": "string", "minLength": 1, "maxLength": 200 },
+    "skill_key": { "type": "string", "minLength": 1, "maxLength": 200 },
+    "origin": { "enum": ["practice", "transfer", "inherited"] },
+    "from_status": { "enum": ["candidate", "assessed", "verified", "operational", "suspended", "revoked", null] },
+    "to_status": { "enum": ["candidate", "assessed", "verified", "operational", "suspended", "revoked"] },
+    "reason": { "type": "string", "minLength": 1, "maxLength": 2000 },
+    "profile_version": { "type": "integer", "minimum": 1 },
+    "profile_digest": { "type": "string", "pattern": "^sha256:[0-9a-f]{64}$" }
+  }
+}

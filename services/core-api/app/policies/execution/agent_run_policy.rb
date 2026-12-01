@@ -22,6 +22,12 @@ module Execution
       principal.service? && mutate?
     end
 
+    # Interactions are reported by the worker that passed the output on; a
+    # person never records collaboration that a run did not perform.
+    def interactions?
+      principal.service? && mutate?
+    end
+
     class Scope < ApplicationPolicy::Scope
       def resolve
         scope.where(enterprise_id: principal.enterprise_id, company_id: visibility.company_ids)

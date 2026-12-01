@@ -1,5 +1,6 @@
 export {
   assembleContextPacket,
+  checkpointContextDigest,
   compactContextPacket,
   computeCacheHint,
   standardContextDigest,
@@ -10,6 +11,7 @@ export type {
   BuildContextSupplyInput,
   ContextSupply,
   RenderedContext,
+  SuppliedCheckpoint,
   SuppliedExperience,
   SuppliedItem,
   SuppliedStandard,
@@ -18,6 +20,7 @@ export type {
 } from './supply.ts';
 export type {
   AssembleContextInput,
+  CheckpointContent,
   CompactContextOptions,
   ExperienceCandidate,
   KnowledgeContextInput,

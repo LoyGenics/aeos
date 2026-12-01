@@ -1,0 +1,54 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  launchd LaunchAgent template for the AEOS workflow worker on a macOS runner (ADR-0039).
+  A per-user agent, not a LaunchDaemon: Claude Code keeps its login in the user's
+  login keychain and Docker Desktop runs in the user's session, so the worker only
+  runs while that user is logged in (and the Mac awake).
+  Setup and verification: docs/runbooks/WORKFLOW_WORKER_HOST.md. No secrets here:
+  the token and provider keys live only in services/workflow-worker/.env.local of
+  the checkout (mode 0600, git-ignored). Keep them there: that path is on the list
+  of files Claude Code's sandboxed Bash may not read (src/config.ts workerSecretPaths).
+
+  Replace before loading (launchd does not expand ~ or $HOME):
+    /Users/OWNER                     the owner's home directory
+    /Users/OWNER/aeos                AEOS checkout at the deployed release commit
+    /opt/homebrew/bin/node           Node.js 26 binary
+
+  Load:   launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/com.aeos.workflow-worker.plist
+  Stop:   launchctl bootout gui/$(id -u)/com.aeos.workflow-worker
+-->
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>Label</key>
+  <string>com.aeos.workflow-worker</string>
+  <key>ProgramArguments</key>
+  <array>
+    <string>/opt/homebrew/bin/node</string>
+    <string>--env-file=.env.local</string>
+    <string>src/worker.ts</string>
+  </array>
+  <key>WorkingDirectory</key>
+  <string>/Users/OWNER/aeos/services/workflow-worker</string>
+  <key>EnvironmentVariables</key>
+  <dict>
+    <!-- Provider CLIs, git and the Docker CLI are found through PATH. -->
+    <key>PATH</key>
+    <string>/Users/OWNER/.local/bin:/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin</string>
+  </dict>
+  <key>RunAtLoad</key>
+  <true/>
+  <!-- Restart whenever it exits; launchctl bootout stops it for good. -->
+  <key>KeepAlive</key>
+  <true/>
+  <key>ThrottleInterval</key>
+  <integer>10</integer>
+  <!-- SIGTERM drains the Temporal worker; give a running slice time to report. -->
+  <key>ExitTimeOut</key>
+  <integer>120</integer>
+  <key>StandardOutPath</key>
+  <string>/Users/OWNER/Library/Logs/aeos/workflow-worker.log</string>
+  <key>StandardErrorPath</key>
+  <string>/Users/OWNER/Library/Logs/aeos/workflow-worker.log</string>
+</dict>
+</plist>

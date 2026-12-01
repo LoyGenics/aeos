@@ -91,6 +91,19 @@ module Academy
 
     def hexdigest(value) = Digest::SHA256.hexdigest(Aeos::CanonicalJson.generate(value))
 
+    # Retires the current lesson briefs (any company) of lessons that may no longer
+    # be reused (ADR-0040: their evidence relies only on episodes past retention),
+    # as the next build would. Returns how many were retired; idempotent.
+    def retire_lesson_topics!(enterprise_id:, lesson_keys:, now:)
+      return 0 if lesson_keys.empty?
+
+      Brief.transaction do
+        briefs = Brief.current.where(enterprise_id:, kind: "verified_lesson", topic_key: lesson_keys.map { "lesson:#{_1}" }).lock.to_a
+        briefs.each { _1.update!(retired_at: now, retired_reason: "source_retired") }
+        briefs.size
+      end
+    end
+
     # Everything the templates read, loaded once per build.
     class Context
       attr_reader :company, :entries, :advisories, :governance, :roles
@@ -105,9 +118,13 @@ module Academy
       end
 
       def lessons
-        Experience::Lesson.where(enterprise_id: company.enterprise_id, status: LESSON_STATUSES, data_origin: "production")
-                          .where(company_id: [ nil, company.id ]).where.not(distillation_level: "L0").order(:key).to_a
-                          .reject { |lesson| [ lesson.applicability&.dig("data_origin"), lesson.evaluation_evidence&.dig("data_origin") ].include?("synthetic_fixture") }
+        candidates = Experience::Lesson.where(enterprise_id: company.enterprise_id, status: LESSON_STATUSES, data_origin: "production")
+                                       .where(company_id: [ nil, company.id ]).where.not(distillation_level: "L0").order(:key).to_a
+                                       .reject { |lesson| [ lesson.applicability&.dig("data_origin"), lesson.evaluation_evidence&.dig("data_origin") ].include?("synthetic_fixture") }
+                                       .reject(&:stale?) # past its review date (ADR-0031), even before the sweep records it
+        # Relying only on episodes past their retention date (ADR-0040), swept or not.
+        reuse = Experience::LessonReuse.facts(candidates)
+        candidates.reject { reuse[_1.id]["evidence_expired"] }
       end
 
       def entry_for(advisory)

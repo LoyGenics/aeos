@@ -115,6 +115,28 @@ Verified facts (this worktree, 2026-11-29):
    "AI Academy" page (`/academy`) lists briefs with freshness, sources, targets and
    priority basis, the study queues and research needs, and a rebuild control.
 
+## Amendment (2026-12-01): supervised practice assignments
+
+A person with company manage rights can take a fresh brief and assign a practice
+objective, acceptance criteria and explicit USD, token and wall-clock limits to an
+active agent staffed in that company. The Academy writes an append-only record linking
+the exact brief row and learner to a draft Work Order created through Work Management.
+The creation audit includes the brief version and digest. An idempotency key scoped
+to the brief supports safe replay of the same request and rejects changed content.
+The Academy list reflects Work Order state. Brief text remains `data_only`. A person's
+explicit objective and criteria become the Work Order instructions.
+
+The Work Order follows ordinary human readiness, approval, dispatch and review. The
+managed execution request and worker preparation both require the assigned learner as
+engineer. Worker preparation checks current staffing through the Work Order detail, so
+the same rule applies to a direct Temporal start from the operator CLI. The operator
+selects an isolated practice repository. Actual limits are those enforced by the chosen
+Work Order backend, including its existing engineer-session budget limits.
+
+The binding and draft lifecycle are covered by API and worker tests. Work Order
+acceptance alone does not record a capability assessment. Dedicated held-out practice,
+evidence-backed proficiency, promotion and ongoing capability monitoring remain open.
+
 ## Alternatives considered
 
 - **OSV `querybatch`**: one request for all packages, but it returns only ids and

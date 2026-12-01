@@ -55,7 +55,10 @@ export function WorldDualViewPage() {
   const [listMode, setListMode] = useState(false);
 
   const view = parseViewMode(searchParams.get('view'));
-  const level = parseWorldLevel(searchParams.get('level'));
+  const departmentKey = searchParams.get('department')?.trim() || null;
+  const requestedLevel = parseWorldLevel(searchParams.get('level'));
+  // A department workspace needs a department; without one the company interior is shown.
+  const level = requestedLevel === 'department_workspace' && !departmentKey ? 'company_interior' : requestedLevel;
   const graph = parseGraphKind(searchParams.get('graph'));
   const selectedAgentHandle = searchParams.get('agent')?.trim() || null;
   const tracedWorkOrderKey = searchParams.get('work_order')?.trim() || null;
@@ -67,7 +70,8 @@ export function WorldDualViewPage() {
 
   const sceneQuery = useWorldScene({
     level,
-    company_key: level === 'company_interior' ? activeCompanyKey : undefined,
+    company_key: level === 'enterprise_world' ? undefined : activeCompanyKey,
+    org_unit_key: level === 'department_workspace' ? (departmentKey ?? undefined) : undefined,
   });
   const projectionQuery = useWorldProjection();
   const workOrdersQuery = useWorkOrders();
@@ -76,13 +80,24 @@ export function WorldDualViewPage() {
     () => companies.find((c) => c.key === activeCompanyKey),
     [activeCompanyKey, companies],
   );
+  const companyLabel = activeCompany?.name ?? activeCompanyKey;
+  const departmentName = useMemo(() => {
+    const scene = sceneQuery.data;
+    if (level !== 'department_workspace' || scene?.level !== 'department_workspace') return departmentKey;
+    return (
+      scene.locations.find((loc) => loc.entity_type === 'org_unit' && loc.entity_key === departmentKey)?.label ??
+      departmentKey
+    );
+  }, [departmentKey, level, sceneQuery.data]);
 
   useDocumentTitle(
     view === 'network'
       ? 'Operations Network'
-      : level === 'company_interior'
-        ? `${activeCompany?.short_name ?? activeCompanyKey} · Living World`
-        : 'Living World',
+      : level === 'department_workspace'
+        ? `${departmentName} · ${activeCompany?.short_name ?? activeCompanyKey} · Living World`
+        : level === 'company_interior'
+          ? `${activeCompany?.short_name ?? activeCompanyKey} · Living World`
+          : 'Living World',
   );
 
   const updateParams = useCallback(
@@ -112,16 +127,39 @@ export function WorldDualViewPage() {
         next.set('view', 'world');
         next.set('level', 'company_interior');
         next.set('company', companyKey);
+        next.delete('department');
       });
     },
     [updateParams],
   );
+
+  const handleEnterDepartment = useCallback(
+    (orgUnitKey: string) => {
+      setZoom(1);
+      updateParams((next) => {
+        next.set('view', 'world');
+        next.set('level', 'department_workspace');
+        next.set('company', activeCompanyKey);
+        next.set('department', orgUnitKey);
+      });
+    },
+    [activeCompanyKey, updateParams],
+  );
+
+  const handleBackToCompany = useCallback(() => {
+    setZoom(1);
+    updateParams((next) => {
+      next.set('level', 'company_interior');
+      next.delete('department');
+    });
+  }, [updateParams]);
 
   const handleBackToCampus = useCallback(() => {
     setZoom(1);
     updateParams((next) => {
       next.set('level', 'enterprise_world');
       next.delete('company');
+      next.delete('department');
     });
   }, [updateParams]);
 
@@ -241,9 +279,35 @@ export function WorldDualViewPage() {
                 <span className={styles.breadcrumbSep} aria-hidden>
                   /
                 </span>
-                <h1 className={styles.pageTitle}>
-                  {activeCompany?.name ?? activeCompanyKey}
-                </h1>
+                <h1 className={styles.pageTitle}>{companyLabel}</h1>
+              </>
+            ) : view === 'world' && level === 'department_workspace' ? (
+              <>
+                <button
+                  type="button"
+                  className={styles.backBtn}
+                  onClick={handleBackToCampus}
+                  aria-label="Back to Enterprise World"
+                >
+                  <ArrowLeft size={13} aria-hidden />
+                  <span>Enterprise World</span>
+                </button>
+                <span className={styles.breadcrumbSep} aria-hidden>
+                  /
+                </span>
+                <button
+                  type="button"
+                  className={styles.backBtn}
+                  onClick={handleBackToCompany}
+                  aria-label={`Back to ${companyLabel} interior`}
+                >
+                  <ArrowLeft size={13} aria-hidden />
+                  <span>{activeCompany?.short_name ?? activeCompanyKey}</span>
+                </button>
+                <span className={styles.breadcrumbSep} aria-hidden>
+                  /
+                </span>
+                <h1 className={styles.pageTitle}>{departmentName}</h1>
               </>
             ) : (
               <h1 className={styles.pageTitle}>
@@ -376,7 +440,7 @@ export function WorldDualViewPage() {
       ) : firstError ? (
         <ErrorState
           error={firstError}
-          resource="Living World"
+          resource={level === 'department_workspace' ? 'Department workspace' : 'Living World'}
           onRetry={() => {
             void sceneQuery.refetch();
             void projectionQuery.refetch();
@@ -396,11 +460,13 @@ export function WorldDualViewPage() {
                 projection={projection}
                 companies={companies}
                 activeCompany={activeCompany}
+                workOrders={workOrders}
                 selectedAgentHandle={selectedAgentHandle}
                 searchQuery={searchQuery}
                 zoom={zoom}
                 listMode={listMode}
                 onEnterCompany={handleEnterCompany}
+                onEnterDepartment={handleEnterDepartment}
                 onSelectAgent={handleSelectAgent}
                 onToggleListMode={() => setListMode((prev) => !prev)}
               />

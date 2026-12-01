@@ -1,4 +1,5 @@
 import { sha256Hex } from '@aeos/contracts';
+import type { AgentSessionAdapter } from './adapters.ts';
 import type { AgentRunRequest, ExecutionMetadata } from './types.ts';
 
 /**
@@ -18,6 +19,23 @@ export interface SuppliedModelContext {
   memory_mode: ExecutionMetadata['harness']['memory_mode'];
   skip_experience: boolean;
   experience_refs: ExecutionMetadata['harness']['experience_refs'];
+  /**
+   * Leading part of `text` that depends only on the packet's stable items (its cache hint):
+   * the prefix a provider with explicit prompt caching may cache (ADR-0033). Absent or null:
+   * no cacheable prefix.
+   */
+  stable_prefix?: { length: number; digest: string; cache_hint_digest: string } | null;
+}
+
+/** The cacheable leading text of a supplied context, verified against its recorded digest; null when there is none. */
+export function stablePrefixText(context: SuppliedModelContext): string | null {
+  const prefix = context.stable_prefix;
+  if (!prefix) return null;
+  const text = context.text.slice(0, prefix.length);
+  if (prefix.length <= 0 || prefix.length > context.text.length || `sha256:${sha256Hex(text)}` !== prefix.digest) {
+    throw new ModelContextError('Supplied context stable prefix does not match its digest');
+  }
+  return text;
 }
 
 /** Every line break a model or parser may honour, not only `\n`. */
@@ -53,6 +71,7 @@ export function assertModelContextIntegrity(context: SuppliedModelContext): void
   if (context.skip_experience !== (context.experience_refs.length === 0)) {
     throw new ModelContextError('Supplied context says skip_experience but lists experience refs (or the reverse)');
   }
+  stablePrefixText(context);
 }
 
 /** Validates the supplied context against the run request before it reaches the model (packet ref and tenant scope). */
@@ -68,6 +87,41 @@ export function assertModelContextForRequest(context: SuppliedModelContext, requ
   if (context.scope.work_order_id !== null && context.scope.work_order_id !== request.scope.work_order_id) {
     throw new ModelContextError('Supplied context belongs to another work order than the run request');
   }
+}
+
+/** A model call that places the supplied context (and so any lesson in it) in a model input. */
+export type ModelDisclosureStage = 'business_analyst' | 'solution_architect' | 'impact_prediction' | 'engineer_session';
+
+/**
+ * Runs immediately before a model call that discloses the supplied context, e.g. to
+ * re-check that every pinned lesson may still be disclosed (ADR-0031). A rejection
+ * stops the call: nothing is sent to the model.
+ */
+export type DisclosureCheck = (stage: ModelDisclosureStage) => Promise<void>;
+
+/**
+ * An agent-session adapter whose prediction call and session start each run `check`
+ * first. Every other property delegates to `adapter`.
+ */
+export function withDisclosureCheck(adapter: AgentSessionAdapter, check: DisclosureCheck): AgentSessionAdapter {
+  const guarded: AgentSessionAdapter = {
+    contract: adapter.contract,
+    descriptor: adapter.descriptor,
+    async execute(context) {
+      await check('engineer_session');
+      return adapter.execute(context);
+    },
+  };
+  if (adapter.preparePrediction) {
+    guarded.preparePrediction = async (input) => {
+      await check('impact_prediction');
+      return (adapter.preparePrediction as NonNullable<AgentSessionAdapter['preparePrediction']>).call(adapter, input);
+    };
+  }
+  if (adapter.describeEnforcement) {
+    guarded.describeEnforcement = (context) => (adapter.describeEnforcement as NonNullable<AgentSessionAdapter['describeEnforcement']>).call(adapter, context);
+  }
+  return guarded;
 }
 
 /** Harness fields of execution-metadata.v1 for what was supplied (memory none when nothing was). */

@@ -1,8 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import {
   candidatesFromRecords,
+  DATA_CLASSIFICATIONS,
   DETERMINISTIC_LOCAL_RUNNER_DESCRIPTOR,
+  exceedsDataClassification,
   executeWithFallback,
+  isDataClassification,
   probeInstalledCliBackends,
   routeTask,
   RoutingExhaustedError,
@@ -157,6 +160,17 @@ describe('capability-based execution router', () => {
     const decision = routeTask(candidates, { ...supervised, risk: 'medium' });
     expect(decision.kind === 'routed' && decision.primary.candidate.backendKey).toBe('gemini-cli');
     expect(decision.rejected.find((r) => r.backendKey === 'codex-cli')?.reasons[0]?.code).toBe('unavailable');
+  });
+
+  it('orders data classifications lowest first and fails closed on unknown levels (ADR-0040)', () => {
+    expect(DATA_CLASSIFICATIONS).toEqual(['internal', 'confidential', 'restricted']);
+    expect(exceedsDataClassification('confidential', 'internal')).toBe(true);
+    expect(exceedsDataClassification('internal', 'confidential')).toBe(false);
+    expect(exceedsDataClassification('restricted', 'restricted')).toBe(false);
+    expect(exceedsDataClassification('secret', 'restricted')).toBe(true);
+    expect(exceedsDataClassification(undefined, 'restricted')).toBe(true);
+    expect(isDataClassification('confidential')).toBe(true);
+    expect(isDataClassification('public')).toBe(false);
   });
 });
 

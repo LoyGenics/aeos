@@ -1,0 +1,5 @@
+{
+  "revoked-skill-in-profile.json": "/skills/0/status",
+  "claimed-expert-level.json": "/skills/0/proficiency/level",
+  "float-pass-rate.json": "/skills/0/proficiency"
+}

@@ -1,0 +1,87 @@
+{
+  "schema": "aeos.work-order/v1",
+  "id": "0193f3a0-0000-7000-8000-000000000001",
+  "number": "WO-0001",
+  "enterprise_id": "0193f3a0-0000-7000-8000-0000000000aa",
+  "parent_work_order_id": null,
+  "title": "Invalid: data classification outside the shared vocabulary",
+  "summary": "Illustrative example used by contract tests; not operational data.",
+  "requester": {
+    "type": "principal",
+    "id": "0193f3a0-0000-7000-8000-0000000000bb",
+    "display_name": "Example requester",
+    "company_key": null
+  },
+  "lead_company_key": "software",
+  "state": "clarifying",
+  "required_capabilities": [
+    "software.product-requirements",
+    "software.backend-api-engineering"
+  ],
+  "requirements": [
+    {
+      "id": "REQ-1",
+      "statement": "Users can download the member report as CSV.",
+      "priority": "must",
+      "source": "requester"
+    }
+  ],
+  "acceptance_criteria": [
+    {
+      "id": "AC-1",
+      "statement": "Export endpoint returns RFC 4180 CSV with a header row.",
+      "requirement_ids": [
+        "REQ-1"
+      ],
+      "verification": {
+        "method": "automated_test",
+        "evidence": "Request spec output from CI for the export endpoint"
+      }
+    }
+  ],
+  "deliverables": [
+    {
+      "id": "D-1",
+      "kind": "code_change",
+      "description": "Reviewed pull request with tests"
+    }
+  ],
+  "dependencies": [],
+  "budget": {
+    "currency": "USD",
+    "limit": "25.00",
+    "token_limit": null,
+    "max_retries": 2,
+    "max_rework_cycles": 2,
+    "max_delegation_depth": 2,
+    "max_wall_clock_minutes": 120
+  },
+  "deadline": null,
+  "risk": {
+    "classification": "low",
+    "domains": [],
+    "rationale": "Read-only export of existing data."
+  },
+  "data_classification": "public",
+  "approval_policy": {
+    "key": "standard-software-change",
+    "required_approvals": [
+      {
+        "stage": "before_delivery",
+        "approver": "company_manager",
+        "role_key": null
+      }
+    ],
+    "independent_review_required": true
+  },
+  "responsible": {
+    "company_key": "software",
+    "org_unit_key": "software.product-requirements",
+    "position_key": null,
+    "agent_handle": null
+  },
+  "execution_refs": [],
+  "evaluation_refs": [],
+  "created_at": "2026-11-22T08:00:00Z",
+  "updated_at": "2026-11-22T08:00:00Z"
+}

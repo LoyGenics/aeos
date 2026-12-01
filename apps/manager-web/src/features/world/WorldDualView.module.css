@@ -526,6 +526,13 @@
   white-space: nowrap;
 }
 
+/* Level 3 workstation without an active agent (structural, never activity) */
+.zoneCalloutNote {
+  font-size: 10px;
+  color: var(--color-text-muted);
+  white-space: nowrap;
+}
+
 /* Real Evidence-Backed SVG Handoff Arcs */
 .arcsSvg {
   position: absolute;

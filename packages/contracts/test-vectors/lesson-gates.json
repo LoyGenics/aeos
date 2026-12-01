@@ -26,7 +26,9 @@
       "verified",
       "promoted",
       "monitored"
-    ]
+    ],
+    "review_default_days": 90,
+    "review_max_days": 365
   },
   "allowed_transitions": {
     "candidate": [
@@ -45,6 +47,7 @@
     "verified": [
       "promoted",
       "monitored",
+      "stale",
       "deprecated",
       "retired"
     ],
@@ -56,6 +59,7 @@
     ],
     "monitored": [
       "promoted",
+      "stale",
       "deprecated",
       "retired"
     ],
@@ -65,7 +69,12 @@
     "rejected": [
       "retired"
     ],
-    "retired": []
+    "retired": [],
+    "stale": [
+      "evaluated",
+      "deprecated",
+      "retired"
+    ]
   },
   "held_out_evaluation": [
     {
@@ -4087,6 +4096,36 @@
       }
     },
     {
+      "name": "a revision author cannot verify inherited content",
+      "facts": {
+        "lesson": {
+          "status": "evaluated",
+          "distillation_level": "L1",
+          "version": 3,
+          "author_principal_id": "P-author",
+          "content_author_principal_ids": [
+            "P-author",
+            "P-reviser"
+          ],
+          "has_recommendation": true,
+          "open_contradiction_count": 0
+        },
+        "verifier": {
+          "principal_id": "P-reviser",
+          "kind": "human"
+        },
+        "evaluation": {
+          "lesson_version": 3,
+          "passed": true
+        }
+      },
+      "expected": {
+        "problems": [
+          "verifier.is_author"
+        ]
+      }
+    },
+    {
       "name": "lesson without a recorded author",
       "facts": {
         "lesson": {
@@ -5796,6 +5835,173 @@
       "expected": {
         "conflicting_ids": []
       }
+    },
+    {
+      "name": "consequence claims with the same component and check and conflicting observed effects",
+      "facts": {
+        "lesson": {
+          "id": "L-unaffected",
+          "enterprise_id": "E-1",
+          "company_id": "C-1",
+          "data_origin": "production",
+          "technologies": [
+            "rails"
+          ],
+          "recommendation": null,
+          "consequence_chain": {
+            "chain_ref": "CC-1",
+            "repository_ref": "github.com/aeos-test/ledger",
+            "action_components": [
+              "src/money.mjs"
+            ],
+            "affected_components": [
+              "src/report.mjs"
+            ],
+            "via_components": [
+              "src/invoice.mjs"
+            ],
+            "checks": [
+              "node --test test/report.test.mjs"
+            ],
+            "effect": "unaffected",
+            "epistemic_status": "observed",
+            "link_refs": [
+              "CL-3"
+            ]
+          }
+        },
+        "others": [
+          {
+            "id": "L-regressed",
+            "status": "verified",
+            "enterprise_id": "E-1",
+            "company_id": "C-1",
+            "data_origin": "production",
+            "technologies": [],
+            "recommendation": {
+              "action": "require",
+              "subject": "running \"node --test test/report.test.mjs\" when changing src/money.mjs"
+            },
+            "consequence_chain": {
+              "chain_ref": "CC-1",
+              "repository_ref": "github.com/aeos-test/ledger",
+              "action_components": [
+                "src/money.mjs"
+              ],
+              "affected_components": [
+                "src/report.mjs"
+              ],
+              "via_components": [
+                "src/invoice.mjs"
+              ],
+              "checks": [
+                "node --test test/report.test.mjs"
+              ],
+              "effect": "regressed",
+              "epistemic_status": "experimentally_supported",
+              "link_refs": [
+                "CL-4"
+              ]
+            }
+          },
+          {
+            "id": "L-touched-downstream",
+            "status": "verified",
+            "enterprise_id": "E-1",
+            "company_id": "C-1",
+            "data_origin": "production",
+            "technologies": [],
+            "recommendation": null,
+            "consequence_chain": {
+              "chain_ref": "CC-1",
+              "repository_ref": "github.com/aeos-test/ledger",
+              "action_components": [
+                "src/money.mjs",
+                "src/report.mjs"
+              ],
+              "affected_components": [
+                "src/report.mjs"
+              ],
+              "via_components": [
+                "src/invoice.mjs"
+              ],
+              "checks": [
+                "node --test test/report.test.mjs"
+              ],
+              "effect": "regressed",
+              "epistemic_status": "experimentally_supported",
+              "link_refs": [
+                "CL-4"
+              ]
+            }
+          },
+          {
+            "id": "L-research",
+            "status": "verified",
+            "enterprise_id": "E-1",
+            "company_id": "C-1",
+            "data_origin": "research",
+            "technologies": [],
+            "recommendation": null,
+            "consequence_chain": {
+              "chain_ref": "CC-1",
+              "repository_ref": "github.com/aeos-test/ledger",
+              "action_components": [
+                "src/money.mjs"
+              ],
+              "affected_components": [
+                "src/report.mjs"
+              ],
+              "via_components": [
+                "src/invoice.mjs"
+              ],
+              "checks": [
+                "node --test test/report.test.mjs"
+              ],
+              "effect": "regressed",
+              "epistemic_status": "experimentally_supported",
+              "link_refs": [
+                "CL-4"
+              ]
+            }
+          },
+          {
+            "id": "L-candidate",
+            "status": "candidate",
+            "enterprise_id": "E-1",
+            "company_id": "C-1",
+            "data_origin": "production",
+            "technologies": [],
+            "recommendation": null,
+            "consequence_chain": {
+              "chain_ref": "CC-1",
+              "repository_ref": "github.com/aeos-test/ledger",
+              "action_components": [
+                "src/money.mjs"
+              ],
+              "affected_components": [
+                "src/report.mjs"
+              ],
+              "via_components": [
+                "src/invoice.mjs"
+              ],
+              "checks": [
+                "node --test test/report.test.mjs"
+              ],
+              "effect": "regressed",
+              "epistemic_status": "experimentally_supported",
+              "link_refs": [
+                "CL-4"
+              ]
+            }
+          }
+        ]
+      },
+      "expected": {
+        "conflicting_ids": [
+          "L-regressed"
+        ]
+      }
     }
   ],
   "outcome_observation": [
@@ -5840,7 +6046,18 @@
             "R-1",
             "R-2"
           ],
-          "regression_count": 1
+          "regression_count": 1,
+          "applied_refs": {
+            "R-1": [
+              {
+                "kind": "lesson",
+                "id": "L-1",
+                "version": 2,
+                "digest": "sha256:d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2",
+                "disclosure_level": "insight"
+              }
+            ]
+          }
         },
         "already_recorded": false
       },
@@ -5889,7 +6106,18 @@
             "R-1",
             "R-2"
           ],
-          "regression_count": 1
+          "regression_count": 1,
+          "applied_refs": {
+            "R-1": [
+              {
+                "kind": "lesson",
+                "id": "L-1",
+                "version": 1,
+                "digest": "sha256:d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1",
+                "disclosure_level": "evidence"
+              }
+            ]
+          }
         },
         "already_recorded": false
       },
@@ -5938,7 +6166,18 @@
             "R-1",
             "R-2"
           ],
-          "regression_count": 1
+          "regression_count": 1,
+          "applied_refs": {
+            "R-1": [
+              {
+                "kind": "lesson",
+                "id": "L-1",
+                "version": 2,
+                "digest": "sha256:d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2",
+                "disclosure_level": "insight"
+              }
+            ]
+          }
         },
         "already_recorded": false
       },
@@ -5987,7 +6226,18 @@
             "R-1",
             "R-2"
           ],
-          "regression_count": 1
+          "regression_count": 1,
+          "applied_refs": {
+            "R-1": [
+              {
+                "kind": "lesson",
+                "id": "L-1",
+                "version": 2,
+                "digest": "sha256:d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2",
+                "disclosure_level": "insight"
+              }
+            ]
+          }
         },
         "already_recorded": false
       },
@@ -6038,7 +6288,18 @@
             "R-1",
             "R-2"
           ],
-          "regression_count": 1
+          "regression_count": 1,
+          "applied_refs": {
+            "R-1": [
+              {
+                "kind": "lesson",
+                "id": "L-1",
+                "version": 2,
+                "digest": "sha256:d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2",
+                "disclosure_level": "insight"
+              }
+            ]
+          }
         },
         "already_recorded": false
       },
@@ -6089,7 +6350,8 @@
             "R-1",
             "R-2"
           ],
-          "regression_count": 1
+          "regression_count": 1,
+          "applied_refs": {}
         },
         "already_recorded": false
       },
@@ -6125,7 +6387,8 @@
             "R-1",
             "R-2"
           ],
-          "regression_count": 1
+          "regression_count": 1,
+          "applied_refs": {}
         },
         "already_recorded": false
       },
@@ -6176,7 +6439,18 @@
             "R-1",
             "R-2"
           ],
-          "regression_count": 1
+          "regression_count": 1,
+          "applied_refs": {
+            "R-1": [
+              {
+                "kind": "lesson",
+                "id": "L-1",
+                "version": 2,
+                "digest": "sha256:d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2",
+                "disclosure_level": "insight"
+              }
+            ]
+          }
         },
         "already_recorded": false
       },
@@ -6219,7 +6493,10 @@
             "R-1",
             "R-2"
           ],
-          "regression_count": 1
+          "regression_count": 1,
+          "applied_refs": {
+            "R-1": []
+          }
         },
         "already_recorded": false
       },
@@ -6270,7 +6547,18 @@
             "R-1",
             "R-2"
           ],
-          "regression_count": 1
+          "regression_count": 1,
+          "applied_refs": {
+            "R-1": [
+              {
+                "kind": "lesson",
+                "id": "L-2",
+                "version": 2,
+                "digest": "sha256:d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2",
+                "disclosure_level": "insight"
+              }
+            ]
+          }
         },
         "already_recorded": false
       },
@@ -6321,7 +6609,10 @@
             "R-1",
             "R-2"
           ],
-          "regression_count": 1
+          "regression_count": 1,
+          "applied_refs": {
+            "R-1": []
+          }
         },
         "already_recorded": false
       },
@@ -6372,7 +6663,18 @@
             "R-1",
             "R-2"
           ],
-          "regression_count": 1
+          "regression_count": 1,
+          "applied_refs": {
+            "R-1": [
+              {
+                "kind": "lesson",
+                "id": "L-1",
+                "version": 2,
+                "digest": "sha256:d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1",
+                "disclosure_level": "insight"
+              }
+            ]
+          }
         },
         "already_recorded": false
       },
@@ -6423,7 +6725,18 @@
             "R-1",
             "R-2"
           ],
-          "regression_count": 1
+          "regression_count": 1,
+          "applied_refs": {
+            "R-1": [
+              {
+                "kind": "lesson",
+                "id": "L-1",
+                "version": 7,
+                "digest": "sha256:d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2",
+                "disclosure_level": "insight"
+              }
+            ]
+          }
         },
         "already_recorded": false
       },
@@ -6524,7 +6837,18 @@
           "execution_ids": [
             "R-2"
           ],
-          "regression_count": 1
+          "regression_count": 1,
+          "applied_refs": {
+            "R-1": [
+              {
+                "kind": "lesson",
+                "id": "L-1",
+                "version": 2,
+                "digest": "sha256:d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2",
+                "disclosure_level": "insight"
+              }
+            ]
+          }
         },
         "already_recorded": false
       },
@@ -6575,7 +6899,18 @@
             "R-1",
             "R-2"
           ],
-          "regression_count": 1
+          "regression_count": 1,
+          "applied_refs": {
+            "R-1": [
+              {
+                "kind": "lesson",
+                "id": "L-1",
+                "version": 2,
+                "digest": "sha256:d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2",
+                "disclosure_level": "insight"
+              }
+            ]
+          }
         },
         "already_recorded": false
       },
@@ -6626,7 +6961,18 @@
             "R-1",
             "R-2"
           ],
-          "regression_count": 1
+          "regression_count": 1,
+          "applied_refs": {
+            "R-1": [
+              {
+                "kind": "lesson",
+                "id": "L-1",
+                "version": 2,
+                "digest": "sha256:d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2",
+                "disclosure_level": "insight"
+              }
+            ]
+          }
         },
         "already_recorded": false
       },
@@ -6677,7 +7023,18 @@
             "R-1",
             "R-2"
           ],
-          "regression_count": 1
+          "regression_count": 1,
+          "applied_refs": {
+            "R-1": [
+              {
+                "kind": "lesson",
+                "id": "L-1",
+                "version": 2,
+                "digest": "sha256:d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2",
+                "disclosure_level": "insight"
+              }
+            ]
+          }
         },
         "already_recorded": false
       },
@@ -6728,13 +7085,200 @@
             "R-1",
             "R-2"
           ],
-          "regression_count": 1
+          "regression_count": 1,
+          "applied_refs": {
+            "R-1": [
+              {
+                "kind": "lesson",
+                "id": "L-1",
+                "version": 2,
+                "digest": "sha256:d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2",
+                "disclosure_level": "insight"
+              }
+            ]
+          }
         },
         "already_recorded": true
       },
       "expected": {
         "problems": [
           "outcome.duplicate"
+        ]
+      }
+    },
+    {
+      "name": "episode does not record the pinned lesson version as applied to the run",
+      "facts": {
+        "lesson": {
+          "id": "L-1",
+          "status": "monitored",
+          "company_id": "C-1",
+          "data_origin": "production",
+          "versions": [
+            {
+              "version": 1,
+              "digest": "sha256:d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1"
+            },
+            {
+              "version": 2,
+              "digest": "sha256:d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2"
+            }
+          ]
+        },
+        "run": {
+          "id": "R-1",
+          "found": true,
+          "status": "completed",
+          "company_id": "C-1",
+          "experience_refs": [
+            {
+              "kind": "lesson",
+              "id": "L-1",
+              "version": 2,
+              "digest": "sha256:d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2",
+              "disclosure_level": "insight"
+            }
+          ]
+        },
+        "episode": {
+          "found": true,
+          "data_origin": "production",
+          "execution_ids": [
+            "R-1",
+            "R-2"
+          ],
+          "regression_count": 1,
+          "applied_refs": {
+            "R-1": []
+          }
+        },
+        "already_recorded": false
+      },
+      "expected": {
+        "problems": [
+          "outcome.applied_experience_mismatch"
+        ]
+      }
+    },
+    {
+      "name": "stale lesson still records outcomes of runs that pinned it",
+      "facts": {
+        "lesson": {
+          "id": "L-1",
+          "status": "stale",
+          "company_id": "C-1",
+          "data_origin": "production",
+          "versions": [
+            {
+              "version": 1,
+              "digest": "sha256:d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1"
+            },
+            {
+              "version": 2,
+              "digest": "sha256:d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2"
+            }
+          ]
+        },
+        "run": {
+          "id": "R-1",
+          "found": true,
+          "status": "completed",
+          "company_id": "C-1",
+          "experience_refs": [
+            {
+              "kind": "lesson",
+              "id": "L-1",
+              "version": 2,
+              "digest": "sha256:d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2",
+              "disclosure_level": "insight"
+            }
+          ]
+        },
+        "episode": {
+          "found": true,
+          "data_origin": "production",
+          "execution_ids": [
+            "R-1",
+            "R-2"
+          ],
+          "regression_count": 1,
+          "applied_refs": {
+            "R-1": [
+              {
+                "kind": "lesson",
+                "id": "L-1",
+                "version": 2,
+                "digest": "sha256:d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2",
+                "disclosure_level": "insight"
+              }
+            ]
+          }
+        },
+        "already_recorded": false
+      },
+      "expected": {
+        "problems": []
+      }
+    },
+    {
+      "name": "episode records a different version as applied",
+      "facts": {
+        "lesson": {
+          "id": "L-1",
+          "status": "monitored",
+          "company_id": "C-1",
+          "data_origin": "production",
+          "versions": [
+            {
+              "version": 1,
+              "digest": "sha256:d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1"
+            },
+            {
+              "version": 2,
+              "digest": "sha256:d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2"
+            }
+          ]
+        },
+        "run": {
+          "id": "R-1",
+          "found": true,
+          "status": "completed",
+          "company_id": "C-1",
+          "experience_refs": [
+            {
+              "kind": "lesson",
+              "id": "L-1",
+              "version": 2,
+              "digest": "sha256:d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2",
+              "disclosure_level": "insight"
+            }
+          ]
+        },
+        "episode": {
+          "found": true,
+          "data_origin": "production",
+          "execution_ids": [
+            "R-1",
+            "R-2"
+          ],
+          "regression_count": 1,
+          "applied_refs": {
+            "R-1": [
+              {
+                "kind": "lesson",
+                "id": "L-1",
+                "version": 1,
+                "digest": "sha256:d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1",
+                "disclosure_level": "insight"
+              }
+            ]
+          }
+        },
+        "already_recorded": false
+      },
+      "expected": {
+        "problems": [
+          "outcome.applied_experience_mismatch"
         ]
       }
     }
@@ -6929,6 +7473,138 @@
       "name": "no usage evidence",
       "entries": [],
       "expected": []
+    }
+  ],
+  "review": [
+    {
+      "name": "verified lesson before its review date",
+      "facts": {
+        "status": "verified",
+        "registry_ref": false,
+        "review_by": "2026-12-31T00:00:00Z",
+        "now": "2026-12-01T00:00:00Z"
+      },
+      "expected": {
+        "stale": false,
+        "reason": null
+      }
+    },
+    {
+      "name": "verified lesson on its review date",
+      "facts": {
+        "status": "verified",
+        "registry_ref": false,
+        "review_by": "2026-12-01T00:00:00Z",
+        "now": "2026-12-01T00:00:00Z"
+      },
+      "expected": {
+        "stale": true,
+        "reason": "review_due"
+      }
+    },
+    {
+      "name": "verified lesson after its review date",
+      "facts": {
+        "status": "verified",
+        "registry_ref": false,
+        "review_by": "2026-11-30T23:59:59Z",
+        "now": "2026-12-01T00:00:00Z"
+      },
+      "expected": {
+        "stale": true,
+        "reason": "review_due"
+      }
+    },
+    {
+      "name": "monitored lesson after its review date",
+      "facts": {
+        "status": "monitored",
+        "registry_ref": false,
+        "review_by": "2026-09-01T00:00:00Z",
+        "now": "2026-12-01T00:00:00Z"
+      },
+      "expected": {
+        "stale": true,
+        "reason": "review_due"
+      }
+    },
+    {
+      "name": "verified lesson without a review date (verified before review dates existed)",
+      "facts": {
+        "status": "verified",
+        "registry_ref": false,
+        "review_by": null,
+        "now": "2026-12-01T00:00:00Z"
+      },
+      "expected": {
+        "stale": true,
+        "reason": "review_date_missing"
+      }
+    },
+    {
+      "name": "lesson already marked stale",
+      "facts": {
+        "status": "stale",
+        "registry_ref": false,
+        "review_by": "2027-01-01T00:00:00Z",
+        "now": "2026-12-01T00:00:00Z"
+      },
+      "expected": {
+        "stale": true,
+        "reason": "status_stale"
+      }
+    },
+    {
+      "name": "promoted lesson carried by the registry",
+      "facts": {
+        "status": "promoted",
+        "registry_ref": true,
+        "review_by": "2026-01-01T00:00:00Z",
+        "now": "2026-12-01T00:00:00Z"
+      },
+      "expected": {
+        "stale": false,
+        "reason": null
+      }
+    },
+    {
+      "name": "monitored lesson carried by the registry",
+      "facts": {
+        "status": "monitored",
+        "registry_ref": true,
+        "review_by": null,
+        "now": "2026-12-01T00:00:00Z"
+      },
+      "expected": {
+        "stale": false,
+        "reason": null
+      }
+    },
+    {
+      "name": "candidate lesson (not retrievable, no review date)",
+      "facts": {
+        "status": "candidate",
+        "registry_ref": false,
+        "review_by": null,
+        "now": "2026-12-01T00:00:00Z"
+      },
+      "expected": {
+        "stale": false,
+        "reason": null
+      }
+    },
+    {
+      "name": "deprecated lesson after its review date",
+      "facts": {
+        "status": "deprecated",
+        "registry_ref": false,
+        "review_by": "2026-01-01T00:00:00Z",
+        "now": "2026-12-01T00:00:00Z"
+      },
+      "expected": {
+        "stale": false,
+        "reason": null
+      }
     }
   ]
 }

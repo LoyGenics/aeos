@@ -161,10 +161,11 @@ describe('worker request vectors for core-api lesson endpoints', () => {
     const lesson = {
       id: document.lesson_id, company_id: 'c1', key: 'sum-in-add', version: 3, digest: digestOf(document), distillation_level: 'L1', status: 'verified', data_origin: 'production',
       evidence_level: 'hypothesis', title: 'Sum in add()', mechanism: 'add subtracted.', applicability: { repository_refs: [REPOSITORY], tags: ['add', 'sum', 'arguments'] },
-      limitations: [], recommendation: null, evaluation_evidence: {}, evaluation: null, registry_ref: null,
+      limitations: [], recommendation: null, evaluation_evidence: {}, evaluation: null, registry_ref: null, open_contradiction_count: 0,
+      review_by: '2099-01-01T00:00:00Z', stale: false, source_classification: 'internal', evidence_retain_until: null, evidence_expired: false,
     } as unknown as LessonRecord;
     const decision = decideMemory({
-      skipExperience: false, experienceArm: null, dataOrigin: 'production', enterpriseId: 'e1', companyId: 'c1', companyKey: 'software',
+      skipExperience: false, experienceArm: null, dataOrigin: 'production', dataClassification: 'internal', enterpriseId: 'e1', companyId: 'c1', companyKey: 'software',
       task: { title: 'Fix add()', description: PROBLEM, requirements: [], acceptanceCriteria: [], risk: 'medium', repositoryRef: REPOSITORY, capabilities: [] },
       lessons: [lesson], documents: new Map([[lesson.id, document]]),
     });

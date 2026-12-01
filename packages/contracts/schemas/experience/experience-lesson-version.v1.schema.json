@@ -71,6 +71,92 @@
         "consequence": { "type": "string", "minLength": 1 },
         "uncertainty": { "type": "string", "minLength": 1 },
         "evidence_refs": { "type": "array", "items": { "type": "string", "minLength": 1 } },
+        "components": { "description": "Retrieval axis (ADR-0031): repository-relative paths of the components the lesson is about.", "type": "array", "items": { "type": "string", "minLength": 1, "maxLength": 500 } },
+        "symbols": { "description": "Retrieval axis (ADR-0031): identifiers the changed components export.", "type": "array", "items": { "type": "string", "minLength": 1, "maxLength": 200 } },
+        "consequence_chain": {
+          "description": "Structured consequence claim of a lesson distilled from a consequence chain (ADR-0031): `chain_ref` is `<episode id>#CC-n`. Used for retrieval by component, contradiction detection (same component and check, conflicting observed effects) and the applicability evaluation of later outcomes. Evidence, never an instruction.",
+          "type": "object",
+          "required": [
+            "chain_ref",
+            "repository_ref",
+            "action_components",
+            "affected_components",
+            "via_components",
+            "checks",
+            "effect",
+            "epistemic_status",
+            "link_refs"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "chain_ref": {
+              "type": "string",
+              "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}#CC-[0-9]+$"
+            },
+            "repository_ref": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 500
+            },
+            "action_components": {
+              "type": "array",
+              "minItems": 1,
+              "items": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 500
+              }
+            },
+            "affected_components": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 500
+              }
+            },
+            "via_components": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 500
+              }
+            },
+            "checks": {
+              "type": "array",
+              "minItems": 1,
+              "items": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 1000
+              }
+            },
+            "effect": {
+              "enum": [
+                "regressed",
+                "recovered",
+                "unaffected"
+              ]
+            },
+            "epistemic_status": {
+              "enum": [
+                "observed",
+                "correlated",
+                "inferred_mechanism",
+                "experimentally_supported"
+              ]
+            },
+            "link_refs": {
+              "type": "array",
+              "minItems": 1,
+              "items": {
+                "type": "string",
+                "pattern": "^CL-[0-9]+$"
+              }
+            }
+          }
+        },
         "source": {
           "description": "Where a recorded candidate came from, as stated by its recorder (informational; source_episodes is what core-api checked).",
           "type": "object",

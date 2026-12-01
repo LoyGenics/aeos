@@ -1,4 +1,5 @@
 import { spawnSync } from 'node:child_process';
+import type { SuppliedCodeContext } from './codeContext.ts';
 import { redactSecrets } from './redactor.ts';
 import { assertExecutionBackend } from './schemas.ts';
 import {
@@ -19,6 +20,28 @@ import {
 export interface ModelMessage {
   role: 'system' | 'user' | 'assistant';
   content: string;
+  /**
+   * Prompt-caching hint (ADR-0033): everything up to and including this message is a stable
+   * prefix worth caching. Adapters with explicit caching mark it (Anthropic `cache_control`,
+   * at most 4 per request); others ignore it.
+   */
+  cacheBreakpoint?: boolean;
+}
+
+/**
+ * Explicit prompt-cache activity a provider reported for one call (ADR-0033). The write
+ * tokens are already counted in the call's input tokens and the read tokens are its cached
+ * input tokens; this record only says how they are priced.
+ */
+export interface PromptCacheUsage {
+  /** Whose documented cache price multipliers apply. */
+  pricing: 'anthropic';
+  /** Cache writes with the 5-minute TTL. */
+  writeTokens5m: number;
+  /** Cache writes with the 1-hour TTL (or of unknown TTL: priced at the higher 1-hour rate). */
+  writeTokens1h: number;
+  /** Cache reads. */
+  readTokens: number;
 }
 
 export type ModelStopReason = 'end_turn' | 'max_tokens' | 'stop_sequence' | 'tool_use' | 'refusal' | 'paused' | 'cancelled' | 'error';
@@ -51,6 +74,8 @@ export interface ModelProviderTelemetry {
   outputTokens: number | null;
   cachedInputTokens: number | null;
   providerCost: { amount: string; currency: string } | null;
+  /** Prompt-cache writes and reads, when the provider reports them for explicit caching (ADR-0033). */
+  promptCache?: PromptCacheUsage | null;
 }
 
 export interface ModelExecutionResponse {
@@ -91,6 +116,12 @@ export interface AgentSessionContext {
   networkEgress: 'denied' | 'allowlist' | 'unrestricted';
   signal: AbortSignal;
   onEvent?: (event: AgentSessionEvent) => void;
+  /**
+   * Repository code read at the base revision for the files the plan and the sealed
+   * prediction name (ADR-0033): a data_only block the adapter places in the session prompt
+   * after the verified context block. Absent when the runner was given no code context.
+   */
+  codeContext?: SuppliedCodeContext;
 }
 
 export interface AgentSessionOutcome {

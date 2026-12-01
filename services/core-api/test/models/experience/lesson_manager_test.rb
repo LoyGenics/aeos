@@ -89,6 +89,24 @@ module Experience
       assert Governance::AuditEvent.exists?(action: "experience.lesson_evaluated", subject_id: lesson.id)
     end
 
+    test "contributors to the current lesson version cannot evaluate, verify or roll back their own content" do
+      lesson = create_lesson(principal: @worker)
+      evaluate(lesson)
+      verify(lesson)
+      LessonManager.revise!(lesson:, attributes: { mechanism: "Add a case for CSV export." }, principal: @author)
+      LessonManager.revise!(lesson:, attributes: { title: "Check every scope consumer" }, principal: @reviewer)
+      assert_problems(%w[evaluator.is_author]) { evaluate(lesson, principal: @author) }
+      evaluate(lesson)
+      assert_problems(%w[verifier.is_author]) { verify(lesson, principal: @author) }
+      assert_problems(%w[verifier.is_author]) { verify(lesson) }
+      assert_problems(%w[rollback.is_author]) do
+        LessonManager.rollback!(lesson:, to_version: 1, principal: @author, reason: "Restore the checked version")
+      end
+
+      LessonManager.rollback!(lesson:, to_version: 1, principal: @evaluator, reason: "Restore the checked version")
+      assert_equal [ @worker.id ], lesson.content_author_principal_ids
+    end
+
     test "fabricated, malformed and foreign-tenant evidence ids are rejected and nothing is recorded" do
       lesson = create_lesson
       foreign = Organizations::Enterprise.create!(key: "foreign-ent", name: "Foreign")
@@ -341,6 +359,34 @@ module Experience
       assert_equal "deprecated", lesson.reload.status
       assert_equal [ false, true, true ], lesson.outcomes.map(&:regressed)
       assert lesson.events.exists?(event_type: "transitioned", to_status: "deprecated", reason: "consecutive_regressions")
+    end
+
+    test "late outcomes of an older version are recorded without changing the current version's monitoring" do
+      lesson = create_lesson
+      evaluate(lesson)
+      verify(lesson)
+      historical_pin = lesson_pin(lesson.reload)
+      LessonManager.revise!(lesson:, attributes: { mechanism: "The query now has a second consumer." }, principal: @author)
+      evaluate(lesson)
+      verify(lesson)
+
+      historical_outcomes = 2.times.map do
+        evidence = record_lesson_evidence(enterprise: @enterprise, company: @software, principal: @worker,
+                                          author_handle: "software.product.product-manager", pins: [ historical_pin ], regression: true)
+        _, outcome, decision = LessonManager.record_outcome!(lesson:, agent_run_id: evidence.author_run.id, episode_id: evidence.episode.id, principal: @worker)
+        assert_equal [ 1, true, "none" ], outcome.values_at(:pinned_version, :regressed, :action)
+        assert_equal "verified", lesson.reload.status
+        decision
+      end
+      assert_equal [ 1, 2 ], historical_outcomes.pluck("total")
+      assert_equal "consecutive_regressions", historical_outcomes.last["reason"]
+
+      evidence = record_lesson_evidence(enterprise: @enterprise, company: @software, principal: @worker,
+                                        author_handle: "software.product.product-manager", pins: [ lesson_pin(lesson) ])
+      _, outcome, decision = LessonManager.record_outcome!(lesson:, agent_run_id: evidence.author_run.id, episode_id: evidence.episode.id, principal: @worker)
+      assert_equal [ 2, false, "none" ], outcome.values_at(:pinned_version, :regressed, :action)
+      assert_equal [ 1, 0, false ], decision.values_at("total", "regressions", "flagged")
+      assert_equal "monitored", lesson.reload.status
     end
   end
 end

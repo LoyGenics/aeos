@@ -1,4 +1,5 @@
 import { digestOf } from './canonical.ts';
+import { checkConsequenceChains, type ChainCode } from './consequence.ts';
 
 /**
  * Reference implementation of the cross-record invariants of the experience
@@ -62,7 +63,8 @@ export type InvariantCode =
   | 'verification.self_verified'
   | 'verification.missing_result'
   | 'verification.pass_without_verifier_evidence'
-  | 'verification.failed_criteria_accepted';
+  | 'verification.failed_criteria_accepted'
+  | ChainCode;
 
 // Loose JSON shapes: documents are schema-validated before these checks run.
 type Json = Record<string, any>; // eslint-disable-line @typescript-eslint/no-explicit-any
@@ -326,6 +328,13 @@ export function checkEpisode(episode: Json, context: EpisodeContext): InvariantP
       });
       if (!qualifies) add('lesson.overstated', `${lesson.id} is labelled supported but no supporting relation is a supported cause or a test-backed prevention`);
     }
+  }
+
+  // Consequence chains (ADR-0031): every link's epistemic status needs its evidence ----
+  if (episode.consequence_chains !== undefined || episode.candidate_lessons.some((l: Json) => l.consequence_chain)) {
+    problems.push(
+      ...checkConsequenceChains({ chains: episode.consequence_chains ?? [], evidence: episode.evidence, steps: episode.timeline, candidateLessons: episode.candidate_lessons }),
+    );
   }
 
   // Applied experience (usefulness record) ------------------------------------

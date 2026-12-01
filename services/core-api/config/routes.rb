@@ -12,6 +12,30 @@ Rails.application.routes.draw do
       resources :org_units, only: :show, param: :key, format: false, constraints: { key: %r{[^/]+} }
       resources :agents, only: %i[index show], param: :handle, format: false, constraints: { handle: %r{[^/]+} } do
         get :performance, on: :member
+        # Agent Inspector: the latest recorded run in a visible company (ADR-0014 §3)
+        get :latest_run, on: :member
+        # Evidence-backed agent capability profiles and skills (ADR-0029)
+        get :capability_profile, on: :member, to: "agent_skills#profile"
+        resources :skills, only: %i[index show create], controller: "agent_skills", format: false, constraints: { agent_handle: %r{[^/]+} } do
+          member do
+            post :assessments
+            post :evidence
+            post :transitions
+          end
+        end
+      end
+      resources :capability_packages, only: %i[show create] do
+        collection do
+          post :import
+          # Dry run of an import: compatibility per recipient, nothing written (ADR-0034)
+          post :compatibility
+        end
+      end
+      resources :capability_transfers, only: :show do
+        member do
+          post :quarantine
+          post :rollback
+        end
       end
       resources :roles, only: :index
       resources :capabilities, only: :index do
@@ -30,8 +54,13 @@ Rails.application.routes.draw do
       # Work Management & Governance Approvals (Milestone 3)
       resources :work_orders, only: %i[index show create], param: :key, format: false, constraints: { key: %r{[^/]+} } do
         post :transitions, on: :member
+        post :data_classification, on: :member
         resources :execution_requests, only: :create
         resources :dependencies, only: %i[index create], controller: "work_order_dependencies"
+        # Business Analyst questions and the requester's answers (ADR-0032)
+        resources :clarifications, only: %i[index create], controller: "work_order_clarifications" do
+          post :answer, on: :member
+        end
         resource :assignment, only: :create, controller: "work_order_assignments"
       end
       resources :execution_requests, only: :index do
@@ -47,6 +76,8 @@ Rails.application.routes.draw do
       resources :standing_approval_policies, only: %i[index create] do
         post :revoke, on: :member
       end
+      # Pending human actions for the signed-in principal (read-only aggregation)
+      resources :action_items, only: :index
 
       # Enterprise operations lifecycle: customer requests, plans, delivery (ADR-0025)
       resources :customer_requests, only: %i[index show create], param: :key, format: false, constraints: { key: %r{[^/]+} } do
@@ -77,6 +108,7 @@ Rails.application.routes.draw do
           post :complete
           post :cancel
           post :heartbeat
+          post :interactions
         end
       end
 
@@ -111,16 +143,24 @@ Rails.application.routes.draw do
       namespace :academy do
         resources :briefs, only: %i[index show] do
           post :build, on: :collection
+          resources :practice_assignments, only: %i[index create]
         end
         resources :study_queues, only: :index
       end
 
       # FinOps (Milestone 6)
       get "finops/summary", to: "finops#summary"
+      # Company monthly budgets and budget alerts (ADR-0037)
+      get "finops/company_budgets", to: "finops#company_budgets"
+      get "finops/company_budgets/:company_key", to: "finops#company_budget", format: false, constraints: { company_key: %r{[^/]+} }
+      post "finops/company_budgets/:company_key", to: "finops#set_company_budget", format: false, constraints: { company_key: %r{[^/]+} }
+      get "finops/budget_alerts", to: "finops#budget_alerts"
 
       # Experience & Continuous Improvement (Milestone 7)
       namespace :experience do
-        resources :episodes, only: %i[index create]
+        resources :episodes, only: %i[index create] do
+          post :reuse_consent, on: :member
+        end
         resources :lessons, only: %i[index show create] do
           member do
             post :transition
@@ -143,6 +183,7 @@ Rails.application.routes.draw do
           end
         end
         get "capability_gaps", to: "capability_gaps#index"
+        get "sprawl_report", to: "sprawl_reports#show"
         get "performance", to: "performance#index"
       end
 

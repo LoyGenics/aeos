@@ -1,7 +1,9 @@
 # Implementation status
 
-Last updated: 2026-11-29, against `main` at `a04906a` (after Implementation Directive v4.0
-workstreams W1–W12, W1b and the QA1 fixes).
+Last updated: 2026-12-01 for the **v1.0 release candidate** (`79ce9b0` on `codex/aeos-v5`, draft PR #2; release
+documents in [release/](release/)). Before that: Implementation Directive v5.0 on top of `main` at `0cb729b`. Earlier sections describe `a04906a` (v4.0) unless a
+row says otherwise. The v5 record, with commits and remaining human steps, is in
+[EXECUTION_LEDGER.md](EXECUTION_LEDGER.md).
 This file is the hand-off record for future sessions: update it in the same change as the
 code. Requirement-level status: [TRACEABILITY.md](TRACEABILITY.md) and
 [GAP_REGISTER.md](GAP_REGISTER.md). Provider status: [PROVIDER_VERIFICATION.md](PROVIDER_VERIFICATION.md).
@@ -24,6 +26,20 @@ These words are used in this order of strength and are never interchanged.
 | scientifically validated | A pre-registered, adequately powered experiment with a defensible result. **Nothing in this repository qualifies.** |
 
 ## Test and gate results
+
+**v1.0 release candidate (`79ce9b0`, 2026-12-01).** `bin/check` with `AEOS_TEMPORAL_E2E=1`, `AEOS_DOCKER_E2E=1` and `AEOS_E2E=1` passed on the code at `79ce9b0` (`All checks passed.`; later release-candidate commits change documentation only). Counts: core-api 713 runs, 5423 assertions, 0 failures, 100% OpenAPI response coverage; RuboCop (429 files), Zeitwerk, Brakeman (0 warnings) and bundler-audit clean; `scan:secrets` found no credentials in 1046 tracked files. contracts 261; standards 51 (golden-path e2e included: real `rails new` and verification), `check:snapshot`, skill evaluation cases and `check:repo`; context-intelligence 30; execution 189 (+1 skipped, Docker suite included); intelligence 163; research 39; workflow-worker 163; manager-web 140 plus build; Temporal workflow e2e 8 of 8. On this host the golden-path preflight needs `RBENV_VERSION=3.4.13` because rbenv's global Ruby (3.2.2) is not installed. Not run: the real Claude sandbox test, which makes live model calls.
+
+**v5 (`codex/aeos-v5`, 2026-12-01).** `bin/check` with `AEOS_TEMPORAL_E2E=1` and `AEOS_DOCKER_E2E=1` passed at `9ac3154` (the
+QA2 runtime-fix merge) on 2026-12-01. Counts: core-api 608 runs, 4418 assertions, 0 failures,
+100% OpenAPI response coverage; RuboCop, Zeitwerk, Brakeman (0 warnings) and bundler-audit clean;
+`scan:secrets` found no credentials in 936 tracked files. TypeScript packages: contracts 249;
+standards 50 (+1 opt-in), `check:snapshot`, `check:repo` and 15 skill evaluation cases; context-intelligence 26;
+execution 167 (+1 skipped, Docker suite included); intelligence 163; research 39;
+workflow-worker 113; manager-web 105 plus build. Temporal workflow e2e: 6 of 6 on a local
+Temporal dev server. Not run: the golden-path e2e (`AEOS_E2E=1`) and the real Claude sandbox test,
+which makes live model calls. The branch is local and has no GitHub CI run.
+
+v4 record:
 
 Main `a04906a`: `bin/check` passed (recorded by the integration lead): core-api 446 runs,
 3436 assertions, 100% OpenAPI response coverage; contracts 152; standards 50; context-intelligence
@@ -51,7 +67,17 @@ run `@aeos/research` (GAP_REGISTER E1).
 | W4 provider probes on this host | 2026-11-29 | Claude Code logged in (`claude.ai` login); Codex install broken (empty platform binary directory); Gemini CLI exit 41 (not signed in); no API keys set, so every API provider is BLOCKED_EXTERNAL (ADR-0022, [PROVIDER_VERIFICATION.md](PROVIDER_VERIFICATION.md)) |
 | W8 pilot CEB-PILOT-001 — real Claude Code, commands in Docker, dataset `ceb-ledger@1.0.0` | 2026-11-29 | 2 held-out tasks × 2 conditions × 1 seed = 4 of 4 runs executed (n = 2 paired units). Consequence-aware: T2 and T4 pass. No-memory: T4 passes; T2 was blocked at the impact-prediction gate before any change, so its oracle failure reflects the gate, not an engineering outcome. Gain 0.5, bootstrap 95% CI [0, 1], exact sign test p = 1: **inconclusive**; the gain is driven by that one blocked run. Estimated cost $0.4537 ($0.1349 no-memory, $0.3188 consequence-aware; subscription CLI estimates, not invoices); no regressions. The model is not pinned. Bundle: `packages/research/experiments/ceb-pilot-001/` |
 
-**Not live verified:** the operational learning loop through the Temporal worker against a real core-api
+**v1.0 added no live runs either.** The release-candidate work (BA clarification loop, code context, prompt caching, rework checkpoints, transfer compatibility and the negative-transfer monitor, company budgets and alerts, OpenTelemetry, five HTTP planning routes, prediction read confinement, data classification and data rights, the Needs you page, the department workspace, production Temporal and the worker runner) was exercised only with fakes, a local Temporal server, Docker and a local copy of the production stack. The owner's acceptance steps are in [release/OWNER_ACCEPTANCE.md](release/OWNER_ACCEPTANCE.md).
+
+**v5 added no live runs.** Every v5 capability below was exercised with fake CLIs, fake or real core-api,
+a real Temporal dev server and, for patch reversal, real Docker containers, but never with a real model,
+a real provider key or a person's approval.
+
+**Not live verified:** agent skills, held-out assessment and capability transfer (ADR-0029); the
+workflow budget ledger, standards pinning, skill evaluators on live outputs and per-model context
+limits (ADR-0030); consequence chains, patch reversal, lesson review dates, continuous revocation and
+attributed outcomes (ADR-0031); recorded agent interactions; supervised Anthropic HTTP planning;
+the operational learning loop through the Temporal worker against a real core-api
 (no lesson has been verified by an independent person, so the worker has never retrieved a core-api lesson in a real
 run); Codex, Gemini and every HTTP provider; scheduled Work Orders; applying an organization change;
 cross-company work; heartbeats during a real run; the Living World and Operations Network in a real browser.
@@ -85,8 +111,8 @@ cross-company work; heartbeats during a real run; the Living World and Operation
 | `@aeos/standards` resolver, compiler, skill evaluators, lockfile recovery | tested | 50 tests (+1 opt-in e2e); `check:repo` passes |
 | `Standards::RegistryImporter` with strict SemVer comparator | tested | `registry_importer_test.rb` |
 | Golden path real e2e (`rails new` + verification) | live verified (CI) | GitHub CI run 46128935328, job "golden path e2e" (2026-11-28) |
-| Skill evaluators on live agent outputs | **not integrated** | evaluators run on fixtures only (GAP C-8.8-03) |
-| Compiling the lock and `AGENTS.md` into agent worktrees | **not integrated** | `pinStandards` unused by the worker (GAP C-8.5-02); policy, rule and skill text reaches agents through the supplied context instead |
+| Skill evaluators on live agent outputs | integrated, tested (v5); advisory; not live | ADR-0030; `skillEvidence.ts`, `runtimeGovernance.test.ts`. A failing evaluation is shown in the review note and never changes a verdict |
+| Compiling the lock and `AGENTS.md` into agent worktrees | integrated, tested (v5); not live | ADR-0030; `workspace.ts` pinning, `standardsPin.test.ts`, Temporal e2e. Digests checked at prepare, slice start and worktree creation; pinned files never enter the revision under review (QA2 fix). Whether the CLIs read them under `--restricted` is unobserved |
 
 ## Milestones 3–6 — Work Orders, execution, software slice, operations
 
@@ -101,6 +127,11 @@ cross-company work; heartbeats during a real run; the Living World and Operation
 | Capability router and AI connections (Claude Code, Codex, Gemini CLI adapters; HTTP adapters for Anthropic, OpenAI-compatible, Gemini; speech and image adapters) | router and connections integrated, tested; adapters other than Claude implemented only | ADR-0022; `router.test.ts`, `routing.test.ts`, `cliAdapters.test.ts`, `httpModels.test.ts`, `ai_connections_api_test.rb`. The worker drives only the three CLI backends; Codex and Gemini cannot run here; HTTP adapters never ran with a real key |
 | Docker command isolation (fail closed), Claude Code native sandbox, Work Order budgets enforced for the engineer session, `enforcement` record | integrated, tested; live verified (Docker 11/11, Claude sandbox session) | ADR-0021; `sandbox.test.ts`, `sandbox.docker.test.ts`, `claudeSandbox.e2e.test.ts`. Not exercised live: `--restricted` file-tool confinement, `Edit(.git)` rules, Linux sandbox, a real budget stop |
 | Host git hardening, worktree pointer integrity, quoted requester text, redaction of provider keys, Codex read gate | independently verified (QA1), tested | ADR-0021 amendment 1; `qa1_git_hooks.test.ts`, `worktreeIntegrity.test.ts`, `qa1_supply_delimiters.test.ts`, `qa1_redactor.test.ts` |
+| Workflow budget ledger across every model call (BA, Architect, prediction, engineer session), wall-clock bound, cancellation with real usage | integrated, tested (v5); Temporal e2e; not live | ADR-0030; `budgetLedger.ts`, `workflowBudget.ts`, `runtimeGovernance.test.ts`, `workflow.e2e.test.ts`. Per workflow, not per Work Order. A real `--max-budget-usd` stop was not observed |
+| Per-model context windows and role budgets; opt-in compact orchestration (skips only the Architect call for low-risk work) | integrated, tested (v5) | ADR-0030; `modelLimits.ts`, `orchestration.ts`. Unknown models get a conservative 32K window |
+| Supervised Anthropic HTTP planning (BA and Architect only) | integrated, tested (v5); not live | ADR-0022 amendment; `httpPlanning.ts`, `routing.test.ts` (loopback fake API). No key configured |
+| Agent interactions (BA, Architect, Engineer handoffs; QA review) recorded from the worker with the source run's metadata digest | integrated, tested (v5); not live | ADR-0026 amendment; `interaction_recorder.rb`, `interactions.ts`, `agent_interactions_api_test.rb`. Reported after the slice, so never shown as active |
+| Worker requests carry the Temporal workflow id as `X-Correlation-Id` | integrated, tested (v5) | `coreApi.ts`, `worker.ts`, `correlation.test.ts` |
 | Run heartbeat from worker to core-api | integrated, tested; not live | ADR-0016 amendment; `agent_run_heartbeat_api_test.rb`, `runHeartbeat.test.ts` |
 | FinOps usage ledger with measurement classes | integrated, tested | `usage_events`, `/api/v1/finops/summary`, `operations_api_test.rb`; `internal_chargeback` is never set by any producer |
 | Customer requests: intake, versioned plans (approved by a person other than the author), dependency edges with cycle check, replanning, blockers, allocation suggestions, delivery | integrated, tested | ADR-0025; `customer_requests_api_test.rb`, `work_order_dependencies_api_test.rb`, `planning_and_progress_test.rb`, manager-web `customerRequests.test.tsx`. Operator-side only; no customer principals |
@@ -127,6 +158,11 @@ cross-company work; heartbeats during a real run; the Living World and Operation
 | Deterministic distiller and worker lesson recorder (candidates only, idempotent by key) | integrated, tested | `distill.ts`, `lessonRecorder.ts`; `coreApiVectors.test.ts` + `workflow-worker-lesson-requests.json` replayed by `workflow_worker_lessons_api_test.rb` |
 | Evidence-gated lesson lifecycle (L0–L3, versions with digests, independent person, ≥ 4/5 held-out cases from other Work Orders, zero regressions, contradictions, outcomes, registry-ref promotion, rollback) | integrated, tested; independently verified (QA1 independence fix) | ADR-0020; `lesson_gates_test.rb`, `lesson_manager_test.rb`, `experience_lessons_api_test.rb`, `qa1_lesson_independence_test.rb`; 104 shared gate vectors (Ruby and TypeScript) + 13 adversarial model tests |
 | Lesson management UI (versions, evaluations, outcomes, contradictions, revise, roll back, promote) | integrated, tested | `lessonManagement.test.tsx` |
+| Lesson review dates and `stale` status (default 90 days; stale at read, never retrieved, exported or briefed), continuous revocation before every disclosing model call, outcomes attributed to the pinned digest (`helped`, `harmed`, `no_observable_effect`, never causal) | integrated, tested (v5); Temporal e2e; not live | ADR-0031; `lesson_review_sweeper.rb`, `lessonDisclosure.ts`, `lesson_review_and_consequence_test.rb`, shared gate vectors. Two narrow disclosure windows remain (ADR-0031 §2) |
+| Consequence chains in sealed episodes (dependency, observation, effect, mechanism links with epistemic status checked by a shared Ruby/TypeScript validator), controlled patch reversal for regressed checks, consequence candidates and component-based retrieval | integrated, tested (v5); Docker patch reversal 12/12 (opt-in); not live | ADR-0031; `consequence.ts`, `consequence_chains.rb`, `consequenceLoop.test.ts` (a labelled demonstration, not a scientific claim) |
+| Agent skills: candidate from accepted Academy practice, independent human held-out assessment (≥ 4/5, zero regressions, authored work only, no reused or earlier-practice cases), operational / suspended / revoked, versioned capability profiles | integrated, tested (v5); independently reviewed by an AI reviewer (QA2) and fixed; not live | ADR-0029 and its QA2 amendment; `skill_manager.rb`, `capability_gates.rb`, `agent_capabilities_api_test.rb`, `qa2_agent_skill_test.rb`; manager-web skills panel |
+| Capability packages and transfer: export by a person with a content screen and digest, import as `candidate` only, recipient-side assessment on work authored after import, negative transfer, quarantine by package identity, rollback, file export/import between environments | integrated, tested (v5); independently reviewed (QA2) and fixed; not live | ADR-0029; `transfers.rb`, `package_builder.rb`, `content_screen.rb`, `capability_transfers_api_test.rb`, `qa2_capability_transfer_test.rb`. Packages are unsigned; the content screen is heuristic |
+| Academy practice assignments bound to a learner and a draft Work Order; manager UI | integrated, tested (v5); not live | ADR-0028 amendment; `practice_assignments.rb`, `PracticeAssignments.tsx` |
 | Worker memory policy and context supply (policies, rules, skills, Work Order and verified lessons rendered into every model input, re-verified before the call; outcomes posted after each run) | integrated, tested; supply observed live in the CEB pilot | ADR-0019 and amendment; `memoryPolicy.test.ts`, `supply.test.ts`; pilot `supplied_context_digest` |
 | Capability gap detection, apply and revert of 12 intervention kinds, reviews recorded by reviewers, verified-contribution performance | integrated, tested; independently verified (QA1 review forgery fix) | ADR-0024; `capability_gap_detector_test.rb`, `intervention_applier_test.rb`, `performance_report_test.rb`, `evolution_api_test.rb`. No change applied to the real organization |
 | Technology Radar (authorized sources, scans, rings derived by core-api, freshness, report) and UI | integrated, tested; live verified (scans 2026-11-29) | ADR-0023; `ring_policy_test.rb`, `technology_radar_api_test.rb`, `radar.test.ts` |
@@ -140,7 +176,9 @@ cross-company work; heartbeats during a real run; the Living World and Operation
 | `@aeos/research`: dataset format with hidden oracles, locked manifests, four memory arms, hidden-oracle runner, analysis (Clopper–Pearson, paired bootstrap, exact sign test), sealed `experiment-result.v1` | integrated, tested | ADR-0027; 31 tests; `dataset verify` proves each `ceb-ledger` consequence by executed checks |
 | Core-api result validation (schema, seal, manifest binding, counts) and Observatory display | integrated, tested | `research_experiments_api_test.rb`, `intelligence.test.tsx` |
 | Pilot CEB-PILOT-001 | live verified; **inconclusive, not a finding** | see Live evidence; [research/READINESS.md](research/READINESS.md) |
-| Main experiment, locked protocol, literature review, Model Capability track, Organizational track | **not started or blocked** | protocol is a draft; the Model Capability track requires a pinned model |
+| Exact sample-size planning for paired designs (`cli power`) | tested (v5) | `power.ts`, `power.test.ts`; corrected two figures in READINESS |
+| Literature review with verified sources | designed (v5 draft v1) | `docs/research/LITERATURE_REVIEW.md`: 72 cited works fetched and matched, mostly abstract-level, no novelty claim |
+| Main experiment, locked protocol, Model Capability track, Organizational track | **not started or blocked** | protocol is a draft and lacks controls the literature review calls for; the Model Capability track requires a pinned model |
 
 ## Milestone 12 — Scale hardening (partial, ADR-0015)
 
@@ -149,7 +187,7 @@ domain standards and L4 model adaptation are deferred by the Constitution until 
 
 ## What needs a person
 
-Approvals, acceptance and lesson verification are human by design (agents and services never approve; only an
+The consolidated owner checklist for v1.0 is [release/OWNER_ACCEPTANCE.md](release/OWNER_ACCEPTANCE.md); the manager's **Needs you** page lists the same steps with eligibility. Approvals, acceptance and lesson verification are human by design (agents and services never approve; only an
 independent person verifies, promotes or rolls back a lesson). The batched list of human-only steps is in
 [EXECUTION_LEDGER.md](EXECUTION_LEDGER.md). Credentials and logins for Codex, Gemini and API providers are the owner's.
 
@@ -159,12 +197,16 @@ independent person verifies, promotes or rolls back a lesson). The batched list 
   or a person's request in the UI). An Anthropic API key (a `model_execution` backend) is the owner's decision.
 - **Isolation limits.** Containers share the host kernel; the engineer session runs on the host inside Claude Code's native
   sandbox; no microVM or remote sandbox (THREAT_MODEL E5). Critical-risk Work Orders are refused by the worker. Codex runs only
-  with `AEOS_CODEX_ALLOW_UNCONFINED_READS=1`. Planning and prediction calls have no filesystem sandbox and no cost cap.
-- **Learning loop not live.** See "Not live verified" above. Usefulness counts are not causal.
-- **Research.** One pilot, n = 2 paired units, inconclusive, model not pinned, protocol unlocked, no literature review, one
-  authored dataset. Nothing is scientifically validated.
+  with `AEOS_CODEX_ALLOW_UNCONFINED_READS=1`. Since v5, Claude planning calls run `--restricted` in an empty scratch
+  directory, and every planning and prediction call gets `--max-budget-usd` from the workflow ledger. Since v1.0, impact
+  prediction runs with the engineer session's sandbox settings and Read deny rules (ADR-0038; not observed with a real session).
+- **Learning loop not live.** See "Not live verified" above. Usefulness counts and outcome attributions are not causal.
+- **Research.** One pilot, n = 2 paired units, inconclusive, model not pinned, protocol unlocked, one authored dataset in one
+  repository (one cluster). A first literature review exists. Nothing is scientifically validated.
 - **Canonical `ai_enterprise_org_blueprint_v0_3.json`** not supplied; the blueprint remains `derived` (ADR-0006).
 - **Outbox** has no relay process; consumers read the table (SSE, trace, event schedules).
-- **No customer portal**, no Knowledge Registry, no OpenTelemetry, no practice or skill lifecycle behind the AI Academy, no artifact store, no producer of `agent_interactions`.
+- **No customer portal**, no Knowledge Registry, no artifact store, no pre-approval BA-only analysis (OpenTelemetry and the BA clarification loop exist since v1.0). Interactions are recorded only after a slice. Capability packages are unsigned.
+- **v1.0 independent review was by AI reviewers** (QA3 and QA4), not people. QA3 proved 8 defects and QA4 proved 10 (two release-blocking: an approval bypass through a plain block, and secret files reached through a parent path in code context); every one was fixed with its failing test first. Known limitations and the post-release backlog are in [release/RELEASE_NOTES_v1.0.md](release/RELEASE_NOTES_v1.0.md).
+- **v5 independent review was by an AI reviewer** (QA2), not a person. It proved 16 defects with failing tests, all fixed before this record (ADR-0029 and ADR-0030 QA2 amendments). One minor finding remains: the shared secret scanner echoes a matching member name in its 422 detail.
 - **Documentation hygiene.** Counts in this file were re-run on 2026-11-29; the live results above are cited as recorded
   and were not re-run.

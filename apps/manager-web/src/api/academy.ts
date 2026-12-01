@@ -5,7 +5,7 @@
  */
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { api, type QueryParams } from './client';
-import type { AcademyBrief, AcademyBriefDetail, AcademyBuildResult } from './types';
+import type { AcademyBrief, AcademyBriefDetail, AcademyBuildResult, AcademyPracticeAssignmentRequest } from './types';
 
 export type AcademyBriefsParams = QueryParams<'/api/v1/academy/briefs'>;
 export type StudyQueuesParams = QueryParams<'/api/v1/academy/study_queues'>;
@@ -14,6 +14,7 @@ export const academyKeys = {
   briefs: (params: AcademyBriefsParams) => ['academy', 'briefs', params] as const,
   brief: (id: string) => ['academy', 'brief', id] as const,
   studyQueues: (params: StudyQueuesParams) => ['academy', 'study-queues', params] as const,
+  practiceAssignments: (briefId: string) => ['academy', 'practice-assignments', briefId] as const,
 };
 
 export function useAcademyBriefs(params: AcademyBriefsParams = {}) {
@@ -49,6 +50,28 @@ export function useBuildBriefs() {
       api.post('/api/v1/academy/briefs/build', { body: { company_key: companyKey } }).then((r) => r.data),
     onSuccess: () => {
       void queryClient.invalidateQueries({ queryKey: ['academy'] });
+    },
+  });
+}
+
+export function usePracticeAssignments(briefId: string, page: number) {
+  return useQuery({
+    queryKey: [...academyKeys.practiceAssignments(briefId), page],
+    queryFn: ({ signal }) => api.get('/api/v1/academy/briefs/{brief_id}/practice_assignments', {
+      path: { brief_id: briefId }, query: { page }, signal,
+    }),
+    placeholderData: keepPreviousData,
+  });
+}
+
+export function useCreatePracticeAssignment(briefId: string) {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (body: AcademyPracticeAssignmentRequest) =>
+      api.post('/api/v1/academy/briefs/{brief_id}/practice_assignments', { path: { brief_id: briefId }, body }).then((r) => r.data),
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: academyKeys.practiceAssignments(briefId) });
+      void queryClient.invalidateQueries({ queryKey: ['work-orders'] });
     },
   });
 }

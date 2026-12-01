@@ -4,7 +4,11 @@
  * display names are invented for tests and carry no meaning.
  */
 import type {
+  ActionItem,
+  ActionItemKind,
+  ActionItemsMeta,
   ActivitySnapshot,
+  AgentCapabilityProfile,
   AgentDetail,
   AgentPerformance,
   AgentRef,
@@ -12,6 +16,9 @@ import type {
   AuditEvent,
   BlueprintImport,
   Capability,
+  CapabilityCompatibilityDryRun,
+  CapabilityCompatibilityReason,
+  CapabilityImportResult,
   CompanyDetail,
   CompanyRef,
   CompanySummary,
@@ -507,6 +514,146 @@ export function emptyPerformance(): AgentPerformance {
   };
 }
 
+/** An agent without skills: no profile version, nothing invented. */
+export function emptyCapabilityProfile(): AgentCapabilityProfile {
+  return { agent: agents.businessAnalyst, current_version: null, skills: [], versions: [] };
+}
+
+const TRANSFER_ID = uuid();
+
+const skillBase = {
+  agent: agents.businessAnalyst,
+  company: companyRefs.software,
+  status_reason: null,
+  environment_fingerprints: [],
+  known_weaknesses: [],
+  practice_work_order_key: 'WO-0007',
+  transfer_id: null,
+  transfer: null,
+  verified_at: null,
+  created_at: T0,
+  updated_at: T0,
+};
+
+export const verifiedCapabilityProfile: AgentCapabilityProfile = {
+  agent: agents.businessAnalyst,
+  current_version: {
+    version: 2,
+    reason: 'impact-analysis: candidate → verified',
+    digest: `sha256:${'ab'.repeat(32)}`,
+    skill_count: 2,
+    created_by_principal_id: uuid(),
+    created_at: T0,
+    snapshot_withheld: false,
+    snapshot: {},
+  },
+  skills: [
+    {
+      ...skillBase,
+      id: uuid(),
+      skill_key: 'impact-analysis',
+      skill_source: 'registry_skill',
+      registry_version: '0.2.0',
+      registry_digest: `sha256:${'cd'.repeat(32)}`,
+      status: 'verified',
+      origin: 'practice',
+      proficiency: { level: 'demonstrated', assessment_id: uuid(), held_out_cases: 2, passed_cases: 2, pass_rate: '1' },
+      evidence_count: 3,
+      assessment_count: 1,
+      verified_at: T0,
+    },
+    {
+      ...skillBase,
+      id: uuid(),
+      skill_key: 'software.qa',
+      skill_source: 'capability',
+      registry_version: null,
+      registry_digest: null,
+      status: 'candidate',
+      origin: 'transfer',
+      proficiency: { level: 'unassessed', assessment_id: null, held_out_cases: 0, passed_cases: 0, pass_rate: null },
+      evidence_count: 0,
+      assessment_count: 0,
+      practice_work_order_key: null,
+      transfer_id: TRANSFER_ID,
+      transfer: {
+        id: TRANSFER_ID,
+        status: 'pending_assessment',
+        compatibility_class: 'cross_technology',
+        quarantine_recommended: false,
+        negative_transfer_detected_at: null,
+      },
+    },
+  ],
+  versions: [],
+};
+
+/** The import of a stored package into the business analyst as a candidate. */
+export function importResult(klass: 'same_technology' | 'cross_technology'): CapabilityImportResult {
+  const dryRun = compatibilityDryRun(klass);
+  const packageId = uuid();
+  return {
+    package: {
+      id: packageId, package_id: dryRun.package.package_id, digest: dryRun.package.digest, origin: 'exported', scope: 'enterprise',
+      skill_key: 'impact-analysis', source_skill_id: uuid(), created_by_principal_id: uuid(), created_at: T0, document: {},
+      lesson_count: 0, case_count: 1,
+    },
+    transfers: [
+      {
+        id: uuid(), status: 'pending_assessment',
+        package: { id: packageId, digest: dryRun.package.digest, origin: 'exported', scope: 'enterprise', skill_key: 'impact-analysis' },
+        recipient_agent: agents.businessAnalyst, recipient_company: companyRefs.software, recipient_skill_id: uuid(),
+        recipient_skill_status: 'candidate', source_kind: 'same_enterprise', source_company: companyRefs.media, scope: 'enterprise',
+        compatibility: dryRun.evaluations[0]!.compatibility!, compatibility_class: klass, negative_transfer: false,
+        negative_transfer_detected_at: null, negative_transfer_finding: null, quarantine_recommended: false,
+        cost: { source_practice: 'unknown', recipient_assessment: 'unknown' }, imported_by_principal_id: uuid(), decided_at: null,
+        regressed_at: null, quarantined: false, quarantined_at: null, quarantine_reason: null, rolled_back_at: null, created_at: T0,
+      },
+    ],
+    skipped: [],
+  };
+}
+
+/** Dry run of an import into the business analyst (ADR-0034); nothing is recorded. */
+export function compatibilityDryRun(
+  klass: 'same_technology' | 'cross_technology' | 'incompatible',
+): CapabilityCompatibilityDryRun {
+  const reasons: CapabilityCompatibilityReason[] =
+    klass === 'same_technology'
+      ? [{ code: 'domain.differs', effect: 'informational', subject: null, message: 'the skill was verified in another domain', package_values: ['media'], recipient_values: ['software'] }]
+      : klass === 'cross_technology'
+        ? [{ code: 'technology.not_used_by_recipient', effect: 'cross', subject: null, message: 'the package was verified on python, which the recipient’s recent work does not use', package_values: ['python'], recipient_values: ['ruby'] }]
+        : [{ code: 'tools.none_available', effect: 'incompatible', subject: null, message: 'none of the tools the skill was verified with appears in the recipient’s recent runs', package_values: ['shell'], recipient_values: ['web_search'] }];
+  return {
+    package: { package_id: uuid(), digest: `sha256:${'ef'.repeat(32)}`, skill_key: 'impact-analysis', scope: 'enterprise', source_kind: 'same_enterprise' },
+    recipient_company: companyRefs.software,
+    evaluations: [
+      {
+        recipient_agent: agents.businessAnalyst,
+        outcome: klass === 'incompatible' ? 'refused' : klass === 'cross_technology' ? 'import_as_cross_technology_candidate' : 'import_as_candidate',
+        skip_reason: klass === 'incompatible' ? 'incompatible' : null,
+        compatibility: {
+          compatible: false,
+          recipient_environment: null,
+          differences: [],
+          class: klass,
+          rules_version: 1,
+          package_technologies: klass === 'cross_technology' ? ['python'] : ['ruby'],
+          recipient_technologies: ['ruby'],
+          recipient_run_ids: [uuid()],
+          reasons,
+          withheld: klass === 'cross_technology'
+            ? [
+                { pointer: '/dependencies/runtimes/0', kind: 'runtime', reason: 'source technology python' },
+                { pointer: '/lessons/0', kind: 'lesson', reason: 'applies only to python', lesson_key: 'django-signals' },
+              ]
+            : [],
+        },
+      },
+    ],
+  };
+}
+
 export const verifiedPerformance: AgentPerformance = {
   ...emptyPerformance(),
   accepted_work_orders: { count: 2, work_orders: [
@@ -819,3 +966,59 @@ export const registryGoldenPaths: RegistryGoldenPath[] = [
     ],
   },
 ];
+
+// ---------------------------------------------------------------------------
+// Pending human actions ("Needs you")
+// ---------------------------------------------------------------------------
+
+const ACTION_ITEM_KINDS: ActionItemKind[] = [
+  'work_order_approval',
+  'work_order_acceptance',
+  'lesson_verification',
+  'lesson_review',
+  'skill_assessment',
+  'transfer_assessment',
+  'practice_decision',
+  'backend_unblock',
+];
+
+export function actionItem(overrides: Partial<ActionItem> & Pick<ActionItem, 'kind' | 'step'>): ActionItem {
+  const id = uuid();
+  return {
+    id: `${overrides.kind}:${overrides.subject?.id ?? id}`,
+    subject: { type: 'approval', id, key: 'WO-0003' },
+    title: 'Round invoice discounts to the nearest cent',
+    company: companyRefs.software,
+    agent: null,
+    action: 'Approve or reject the before execution approval of WO-0003 on the Approvals page.',
+    acceptance_rule: 'A person with manage rights on Software & Digital Systems decides; agents and services never approve (ADR-0018).',
+    evidence: [],
+    eligible_to_act: true,
+    ineligibility_reason: null,
+    blocker: null,
+    waiting_since: T0,
+    ...overrides,
+  };
+}
+
+export function actionItemsPage(items: ActionItem[], totals: Partial<Record<ActionItemKind, number>> = {}): { data: ActionItem[]; meta: ActionItemsMeta } {
+  const kinds = ACTION_ITEM_KINDS.map((kind) => {
+    const ofKind = items.filter((item) => item.kind === kind);
+    return {
+      kind,
+      total: totals[kind] ?? ofKind.length,
+      returned: ofKind.length,
+      eligible: ofKind.filter((item) => item.eligible_to_act).length,
+    };
+  });
+  return {
+    data: items,
+    meta: {
+      total: kinds.reduce((sum, group) => sum + group.total, 0),
+      returned: items.length,
+      eligible: items.filter((item) => item.eligible_to_act).length,
+      limit_per_kind: 100,
+      kinds,
+    },
+  };
+}

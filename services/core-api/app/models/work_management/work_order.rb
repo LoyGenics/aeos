@@ -12,6 +12,9 @@ module WorkManagement
     ].freeze
 
     RISK_CLASSIFICATIONS = %w[low medium high critical].freeze
+    DATA_CLASSIFICATIONS = Aeos::DataClassification::LEVELS
+    # A person may change the data classification only before execution is approved (ADR-0040).
+    CLASSIFICATION_MUTABLE_STATES = %w[draft clarifying ready].freeze
     INDEPENDENCE_REQUIRED_RISKS = %w[medium high critical].freeze
     KEY_FORMAT = /\AWO-[0-9]{4,}\z/
 
@@ -52,15 +55,18 @@ module WorkManagement
     has_many :approvals, class_name: "Governance::Approval", inverse_of: :work_order
     has_many :agent_runs, class_name: "Execution::AgentRun", inverse_of: :work_order
     has_many :usage_events, class_name: "Finance::UsageEvent", inverse_of: :work_order
+    has_many :clarifications, class_name: "WorkManagement::Clarification", inverse_of: :work_order
 
     before_validation :apply_defaults, on: :create
 
     validates :key, presence: true, uniqueness: { scope: :enterprise_id }, format: { with: KEY_FORMAT }
     validates :title, presence: true, length: { in: 3..200 }
     validates :idempotency_key, uniqueness: { scope: :enterprise_id }, allow_nil: true
+    validates :data_classification, inclusion: { in: DATA_CLASSIFICATIONS, message: "must be one of #{DATA_CLASSIFICATIONS.join(', ')}" }
     validates :retries_used, :rework_cycles_used, :delegation_depth, numericality: { only_integer: true, greater_than_or_equal_to: 0 }
     validate { validate_same_enterprise(:parent_work_order, :company, :requesting_company, :requester_principal, :responsible_org_unit, :responsible_agent) }
     validate :validate_structured_fields
+    validate :validate_classification_floor, if: -> { new_record? || data_classification_changed? }
     validate :validate_independence_waiver, on: :create
 
     def self.next_key(enterprise)
@@ -70,6 +76,14 @@ module WorkManagement
 
     def risk_classification
       (risk || {})["classification"].presence || "low"
+    end
+
+    # Work that is done (accepted or delivered) or closed (rejected, cancelled)
+    # can no longer miss its deadline (ADR-0037).
+    DEADLINE_SETTLED_STATES = %w[accepted delivered rejected cancelled].freeze
+
+    def deadline_overdue?(now = Time.current)
+      deadline_at.present? && deadline_at < now && !DEADLINE_SETTLED_STATES.include?(state)
     end
 
     def max_retries
@@ -82,6 +96,16 @@ module WorkManagement
 
     def max_delegation_depth
       Integer((budget || {}).fetch("max_delegation_depth", DEFAULT_BUDGET["max_delegation_depth"]))
+    end
+
+    # The classification is part of what a person approves (ADR-0040): it is locked
+    # outside draft, clarifying and ready, and once any before_execution approval of
+    # this Work Order was approved (a blocked Work Order unblocked back to ready
+    # keeps that approval).
+    def data_classification_locked?
+      return true unless CLASSIFICATION_MUTABLE_STATES.include?(state)
+
+      approvals.where(kind: "before_execution", status: "approved").exists?
     end
 
     # Independent review can be waived only for low-risk work: from medium risk
@@ -108,6 +132,13 @@ module WorkManagement
       return unless INDEPENDENCE_REQUIRED_RISKS.include?(risk_classification) && (approval_policy || {})["independent_review_required"] == false
 
       errors.add(:approval_policy, "cannot waive independent review for #{risk_classification}-risk work (only low-risk work may)")
+    end
+
+    # A child Work Order handles its parent's data: never classified below it.
+    def validate_classification_floor
+      return unless parent_work_order && Aeos::DataClassification.exceeds?(parent_work_order.data_classification, data_classification)
+
+      errors.add(:data_classification, "cannot be lower than the parent Work Order's (#{parent_work_order.data_classification})")
     end
 
     def validate_structured_fields

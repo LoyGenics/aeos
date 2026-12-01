@@ -450,10 +450,12 @@ const WORK_ORDERS: WorkOrderSummary[] = [
     },
     required_capabilities: ['system-architecture'],
     risk_classification: 'medium',
+    data_classification: 'internal',
     retries_used: 0,
     rework_cycles_used: 0,
     delegation_depth: 0,
     deadline_at: null,
+    deadline_overdue: false,
     created_at: '2026-11-26T04:00:00Z',
     updated_at: '2026-11-26T04:30:00Z',
   },
@@ -486,10 +488,12 @@ const WORK_ORDERS: WorkOrderSummary[] = [
     },
     required_capabilities: ['requirements-engineering'],
     risk_classification: 'low',
+    data_classification: 'internal',
     retries_used: 0,
     rework_cycles_used: 0,
     delegation_depth: 1,
     deadline_at: null,
+    deadline_overdue: false,
     created_at: '2026-11-26T04:45:00Z',
     updated_at: '2026-11-26T05:09:50Z',
   },
@@ -502,19 +506,104 @@ const BA_AGENT_DETAIL: AgentDetail = {
   display_name: 'Business Analyst Agent',
 };
 
-function setupWorldMocks(options: { projection?: VisualStateProjection } = {}) {
+const PRODUCT_UNIT_KEY = 'software.product-requirements';
+
+/** Level 3 scene exactly as core-api builds it: the unit as stage, one workstation per position. */
+const PRODUCT_DEPARTMENT_SCENE: WorldScene = {
+  schema: 'aeos.world-scene/v1',
+  scene_id: '01950000-0000-7000-8000-000000000603',
+  version: '1.0.0',
+  level: 'department_workspace',
+  visual_direction: 'isometric_2_5d',
+  template_key: 'concept-a-department-workspace',
+  scope: {
+    enterprise_id: ENTERPRISE_ID,
+    company_id: SOFTWARE_ID,
+    company_key: 'software',
+    org_unit_id: '01950000-0000-7000-8000-000000000702',
+    org_unit_key: PRODUCT_UNIT_KEY,
+  },
+  asset_manifest: CONCEPT_A_MANIFEST,
+  locations: [
+    {
+      location_id: `loc-unit-${PRODUCT_UNIT_KEY}`,
+      entity_type: 'org_unit',
+      entity_id: '01950000-0000-7000-8000-000000000702',
+      entity_key: PRODUCT_UNIT_KEY,
+      label: 'Product & Requirements',
+      template_key: 'software-interior-stage',
+      coords: { x: 0, y: 0, z: 0 },
+      bounds: { width: 1376, height: 768 },
+    },
+    {
+      location_id: `loc-ws-${PRODUCT_UNIT_KEY}.business-analyst`,
+      entity_type: 'workstation',
+      entity_id: '01950000-0000-7000-8000-000000000801',
+      entity_key: `${PRODUCT_UNIT_KEY}.business-analyst`,
+      label: 'Business Analyst',
+      template_key: 'software-interior-stage',
+      coords: { x: 120, y: 120, z: 1 },
+      bounds: { width: 180, height: 120 },
+    },
+    {
+      location_id: `loc-ws-${PRODUCT_UNIT_KEY}.product-manager`,
+      entity_type: 'workstation',
+      entity_id: '01950000-0000-7000-8000-000000000802',
+      entity_key: `${PRODUCT_UNIT_KEY}.product-manager`,
+      label: 'Product Manager',
+      template_key: 'software-interior-stage',
+      coords: { x: 380, y: 120, z: 1 },
+      bounds: { width: 180, height: 120 },
+    },
+  ],
+  characters: [
+    {
+      ...SOFTWARE_CHARACTERS[1]!,
+      home_location_id: `loc-ws-${PRODUCT_UNIT_KEY}.business-analyst`,
+    },
+  ],
+  data_origin: 'production',
+};
+
+/** Production projection: only the Business Analyst has a recorded, fresh run (WO-0002). */
+const PRODUCT_ACTIVE_PROJECTION: VisualStateProjection = {
+  ...IDLE_PROJECTION,
+  projected_at: '2026-11-26T05:10:00Z',
+  stream_cursor: 'cursor-live-3',
+  agents: ACTIVE_DEMO_PROJECTION.agents,
+  interactions: ACTIVE_DEMO_PROJECTION.interactions,
+};
+
+const DELIVERED_PRODUCT_WORK_ORDER: WorkOrderSummary = {
+  ...WORK_ORDERS[1]!,
+  id: '01950000-0000-7000-8000-000000000203',
+  key: 'WO-0003',
+  title: 'Archive Legacy Requirements Glossary',
+  state: 'delivered',
+  parent_work_order_id: null,
+};
+
+function setupWorldMocks(options: { projection?: VisualStateProjection; workOrders?: WorkOrderSummary[] } = {}) {
   const api = installMockApi();
   const projection = options.projection ?? IDLE_PROJECTION;
+  const workOrders = options.workOrders ?? WORK_ORDERS;
 
   api
     .on('get', '/api/v1/companies', { data: WORLD_COMPANIES })
-    .on('get', '/api/v1/work_orders', {
-      data: WORK_ORDERS,
-      meta: { page: 1, per_page: 50, total: WORK_ORDERS.length },
+    .on('get', '/api/v1/work_orders', ({ query }) => {
+      const orgUnit = query.get('org_unit');
+      const data = orgUnit ? workOrders.filter((wo) => wo.responsible_org_unit?.key === orgUnit) : workOrders;
+      return { data, meta: { page: 1, per_page: Number(query.get('per_page') ?? 50), total: data.length } };
     })
     .on('get', '/api/v1/world/projection', { data: projection })
     .on('get', '/api/v1/world/scene', ({ query }) => {
       const level = query.get('level') ?? 'enterprise_world';
+      if (level === 'department_workspace') {
+        // core-api answers 404 for a department outside the principal's visible companies.
+        return query.get('company_key') === 'software' && query.get('org_unit_key') === PRODUCT_UNIT_KEY
+          ? { data: PRODUCT_DEPARTMENT_SCENE }
+          : problem(404, 'Resource not found');
+      }
       return { data: level === 'company_interior' ? SOFTWARE_INTERIOR_SCENE : ENTERPRISE_SCENE };
     })
     .on('get', '/api/v1/agents/{handle}', ({ params }) => {
@@ -522,6 +611,12 @@ function setupWorldMocks(options: { projection?: VisualStateProjection } = {}) {
         return { data: BA_AGENT_DETAIL };
       }
       return problem(404, 'Not Found');
+    })
+    .on('get', '/api/v1/agents/{handle}/latest_run', {
+      data: { agent: BA_AGENT_DETAIL, activity_state: 'no_activity_recorded' as const, run: null },
+    })
+    .on('get', '/api/v1/agents/{handle}/capability_profile', {
+      data: { agent: BA_AGENT_DETAIL, current_version: null, skills: [], versions: [] },
     });
 
   return api;
@@ -616,6 +711,10 @@ describe('WorldDualViewPage (Concept A Living World & Operations Network)', () =
       expect(api.calls('/api/v1/agents/{handle}').length).toBeGreaterThan(0);
     });
     expect(await within(drawer).findByText('Requirements engineering')).toBeInTheDocument();
+    // Without a recorded run the inspector says so instead of inventing a backend, model or usage (ADR-0014).
+    expect(await within(drawer).findByText(/No activity recorded \(no_activity_recorded\)/)).toBeInTheDocument();
+    expect(await within(drawer).findByText(/No verified skills\./)).toBeInTheDocument();
+    expect(within(drawer).queryByText('Not reported')).not.toBeInTheDocument();
 
     // Pressing Escape closes the Agent Inspector drawer and removes agent from URL.
     await user.keyboard('{Escape}');
@@ -744,5 +843,185 @@ describe('WorldDualViewPage (Concept A Living World & Operations Network)', () =
     expect(
       await screen.findByRole('complementary', { name: /Agent inspector: Business Analyst Agent/i }),
     ).toBeInTheDocument();
+  });
+});
+
+describe('Living World Level 3 — department workspace (C-17.1-02)', () => {
+  const PRODUCT_WORKSPACE_URL = `/world?view=world&level=department_workspace&company=software&department=${PRODUCT_UNIT_KEY}`;
+
+  it('drills from the company interior into a department workspace by keyboard and requests the real department_workspace scene', async () => {
+    const api = setupWorldMocks({ projection: IDLE_PROJECTION });
+    const { user, router } = renderWorldPage('/world?view=world&level=company_interior&company=software');
+
+    const directory = await screen.findByRole('navigation', { name: 'Departments in Software & Digital Systems' });
+    const productEntry = within(directory).getByRole('button', {
+      name: 'Product & Requirements — 1 agent, no active runs recorded. Enter department workspace.',
+    });
+    productEntry.focus();
+    await user.keyboard('{Enter}');
+
+    await waitFor(() => {
+      const search = new URLSearchParams(router.state.location.search);
+      expect(search.get('level')).toBe('department_workspace');
+      expect(search.get('company')).toBe('software');
+      expect(search.get('department')).toBe(PRODUCT_UNIT_KEY);
+    });
+
+    expect(await screen.findByRole('heading', { level: 1, name: 'Product & Requirements' })).toBeInTheDocument();
+    expect(screen.getByAltText('Product & Requirements Concept A department workspace')).toHaveAttribute(
+      'src',
+      '/world/concept-a/software-interior-stage.jpg',
+    );
+
+    const departmentSceneCalls = api
+      .calls('/api/v1/world/scene')
+      .filter((call) => call.query.get('level') === 'department_workspace');
+    expect(departmentSceneCalls).toHaveLength(1);
+    expect(departmentSceneCalls[0]!.query.get('company_key')).toBe('software');
+    expect(departmentSceneCalls[0]!.query.get('org_unit_key')).toBe(PRODUCT_UNIT_KEY);
+
+    await waitFor(() => {
+      const departmentWorkOrderCalls = api
+        .calls('/api/v1/work_orders')
+        .filter((call) => call.query.get('org_unit') === PRODUCT_UNIT_KEY);
+      expect(departmentWorkOrderCalls).toHaveLength(1);
+      expect(departmentWorkOrderCalls[0]!.query.get('per_page')).toBe('200');
+    });
+
+    // The agent sits at its own workstation from the scene.
+    const baToken = screen.getByRole('button', { name: /^Business Analyst Agent — Business Analyst/ });
+    expect(baToken).toHaveStyle({ left: `${((120 + 90) / 1376) * 100}%`, top: `${((120 + 60) / 768) * 100}%` });
+
+    // Keyboard navigation back to the company level.
+    const backToCompany = screen.getByRole('button', { name: 'Back to Software & Digital Systems interior' });
+    backToCompany.focus();
+    await user.keyboard('{Enter}');
+
+    await waitFor(() => {
+      const search = new URLSearchParams(router.state.location.search);
+      expect(search.get('level')).toBe('company_interior');
+      expect(search.get('company')).toBe('software');
+      expect(search.has('department')).toBe(false);
+    });
+    expect(await screen.findByRole('heading', { level: 1, name: 'Software & Digital Systems' })).toBeInTheDocument();
+    expect(screen.getByRole('navigation', { name: 'Departments in Software & Digital Systems' })).toBeInTheDocument();
+  });
+
+  it('shows an honest empty department: no_activity_recorded, no current Work Orders, an unstaffed workstation and zero fabricated activity', async () => {
+    setupWorldMocks({ projection: IDLE_PROJECTION, workOrders: [] });
+    const { user } = renderWorldPage(PRODUCT_WORKSPACE_URL);
+
+    const baToken = await screen.findByRole('button', {
+      name: 'Business Analyst Agent — Business Analyst, No activity recorded',
+    });
+    expect(baToken).toHaveAttribute('data-ring-kind', 'stone');
+
+    // The vacant position is shown as structure, never as activity.
+    const unstaffed = screen.getByTestId('unstaffed-workstation');
+    expect(unstaffed).toHaveTextContent('Product Manager');
+    expect(unstaffed).toHaveTextContent('No active agent');
+
+    const runsPanel = screen.getByRole('region', { name: 'Current runs' });
+    expect(within(runsPanel).getByText('No activity recorded')).toBeInTheDocument();
+    expect(within(runsPanel).getByText(/no_activity_recorded/)).toBeInTheDocument();
+    expect(within(runsPanel).queryByRole('table')).not.toBeInTheDocument();
+
+    const workOrdersPanel = screen.getByRole('region', { name: 'Current Work Orders' });
+    expect(await within(workOrdersPanel).findByText('No current Work Orders')).toBeInTheDocument();
+    expect(within(workOrdersPanel).queryByRole('link')).not.toBeInTheDocument();
+
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('active-handoff-arc')).not.toBeInTheDocument();
+    // No token or run claims activity (the legend alone names the states).
+    expect(screen.queryByRole('button', { name: /Working|Reviewing|Collaborating|Blocked|Stale/ })).not.toBeInTheDocument();
+    expect(within(runsPanel).queryByText(/\bWorking\b/)).not.toBeInTheDocument();
+    expect(screen.getByText('No active collaboration handoffs recorded')).toBeInTheDocument();
+
+    // List view keeps parity with the floorplan, including the unstaffed position.
+    await user.click(screen.getByRole('button', { name: 'List view' }));
+    const workstations = screen.getByRole('region', { name: 'Product & Requirements — Workstations' });
+    const productManagerRow = within(workstations).getByText('Product Manager').closest('tr')!;
+    expect(within(productManagerRow).getByText('No active agent')).toBeInTheDocument();
+    const baRow = within(workstations).getByText('Business Analyst Agent').closest('tr')!;
+    expect(within(baRow).getAllByText('No activity recorded').length).toBeGreaterThan(0);
+    expect(within(baRow).getByText('None recorded')).toBeInTheDocument();
+  });
+
+  it('renders recorded department activity: the running agent, its run and Work Order, and only open department Work Orders', async () => {
+    setupWorldMocks({
+      projection: PRODUCT_ACTIVE_PROJECTION,
+      workOrders: [...WORK_ORDERS, DELIVERED_PRODUCT_WORK_ORDER],
+    });
+    const { user } = renderWorldPage(PRODUCT_WORKSPACE_URL);
+
+    const baToken = await screen.findByRole('button', { name: /Business Analyst Agent.*Working/i });
+    expect(baToken).toHaveAttribute('data-ring-kind', 'emerald');
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+
+    // The recorded run, tied to the Work Order it executes.
+    const runsPanel = screen.getByRole('region', { name: 'Current runs' });
+    const runRows = within(runsPanel).getAllByRole('row');
+    expect(runRows).toHaveLength(2);
+    const runRow = runRows[1]!;
+    expect(within(runRow).getByText('Business Analyst Agent')).toBeInTheDocument();
+    expect(within(runRow).getByText('Working')).toBeInTheDocument();
+    expect(within(runRow).getByText(EXECUTION_ID)).toBeInTheDocument();
+    expect(await within(runRow).findByRole('link', { name: 'WO-0002' })).toHaveAttribute(
+      'href',
+      '/work-orders/WO-0002',
+    );
+
+    // Only the department's open Work Orders: not another department's, not a delivered one.
+    const workOrdersPanel = screen.getByRole('region', { name: 'Current Work Orders' });
+    expect(await within(workOrdersPanel).findByRole('link', { name: 'WO-0002' })).toHaveAttribute(
+      'href',
+      '/work-orders/WO-0002',
+    );
+    expect(within(workOrdersPanel).queryByRole('link', { name: 'WO-0001' })).not.toBeInTheDocument();
+    expect(within(workOrdersPanel).queryByRole('link', { name: 'WO-0003' })).not.toBeInTheDocument();
+    expect(within(workOrdersPanel).getByText('1 closed Work Order not shown.')).toBeInTheDocument();
+
+    // The projection's handoff goes to an agent outside this department, so no arc is drawn here.
+    expect(screen.queryByTestId('active-handoff-arc')).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /Solution Architect Agent/ })).not.toBeInTheDocument();
+
+    // Inspect from the run row opens the shared Agent Inspector.
+    await user.click(within(runRow).getByRole('button', { name: 'Inspect' }));
+    expect(
+      await screen.findByRole('complementary', { name: /Agent inspector: Business Analyst Agent/i }),
+    ).toBeInTheDocument();
+  });
+
+  it('keeps demo data labelled at the department level', async () => {
+    setupWorldMocks({ projection: ACTIVE_DEMO_PROJECTION });
+    renderWorldPage(PRODUCT_WORKSPACE_URL);
+
+    expect(await screen.findByRole('heading', { level: 1, name: 'Product & Requirements' })).toBeInTheDocument();
+    expect(screen.getByRole('alert')).toHaveTextContent('Simulated demonstration data — not operational activity');
+  });
+
+  it('does not reach a department in a company the user cannot see', async () => {
+    const api = setupWorldMocks({ projection: IDLE_PROJECTION });
+    const { user, router } = renderWorldPage(
+      '/world?view=world&level=department_workspace&company=media&department=media.visual',
+    );
+
+    expect(await screen.findByText('Department workspace not found')).toBeInTheDocument();
+    const sceneCall = api
+      .calls('/api/v1/world/scene')
+      .find((call) => call.query.get('level') === 'department_workspace');
+    expect(sceneCall?.query.get('org_unit_key')).toBe('media.visual');
+    expect(screen.queryByRole('button', { name: /Enter department workspace/ })).not.toBeInTheDocument();
+    expect(screen.queryByRole('region', { name: 'Current runs' })).not.toBeInTheDocument();
+    expect(api.calls('/api/v1/work_orders').some((call) => call.query.get('org_unit') === 'media.visual')).toBe(
+      false,
+    );
+
+    // Navigation back stays available.
+    await user.click(screen.getByRole('button', { name: 'Back to Enterprise World' }));
+    await waitFor(() => {
+      expect(router.state.location.search).toContain('level=enterprise_world');
+      expect(router.state.location.search).not.toContain('department=');
+    });
   });
 });

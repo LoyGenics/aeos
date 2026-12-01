@@ -1,0 +1,21 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:aeos:schema:events:capability_assessment.recorded:v1",
+  "title": "capability_assessment.recorded v1 — data payload",
+  "description": "A person recorded a held-out assessment of an agent skill (ADR-0029). Failed assessments are kept as negative results; transfer_id is set when the assessment decided a capability transfer.",
+  "type": "object",
+  "required": ["assessment_id", "skill_id", "agent_id", "skill_key", "passed", "case_count", "passed_case_count", "regression_count", "transfer_id", "digest"],
+  "additionalProperties": false,
+  "properties": {
+    "assessment_id": { "type": "string", "format": "uuid" },
+    "skill_id": { "type": "string", "format": "uuid" },
+    "agent_id": { "type": "string", "format": "uuid" },
+    "skill_key": { "type": "string", "minLength": 1, "maxLength": 200 },
+    "passed": { "type": "boolean" },
+    "case_count": { "type": "integer", "minimum": 1 },
+    "passed_case_count": { "type": "integer", "minimum": 0 },
+    "regression_count": { "type": "integer", "minimum": 0 },
+    "transfer_id": { "type": ["string", "null"], "format": "uuid" },
+    "digest": { "type": "string", "pattern": "^sha256:[0-9a-f]{64}$" }
+  }
+}

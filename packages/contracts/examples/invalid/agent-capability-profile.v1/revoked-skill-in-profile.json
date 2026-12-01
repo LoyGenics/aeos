@@ -1,0 +1,45 @@
+{
+  "schema": "aeos.agent-capability-profile/v1",
+  "enterprise_id": "019a7c3e-0000-7000-8000-0000000e0001",
+  "agent_id": "019a7c3e-0000-7000-8000-00000000a001",
+  "agent_handle": "software.product.business-analyst",
+  "version": 2,
+  "reason": "impact-analysis: candidate → verified",
+  "skills": [
+    {
+      "skill_id": "019a7c3e-0000-7000-8000-00000005c111",
+      "skill_key": "impact-analysis",
+      "skill_source": "registry_skill",
+      "registry_version": "0.2.0",
+      "registry_digest": "sha256:e8a34fb6fc5e6123b27bda0268ccaf208b2b0ec9ad5334fbd017cba31440ace4",
+      "company_id": "019a7c3e-0000-7000-8000-0000000c0001",
+      "status": "revoked",
+      "origin": "practice",
+      "proficiency": {
+        "level": "demonstrated",
+        "assessment_id": "019a7c3e-0000-7000-8000-0000000a5e55",
+        "held_out_cases": 1,
+        "passed_cases": 1
+      },
+      "evidence_ids": [
+        "019a7c3e-0000-7000-8000-0000000e0e01"
+      ],
+      "assessment_ids": [
+        "019a7c3e-0000-7000-8000-0000000a5e55"
+      ],
+      "environment_fingerprints": [
+        {
+          "backend_key": "claude-code-local",
+          "model": "anthropic/claude-sonnet-4-5-20250929",
+          "tools": [
+            "file_edit",
+            "shell_test"
+          ],
+          "standards_lock_digest": "sha256:1111111111111111111111111111111111111111111111111111111111111111",
+          "domain": "Web · Mobile · APIs"
+        }
+      ],
+      "known_weaknesses": []
+    }
+  ]
+}
