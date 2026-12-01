@@ -74,15 +74,25 @@ module Api
       end
 
       # The snapshot is shown only when every skill in it belongs to a company
-      # the caller can see; the digest always covers the full snapshot.
-      def profile_version(version, visible_company_ids:)
-        companies = Array(version.snapshot["skills"]).map { _1["company_id"] }.uniq
-        withheld = (companies - visible_company_ids).any?
+      # the caller can see; the digest always covers the full snapshot. The
+      # reason names the skill key and status change of the skill that changed,
+      # which is in this snapshot or (once revoked) only in the previous one, so
+      # it is withheld when either names a company the caller cannot see.
+      def profile_version(version, visible_company_ids:, previous: nil)
+        withheld = invisible_companies?(version, visible_company_ids)
+        reason_withheld = withheld || invisible_companies?(previous, visible_company_ids)
         {
-          version: version.version, reason: version.reason, digest: version.digest, skill_count: Array(version.snapshot["skills"]).size,
+          version: version.version, reason: reason_withheld ? nil : version.reason, digest: version.digest,
+          skill_count: Array(version.snapshot["skills"]).size,
           created_by_principal_id: version.created_by_principal_id, created_at: time(version.created_at),
           snapshot_withheld: withheld, snapshot: withheld ? nil : version.snapshot
         }
+      end
+
+      def invisible_companies?(version, visible_company_ids)
+        return false unless version
+
+        (Array(version.snapshot["skills"]).map { _1["company_id"] }.uniq - visible_company_ids).any?
       end
 
       def package(package)

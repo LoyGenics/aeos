@@ -3,8 +3,10 @@ require "test_helper"
 module Api
   # QA2 (independent AI review of ADR-0029, commit 133dc5f): adversarial tests
   # for capability packages, transfers, quarantine and the content screen.
-  # Tests named "QA2-C… DEFECT" assert the behaviour the ADR promises and fail
-  # on 133dc5f; the remaining tests pin attacks that are correctly refused.
+  # QA2-C1…C4, C7 and C8 assert the behaviour the ADR promises; they failed on
+  # 133dc5f (the comment above each describes the defect as found) and pass
+  # since the ADR-0029 QA2 amendment. The remaining tests pin attacks that are
+  # correctly refused.
   class Qa2CapabilityTransferTest < ActionDispatch::IntegrationTest
     include CapabilityHelpers
 
@@ -62,7 +64,7 @@ module Api
       other
     end
 
-    # ------------------------------------------------------------------ defects
+    # ------------------------------------------------- defects found by QA2, fixed
 
     # ADR-0029 §10: "a person may then quarantine the package for that company
     # (blocks re-import there and recognition of pending transfers; …)".
@@ -70,7 +72,7 @@ module Api
     # SkillFacts.skill_facts reads `transfer.quarantined?` of the skill's own
     # transfer, so a sibling transfer of the same package into the same company
     # is still recognized after the quarantine.
-    test "QA2-C1 DEFECT quarantining a package for a company blocks recognition of every pending transfer of it there" do
+    test "QA2-C1 quarantining a package for a company blocks recognition of every pending transfer of it there" do
       package = export!(verified_skill!)
       import!({ package_record_id: package["id"], recipient: { company_key: "media" } })
       assert_response :created
@@ -99,7 +101,7 @@ module Api
     # the digest is an unkeyed sha256 the caller can recompute. A person who can
     # only *view* the source company re-labels its company-scoped package and
     # imports it into the company they manage.
-    test "QA2-C2 DEFECT a re-labelled same-enterprise package cannot bypass source-company authority and company scope" do
+    test "QA2-C2 a re-labelled same-enterprise package cannot bypass source-company authority and company scope" do
       skill = verified_skill!
       package = export!(skill, scope: "company")
       dual = token_for(create_human(@enterprise, email: "dual@example.test", grants: [ [ :viewer, "software" ], [ :company_manager, "media" ] ]))
@@ -123,7 +125,7 @@ module Api
     # document digest; a package from another environment is unauthenticated,
     # so changing one cosmetic member (exported_at) and recomputing the digest
     # re-imports the same package_id into the quarantined company.
-    test "QA2-C3 DEFECT a quarantined external package cannot be re-imported by re-signing a cosmetic change" do
+    test "QA2-C3 a quarantined external package cannot be re-imported by re-signing a cosmetic change" do
       document = export!(verified_skill!, scope: "portable")["document"]
       other = other_enterprise!
       other_admin = token_for(create_human(other, email: "other-admin@example.test", grants: [ [ :enterprise_admin, nil ] ]))
@@ -151,7 +153,7 @@ module Api
     # PRIVATE_FIELD is an anchored snake_case list, so camelCase or prefixed
     # members (customerName, phoneNumber, contact_email) in a lesson's free-form
     # `applicability` object pass and are stored and served to the recipient.
-    test "QA2-C4 DEFECT members named like customer data in lesson content are refused on import" do
+    test "QA2-C4 members named like customer data in lesson content are refused on import" do
       document = export!(verified_skill!, scope: "portable")["document"]
       content = { "title" => "Reconcile invoice totals", "mechanism" => "Round each line before summing.",
                   "applicability" => { "customerName" => "Dana Whitfield", "phoneNumber" => "+1 415 555 0134",
@@ -191,7 +193,7 @@ module Api
     # "Keys vs values": ContentScreen.visit tests EMAIL only against String
     # values; an object member *named* with an e-mail address is never checked
     # (the shared secret scan does look at keys, the e-mail screen does not).
-    test "QA2-C7 DEFECT an e-mail address used as an object member name is refused on import" do
+    test "QA2-C7 an e-mail address used as an object member name is refused on import" do
       stored = import_foreign_lesson!(applicability: { "escalate_to" => { "dana.whitfield@customer.example.com" => "primary contact" } })
       assert_equal 0, stored, "the package with an e-mail address as a member name was stored"
       assert_response :unprocessable_content
@@ -200,7 +202,7 @@ module Api
 
     # Encodings: a URL-encoded e-mail address (as found in mailto: links) is
     # not matched by ContentScreen::EMAIL.
-    test "QA2-C8 DEFECT a URL-encoded e-mail address in lesson text is refused on import" do
+    test "QA2-C8 a URL-encoded e-mail address in lesson text is refused on import" do
       stored = import_foreign_lesson!(applicability: { "stack" => "rails" },
                                       mechanism: "Send the rounding report to mailto:dana.whitfield%40customer.example.com before release.")
       assert_equal 0, stored, "the package with a URL-encoded e-mail address was stored"

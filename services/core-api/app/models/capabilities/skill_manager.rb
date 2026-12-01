@@ -70,6 +70,9 @@ module Capabilities
                         audit_action: "capabilities.skill_opened", audit_data: { practice_work_order_id: work_order.id, origin: "practice" })
         skill
       end
+    rescue ActiveRecord::RecordNotUnique
+      # A concurrent open of the same key committed first (one live skill per agent and key); nothing was recorded.
+      raise error("#{agent.handle} already holds #{skill_key} (opened concurrently); add evidence to it or revoke it first", "skill.already_held")
     end
 
     def resolve_skill_key!(enterprise, skill_key)
@@ -188,6 +191,9 @@ module Capabilities
     def assess!(skill:, principal:, held_out_work_order_keys:)
       unless held_out_work_order_keys.is_a?(Array) && held_out_work_order_keys.all?(String)
         raise error("held_out_work_order_keys must list the keys of recorded Work Orders the agent did after its practice", "assessment.no_cases")
+      end
+      if held_out_work_order_keys.size > Aeos::CapabilityGates::MAX_HELD_OUT_CASES
+        raise error("at most #{Aeos::CapabilityGates::MAX_HELD_OUT_CASES} held-out Work Orders per assessment", "assessment.too_many_cases")
       end
 
       actor = Governance::Actor.for_principal(principal)

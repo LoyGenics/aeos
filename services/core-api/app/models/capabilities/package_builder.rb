@@ -110,11 +110,7 @@ module Capabilities
         # Stale lessons (past their review date, ADR-0031) are never exported, swept or not.
         next unless Aeos::LessonGates::RETRIEVABLE_STATUSES.include?(lesson.status) && !lesson.stale? && version.distillation_level != "L0"
 
-        document = version.document
-        content = {
-          "title" => document["title"], "mechanism" => document["mechanism"], "applicability" => document["applicability"] || {},
-          "limitations" => Array(document["limitations"]), "recommendation" => document["recommendation"]
-        }
+        content = lesson_content(version)
         entry = {
           "lesson_key" => lesson.key, "version" => version.version, "distillation_level" => version.distillation_level,
           "status_at_export" => lesson.status, "source_digest" => version.digest, "authority" => "data_only",
@@ -122,6 +118,16 @@ module Capabilities
         }
         [ entry, version.registry_item_version && registry_ref(version.registry_item_version) ]
       end
+    end
+
+    # The exported content of a lesson version; its canonical digest is the
+    # package lesson's content_digest.
+    def lesson_content(version)
+      document = version.document
+      {
+        "title" => document["title"], "mechanism" => document["mechanism"], "applicability" => document["applicability"] || {},
+        "limitations" => Array(document["limitations"]), "recommendation" => document["recommendation"]
+      }
     end
 
     def registry_ref(version)

@@ -219,3 +219,39 @@ practice skills reference their assignment; quarantine and rollback records are 
 - Assessors need help choosing representative held-out work, or an automated evaluation
   harness exists that people can rely on.
 - Organization changes need to carry skills between agents (`inherited`).
+
+## Amendment (2026-12-01, QA2 review)
+
+An independent AI review (QA2, at `133dc5f`) found that several promises above were not
+enforced. Its tests (`services/core-api/test/integration/api/qa2_capability_transfer_test.rb`,
+`qa2_agent_skill_test.rb`) failed on `133dc5f`; they pass now and are named after the
+behaviour (the "DEFECT" marker was removed, assertions unchanged). "Not independently
+reviewed" above is superseded: QA2 is an AI review; no person has reviewed the design.
+
+| Finding | Fix | Problem code | Tests |
+| --- | --- | --- | --- |
+| C2 (High): a person who can only view the source company re-labelled its company-scoped package as foreign, re-signed the unkeyed digest and imported it as `portable` into a company they manage | A document naming another environment is refused when this enterprise already holds evidence of its content: a package exported here with the same `package_id`; a lesson whose `source_digest` is a lesson version digest recorded here, whose `content_digest` is carried by a package exported here or equals the content of a version of a lesson with the same key recorded here; or provenance records of this enterprise (source skill, assessments, assessment cases, evidence digests). Such content is internal: it can only be imported as the stored package (`package_record_id`), under same-enterprise authority and scope. Checked after `scope.not_portable`. | `package.origin_mismatch` | QA2-C2; `capability_transfers_api_test.rb` "a document re-labelled as foreign is refused …" |
+| C1 (High): quarantine stamped only the transfer it was called on, so a sibling transfer of the same package into the same company was still recognized | The gate's quarantine fact is `Transfer.quarantined_for?` for the recipient company and the package identity, not the skill's own transfer row | `assessment.transfer_quarantined` | QA2-C1; "quarantine follows the package identity …" |
+| C3 (Medium): quarantine matched the document digest only, so a cosmetic change re-signed by the importer re-imported the same package | Package identity (`Package.same_identity`) is the digest, the `package_id` or any shared lesson `content_digest`; applied at import and in the assessment gate. A package of another skill that carries a quarantined lesson is blocked in that company too (deliberately conservative) | `package.quarantined`, `assessment.transfer_quarantined` | QA2-C3; "quarantine follows the package identity …" |
+| S1 (High): the case that verified a skill before a regression re-verified it after the regression suspended it | A Work Order that was a case of any earlier assessment of any record of this agent and skill key is not a held-out case | `assessment.case_previously_assessed` | QA2-S1; `capability_gates_test.rb` |
+| S2 (Medium): after revoke and re-open, the agent's earlier practice for the same key passed as held-out work | Practice is never held-out evidence: every Academy practice Work Order whose learner is the agent (any skill), and the practice and evidence of every record of this agent and skill key (revoked ones included), are refused | `assessment.case_is_practice_evidence` | QA2-S2; `capability_gates_test.rb` |
+| S3 (Low, spec decided): work the recipient finished before the import recognized the transfer | **Rule:** a transfer is recognized only from work the recipient authored after the import. For a skill with origin `transfer`, each case needs a completed run of the agent that is an execution of an episode it authored and started at or after the transfer's creation, and the Work Order's first decision (transition to accepted, delivered, rejected or failed) at or after it. Runs record `started_at` in whole seconds, so the comparison is at second precision (a run started in the same second as the import counts) | `assessment.case_before_transfer` | QA2-S3; `capability_gates_test.rb` |
+| S4 (Low): a withheld profile version still returned `reason` ("<skill key>: <from> → <to>") of the invisible company's skill | `reason` is `null` when the snapshot is withheld, and also when the previous version's snapshot names a company the caller cannot see (a revocation's reason names a skill no longer in its own snapshot). OpenAPI `reason` is nullable; manager-web shows "reason withheld (another company)" | — | QA2-S4; `agent_capabilities_api_test.rb` "… withholds its reason, also after the skill is revoked"; manager-web `agents.test.tsx` |
+| C4, C7, C8 (Medium/Low): camelCase or prefixed member names (`customerName`, `phoneNumber`, `contact_email`), an e-mail address used as a member name, and a percent-encoded e-mail address passed the screen | `ContentScreen` (shared by export and import) splits member names into words on case boundaries and non-alphanumerics and matches words and phrases (customer…, patient…, email/e-mail, phone, ssn, social security, date of birth/dob, passport, iban, card number, first/last/full name, `address` unless technically qualified, `client` only with a personal attribute such as `client_name`). E-mail addresses are matched in values and member names after percent-, HTML-entity (`&#64;`, `&#x40;`, `&commat;`) and NFKC decoding (up to three nested encodings); a member name containing an address is reported without echoing it | `export.private_data`, `package.private_data` | QA2-C4, C7, C8; `content_screen_test.rb` |
+| Observation: concurrent duplicate opens or imports hit a unique index | Through the API this was already a 422 (`duplicate-record`, `BaseController`; checked with a stubbed request), not a 500, but it returned the database message (index name and key values) and the import rake task would have crashed. `SkillManager.open_from_practice!` and `Transfers.import!` now convert `ActiveRecord::RecordNotUnique` into a refusal; nothing is recorded | `skill.already_held`, `import.conflict` | `agent_capabilities_api_test.rb` "a concurrent open …", `capability_transfers_api_test.rb` "a concurrent import …" (the race is simulated by stubbing the pre-check) |
+| Observation: unbounded held-out case lists | At most 50 keys per assessment; OpenAPI `maxItems: 50` | `assessment.too_many_cases` | "an assessment lists at most 50 held-out cases" |
+
+Decided screen boundaries (tested in `content_screen_test.rb`): `name` or `key` alone,
+`username`, `username_policy`, `user_name`, `filename`, `addressing_mode`, `ip_address`,
+`ipv4_address`, `address_space`, `http_client`, `client_id`, `mail_server`, `mobile_layout`
+and `zip_archive` are admissible. Any member name with the word `email` or `phone`
+(e.g. `email_template`) is refused: recall over precision for personal data; the problem
+names the JSON pointer, so the exporter can rename the member.
+
+Remaining limits: packages are still unsigned. A forger who rewrites every identifier and
+all lesson content has written a new foreign package, which any importer can do anyway; it
+carries nothing recorded here and still yields only candidates that the recipient's own
+held-out work must verify. The screen remains heuristic and does not detect personal data in
+free text other than e-mail addresses. The existing held-out case of the end-to-end transfer
+test was created before the import; it was moved after the import, as the S3 rule requires
+(the earlier recipient run is kept for the compatibility comparison).

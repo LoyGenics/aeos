@@ -98,7 +98,8 @@ function SkillsTable({ profile }: { profile: AgentCapabilityProfile }) {
       </table>
       {version ? (
         <p className={styles.version}>
-          Profile version {version.version} · {shortHash(version.digest.replace(/^sha256:/, ''))} · {version.reason}
+          Profile version {version.version} · {shortHash(version.digest.replace(/^sha256:/, ''))} ·{' '}
+          {version.reason ?? 'reason withheld (another company)'}
         </p>
       ) : null}
     </div>

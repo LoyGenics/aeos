@@ -114,10 +114,12 @@ module Api
       get "/api/v1/capability_packages/#{package['id']}", headers: @headers[:viewer]
       assert_response :ok
 
-      recipient_run_order = recipient_held_out
+      recipient_held_out # earlier production work of the recipient: its environment is compared on import
       import!({ package_record_id: package["id"], recipient: { agent_handle: @recipient.handle } })
       assert_response :created
       transfer = json.dig("data", "transfers", 0)
+      # Held-out work of a transferred skill is authored and decided after the import (ADR-0029 QA2 amendment).
+      recipient_run_order = recipient_held_out
       assert_equal [ "pending_assessment", "candidate", "same_enterprise" ], transfer.values_at("status", "recipient_skill_status", "source_kind")
       assert_equal "media", transfer.dig("recipient_company", "key")
       assert_equal [ "domain" ], transfer.dig("compatibility", "differences").pluck("field"), "media's domain differs from software's"
@@ -272,6 +274,115 @@ module Api
       assert_response :created
       assert_equal [ "software.product.product-manager" ], json.dig("data", "transfers").map { _1.dig("recipient_agent", "handle") }
       assert_equal [ { "agent_handle" => @learner.handle, "reason" => "source_agent" } ], json.dig("data", "skipped")
+    end
+
+    # A verified, in-date L1 lesson of software recorded as knowledge of the skill.
+    def verified_lesson!(key, skill: nil)
+      lesson = Experience::LessonManager.create!(
+        enterprise: @enterprise, company: @software, principal: @manager,
+        attributes: { "key" => key, "distillation_level" => "L1", "evidence_level" => "supported", "title" => "Round once at the end (#{key})",
+                      "mechanism" => "Rounding each line item drifted totals by a cent.",
+                      "applicability" => { "technologies" => [], "conditions" => [], "not_applicable_when" => [] }, "limitations" => [] }
+      )
+      # TEST FIXTURE: stands in for the held-out evaluation and independent verification (ADR-0020).
+      lesson.update_columns(status: "verified", review_by: 30.days.from_now)
+      Capabilities::SkillManager.record_evidence!(skill:, principal: @manager, kind: "lesson_version", lesson_id: lesson.id) if skill
+      lesson
+    end
+
+    test "a document re-labelled as foreign is refused when this enterprise holds its package_id, lesson content or provenance" do
+      skill = verified_skill!
+      verified_lesson!("round-at-the-end", skill:)
+      export!(skill)
+      document = json.dig("data", "document")
+      foreign = lambda do |changes = {}|
+        relabelled = document.deep_dup.merge("scope" => "portable").merge(changes)
+        relabelled["provenance"] = relabelled["provenance"].merge("source_enterprise_id" => SecureRandom.uuid_v7)
+        resigned(relabelled)
+      end
+      unrelated_provenance = document["provenance"].merge("source_skill_id" => SecureRandom.uuid_v7, "assessment_ids" => [ SecureRandom.uuid_v7 ],
+                                                          "evidence_digests" => [])
+      unrelated_suite = document["evaluation_suite"].merge("cases" => [ { "case_id" => "case-1", "acceptance_criteria" => [] } ])
+      unexported = verified_lesson!("seal-before-change")
+      content = Capabilities::PackageBuilder.lesson_content(unexported.versions.last)
+      copied_lesson = document["lessons"][0].merge("lesson_key" => unexported.key, "source_digest" => "sha256:#{'2' * 64}", "content" => content,
+                                                   "content_digest" => Aeos::CanonicalJson.digest(content))
+
+      { "package" => foreign.call,
+        "lesson content" => foreign.call("package_id" => SecureRandom.uuid_v7),
+        "provenance records" => foreign.call("package_id" => SecureRandom.uuid_v7, "lessons" => []) }.each do |evidence, package|
+        assert_no_difference [ "Capabilities::Transfer.count", "Capabilities::Package.count" ] do
+          import!({ package:, recipient: { agent_handle: @recipient.handle } })
+        end
+        assert_response :unprocessable_content
+        assert_equal [ "package.origin_mismatch" ], problems, evidence
+        assert_includes json["detail"], "holds its #{evidence}"
+      end
+
+      recorded_only = foreign.call("package_id" => SecureRandom.uuid_v7, "lessons" => [ copied_lesson ], "provenance" => unrelated_provenance,
+                                   "evaluation_suite" => unrelated_suite)
+      recorded_only["provenance"]["source_enterprise_id"] = SecureRandom.uuid_v7
+      import!({ package: resigned(recorded_only), recipient: { agent_handle: @recipient.handle } })
+      assert_equal [ "package.origin_mismatch" ], problems, "the content of a lesson recorded here (not exported) under another source digest"
+
+      unrelated = foreign.call("package_id" => SecureRandom.uuid_v7, "lessons" => [], "provenance" => unrelated_provenance, "evaluation_suite" => unrelated_suite)
+      unrelated["provenance"]["source_enterprise_id"] = SecureRandom.uuid_v7
+      import!({ package: resigned(unrelated), recipient: { agent_handle: @recipient.handle } })
+      assert_response :created, "nothing of this enterprise remains: an unauthenticated foreign package, still a candidate only"
+      assert_equal [ "external", "candidate" ], json.dig("data", "transfers", 0).values_at("source_kind", "recipient_skill_status")
+    end
+
+    test "quarantine follows the package identity: a package sharing lesson content is blocked from recognition and import" do
+      skill = verified_skill!
+      verified_lesson!("round-at-the-end", skill:)
+      export!(skill)
+      first = json.dig("data", "id")
+      export!(skill)
+      second = json.dig("data", "id")
+      refute_equal first, second
+      ceo = Workforce::Agent.find_by!(enterprise: @enterprise, handle: "media.company-ceo")
+
+      import!({ package_record_id: first, recipient: { agent_handle: @recipient.handle } })
+      quarantined = json.dig("data", "transfers", 0, "id")
+      import!({ package_record_id: second, recipient: { agent_handle: ceo.handle } })
+      sibling = json.dig("data", "transfers", 0)
+      post "/api/v1/capability_transfers/#{quarantined}/quarantine", params: { reason: "Regressed in media" }, headers: @headers[:media], as: :json
+      assert_response :ok
+      refute Capabilities::Transfer.quarantined_for?(enterprise_id: @enterprise.id, company_id: @media.id, package_digest: sibling.dig("package", "digest")),
+             "precondition: the second package has its own digest"
+
+      held_out = held_out_work!(agent: ceo, company: @media, manager: @media_manager, reviewer: @admin, qa_handle: @recipient.handle)
+      post "/api/v1/agents/#{ceo.handle}/skills/#{sibling['recipient_skill_id']}/assessments", params: { held_out_work_order_keys: [ held_out.key ] },
+                                                                                               headers: @headers[:media], as: :json
+      assert_response :unprocessable_content
+      assert_equal [ "assessment.transfer_quarantined" ], problems
+      assert_equal "pending_assessment", Capabilities::Transfer.find(sibling["id"]).status
+
+      post "/api/v1/capability_transfers/#{sibling['id']}/rollback", params: { reason: "Undo" }, headers: @headers[:media], as: :json
+      assert_response :ok
+      import!({ package_record_id: second, recipient: { agent_handle: ceo.handle } })
+      assert_response :unprocessable_content
+      assert_equal [ "package.quarantined" ], problems
+    end
+
+    test "a concurrent import into the same recipient is a refusal with a problem code, not a database error" do
+      export!(verified_skill!)
+      package_id = json.dig("data", "id")
+      import!({ package_record_id: package_id, recipient: { agent_handle: @recipient.handle } })
+      assert_response :created
+      # Simulates the race: the second import passed the eligibility check before the first committed.
+      original = Capabilities::Transfers.method(:skip_reason)
+      Capabilities::Transfers.singleton_class.send(:define_method, :skip_reason) { |*| nil }
+      begin
+        assert_no_difference [ "Capabilities::Transfer.count", "Capabilities::AgentSkill.count" ] do
+          import!({ package_record_id: package_id, recipient: { agent_handle: @recipient.handle } })
+        end
+      ensure
+        Capabilities::Transfers.singleton_class.send(:define_method, :skip_reason, original.to_proc)
+      end
+      assert_response :unprocessable_content
+      assert_equal [ "import.conflict" ], problems
+      assert_no_match(/index_|duplicate key/, json["detail"])
     end
 
     test "export needs a person with manage rights on a verified skill and refuses credentials and personal data" do

@@ -2,9 +2,11 @@ require "test_helper"
 
 module Api
   # QA2 (independent AI review of ADR-0029, commit 133dc5f): adversarial tests
-  # for held-out assessments and capability profiles. Tests named "QA2-S… DEFECT"
-  # assert the behaviour the ADR (or the gate's own error text) promises and
-  # fail on 133dc5f; the remaining tests pin attacks that are correctly refused.
+  # for held-out assessments and capability profiles. QA2-S1…S4 assert the
+  # behaviour the ADR (or the gate's own error text) promises; they failed on
+  # 133dc5f (the comment above each describes the defect as found) and pass
+  # since the ADR-0029 QA2 amendment. The remaining tests pin attacks that are
+  # correctly refused.
   class Qa2AgentSkillTest < ActionDispatch::IntegrationTest
     include CapabilityHelpers
 
@@ -48,14 +50,14 @@ module Api
       assignment.reload
     end
 
-    # ------------------------------------------------------------------ defects
+    # ------------------------------------------------- defects found by QA2, fixed
 
     # ADR-0029 §7: "a suspended skill returns to verified only through a new
     # passing held-out assessment". check_assessment only excludes Work Orders
     # that are practice/evidence of the skill, never cases already used by an
     # earlier assessment, so the very case that verified the skill before the
     # regression re-verifies it right after the regression suspended it.
-    test "QA2-S1 DEFECT a regression-suspended skill is not re-verified by replaying the held-out case that verified it before" do
+    test "QA2-S1 a regression-suspended skill is not re-verified by replaying the held-out case that verified it before" do
       skill = open_skill!(accepted_practice!(learner: @learner, company: @software, manager: @manager, reviewer: @admin))
       used = held_out
       assess(skill.id, [ used.key ])
@@ -77,7 +79,7 @@ module Api
     # The check only looks at the practice and evidence of the skill row being
     # assessed, so after revoking and re-opening the same skill key the agent's
     # earlier Academy practice for that very key is accepted as held-out work.
-    test "QA2-S2 DEFECT the agent's own earlier practice for the same skill key is not a held-out case after revoke and re-open" do
+    test "QA2-S2 the agent's own earlier practice for the same skill key is not a held-out case after revoke and re-open" do
       first_practice = practice_with_episode!
       first = open_skill!(first_practice)
       Capabilities::SkillManager.transition!(skill: first, to_status: "revoked", principal: @admin, reason: "re-open from new practice")
@@ -94,7 +96,7 @@ module Api
     # "Work Orders the agent did after its practice". Nothing compares case
     # dates with the import (or the practice), so work the recipient finished
     # before the package existed in its company recognizes the transfer.
-    test "QA2-S3 DEFECT a transfer is not recognized from recipient work decided before the import" do
+    test "QA2-S3 a transfer is not recognized from recipient work decided before the import" do
       source = open_skill!(accepted_practice!(learner: @learner, company: @software, manager: @manager, reviewer: @admin))
       Capabilities::SkillManager.assess!(skill: source, principal: @assessor, held_out_work_order_keys: [ held_out.key ])
       before_import = held_out_work!(agent: @illustrator, company: @media, manager: @media_manager, reviewer: @admin, qa_handle: "media.company-ceo")
@@ -115,7 +117,7 @@ module Api
     # withheld". The serializer withholds the snapshot but returns the version
     # `reason`, which is "<skill key>: <from> → <to>" of the invisible
     # company's skill.
-    test "QA2-S4 DEFECT a withheld profile version does not reveal the invisible company's skill key and status change" do
+    test "QA2-S4 a withheld profile version does not reveal the invisible company's skill key and status change" do
       media_unit = Organizations::OrgUnit.find_by!(enterprise: @enterprise, key: "media.visual")
       position = Workforce::Position.create!(enterprise: @enterprise, org_unit: media_unit, role: Workforce::Role.where(enterprise: @enterprise).first,
                                              key: "media.visual.qa2-secondment", title: "Secondment")

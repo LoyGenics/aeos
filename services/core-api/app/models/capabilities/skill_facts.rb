@@ -35,17 +35,34 @@ module Capabilities
       ids.compact.uniq
     end
 
+    # Held-out work must be new to the agent and the skill (ADR-0029 QA2
+    # amendment): practice is every Academy practice Work Order of this learner;
+    # evidence and earlier assessment cases are those of every record of this
+    # agent and skill key, revoked ones included. A transfer's quarantine is that
+    # of any package sharing its identity in the recipient company.
     def skill_facts(skill)
+      enterprise_id = skill.enterprise_id
       transfer = skill.transfer
+      records = AgentSkill.where(enterprise_id:, agent_id: skill.agent_id, skill_key: skill.skill_key).select(:id)
+      assessments = Assessment.where(enterprise_id:, agent_skill_id: records).select(:id)
       {
         "status" => skill.status,
         "company_id" => skill.company_id,
-        "practice_work_order_ids" => [ skill.practice_assignment&.work_order_id ].compact,
-        "evidence_work_order_ids" => skill.evidence.filter_map(&:work_order_id).uniq,
+        "practice_work_order_ids" => (Academy::PracticeAssignment.where(enterprise_id:, learner_id: skill.agent_id).pluck(:work_order_id) +
+                                      [ skill.practice_assignment&.work_order_id ]).compact.uniq,
+        "evidence_work_order_ids" => Evidence.where(enterprise_id:, agent_skill_id: records).where.not(work_order_id: nil).distinct.pluck(:work_order_id),
+        "assessed_work_order_ids" => AssessmentCase.where(enterprise_id:, assessment_id: assessments).distinct.pluck(:work_order_id),
         "excluded_principal_ids" => excluded_principal_ids(skill),
-        "transfer" => transfer && { "status" => transfer.status, "quarantined" => transfer.quarantined? }
+        "transfer" => transfer && {
+          "status" => transfer.status,
+          "quarantined" => transfer.quarantined? ||
+            Transfer.quarantined_for?(enterprise_id:, company_id: transfer.recipient_company_id, document: transfer.package.document),
+          "imported_at" => time(transfer.created_at.utc.change(usec: 0))
+        }
       }
     end
+
+    def time(value) = value&.utc&.iso8601
 
     def principal_facts(principal)
       { "principal_id" => principal.id, "kind" => principal.kind }
@@ -59,6 +76,9 @@ module Capabilities
       runs = Execution::AgentRun.where(enterprise_id: skill.enterprise_id, agent_id: skill.agent_id, work_order_id: orders.values.map(&:id))
                                 .order(:created_at, :id).group_by(&:work_order_id)
       episodes = episodes_for(skill.enterprise_id, orders.values.map(&:id)).group_by(&:work_order_id)
+      decided = WorkManagement::WorkOrderTransition.where(enterprise_id: skill.enterprise_id, work_order_id: orders.values.map(&:id),
+                                                          to_state: Aeos::CapabilityGates::PASS_STATES + Aeos::CapabilityGates::FAIL_STATES)
+                                                   .group(:work_order_id).minimum(:occurred_at)
 
       refs.map do |ref|
         order = orders[ref]
@@ -67,11 +87,14 @@ module Capabilities
         # Only episodes the agent authored count: one of its completed runs is among the episode's
         # executions and the episode lists the agent as author or repairer. Reviewing or analysing
         # someone else's work never assesses the agent's skill.
-        completed_ids = Array(runs[order.id]).select { _1.status == "completed" }.map(&:id)
-        authored = Array(episodes[order.id]).select { |episode| authored_by?(episode, skill.agent, completed_ids) }
+        completed = Array(runs[order.id]).select { _1.status == "completed" }
+        authored = Array(episodes[order.id]).select { |episode| authored_by?(episode, skill.agent, completed.map(&:id)) }
+        execution_ids = authored.flat_map { |episode| Array(episode.payload["executions"]).map { _1["execution_id"] } }
         {
           "ref" => ref, "found" => true, "work_order_id" => order.id, "company_id" => order.company_id, "state" => order.state,
+          "decided_at" => time(decided[order.id]),
           "agent_runs" => Array(runs[order.id]).map { { "id" => _1.id, "status" => _1.status, "data_origin" => data_origin(_1) } },
+          "authored_runs" => completed.select { execution_ids.include?(_1.id) }.map { { "id" => _1.id, "started_at" => time(_1.started_at || _1.created_at) } },
           "episodes" => authored.map { episode_facts(_1) }
         }
       end

@@ -24,9 +24,32 @@ module Capabilities
 
     def readonly? = persisted? || super
 
+    # Packages whose document carries a lesson with one of these content digests.
+    scope :carrying_lesson_content, lambda { |digests|
+      next none if digests.empty?
+
+      where("EXISTS (SELECT 1 FROM jsonb_array_elements(capability_packages.document -> 'lessons') AS lesson " \
+            "WHERE lesson ->> 'content_digest' IN (?))", digests)
+    }
+
     # sha256 of the canonical JSON of the document without its digest member.
     def self.digest_of(document)
       Aeos::CanonicalJson.digest(document.except("digest"))
+    end
+
+    def self.lesson_content_digests(document)
+      Array(document["lessons"]).filter_map { _1["content_digest"] }.uniq
+    end
+
+    # Packages of the enterprise that are the same package as the document
+    # (ADR-0029 QA2 amendment): an unsigned document can be re-signed after a
+    # cosmetic change, so identity is its digest, its package_id, or any lesson
+    # content it shares.
+    def self.same_identity(enterprise_id, document)
+      scope = where(enterprise_id:)
+      matches = scope.where(digest: document["digest"]).or(scope.where(package_id: document["package_id"]))
+      digests = lesson_content_digests(document)
+      digests.any? ? matches.or(scope.carrying_lesson_content(digests)) : matches
     end
   end
 end
