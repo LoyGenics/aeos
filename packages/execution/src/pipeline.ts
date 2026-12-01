@@ -126,6 +126,43 @@ export class PipelineStageError extends Error {
   }
 }
 
+/** An open question of a requirements analysis the requester has not answered (ADR-0032). */
+export interface UnansweredQuestion {
+  question: string;
+  blocking: boolean;
+}
+
+/** Open questions without an answer (a question the analyst answered itself is part of the analysis). */
+export function unansweredQuestions(analysis: RequirementsAnalysis): UnansweredQuestion[] {
+  return analysis.open_questions
+    .filter((q) => (q.answer ?? '').trim().length === 0)
+    .map((q) => ({ question: q.question, blocking: q.blocking }));
+}
+
+/**
+ * The Business Analyst asked at least one blocking question nobody has answered
+ * (ADR-0032). Thrown right after the analyst's output is validated, so no later
+ * stage runs: no Architect, prediction, engineer or QA call is made and no
+ * engineer worktree exists. Carries the redacted analysis and its digest so the
+ * caller can record the questions bound to the analyst run.
+ */
+export class ClarificationRequiredError extends Error {
+  readonly stage = 'business_analyst' as const;
+  readonly requirementsAnalysis: RequirementsAnalysis;
+  readonly requirementsDigest: string;
+  readonly questions: UnansweredQuestion[];
+
+  constructor(requirementsAnalysis: RequirementsAnalysis, requirementsDigest: string) {
+    const questions = unansweredQuestions(requirementsAnalysis);
+    const blocking = questions.filter((q) => q.blocking).length;
+    super(`The business analyst asked ${blocking} blocking question(s) the requester has not answered; the slice stops before the solution architect.`);
+    this.name = 'ClarificationRequiredError';
+    this.requirementsAnalysis = requirementsAnalysis;
+    this.requirementsDigest = requirementsDigest;
+    this.questions = questions;
+  }
+}
+
 // ------------------------------------------------------------------ Role & Handoff Contracts (no raw chat transcripts)
 
 export interface AgentIdentity {
@@ -667,7 +704,8 @@ function buildUnsuccessfulEngineerEpisode(params: {
  * Orchestrates the end-to-end Software Company vertical slice (Milestone 5)
  * using structured portable handoffs (zero raw chat transcripts):
  *
- * 1. Business Analyst -> validated `requirements-analysis.v1`
+ * 1. Business Analyst -> validated `requirements-analysis.v1` (an unanswered blocking
+ *    question stops here with `ClarificationRequiredError`, ADR-0032)
  * 2. Solution Architect -> structured `ArchitecturalPlan`
  * 3. Engineer -> `LocalRunner` in isolated git worktree with pre-action `impact-prediction.v1` gate
  * 4. Before/After Regression Detector -> paired runs on `baseRevision` & `headRevision`
@@ -732,6 +770,10 @@ export async function runSoftwareCompanyVerticalSlice(
     requirementsAnalysis = redactSecrets(rawRequirements);
     assertRequirementsAnalysis(requirementsAnalysis);
     requirementsDigest = digestOf(requirementsAnalysis);
+    // ADR-0032: an unanswered blocking question stops the slice before any later model call.
+    if (unansweredQuestions(requirementsAnalysis).some((q) => q.blocking)) {
+      throw new ClarificationRequiredError(requirementsAnalysis, requirementsDigest);
+    }
 
     // ---------------------------------------------------------------- Stage 2: Solution Architect
     const rawPlan = await input.solutionArchitect.design({

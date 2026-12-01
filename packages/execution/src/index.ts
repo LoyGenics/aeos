@@ -335,14 +335,17 @@ export type {
 } from './runner.ts';
 
 export {
+  ClarificationRequiredError,
   DEFAULT_ENGINEER_BUDGETS,
   detectBeforeAfterRegressions,
   IndependentVerificationError,
   PipelineStageError,
   runSoftwareCompanyVerticalSlice,
   SyntheticFixtureCaptureError,
+  unansweredQuestions,
 } from './pipeline.ts';
 export type {
+  UnansweredQuestion,
   AgentIdentity,
   ArchitecturalPlan,
   BeforeAfterComparison,
