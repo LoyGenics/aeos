@@ -196,6 +196,32 @@ been verified in a real run when this was written. `bin/rails aeos:experience:ma
 records staleness that is already evaluated at read. The daily expiry schedule does the
 same as `lessons_marked_stale`.
 
+## Data classification and data rights (ADR-0040)
+
+Migrations `20261202900001` (Work Order `data_classification`, default `internal`) and
+`20261202900002` (`experience_episode_rights`). Their timestamps are the workstream's assigned
+range; Rails refuses migration versions later than "now + 1 day", so `bin/rails db:migrate`
+accepts them from 2026-12-02 00:00 UTC.
+
+- **Classify before approval.** Choose the data classification when creating a Work Order, or
+  change it on the Work Order page (a person with manage rights, with a reason) while it is
+  draft, clarifying or ready and not yet approved. Afterwards it is locked.
+- **Register connections for classified work.** The worker routes every model call with the
+  Work Order's classification. A CLI backend without an AI connection takes internal work only;
+  confidential work needs a connection whose maximum classification is `confidential` or higher;
+  restricted work needs a local model or internal runtime. Otherwise the run is refused with
+  `DataClassificationNotPermitted` before anything is registered.
+- **Retention.** Episodes past their `retain_until` date are never reused (lesson retrieval,
+  new lessons, Academy briefs, capability package export), with or without the sweep.
+  `bin/rails aeos:experience:mark_expired_episodes` (and the daily expiry schedule, result keys
+  `episodes_marked_expired` and `lesson_briefs_retired`) records the expiry and retires the
+  Academy briefs of lessons that rely only on expired episodes. Nothing is deleted.
+- **Reuse consent.** Before a lesson distilled from production episodes can leave in a capability
+  package, a person records consent for each source episode:
+  `POST /api/v1/experience/episodes/{id}/reuse_consent` with `{"granted": true, "basis": "…"}`
+  (ownership, consent and licensing basis). Withdraw with `granted: false`. Without consent the
+  export succeeds without that lesson and the audit event names it.
+
 ## Capability verification and transfer (ADR-0029)
 
 Agents and services never verify, promote, export, import, quarantine or roll back a
