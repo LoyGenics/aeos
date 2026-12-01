@@ -133,6 +133,22 @@ environment (then `--bare`). After a completed supervised run, record the eviden
 `cli probe-backends --verified-run <engineer run id> --out …` and register it again.
 `AEOS_TEMPORAL_E2E=1 bin/check` adds the workflow test against the local server.
 
+## Needs you: pending human actions
+
+The manager's **Needs you** page (`/needs-you`, count badge in the navigation) lists every
+human step waiting in the companies you can see, from `GET /api/v1/action_items`: Work
+Order approvals, Work Orders in review, lessons to evaluate and verify, lessons past their
+review date, skills and transfers to assess, Academy practice to mark ready or open a skill
+from, and execution backends recorded as unavailable or unverified. Each item shows what
+to do, the acceptance rule the performing endpoint enforces, evidence links, and whether
+you are eligible (for example "you authored this lesson"). Nothing is performed on the
+page: each item links to the page that performs the step, which checks the rule again.
+The steps with no other UI (opening a skill from practice, held-out skill assessment,
+package export and import, transfer quarantine and rollback) are forms in the agent page's
+**Verified skills** panel; each states its independence rule and needs an explicit
+confirmation. The count badge shows the steps you can take; at most 100 items per kind are
+listed (oldest first), with the full count per kind.
+
 ## Supervised learning-loop acceptance
 
 The development preflight on 2026-12-01 found WO-0003 in `ready`, with a pending
