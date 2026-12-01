@@ -33,5 +33,14 @@
 | [0029](adr/0029-agent-capability-profiles-and-transfer.md) | Evidence-backed agent capability profiles, capability packages and transfer | Proposed (built and tested; not live verified, not independently reviewed) |
 | [0030](adr/0030-workflow-budgets-standards-pinning-and-context-limits.md) | Workflow budgets, standards pinning, skill evidence and context limits at runtime | Proposed (built and tested; not live verified) |
 | [0031](adr/0031-consequence-chains-and-lesson-expiry.md) | Consequence chains, lesson review dates, continuous revocation and attributed outcomes | Proposed (built and tested with fake CLIs, Docker and Temporal tests; not live verified) |
+| [0032](adr/0032-business-analyst-clarification-loop.md) | Business Analyst clarification loop | Proposed (built and tested with fakes; not live verified) |
+| [0033](adr/0033-code-context-prompt-caching-and-rework-checkpoints.md) | Code context for the engineer, explicit prompt caching and rework checkpoints | Proposed (built and tested with fakes; not live verified) |
+| [0034](adr/0034-cross-technology-transfer-and-negative-transfer-prevention.md) | Cross-technology transfer, compatibility gates and negative-transfer prevention | Proposed (built and tested; not live verified) |
+| 0035 | Not used: controlled replay and counterfactual comparison moved to the post-release backlog before any design was written | — |
+| 0036 | Not used: research benchmark expansion moved to scientific validation; protocol v2 is a draft in docs/research/EXPERIMENT_PROTOCOL.md | — |
+| [0037](adr/0037-company-budgets-alerts-and-control-plane-gaps.md) | Company budgets, budget alerts, FinOps breakdowns, idempotent transitions, overdue flag, sprawl report | Proposed (built and tested; not live verified) |
+| [0038](adr/0038-runtime-telemetry-prediction-read-confinement-and-http-planning-providers.md) | Opt-in OpenTelemetry, confined impact-prediction reads, HTTP planning on five providers | Proposed (new dependencies; built and tested; not live verified) |
+| [0039](adr/0039-production-temporal-and-worker-runner-deployment.md) | Production Temporal and workflow worker runner deployment | Proposed (validated on a local copy of the production stack; not deployed) |
+| [0040](adr/0040-work-order-data-classification-and-data-rights-at-reuse.md) | Work Order data classification and data rights at reuse | Proposed (built and tested; not live verified) |
 
 New decisions: copy [adr/0000-template.md](adr/0000-template.md).

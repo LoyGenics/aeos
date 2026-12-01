@@ -24,12 +24,14 @@ module Experience
     belongs_to :verified_by_principal, class_name: "Identity::Principal", optional: true
     belongs_to :registry_item_version, class_name: "Standards::RegistryItemVersion", optional: true
 
+    # Timestamps are stored to the second; the UUIDv7 id (monotonic within a PostgreSQL 18
+    # session) breaks ties so rows written in the same second keep their insertion order.
     has_many :versions, -> { order(:version) }, class_name: "Experience::LessonVersion", inverse_of: :lesson
     has_many :sources, class_name: "Experience::LessonSource", inverse_of: :lesson
     has_many :source_episodes, through: :sources, source: :episode
-    has_many :evaluations, -> { order(:evaluated_at, :created_at) }, class_name: "Experience::LessonEvaluation", inverse_of: :lesson
-    has_many :events, -> { order(:occurred_at, :created_at) }, class_name: "Experience::LessonEvent", inverse_of: :lesson
-    has_many :outcomes, -> { order(:observed_at, :created_at) }, class_name: "Experience::LessonOutcome", inverse_of: :lesson
+    has_many :evaluations, -> { order(:evaluated_at, :created_at, :id) }, class_name: "Experience::LessonEvaluation", inverse_of: :lesson
+    has_many :events, -> { order(:occurred_at, :created_at, :id) }, class_name: "Experience::LessonEvent", inverse_of: :lesson
+    has_many :outcomes, -> { order(:observed_at, :created_at, :id) }, class_name: "Experience::LessonOutcome", inverse_of: :lesson
 
     validates :key, :title, :mechanism, presence: true
     validates :key, format: { with: EnterpriseScoped::KEY_FORMAT }
@@ -94,7 +96,7 @@ module Experience
 
     # Bulk latest evaluation per lesson: { lesson_id => LessonEvaluation }.
     def self.latest_evaluations(lessons)
-      LessonEvaluation.where(lesson_id: lessons.map(&:id)).order(:evaluated_at, :created_at).group_by(&:lesson_id).transform_values(&:last)
+      LessonEvaluation.where(lesson_id: lessons.map(&:id)).order(:evaluated_at, :created_at, :id).group_by(&:lesson_id).transform_values(&:last)
     end
 
     def current_version_record
@@ -129,7 +131,7 @@ module Experience
     end
 
     def latest_evaluation
-      evaluations.reorder(evaluated_at: :desc, created_at: :desc).first
+      evaluations.reorder(evaluated_at: :desc, created_at: :desc, id: :desc).first
     end
   end
 end

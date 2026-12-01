@@ -1,6 +1,6 @@
 # Provider verification matrix
 
-Last updated 2026-12-01. The local `cli probe-backends` run checked installed CLI versions and
+Last updated 2026-12-01 for the v1.0 release candidate. The local `cli probe-backends` run checked installed CLI versions and
 login status, and the integration session re-checked PATH, environment variable names and the
 Antigravity bundle later that day. Neither started a model session. Prior AEOS model calls are recorded in ADR-0021,
 ADR-0022, the pilot bundle and [implementation status](IMPLEMENTATION_STATUS.md).
@@ -25,11 +25,11 @@ ADR-0022, the pilot bundle and [implementation status](IMPLEMENTATION_STATUS.md)
 | **Codex CLI** (`codex-cli`) | `CodexCliSessionAdapter`, `runCodexStructured` | An earlier probe on 2026-12-01 found a bundled `0.171.0-alpha.13.2` with a ChatGPT login. Later that day the integration session found no `codex` on PATH; the only binary on the host was in a VS Code extension cache (`0.163.0`), which is not an official install for AEOS | `cliAdapters.test.ts` with a fake CLI | No | `BLOCKED_EXTERNAL` for live use | Needs an official install on the worker PATH and an environment whose reads are confined (ADR-0021). No Work Order was routed to it |
 | **Gemini CLI** (`gemini-cli`) | `GeminiCliSessionAdapter`, `runGeminiStructured` | 0.46.0 starts. There is no official login status command, so login is `not_reported`. The 2026-11-29 supervised smoke call exited 41 (`FatalAuthenticationError`) | `cliAdapters.test.ts` with a fake CLI | No | `BLOCKED_EXTERNAL` | Headless login remains unverified. The adapter sets `NO_BROWSER=true` |
 | **Antigravity** | None | `Antigravity.app` 2.36.0 is installed. Its bundle holds desktop helpers and a language server, but no documented headless agent CLI | None | No | `UNAVAILABLE` | No officially supported integration was found. Driving the bundled helpers would be an undocumented access method, so AEOS does not use them |
-| **Anthropic Messages API** (`anthropic-messages-api`) | `AnthropicMessagesAdapter` with structured output | The dedicated worker key `AEOS_HTTP_PLANNING_ANTHROPIC_API_KEY` is unset in the checked environment | `httpModels.test.ts` and workflow worker tests with a fake API | No | Integrated for explicit supervised planning, `BLOCKED_EXTERNAL` for live use | Requires operator key configuration, an active AI Connection with a model and approved spend |
-| **OpenAI API** (OpenAI-compatible chat) | `OpenAiCompatibleChatAdapter`, preset `openai` | No: `OPENAI_API_KEY` not set | Yes: `httpModels.test.ts` | No | `BLOCKED_EXTERNAL` for live use | No key |
-| **Google Gemini API** | `GeminiGenerateContentAdapter` (`responseJsonSchema`, thinking tokens counted as output) | No: `GEMINI_API_KEY` not set | Yes: `httpModels.test.ts` | No | `BLOCKED_EXTERNAL` for live use | No key |
-| **DeepSeek API** | `OpenAiCompatibleChatAdapter`, preset `deepseek` (JSON mode) | No: `DEEPSEEK_API_KEY` not set | Yes: `httpModels.test.ts` | No | `BLOCKED_EXTERNAL` for live use | No key |
-| **Kimi / Moonshot API** | `OpenAiCompatibleChatAdapter`, preset `kimi` | No: `MOONSHOT_API_KEY` not set | Yes: `httpModels.test.ts` | No | `BLOCKED_EXTERNAL` for live use | No key |
+| **Anthropic Messages API** (`anthropic-messages-api`) | `AnthropicMessagesAdapter` with structured output and explicit prompt caching (ADR-0033) | The dedicated worker key `AEOS_HTTP_PLANNING_ANTHROPIC_API_KEY` is unset in the checked environment | `httpModels.test.ts`, `httpPlanningProviders.test.ts` and workflow worker tests with a fake API | No | Integrated for explicit supervised planning, `BLOCKED_EXTERNAL` for live use | Requires operator key configuration, an active AI Connection with a model and approved spend. Real cache reads are unverified |
+| **OpenAI API** (`openai-chat-completions-api`) | `OpenAiCompatibleChatAdapter`, preset `openai`; supervised HTTP planning (ADR-0038) | No: `AEOS_HTTP_PLANNING_OPENAI_API_KEY` not set | `httpModels.test.ts`, `httpPlanningProviders.test.ts` | No | Integrated for supervised planning, `BLOCKED_EXTERNAL` for live use | No key. Strict `json_schema` mode may reject optional properties; the call then fails closed |
+| **Google Gemini API** (`gemini-generate-content-api`) | `GeminiGenerateContentAdapter` (`responseJsonSchema`, thinking tokens counted as output); supervised HTTP planning | No: `AEOS_HTTP_PLANNING_GEMINI_API_KEY` not set | `httpModels.test.ts`, `httpPlanningProviders.test.ts` | No | Integrated for supervised planning, `BLOCKED_EXTERNAL` for live use | No key |
+| **DeepSeek API** (`deepseek-chat-completions-api`) | `OpenAiCompatibleChatAdapter`, preset `deepseek` (JSON mode); supervised HTTP planning | No: `AEOS_HTTP_PLANNING_DEEPSEEK_API_KEY` not set | `httpModels.test.ts`, `httpPlanningProviders.test.ts` | No | Integrated for supervised planning, `BLOCKED_EXTERNAL` for live use | No key |
+| **Kimi / Moonshot API** (`kimi-chat-completions-api`) | `OpenAiCompatibleChatAdapter`, preset `kimi`; supervised HTTP planning | No: `AEOS_HTTP_PLANNING_KIMI_API_KEY` not set | `httpModels.test.ts`, `httpPlanningProviders.test.ts` | No | Integrated for supervised planning, `BLOCKED_EXTERNAL` for live use | No key |
 | **ElevenLabs speech** | `ElevenLabsSpeechAdapter` | No: `ELEVENLABS_API_KEY` not set | Yes: tests against a fake server | No | `BLOCKED_EXTERNAL` for live use | No key; no workflow uses speech |
 | **OpenAI image generation** | `OpenAiImageGenerationAdapter` | No (no key) | Yes: tests against a fake server | No | `BLOCKED_EXTERNAL` for live use | No key; no workflow uses images |
 | Vision, video, embedding, research | Routing labels only | — | Router tests | — | `IMPLEMENTED` (labels) | No adapter exists |
@@ -83,8 +83,11 @@ pnpm --filter @aeos/workflow-worker cli probe-backends --out ../core-api/tmp/bac
    Anthropic. Engineer and impact prediction keep their CLI route. Capture model, token usage,
    provider result and the control-plane run IDs. Use provider-side cost limits for this probe.
 
-OpenAI, Gemini, DeepSeek, Kimi, speech and image HTTP adapters still need workflow integration
-and separately authorized live checks.
+The same steps apply to every HTTP planning backend; replace the key variable and backend key
+(`openai-chat-completions-api` → `AEOS_HTTP_PLANNING_OPENAI_API_KEY`, `deepseek-chat-completions-api`
+→ `…_DEEPSEEK_…`, `kimi-chat-completions-api` → `…_KIMI_…`, `gemini-generate-content-api` → `…_GEMINI_…`).
+Each key is worker-only and never shared with a CLI. Speech and image adapters still have no workflow
+consumer. Impact prediction now runs with the engineer session's sandbox and Read deny rules (ADR-0038).
 
 **Claude Code unattended use (owner decision)**
 The CLI Work Order dispatch gate requires supervision unless the backend has verified availability
