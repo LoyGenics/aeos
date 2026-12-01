@@ -4,8 +4,10 @@ AEOS models an AI holding company — subsidiaries, departments and persistent A
 employees — that executes real work under enforceable human governance. It is also a
 research platform for studying adaptive multi-agent organizations.
 
-**Current state (2026-12-01).** The local v5 implementation checkpoint builds on
-`main` at `0cb729b`. Milestones 0–11 each have working code and Milestone 12 is partial.
+**Current state (2026-12-01).** The local integration branch `codex/aeos-v5` builds on
+`main` at `0cb729b`. It adds agent skills and capability transfer, workflow-wide budgets,
+consequence chains and recorded agent interactions. All of it is tested; none of it is live
+verified ([execution ledger](docs/EXECUTION_LEDGER.md)). Milestones 0–11 each have working code and Milestone 12 is partial.
 What is built, and how strongly each piece is
 evidenced, is in [docs/IMPLEMENTATION_STATUS.md](docs/IMPLEMENTATION_STATUS.md); the
 Constitution v3.0 in [docs/PROJECT_CONSTITUTION.md](docs/PROJECT_CONSTITUTION.md) is
@@ -24,7 +26,7 @@ tested, with a few further live runs listed in the status file.
   coverage gaps.
 - **Governance and security.** Cookie sessions with CSRF and Origin checks, bearer tokens,
   company-scoped grants with 404 hiding, append-only audit log and history tables enforced by
-  database triggers, a transactional outbox with 25 schema-validated event types. Only people
+  database triggers, a transactional outbox with 30 schema-validated event types. Only people
   approve and accept; only an independent person verifies a lesson.
 - **Work.** Work Orders with a 14-state lifecycle and runaway caps, approvals with enforced
   independence, standing approval policies, dependency edges, customer requests with versioned
@@ -38,18 +40,28 @@ tested, with a few further live runs listed in the status file.
   [Provider matrix](docs/PROVIDER_VERIFICATION.md)
   Agent-written commands run in Docker
   containers (no network, read-only root); the engineer's Bash runs in Claude Code's native
-  sandbox; Work Order budgets are enforced for the engineer session; an `enforcement` record says
-  what was enforced and how.
+  sandbox. One workflow budget ledger bounds every model call of a Work Order (tokens, USD,
+  wall clock). The standards lock and compiled `AGENTS.md` are pinned into the engineer worktree
+  and kept out of the reviewed revision. Skill evaluators run on real outputs (advisory). Handoffs
+  and QA reviews are recorded as agent interactions. An `enforcement` record says what was
+  enforced and how.
 - **Learning loop (integrated, not yet live end to end).** The worker supplies verified policies,
   rules and verified lessons to every model input, distils candidate lessons from recorded
   facts, and records outcomes. Lessons move `candidate → evaluated → verified → promoted →
-  monitored` on recorded held-out evidence and independent human decisions. The worker rechecks
-  lesson eligibility before disclosure, and regression monitoring uses the exact pinned version.
+  monitored` on recorded held-out evidence and independent human decisions. Verified lessons get
+  a review date and turn `stale` after it. The worker rechecks eligibility before every disclosing
+  model call. Outcomes are attributed to the exact pinned version, never as causes. Sealed
+  episodes can carry consequence chains with an explicit epistemic status, backed by controlled
+  patch reversal.
 - **Scheduling, Technology Radar and AI Academy.** Cron, one-time and event schedules
   (exactly-once, budgeted, never self-approving); a radar over npm, RubyGems, GitHub and OSV.dev
   with advisories re-checked by core-api and a transparent relevance assessment (live scan: 50
   dependencies, 0 errors); deduplicated `data_only` Academy briefs, per-role study queues and
   human-assigned practice drafts bound to eligible learners.
+- **Agent capabilities (ADR-0029).** Accepted practice opens a candidate skill. Only an
+  independent person verifies it, on held-out work the agent authored. Profiles are versioned.
+  Verified skills export as digest-checked packages, import only as candidates, and are
+  recognized only after the recipient's own assessment.
 - **Organizational evolution.** Capability gaps from recorded work, apply and revert of
   authorized interventions with independent reviews, a schedulable expiry sweep for temporary
   structure, and verified-contribution performance per agent.
@@ -112,9 +124,12 @@ Sign in at http://localhost:5173 as `admin@aeos.localhost`; the password is
 - Containers share the host kernel and the engineer session runs on the host inside Claude Code's
   sandbox: not a hostile-code boundary.
 - The learning loop has not run live through the worker; the research pilot is inconclusive.
-- No customer portal, no Knowledge Registry, no OpenTelemetry, no artifact store; nothing produces
-  agent interactions; the Living World has no sprites or animation.
-- Baseline GitHub CI passed all four jobs, including `@aeos/research`. The v5 checkpoint is local.
+- No customer portal, no BA clarification loop, no Knowledge Registry, no OpenTelemetry, no
+  artifact store; the Living World has no sprites or animation.
+- No agent has practised, been assessed or received a transfer in a real run; the v5 independent
+  review was by an AI reviewer, not a person.
+- Baseline GitHub CI passed all four jobs, including `@aeos/research`. The v5 branch is local and has
+  no CI run.
   [Baseline CI](https://github.com/LoyGenics/aeos/actions/runs/46280666478)
 - The canonical `ai_enterprise_org_blueprint_v0_3.json` was never supplied; the blueprint is derived.
 - Full list: [docs/GAP_REGISTER.md](docs/GAP_REGISTER.md).
