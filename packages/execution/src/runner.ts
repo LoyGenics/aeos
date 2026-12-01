@@ -5,7 +5,8 @@ import {
   sealDigest,
   type InvariantProblem,
 } from '@aeos/contracts';
-import type { AgentSessionAdapter, AgentSessionEvent, AgentSessionOutcome } from './adapters.ts';
+import type { AgentSessionAdapter, AgentSessionContext, AgentSessionEvent, AgentSessionOutcome } from './adapters.ts';
+import type { SuppliedCodeContext } from './codeContext.ts';
 import { harnessContextFields, type SuppliedModelContext } from './modelContext.ts';
 import { redactSecrets } from './redactor.ts';
 import {
@@ -261,6 +262,13 @@ export interface LocalRunOptions {
   workflowBudget?: () => WorkflowBudgetRecord | null;
   /** Limits enforced by the caller (e.g. the workflow), merged last into `enforcement.limits`. */
   limitOverrides?: LimitEnforcement[];
+  /**
+   * Builds the code context for the session (ADR-0033) after the prediction gate and
+   * before the session starts, from the worktree's base revision and the sealed
+   * prediction. Its block is placed in the session prompt; its record goes into
+   * `harness.code_context`. A failure is logged and nothing is delivered.
+   */
+  codeContext?: (input: { worktreeDir: string; gitDir: string; baseRevision: string; prediction: ImpactPrediction | null }) => SuppliedCodeContext | null;
 }
 
 export interface LocalRunOutput {
@@ -352,6 +360,8 @@ export class LocalRunner {
 
     const runController = new AbortController();
     let cancelledByCaller = false;
+    // Code placed in the session prompt (ADR-0033); recorded in every metadata finalized after it was built.
+    let suppliedCode: SuppliedCodeContext | null = null;
     let timedOut = false;
 
     const onCallerAbort = () => {
@@ -498,6 +508,8 @@ export class LocalRunner {
           // The registry digest the control plane registered; a pinned lock was verified against it at creation.
           standards_lock_digest: request.standards_lock_digest,
           ...(params.standardsPin ? { standards_pin: params.standardsPin } : {}),
+          // What the session prompt carried as code (and what was refused), so the episode shows what the agent saw.
+          ...(suppliedCode ? { code_context: suppliedCode.record } : {}),
         },
         repository: {
           ref: redactSecrets(request.workspace.repository_ref),
@@ -1045,6 +1057,23 @@ export class LocalRunner {
           actionStartedAt = toUtcSecondTimestamp(this.now());
         }
 
+        // ---------------------------------------------------------------- Code context (ADR-0033)
+        // Read-only: files the plan and the sealed prediction name, from the object database at the base revision.
+        if (options.codeContext) {
+          try {
+            suppliedCode = options.codeContext({
+              worktreeDir: lease.worktreeDir,
+              gitDir: lease.gitDir,
+              baseRevision: lease.baseRevision,
+              prediction: candidatePrediction,
+            });
+          } catch (error) {
+            // Agents read the repository themselves; a block that could not be built is recorded as not delivered.
+            suppliedCode = null;
+            emit({ type: 'log', at: toUtcSecondTimestamp(this.now()), message: `Code context not delivered: ${redactSecrets(error instanceof Error ? error.message : String(error)).slice(0, 300)}` });
+          }
+        }
+
         // ---------------------------------------------------------------- Execute Agent Session
         emit({
           type: 'session_started',
@@ -1053,7 +1082,7 @@ export class LocalRunner {
           workspaceDir: lease.worktreeDir,
         });
 
-        const sessionContext = {
+        const sessionContext: AgentSessionContext = {
           request,
           workspaceDir: lease.worktreeDir,
           baseRevision: lease.baseRevision,
@@ -1062,6 +1091,7 @@ export class LocalRunner {
           networkEgress: request.tool_policy.network_egress,
           signal: runController.signal,
           onEvent: emit,
+          ...(suppliedCode && suppliedCode.text.length > 0 ? { codeContext: suppliedCode } : {}),
         };
         const plannedEnforcement = adapter.describeEnforcement?.(sessionContext);
         const execRace = await raceWithAbort(adapter.execute(sessionContext), runController.signal);

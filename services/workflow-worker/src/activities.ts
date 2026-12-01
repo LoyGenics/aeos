@@ -18,6 +18,7 @@ import {
   buildStructuredCallMetadata,
   CLAUDE_CODE_BACKEND_KEY,
   ClaudeBusinessAnalyst,
+  codeContextBudget,
   ClaudeSolutionArchitect,
   DETERMINISTIC_LOCAL_RUNNER_DESCRIPTOR,
   estimateTokenCount,
@@ -796,6 +797,8 @@ export function createActivities(deps: ActivityDeps) {
         outputReserveTokens: ROLE_CONTEXT_BUDGETS.engineer_session.outputReserveTokens,
         predictionUsage: () => (predictionMeter as ReturnType<typeof meterStructuredCaller> | null)?.lastUsage() ?? null,
       }), disclosureCheck);
+      const engineerRole = prepared.contextLimits?.roles.find((role) => role.role === 'engineer_session');
+      const engineerCodeBudget = engineerRole ? codeContextBudget(engineerRole.suppliedContextTokens, estimateTokenCount(suppliedContext.text)) : null;
       // Skill evaluators on the real outputs (ADR-0030): advisory evidence recorded with each run.
       const evaluateSkills = loadSkillOutputEvaluator(deps.registryRoot);
       // Each BA output is evaluated once (heartbeats rebuild the call records every interval).
@@ -875,6 +878,9 @@ export function createActivities(deps: ActivityDeps) {
           engineerExecutionId: prepared.engineerRunId,
           qaExecutionId: prepared.qaRunId,
           suppliedContext,
+          // ADR-0033: code the plan and the sealed prediction name, within the engineer role's share of the routed
+          // model's window left after the verified block (which is never shortened for code).
+          ...(engineerCodeBudget ? { codeContext: { budget: engineerCodeBudget } } : {}),
         });
         return {
           kind: 'completed',

@@ -1,0 +1,150 @@
+{
+  "schema": "aeos.execution-metadata/v1",
+  "execution_id": "0193f3a0-0000-7000-8000-0000000000e1",
+  "started_at": "2026-11-22T08:58:00Z",
+  "ended_at": "2026-11-22T09:40:00Z",
+  "scope": {
+    "enterprise_id": "0193f3a0-0000-7000-8000-0000000000aa",
+    "company_id": null,
+    "company_key": "software",
+    "agent_handle": "software.backend-api-engineering.backend-engineer",
+    "agent_id": null,
+    "work_order_id": "0193f3a0-0000-7000-8000-000000000001"
+  },
+  "backend": {
+    "key": "claude-code-cli",
+    "contract": "agent_session",
+    "client_version": "2.1.311"
+  },
+  "model": {
+    "provider": "anthropic",
+    "requested": "sonnet",
+    "resolved": null,
+    "pinned": false,
+    "parameters": {
+      "effort": "medium"
+    }
+  },
+  "harness": {
+    "name": "aeos-local-runner",
+    "version": "0.0.0-fixture",
+    "prompt_template_digest": null,
+    "tools": [
+      "file_edit",
+      "shell"
+    ],
+    "memory_mode": "none",
+    "experience_refs": [],
+    "skip_experience": true,
+    "standards_lock_digest": null,
+    "code_context": {
+      "supplied_digest": "sha256:9350adcb92f30fa12e6a50a81aa13effcc5a4a125e3cda26545cc0e608f11a4e",
+      "base_revision": "4f9a1c2",
+      "budget": {
+        "max_total_tokens": 46000,
+        "max_slice_tokens": 11500,
+        "max_slices": 16
+      },
+      "estimated_tokens": 120,
+      "slices": [
+        {
+          "id": "code-001",
+          "path": "src/reports/member_report.mjs",
+          "start_line": 1,
+          "end_line": 3,
+          "total_lines": 3,
+          "blob": "8b137891791fe96927ad78e64b0aad7bded08bdc",
+          "digest": "sha256:568b7bf099e6a5a90dcfcfd0b1c5622a4f6f85ce0bca0d56e18831f1bc5909da",
+          "bytes": 77,
+          "estimated_tokens": 20,
+          "truncated": false,
+          "redacted": false,
+          "sources": [
+            "architect_plan",
+            "impact_prediction"
+          ]
+        }
+      ],
+      "refused": [
+        {
+          "path": ".env",
+          "source": "architect_plan",
+          "reason": "secret_like"
+        },
+        {
+          "path": "../shared/config.yml",
+          "source": "impact_prediction",
+          "reason": "outside_worktree"
+        }
+      ]
+    }
+  },
+  "repository": {
+    "ref": "github.com/example/member-reports",
+    "revision": "4f9a1c2",
+    "dirty": false
+  },
+  "environment": {
+    "os": "linux",
+    "arch": "x86_64",
+    "runtimes": [
+      {
+        "name": "ruby",
+        "version": "3.4.13"
+      },
+      {
+        "name": "rails",
+        "version": "8.1.4.1"
+      }
+    ],
+    "container_image_digest": null
+  },
+  "budgets": {
+    "token_limit": null,
+    "cost_limit": "5",
+    "currency": "USD",
+    "max_wall_clock_minutes": 60,
+    "max_retries": 2
+  },
+  "usage": [
+    {
+      "kind": "wall_clock_seconds",
+      "amount": "1260",
+      "unit": "s",
+      "measurement": "actual",
+      "source": "runner_measurement",
+      "phase": "inference"
+    },
+    {
+      "kind": "wall_clock_seconds",
+      "amount": "1260",
+      "unit": "s",
+      "measurement": "actual",
+      "source": "runner_measurement",
+      "phase": "rework"
+    },
+    {
+      "kind": "subscription_quota",
+      "amount": "1",
+      "unit": "session",
+      "measurement": "allocated_subscription",
+      "source": "control_plane_estimate",
+      "phase": "inference"
+    },
+    {
+      "kind": "input_tokens",
+      "amount": null,
+      "unit": "tokens",
+      "measurement": "unknown",
+      "source": "runner_measurement",
+      "phase": "inference"
+    }
+  ],
+  "research": {
+    "data_origin": "synthetic_fixture",
+    "experiment_id": null,
+    "condition": null,
+    "track": null,
+    "seed": null
+  }
+}

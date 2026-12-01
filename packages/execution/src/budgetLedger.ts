@@ -713,7 +713,8 @@ export class MeteredSessionAdapter implements AgentSessionAdapter {
       key: this.key,
       stage: 'engineer_session',
       executionId: this.options.executionId,
-      inputTokens: this.options.inputTokens,
+      // The code block (ADR-0033) is built after the prediction, so it is added to the estimate here.
+      inputTokens: this.options.inputTokens + (context.codeContext?.record.estimated_tokens ?? 0),
       maxOutputTokens: this.options.outputReserveTokens,
       bounded: false,
       cost: this.options.cost,

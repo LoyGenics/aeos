@@ -1,4 +1,5 @@
 import { spawnSync } from 'node:child_process';
+import type { SuppliedCodeContext } from './codeContext.ts';
 import { redactSecrets } from './redactor.ts';
 import { assertExecutionBackend } from './schemas.ts';
 import {
@@ -91,6 +92,12 @@ export interface AgentSessionContext {
   networkEgress: 'denied' | 'allowlist' | 'unrestricted';
   signal: AbortSignal;
   onEvent?: (event: AgentSessionEvent) => void;
+  /**
+   * Repository code read at the base revision for the files the plan and the sealed
+   * prediction name (ADR-0033): a data_only block the adapter places in the session prompt
+   * after the verified context block. Absent when the runner was given no code context.
+   */
+  codeContext?: SuppliedCodeContext;
 }
 
 export interface AgentSessionOutcome {
