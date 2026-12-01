@@ -1,0 +1,28 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:aeos:schema:events:work_order.clarification_requested:v1",
+  "title": "work_order.clarification_requested v1 — data payload",
+  "description": "A Business Analyst run asked the requester a question about a Work Order (ADR-0032). One event per recorded question. Ids, sequence and blocking only; never the question text.",
+  "type": "object",
+  "required": [
+    "clarification_id",
+    "work_order_id",
+    "work_order_key",
+    "sequence",
+    "blocking",
+    "asked_by_agent_run_id",
+    "asked_by_agent_id",
+    "analysis_digest"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "clarification_id": { "type": "string", "format": "uuid" },
+    "work_order_id": { "type": "string", "format": "uuid" },
+    "work_order_key": { "type": "string", "minLength": 1, "maxLength": 64 },
+    "sequence": { "type": "integer", "minimum": 1 },
+    "blocking": { "type": "boolean" },
+    "asked_by_agent_run_id": { "type": "string", "format": "uuid" },
+    "asked_by_agent_id": { "type": "string", "format": "uuid" },
+    "analysis_digest": { "type": "string", "pattern": "^sha256:[0-9a-f]{64}$" }
+  }
+}
