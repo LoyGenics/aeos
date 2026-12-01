@@ -28,9 +28,16 @@ export const EVALUATOR_FOR_SUBJECT: Readonly<Record<SkillEvaluationSubject, stri
 const MAX_FINDINGS = 20;
 const MAX_FINDING_CHARS = 300;
 
+/**
+ * A finding of at most 300 characters. Characters are Unicode code points, as JSON Schema
+ * `maxLength` counts them: truncation never splits a surrogate pair (QA2-R3), and lone
+ * surrogates already in the text become U+FFFD, so the record stays well-formed Unicode that
+ * UTF-8 encoders and PostgreSQL jsonb accept.
+ */
 function finding(text: string): string {
-  const clean = redactSecrets(text).replace(/\s+/g, ' ').trim();
-  return clean.length <= MAX_FINDING_CHARS ? clean : `${clean.slice(0, MAX_FINDING_CHARS - 1)}…`;
+  const clean = redactSecrets(text).toWellFormed().replace(/\s+/g, ' ').trim();
+  const codePoints = Array.from(clean);
+  return codePoints.length <= MAX_FINDING_CHARS ? clean : `${codePoints.slice(0, MAX_FINDING_CHARS - 1).join('')}…`;
 }
 
 /** Builds the evaluator over a loaded registry (the same registry the run's standards lock pins). */
