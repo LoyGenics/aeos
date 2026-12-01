@@ -1,0 +1,42 @@
+# systemd unit template for the AEOS workflow worker on a Linux runner host (ADR-0039).
+# Setup and verification: docs/runbooks/WORKFLOW_WORKER_HOST.md. No secrets here:
+# the token and provider keys live only in services/workflow-worker/.env.local of
+# the checkout (mode 0600, git-ignored). Keep them there: that path is on the list
+# of files Claude Code's sandboxed Bash may not read (src/config.ts workerSecretPaths);
+# an env file elsewhere would be readable by agent commands running as this user.
+#
+# Replace before installing:
+#   aeos-worker                  service user that owns the provider CLI logins
+#   /opt/aeos                    AEOS checkout at the deployed release commit
+#   /usr/bin/node                Node.js 26 binary
+#
+# Install: sudo cp aeos-workflow-worker.service /etc/systemd/system/
+#          sudo systemctl daemon-reload && sudo systemctl enable --now aeos-workflow-worker
+
+[Unit]
+Description=AEOS workflow worker (Temporal worker, execution-request dispatcher, scheduler)
+Documentation=https://github.com/LoyGenics/aeos/blob/main/docs/runbooks/WORKFLOW_WORKER_HOST.md
+After=network-online.target docker.service aeos-temporal-tunnel.service
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=aeos-worker
+Group=aeos-worker
+# Verification, regression and QA commands run in throw-away containers (ADR-0021).
+SupplementaryGroups=docker
+WorkingDirectory=/opt/aeos/services/workflow-worker
+# Provider CLIs, git and docker are found through PATH; add where the CLIs are installed.
+Environment=PATH=/home/aeos-worker/.local/bin:/usr/local/bin:/usr/bin:/bin
+ExecStart=/usr/bin/node --env-file=.env.local src/worker.ts
+Restart=always
+RestartSec=10
+# SIGTERM drains the Temporal worker; a running slice reports what it spent first.
+KillSignal=SIGTERM
+TimeoutStopSec=120
+# No ProtectHome/PrivateTmp/NoNewPrivileges: the provider CLIs read their logins
+# from $HOME and Claude Code's Bash sandbox (bubblewrap) needs user namespaces.
+# Hardening directives have not been tested with a real session.
+
+[Install]
+WantedBy=multi-user.target
