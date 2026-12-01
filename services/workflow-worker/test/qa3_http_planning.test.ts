@@ -89,10 +89,11 @@ describe('QA3 HTTP planning budget', () => {
 
     const partial = (failure as ApplicationFailure).details?.[0] as SlicePartial;
     const ledger = partial.budgetLedger;
-    const baEntry = ledger.entries.find((entry) => entry.stage === 'business_analyst');
+    expect(ledger, 'precondition: the failure carries the workflow ledger').not.toBeNull();
+    const baEntry = ledger?.entries.find((entry) => entry.stage === 'business_analyst');
     expect(baEntry, 'precondition: the BA call was reserved').toBeDefined();
     expect(
-      { status: baEntry?.status, charged_cost: baEntry?.charged_cost, total: ledger.totals.charged_cost },
+      { status: baEntry?.status, charged_cost: baEntry?.charged_cost, total: ledger?.totals.charged_cost },
       'a planning call that never reached the provider was charged to the Work Order budget',
     ).toEqual({ status: 'released', charged_cost: '0', total: '0' });
   });
