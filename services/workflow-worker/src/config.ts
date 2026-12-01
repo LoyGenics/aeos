@@ -2,6 +2,7 @@ import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { ANTHROPIC_PLANNING_KEY_ENV } from './httpPlanning.ts';
 import { DEFAULT_RUN_HEARTBEAT_MS, MAX_RUN_HEARTBEAT_MS, MIN_RUN_HEARTBEAT_MS } from './runHeartbeat.ts';
+import { telemetryConfigFromEnv, TelemetryConfigError, type TelemetryConfig } from './telemetry.ts';
 
 /** Monorepo root (holds governance/ for standards resolution). */
 export const AEOS_REPO_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '../../..');
@@ -125,6 +126,8 @@ export interface WorkerConfig {
   schedulerLeaseSeconds: number;
   /** Interval of run heartbeats to core-api during an activity (AEOS_RUN_HEARTBEAT_MS, 10–60 s). */
   runHeartbeatMs: number;
+  /** OpenTelemetry signals (ADR-0038): off unless OTEL_TRACES_EXPORTER / OTEL_METRICS_EXPORTER name an exporter. */
+  telemetry: TelemetryConfig;
 }
 
 export class ConfigError extends Error {
@@ -155,6 +158,13 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): WorkerConfig {
     throw new ConfigError('AEOS_CLAUDE_BASH_SANDBOX must be "native" or "remove"');
   }
   const repositoriesFile = env['AEOS_REPOSITORIES_FILE'] ?? resolve(AEOS_REPO_ROOT, 'services/workflow-worker/repositories.local.json');
+  let telemetry: TelemetryConfig;
+  try {
+    telemetry = telemetryConfigFromEnv(env);
+  } catch (error) {
+    if (error instanceof TelemetryConfigError) throw new ConfigError(error.message);
+    throw error;
+  }
   return {
     codex: {
       binary: env['AEOS_CODEX_BINARY'] ?? 'codex',
@@ -175,6 +185,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): WorkerConfig {
     schedulerIntervalMs: Number(env['AEOS_SCHEDULER_INTERVAL_MS'] ?? '30000'),
     schedulerLeaseSeconds: Number(env['AEOS_SCHEDULER_LEASE_SECONDS'] ?? '900'),
     runHeartbeatMs: runHeartbeatInterval(env['AEOS_RUN_HEARTBEAT_MS']),
+    telemetry,
     claude: {
       binary: env['AEOS_CLAUDE_BINARY'] ?? 'claude',
       env: anthropicKey ? { ANTHROPIC_API_KEY: anthropicKey } : {},

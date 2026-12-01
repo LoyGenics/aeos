@@ -68,6 +68,7 @@ import { candidateLessonBodies, recordCandidateLessons, reportLessonOutcomes, ty
 import { createLessonDisclosureCheck } from './lessonDisclosure.ts';
 import { decideMemory, screenLessons, type MemoryPolicyInput } from './memoryPolicy.ts';
 import { startRunHeartbeat } from './runHeartbeat.ts';
+import { recordSliceMetrics, traceSessionAdapter, traceStructuredCaller, type SliceMetricsInput } from './runTelemetry.ts';
 import { DeterministicPlanArchitect, ORCHESTRATION_STRATEGIES, selectOrchestrationStrategy, type OrchestrationDecision } from './orchestration.ts';
 import type {
   AgentIdentityRef,
@@ -737,7 +738,7 @@ export function createActivities(deps: ActivityDeps) {
       // Every model call reserves from the ledger first and is reconciled with its reported usage (ADR-0030).
       const planningCost = costSourceFor(planningBackend ?? { key: planningKey, connectionKey: null });
       const meterPlanning = (stage: 'business_analyst' | 'solution_architect', executionId: string) =>
-        meterStructuredCaller(planningCaller, {
+        meterStructuredCaller(traceStructuredCaller(planningCaller, { stage, backend: planningKey }), {
           ledger, stage, executionId, cost: planningCost, isPreflightRefusal,
           maxOutputTokens: httpPlanning ? HTTP_PLANNING_MAX_OUTPUT_TOKENS : ROLE_CONTEXT_BUDGETS[stage].outputReserveTokens,
           bounded: httpPlanning,
@@ -780,7 +781,7 @@ export function createActivities(deps: ActivityDeps) {
           phase = 'impact_prediction';
         },
         wrapPredictionCaller: (caller) => {
-          predictionMeter = meterStructuredCaller(caller, {
+          predictionMeter = meterStructuredCaller(traceStructuredCaller(caller, { stage: 'impact_prediction', backend: engineerKey }), {
             ledger, stage: 'impact_prediction', executionId: prepared.engineerRunId, cost: engineerCost, isPreflightRefusal,
             maxOutputTokens: ROLE_CONTEXT_BUDGETS.impact_prediction.outputReserveTokens, bounded: false,
           });
@@ -788,7 +789,7 @@ export function createActivities(deps: ActivityDeps) {
         },
       });
       // The lesson recheck (ADR-0031) runs outside the budget meter, so a refused disclosure reserves nothing.
-      const engineerAdapter = withDisclosureCheck(new MeteredSessionAdapter(routedAdapter, {
+      const engineerAdapter = withDisclosureCheck(new MeteredSessionAdapter(traceSessionAdapter(routedAdapter, engineerKey), {
         ledger,
         executionId: prepared.engineerRunId,
         cost: engineerCost,
@@ -824,6 +825,15 @@ export function createActivities(deps: ActivityDeps) {
         ...architectCalls().map(record('solution_architect', architect.identity.handle)),
       ];
       completedCalls = planningCalls;
+      // Run metrics (ADR-0038), recorded once when the slice ends; telemetry never fails the slice.
+      const sliceEnd: Pick<SliceMetricsInput, 'engineer' | 'qa'> = {};
+      const recordMetrics = () => {
+        try {
+          recordSliceMetrics({ planningBackend: planningKey, engineerBackend: engineerKey, planningCalls: planningCalls(), ledger: ledger.snapshot(), ...sliceEnd });
+        } catch (error) {
+          warn('Run metrics not recorded', { error: error instanceof Error ? error.name : 'unknown' });
+        }
+      };
 
       try {
         const result = await runSoftwareCompanyVerticalSlice({
@@ -876,6 +886,8 @@ export function createActivities(deps: ActivityDeps) {
           qaExecutionId: prepared.qaRunId,
           suppliedContext,
         });
+        sliceEnd.engineer = { status: result.engineerRun.result.status, metadata: result.engineerRun.metadata };
+        sliceEnd.qa = { status: 'completed', metadata: result.qaMetadata };
         return {
           kind: 'completed',
           suppliedContext,
@@ -891,6 +903,7 @@ export function createActivities(deps: ActivityDeps) {
         if (error instanceof PipelineStageError && error.engineerRun) {
           const run = error.engineerRun;
           const recorded = error.unsuccessfulEpisode;
+          sliceEnd.engineer = { status: run.result.status, metadata: run.metadata };
           return {
             kind: 'engineer_unsuccessful',
             suppliedContext,
@@ -916,6 +929,7 @@ export function createActivities(deps: ActivityDeps) {
         throw sliceFailure(message, type, partial());
       } finally {
         stopTimers();
+        recordMetrics();
       }
     },
 
