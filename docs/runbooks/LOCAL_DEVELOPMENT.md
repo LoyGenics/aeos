@@ -133,6 +133,45 @@ environment (then `--bare`). After a completed supervised run, record the eviden
 `cli probe-backends --verified-run <engineer run id> --out …` and register it again.
 `AEOS_TEMPORAL_E2E=1 bin/check` adds the workflow test against the local server.
 
+**Supervised HTTP planning (ADR-0022 amendment, ADR-0038).** The BA and Architect calls
+can run over a model API instead of a CLI. Each backend has its own worker-only key
+variable (in `services/workflow-worker/.env.local`, never the CLI keys):
+`anthropic-messages-api` → `AEOS_HTTP_PLANNING_ANTHROPIC_API_KEY`,
+`openai-chat-completions-api` → `AEOS_HTTP_PLANNING_OPENAI_API_KEY`,
+`deepseek-chat-completions-api` → `AEOS_HTTP_PLANNING_DEEPSEEK_API_KEY`,
+`kimi-chat-completions-api` → `AEOS_HTTP_PLANNING_KIMI_API_KEY`,
+`gemini-generate-content-api` → `AEOS_HTTP_PLANNING_GEMINI_API_KEY`. Register the
+descriptors (no provider call; each is `unavailable` until its key is set):
+```bash
+pnpm --filter @aeos/workflow-worker cli probe-backends --http-planning --out ../core-api/tmp/http-planning.json
+(cd services/core-api && bin/rails "aeos:execution_backends:register[tmp/http-planning.json]")
+```
+A person then creates an AI connection for the backend (auth `api_key_env`, credential
+reference `env:<that variable>`, the backend's provider — `anthropic`, `openai`,
+`deepseek`, `moonshot` or `google` — billing `metered_api` with pricing, and a
+`structured_text` model) and starts a supervised run with `--backend <key>` on an
+operational Work Order with a positive USD budget. Calls are capped at 64 KiB of input and
+4,096 output tokens, use no tools, and never retry or fall back; this spends real money.
+
+**Telemetry (OpenTelemetry, ADR-0038).** Off by default: nothing is loaded or exported
+unless you name an exporter. To try it against a local collector, start one yourself
+(not part of AEOS), for example the official image listening for OTLP/HTTP on :4318:
+```bash
+docker run --rm -p 4318:4318 otel/opentelemetry-collector:latest   # logs what it receives
+export OTEL_EXPORTER_OTLP_ENDPOINT=http://127.0.0.1:4318
+OTEL_TRACES_EXPORTER=otlp bin/rails server                          # core-api (from services/core-api)
+OTEL_TRACES_EXPORTER=otlp OTEL_METRICS_EXPORTER=otlp pnpm --filter @aeos/workflow-worker worker
+```
+`console` instead of `otlp` prints spans and metrics to stdout without a collector;
+`OTEL_SDK_DISABLED=true` turns everything off; `OTEL_SERVICE_NAME`,
+`OTEL_EXPORTER_OTLP_HEADERS` and the other standard `OTEL_EXPORTER_OTLP_*` variables are
+honoured; unsupported exporter names stop the process at start. core-api exports request
+and database spans (no SQL text); the worker exports workflow, activity, model-call and
+core-api request spans (each request also carries `traceparent` next to
+`X-Correlation-Id`) and the metrics `aeos.agent_run.duration`, `aeos.model.tokens`,
+`aeos.model.cost` and `aeos.budget.exhausted`. Spans keep only allow-listed identifiers:
+no prompts, model output, requester text, query strings, credentials or tokens.
+
 ## Supervised learning-loop acceptance
 
 The development preflight on 2026-12-01 found WO-0003 in `ready`, with a pending
