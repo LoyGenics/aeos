@@ -96,3 +96,28 @@ Build **one** subsidiary/department workspace with **5–10 representative persi
 - The Human Ultimate Administrator selects among Concepts A, B, and C (update status to `Accepted` and record the chosen rendering engine and asset pipeline).
 - Benchmarks at 347+ agents show the selected 2D renderer cannot sustain smooth frame rates across target desktop/mobile devices.
 - Future product requirements introduce a measured need for realtime 3D scenes or collaborative multi-user spatial editing.
+
+## Amendment (2026-12-01): Level 3 department workspace in the manager
+
+The company interior lists its org units (from the `company_interior` scene) as keyboard
+buttons. Choosing one sets `level=department_workspace&company=…&department=…` and requests
+`GET /api/v1/world/scene` with `company_key` and `org_unit_key`. The view draws only what
+that scene and the shared projection hold: the unit location is the stage, each workstation
+keeps the scene's coordinates (one per non-retired position), and each active agent sits at
+its `home_location_id`. A position without an active agent is labelled "No active agent".
+Ring colours, state tags and handoff arcs use the same evidence gates as Level 2. An arc is
+drawn only when both agents are in the department. A "Current runs" table lists agents whose
+projection entry carries an `active_execution_id`. If no agent there has any run, it says
+`no_activity_recorded`. "Current Work Orders" lists open Work Orders (not accepted,
+delivered, rejected or cancelled) whose responsible org unit is the department. They come
+from a new `org_unit` filter on `GET /api/v1/work_orders`, applied inside the caller's
+policy scope; one page holds up to 200, and the view says when more exist. A department in a
+company the principal cannot see returns 404, which the view shows as "Department workspace
+not found", with the breadcrumb still offering the way back. The demo banner rule is
+unchanged.
+
+Not claimed: review benches, meeting zones or per-workstation templates (one stage image is
+reused); sprites or animation (C-17.3-01); live updates of the Work Order table beyond normal
+query refetches; more than twelve workstations on the floorplan (the rest appear only in
+List view). The arc rule hides a real cross-department handoff at this level; the company
+interior (when both agents are on its floorplan) and the Interaction graph can still show it.
