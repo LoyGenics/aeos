@@ -367,6 +367,7 @@ export {
   MeteredSessionAdapter,
   meterStructuredCaller,
   microsToDecimal,
+  normalizeDecimalString,
   sessionUsageOf,
   WORKFLOW_BUDGET_LEDGER_SCHEMA,
   WorkflowBudgetLedger,

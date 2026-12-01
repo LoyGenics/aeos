@@ -99,6 +99,38 @@ export function decimalToMicros(value: string): number {
   return Number(whole) * MICROS + Number(head) + (/[1-9]/.test(rest) ? 1 : 0);
 }
 
+const NUMERIC = /^\+?(?:([0-9]+)(?:\.([0-9]*))?|\.([0-9]+))(?:[eE]([+-]?[0-9]+))?$/;
+
+/**
+ * A finite, non-negative numeric string (`9e-1`, `0.90`, `.5`, `+1`) as a plain decimal
+ * (`0.9`, `0.9`, `0.5`, `1`) without going through binary floating point; null when the
+ * text is not such a number (negative, `NaN`, `Infinity`, an exponent beyond ±400, words).
+ */
+export function normalizeDecimalString(value: string): string | null {
+  const match = NUMERIC.exec(value.trim());
+  if (!match) return null;
+  const exponent = Number(match[4] ?? '0');
+  if (!Number.isSafeInteger(exponent) || Math.abs(exponent) > 400) return null;
+  const integerDigits = match[1] ?? '';
+  const digits = `${integerDigits}${match[2] ?? match[3] ?? ''}`;
+  const point = integerDigits.length + exponent;
+  let whole: string;
+  let fraction: string;
+  if (point <= 0) {
+    whole = '0';
+    fraction = `${'0'.repeat(-point)}${digits}`;
+  } else if (point >= digits.length) {
+    whole = `${digits}${'0'.repeat(point - digits.length)}`;
+    fraction = '';
+  } else {
+    whole = digits.slice(0, point);
+    fraction = digits.slice(point);
+  }
+  whole = whole.replace(/^0+(?=[0-9])/, '');
+  fraction = fraction.replace(/0+$/, '');
+  return fraction.length > 0 ? `${whole}.${fraction}` : whole;
+}
+
 /** Integer micro-units → normalized decimal string (`execution-metadata.v1` decimal). */
 export function microsToDecimal(micros: number): string {
   const value = Math.max(0, Math.round(micros));
@@ -128,16 +160,33 @@ function tokenSplitOf(usage: ReadonlyArray<UsageItem>): { input: number; output:
   return { input: sum(['input_tokens', 'cached_input_tokens']), output: sum(['output_tokens']) };
 }
 
-function reportedCostOf(usage: ReadonlyArray<UsageItem>, currency: string): { micros: number; measurement: 'actual' | 'estimated' } | null {
+/**
+ * The cost the backend reported. `canonical` is false when an amount is a number but not a
+ * contract decimal (e.g. `9e-1`): such a report is not trusted as the measurement, only as a
+ * lower bound. `unreadable` when an amount is no usable number at all.
+ */
+type ReportedCost = { micros: number; measurement: 'actual' | 'estimated'; canonical: boolean } | 'unreadable' | null;
+
+function reportedCostOf(usage: ReadonlyArray<UsageItem>, currency: string): ReportedCost {
   const items = usage.filter((item) => item.kind === 'cost' && item.unit === currency && item.amount !== null);
   if (items.length === 0) return null;
   const actual = items.filter((item) => item.measurement === 'actual');
   const chosen = actual.length > 0 ? actual : items.filter((item) => item.measurement === 'estimated');
   if (chosen.length === 0) return null;
-  return {
-    micros: chosen.reduce((total, item) => total + decimalToMicros(item.amount as string), 0),
-    measurement: actual.length > 0 ? 'actual' : 'estimated',
-  };
+  let micros = 0;
+  let canonical = true;
+  for (const item of chosen) {
+    const amount: unknown = item.amount;
+    const text = typeof amount === 'number' ? String(amount) : amount;
+    if (typeof text !== 'string') return 'unreadable';
+    const exact = typeof amount === 'string' && DECIMAL.test(text);
+    const normalized = exact ? text : normalizeDecimalString(text);
+    if (normalized === null) return 'unreadable';
+    if (!exact) canonical = false;
+    micros += decimalToMicros(normalized);
+  }
+  if (!Number.isSafeInteger(micros)) return 'unreadable';
+  return { micros, measurement: actual.length > 0 ? 'actual' : 'estimated', canonical };
 }
 
 function rateMicros(source: BudgetCostSource, input: number, output: number): number | null {
@@ -156,6 +205,9 @@ export class WorkflowBudgetLedger {
   }
 
   static open(params: { workflowRef: string; tokenLimit: number | null; costLimit: string | null; currency: string }): WorkflowBudgetLedger {
+    if (params.tokenLimit !== null && !(Number.isSafeInteger(params.tokenLimit) && params.tokenLimit >= 0)) {
+      throw new RangeError(`A workflow token limit must be a non-negative integer or null; got ${String(params.tokenLimit)}`);
+    }
     return new WorkflowBudgetLedger({
       schema: WORKFLOW_BUDGET_LEDGER_SCHEMA,
       workflow_ref: params.workflowRef.slice(0, 200),
@@ -230,7 +282,9 @@ export class WorkflowBudgetLedger {
   remainingTokens(): number | null {
     const limit = this.state.limits.token_limit;
     if (limit === null) return null;
-    return Math.max(0, limit - this.chargedTokens() - this.outstanding().tokens);
+    const left = limit - this.chargedTokens() - this.outstanding().tokens;
+    // Fail closed: a value that is not a number (e.g. from a corrupted snapshot) leaves nothing.
+    return Number.isFinite(left) ? Math.max(0, left) : 0;
   }
 
   /** USD left under the limit (after outstanding reservations), or null without a cost limit. */
@@ -275,6 +329,12 @@ export class WorkflowBudgetLedger {
    * refusal) when the call would take the workflow past a limit. Idempotent by key.
    */
   reserve(request: BudgetReservationRequest): WorkflowBudgetEntry {
+    // A NaN or infinite estimate would compare false against every limit and poison the totals (QA2-R4).
+    for (const [name, value] of [['inputTokens', request.inputTokens], ['maxOutputTokens', request.maxOutputTokens]] as const) {
+      if (typeof value !== 'number' || !Number.isFinite(value) || value < 0) {
+        throw new RangeError(`Budget reservation ${request.key} needs a finite, non-negative ${name}; got ${String(value)}`);
+      }
+    }
     const existing = this.state.entries.find((e) => e.key === request.key);
     if (existing) {
       if (existing.status === 'refused') throw new BudgetExhaustedError(`Work Order budget exhausted before ${existing.stage}: ${this.state.refusal ?? 'refused'}`);
@@ -382,18 +442,19 @@ export class WorkflowBudgetLedger {
     let costMeasurement: BudgetCostMeasurement;
     const reported = reportedCostOf(usage, limits.currency);
     const split = tokenSplitOf(usage);
-    if (reported) {
+    if (reported !== null && reported !== 'unreadable' && reported.canonical) {
       chargedCost = reported.micros;
       costMeasurement = reported.measurement;
-    } else if (source.kind === 'subscription') {
+    } else if (reported === null && source.kind === 'subscription') {
       chargedCost = 0;
       costMeasurement = 'allocated_subscription';
       if (basis === 'reported') basis = 'subscription';
-    } else if (source.kind === 'rate_card' && split && rateMicros(source, split.input, split.output) !== null) {
+    } else if (reported === null && source.kind === 'rate_card' && split && rateMicros(source, split.input, split.output) !== null) {
       chargedCost = rateMicros(source, split.input, split.output);
       costMeasurement = 'estimated';
       basis = 'rate_card';
     } else {
+      // No cost evidence, or a reported cost that is not a contract decimal (QA2-R5): unknown cost.
       costMeasurement = 'unknown';
       if (limits.cost_limit === null) {
         chargedCost = null;
@@ -405,6 +466,8 @@ export class WorkflowBudgetLedger {
         chargedCost = entry.cost_cap !== null ? decimalToMicros(entry.cost_cap) : null;
         basis = 'remaining_budget';
       }
+      // A non-canonical report still says at least this much was spent: never charge less.
+      if (reported !== null && reported !== 'unreadable') chargedCost = Math.max(chargedCost ?? 0, reported.micros);
     }
 
     entry.status = 'reconciled';
@@ -417,6 +480,19 @@ export class WorkflowBudgetLedger {
     this.recompute();
     this.checkLimits(entry.stage);
     return { ...entry };
+  }
+
+  /**
+   * Charges every reservation of `stage` for `executionId` that is still in flight as a call
+   * that reported nothing (conservatively, like an aborted session). Used when calls are
+   * aborted: the run is recorded at once, without waiting for a killed process to report;
+   * a later reconcile of the same key is then a no-op.
+   */
+  chargeInFlight(stage: WorkflowBudgetStage, executionId: string | null): WorkflowBudgetEntry[] {
+    return this.state.entries
+      .filter((e) => e.status === 'reserved' && e.stage === stage && e.execution_id === executionId)
+      .map((e) => e.key)
+      .map((key) => this.reconcile(key, []));
   }
 
   /** A call that failed before reaching the provider: nothing was spent. Idempotent. */
@@ -511,6 +587,9 @@ export function meterStructuredCaller(caller: StructuredCaller, options: Metered
   let calls = 0;
   let last: UsageItem[] | null = null;
   const metered: StructuredCaller = async <T>(prompt: string, schema: unknown, callOptions: { cwd: string; signal?: AbortSignal; maxBudgetUsd?: string }) => {
+    const { signal } = callOptions;
+    // Nothing starts after an abort: its reservation could only be charged after the run was recorded.
+    if (signal?.aborted) throw signal.reason instanceof Error ? signal.reason : new Error(`${options.stage} call aborted before it started`);
     calls += 1;
     const key = `${options.stage}:${options.executionId ?? 'workflow'}:${calls}`;
     const entry = options.ledger.reserve({
@@ -522,6 +601,10 @@ export function meterStructuredCaller(caller: StructuredCaller, options: Metered
       bounded: options.bounded,
       cost: options.cost,
     });
+    // An aborted call is charged at once (as an aborted session is): the run is recorded without waiting for
+    // the killed process, which reports no usage. The reconcile after it settles is then a no-op.
+    const onAbort = () => options.ledger.reconcile(key, []);
+    signal?.addEventListener('abort', onAbort, { once: true });
     let result: StructuredCallResult<T>;
     try {
       result = await caller<T>(prompt, schema, { ...callOptions, ...(entry.cost_cap !== null ? { maxBudgetUsd: entry.cost_cap } : {}) });
@@ -529,6 +612,8 @@ export function meterStructuredCaller(caller: StructuredCaller, options: Metered
       if (options.isPreflightRefusal?.(error)) options.ledger.release(key);
       else options.ledger.reconcile(key, []);
       throw error;
+    } finally {
+      signal?.removeEventListener('abort', onAbort);
     }
     options.ledger.reconcile(key, result.usage);
     last = result.usage;
@@ -598,7 +683,18 @@ export class MeteredSessionAdapter implements AgentSessionAdapter {
 
   async preparePrediction(input: Parameters<NonNullable<AgentSessionAdapter['preparePrediction']>>[0]): Promise<ImpactPrediction | null> {
     if (!this.inner.preparePrediction) return null;
-    const prediction = await this.inner.preparePrediction(input);
+    // The runner has already recorded an aborted run: a prediction started now could never be charged in it.
+    if (input.signal.aborted) return null;
+    // A prediction aborted by cancellation or the wall clock is charged at once, like an aborted session
+    // (QA2-R6): the runner records the run without waiting for the killed call, which reports no usage.
+    const onAbort = () => this.options.ledger.chargeInFlight('impact_prediction', this.options.executionId);
+    input.signal.addEventListener('abort', onAbort, { once: true });
+    let prediction: ImpactPrediction | null;
+    try {
+      prediction = await this.inner.preparePrediction(input);
+    } finally {
+      input.signal.removeEventListener('abort', onAbort);
+    }
     if (prediction === null && this.options.ledger.exhausted) {
       throw new BudgetExhaustedError(`Work Order budget exhausted before impact_prediction: ${this.options.ledger.refusal ?? 'refused'}`);
     }
