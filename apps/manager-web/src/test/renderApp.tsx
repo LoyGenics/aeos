@@ -61,6 +61,7 @@ export function installDefaultApi({ authenticated = true }: { authenticated?: bo
     .on('get', '/api/v1/agents/{handle}/capability_profile', ({ params }) =>
       params.handle === fx.businessAnalystDetail.handle ? { data: fx.emptyCapabilityProfile() } : problem(404, 'Not Found'),
     )
+    .on('get', '/api/v1/action_items', fx.actionItemsPage([]))
     .on('get', '/api/v1/roles', ({ query }) => ({
       data: query.get('critical') === 'true' ? fx.roles.filter((role) => role.critical) : fx.roles,
     }))

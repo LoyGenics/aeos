@@ -78,6 +78,7 @@ export const queryKeys = {
   performance: (params: PerformanceParams) => ['evolution', 'performance', params] as const,
   agentPerformance: (handle: string) => ['agents', 'performance', handle] as const,
   agentCapabilityProfile: (handle: string) => ['agents', 'capability-profile', handle] as const,
+  agentLatestRun: (handle: string) => ['agents', 'latest-run', handle] as const,
   experiments: (params: ExperimentsParams) => ['research', 'experiments', params] as const,
   worldScene: (params: WorldSceneParams) => ['world', 'scene', params] as const,
   worldProjection: (params: WorldProjectionParams) => ['world', 'projection', params] as const,
@@ -839,6 +840,16 @@ export function useAgentCapabilityProfile(handle: string | undefined) {
       api
         .get('/api/v1/agents/{handle}/capability_profile', { path: { handle: handle ?? '' }, signal })
         .then((r) => r.data),
+    enabled: Boolean(handle),
+  });
+}
+
+/** Agent Inspector: the newest visible run's backend, model, tools, usage and served lessons, or no_activity_recorded. */
+export function useAgentLatestRun(handle: string | undefined) {
+  return useQuery({
+    queryKey: queryKeys.agentLatestRun(handle ?? ''),
+    queryFn: ({ signal }) =>
+      api.get('/api/v1/agents/{handle}/latest_run', { path: { handle: handle ?? '' }, signal }).then((r) => r.data),
     enabled: Boolean(handle),
   });
 }
