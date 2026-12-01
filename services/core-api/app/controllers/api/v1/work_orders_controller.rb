@@ -30,6 +30,10 @@ module Api
           company_ids = Organizations::Company.where(enterprise: current_principal.enterprise, key: params[:company]).select(:id)
           scope = scope.where(company_id: company_ids)
         end
+        if params[:org_unit].present?
+          org_unit_ids = Organizations::OrgUnit.where(enterprise: current_principal.enterprise, key: params[:org_unit]).select(:id)
+          scope = scope.where(responsible_org_unit_id: org_unit_ids)
+        end
         total = scope.count
         work_orders = scope.includes(SUMMARY_INCLUDES).order(created_at: :desc).offset((page - 1) * per_page).limit(per_page)
 

@@ -259,5 +259,53 @@ module Api
       assert_equal false, json.dig("data", "demo_banner_required")
       assert json.dig("data", "agents").all? { _1["operational_state"] == "no_activity_recorded" && _1["visual_state"] == "idle" }
     end
+
+    test "department workspace scene and department work orders stay inside visible companies" do
+      get "/api/v1/world/scene", params: { level: "department_workspace", company_key: "software", org_unit_key: "software.product" }
+      assert_response :unauthorized
+      get "/api/v1/world/scene", params: { level: "department_workspace", company_key: "software", org_unit_key: "software.product" }, headers: @nobody_headers
+      assert_response :forbidden
+      get "/api/v1/world/scene", params: { level: "department_workspace", company_key: "software" }, headers: @viewer_headers
+      assert_response :unprocessable_content
+      # A department in a company the viewer cannot see is reported exactly like a missing one.
+      get "/api/v1/world/scene", params: { level: "department_workspace", company_key: "media", org_unit_key: "media.visual" }, headers: @viewer_headers
+      assert_response :not_found
+      get "/api/v1/world/scene", params: { level: "department_workspace", org_unit_key: "media.visual" }, headers: @viewer_headers
+      assert_response :not_found
+      # A visible department named under the wrong company is not reachable either.
+      get "/api/v1/world/scene", params: { level: "department_workspace", company_key: "software", org_unit_key: "media.visual" }, headers: @admin_headers
+      assert_response :not_found
+
+      get "/api/v1/world/scene", params: { level: "department_workspace", company_key: "software", org_unit_key: "software.product" }, headers: @viewer_headers
+      assert_response :ok
+      scene = json["data"]
+      assert_equal "department_workspace", scene["level"]
+      assert_equal "software.product", scene.dig("scope", "org_unit_key")
+      assert_equal "software", scene.dig("scope", "company_key")
+      workstations = scene["locations"].select { _1["entity_type"] == "workstation" }
+      assert_equal %w[software.product.business-analyst software.product.product-manager].sort, workstations.map { _1["entity_key"] }.sort
+      ba = scene["characters"].find { _1["agent_handle"] == "software.product.business-analyst" }
+      assert_equal "loc-ws-software.product.business-analyst", ba["home_location_id"]
+      assert scene["characters"].all? { _1["home_location_id"].start_with?("loc-ws-software.product.") }
+
+      %w[software.product software.qa].each_with_index do |unit_key, idx|
+        post "/api/v1/work_orders", params: { company_key: "software", title: "Department work #{idx}", responsible_org_unit_key: unit_key },
+                                    headers: @manager_headers, as: :json
+        assert_response :created
+      end
+
+      get "/api/v1/work_orders", params: { org_unit: "software.product" }, headers: @viewer_headers
+      assert_response :ok
+      assert_equal [ "software.product" ], json["data"].map { _1.dig("responsible_org_unit", "key") }
+      assert_equal 1, json.dig("meta", "total")
+
+      get "/api/v1/work_orders", params: { org_unit: "software.product" }, headers: @media_headers
+      assert_response :ok
+      assert_empty json["data"]
+
+      get "/api/v1/work_orders", params: { org_unit: "unknown.unit" }, headers: @viewer_headers
+      assert_response :ok
+      assert_empty json["data"]
+    end
   end
 end

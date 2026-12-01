@@ -1721,6 +1721,8 @@ export interface paths {
                 query?: {
                     state?: components["schemas"]["WorkOrderState"];
                     company?: string;
+                    /** @description Responsible org unit key; Work Orders outside the caller's visible companies stay hidden */
+                    org_unit?: string;
                     page?: number;
                     per_page?: number;
                 };

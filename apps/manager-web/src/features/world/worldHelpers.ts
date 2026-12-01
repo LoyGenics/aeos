@@ -8,7 +8,7 @@ import type {
 } from '../../api/types';
 
 export type WorldViewMode = 'world' | 'network';
-export type WorldLevel = 'enterprise_world' | 'company_interior';
+export type WorldLevel = 'enterprise_world' | 'company_interior' | 'department_workspace';
 export type NetworkGraphKind = 'organization' | 'work' | 'interaction' | 'experience';
 
 export type WorldSceneCharacter = WorldScene['characters'][number];
@@ -49,11 +49,21 @@ export interface InteriorZoneConfig {
   slots: readonly { x: number; y: number }[];
 }
 
-export interface PlacedCharacter {
+/** A character positioned on a stage, in percentages of the stage width and height. */
+export interface StagePoint {
   character: WorldSceneCharacter;
-  zone: InteriorZoneKey;
   x: number;
   y: number;
+}
+
+export interface PlacedCharacter extends StagePoint {
+  zone: InteriorZoneKey;
+}
+
+export interface ActiveArc {
+  interaction: ProjectedInteraction;
+  source: StagePoint;
+  target: StagePoint;
 }
 
 const SAFE_ASSET_PATH = /^[a-z0-9][a-z0-9/_-]*\.[a-z0-9]{2,5}$/i;
@@ -149,7 +159,8 @@ export function parseViewMode(value: string | null): WorldViewMode {
 }
 
 export function parseWorldLevel(value: string | null): WorldLevel {
-  return value === 'company_interior' ? 'company_interior' : 'enterprise_world';
+  if (value === 'company_interior' || value === 'department_workspace') return value;
+  return 'enterprise_world';
 }
 
 export function parseGraphKind(value: string | null): NetworkGraphKind {
@@ -625,6 +636,114 @@ export function placeInteriorCharacters(
   });
 }
 
+/**
+ * Evidence-gated handoff arcs between two characters that are both on the stage.
+ * Never draws an arc for an interaction whose ends are not placed.
+ */
+export function placeActiveArcs(
+  projection: VisualStateProjection,
+  placed: readonly StagePoint[],
+): ActiveArc[] {
+  const byAgentId = new Map(placed.map((entry) => [entry.character.agent_id, entry]));
+  const arcs: ActiveArc[] = [];
+  for (const interaction of getRenderableActiveInteractions(projection)) {
+    const source = byAgentId.get(interaction.source_agent_id);
+    const target = byAgentId.get(interaction.target_agent_id);
+    if (source && target) arcs.push({ interaction, source, target });
+  }
+  return arcs;
+}
+
+/** Concept A interior stage size (software-interior-stage.jpg), used when a scene omits the unit bounds. */
+const DEPARTMENT_STAGE_FALLBACK = { width: 1376, height: 768 } as const;
+/** Horizontal spacing, in stage percent, between agents who share one workstation. */
+const SHARED_WORKSTATION_SPACING = 7;
+
+export interface DepartmentWorkstation {
+  location: WorldSceneLocation;
+  /** Active agents whose primary position is this workstation, as the scene reports them. */
+  occupants: WorldSceneCharacter[];
+  /** Workstation centre in stage percent, or null when the scene places it outside the stage. */
+  center: { x: number; y: number } | null;
+}
+
+export interface DepartmentWorkspaceLayout {
+  unit: WorldSceneLocation | undefined;
+  workstations: DepartmentWorkstation[];
+  /** Characters drawn on the floorplan, each at its own workstation. */
+  placed: StagePoint[];
+  /** Characters whose home location is not a workstation of this scene; listed, never given a seat. */
+  unseated: WorldSceneCharacter[];
+}
+
+/**
+ * Lays out a `department_workspace` scene strictly from its own locations: the
+ * org unit location is the stage, every workstation location (one per position)
+ * keeps the scene's coordinates, and characters sit at their `home_location_id`.
+ */
+export function layoutDepartmentWorkspace(scene: WorldScene): DepartmentWorkspaceLayout {
+  const unit = scene.locations.find((loc) => loc.entity_type === 'org_unit');
+  const originX = unit?.coords.x ?? 0;
+  const originY = unit?.coords.y ?? 0;
+  const stageWidth = unit?.bounds.width || DEPARTMENT_STAGE_FALLBACK.width;
+  const stageHeight = unit?.bounds.height || DEPARTMENT_STAGE_FALLBACK.height;
+
+  const occupantsByLocation = new Map<string, WorldSceneCharacter[]>();
+  for (const character of scene.characters) {
+    const list = occupantsByLocation.get(character.home_location_id) ?? [];
+    list.push(character);
+    occupantsByLocation.set(character.home_location_id, list);
+  }
+
+  const workstations: DepartmentWorkstation[] = scene.locations
+    .filter((loc) => loc.entity_type === 'workstation')
+    .map((location) => {
+      const left = location.coords.x - originX;
+      const top = location.coords.y - originY;
+      const fits =
+        left >= 0 &&
+        top >= 0 &&
+        left + location.bounds.width <= stageWidth &&
+        top + location.bounds.height <= stageHeight;
+      const occupants = [...(occupantsByLocation.get(location.location_id) ?? [])].sort((a, b) =>
+        a.agent_handle.localeCompare(b.agent_handle),
+      );
+      return {
+        location,
+        occupants,
+        center: fits
+          ? {
+              x: ((left + location.bounds.width / 2) / stageWidth) * 100,
+              y: ((top + location.bounds.height / 2) / stageHeight) * 100,
+            }
+          : null,
+      };
+    });
+
+  const placed: StagePoint[] = [];
+  const seated = new Set<string>();
+  for (const workstation of workstations) {
+    const count = workstation.occupants.length;
+    workstation.occupants.forEach((character, idx) => {
+      seated.add(character.agent_id);
+      if (workstation.center) {
+        placed.push({
+          character,
+          x: workstation.center.x + (idx - (count - 1) / 2) * SHARED_WORKSTATION_SPACING,
+          y: workstation.center.y,
+        });
+      }
+    });
+  }
+
+  return {
+    unit,
+    workstations,
+    placed,
+    unseated: scene.characters.filter((character) => !seated.has(character.agent_id)),
+  };
+}
+
 export type WorkLaneKey = 'intake' | 'running' | 'review' | 'delivered' | 'blocked';
 
 export interface WorkLaneDefinition {
@@ -666,6 +785,18 @@ export const WORK_ORDER_LANES: readonly WorkLaneDefinition[] = [
     tone: 'warning',
   },
 ];
+
+/** Closed Work Order states; every other state is current (mirrors core-api's open states). */
+const CLOSED_WORK_ORDER_STATES: ReadonlySet<WorkOrderState> = new Set<WorkOrderState>([
+  'accepted',
+  'delivered',
+  'rejected',
+  'cancelled',
+]);
+
+export function isCurrentWorkOrder(state: WorkOrderState): boolean {
+  return !CLOSED_WORK_ORDER_STATES.has(state);
+}
 
 export function formatWorkOrderState(state: WorkOrderState): string {
   return state.replace(/_/g, ' ').replace(/^\w/, (c) => c.toUpperCase());
