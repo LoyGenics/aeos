@@ -38,6 +38,11 @@ tested, with a few further live runs listed in the status file.
   connections support Codex, Gemini and explicit supervised Anthropic HTTP planning.
   Claude Code remains the only live-verified AEOS provider.
   [Provider matrix](docs/PROVIDER_VERIFICATION.md)
+- **v1.0 additions (integrated and tested, not live verified).** A Business Analyst clarification loop; code context
+  for the engineer from the pinned revision; Anthropic prompt caching; rework checkpoints; supervised planning on five
+  HTTP providers; company budgets, budget alerts and FinOps by department and agent; opt-in OpenTelemetry; Work Order data
+  classification and data rights at reuse; transfer compatibility gates and a negative-transfer monitor; a **Needs you**
+  page for every pending human step; production Temporal and a worker runner service. [Release notes](docs/release/RELEASE_NOTES_v1.0.md)
   Agent-written commands run in Docker
   containers (no network, read-only root); the engineer's Bash runs in Claude Code's native
   sandbox. One workflow budget ledger bounds every model call of a Work Order (tokens, USD,
@@ -106,6 +111,12 @@ Sign in at http://localhost:5173 as `admin@aeos.localhost`; the password is
 `AEOS_DEV_ADMIN_PASSWORD` if set before seeding, otherwise it is generated into
 `services/core-api/tmp/dev-admin-credentials.txt` (git-ignored).
 
+## Release status (v1.0 release candidate)
+
+- **Engineering:** every requirement classed "Required for v1.0" is integrated and tested ([release matrix](docs/release/V1_RELEASE_MATRIX.md)).
+- **Operational acceptance:** not done; it needs the owner ([owner checklist](docs/release/OWNER_ACCEPTANCE.md)).
+- **Scientific validation:** none; no research claim is made ([release notes](docs/release/RELEASE_NOTES_v1.0.md)).
+
 ## What needs a person
 - Approving Work Orders and accepting results (agents and services cannot).
 - Verifying a candidate lesson as an independent person with held-out evidence — required before the
@@ -116,7 +127,7 @@ Sign in at http://localhost:5173 as `admin@aeos.localhost`; the password is
   and a dedicated key and spend approval for Anthropic HTTP planning. [Provider setup](docs/PROVIDER_VERIFICATION.md)
 - Deciding on unattended use: Claude Code's unattended-use terms are unverified, so every run is
   supervised.
-- The batched list: [docs/EXECUTION_LEDGER.md](docs/EXECUTION_LEDGER.md).
+- The consolidated checklist with exact steps: [docs/release/OWNER_ACCEPTANCE.md](docs/release/OWNER_ACCEPTANCE.md); the manager's **Needs you** page shows each step and whether you may perform it.
 
 ## Known limits
 - One live provider (Claude Code). Current CLI and HTTP readiness is recorded in the provider matrix.
@@ -124,12 +135,11 @@ Sign in at http://localhost:5173 as `admin@aeos.localhost`; the password is
 - Containers share the host kernel and the engineer session runs on the host inside Claude Code's
   sandbox: not a hostile-code boundary.
 - The learning loop has not run live through the worker; the research pilot is inconclusive.
-- No customer portal, no BA clarification loop, no Knowledge Registry, no OpenTelemetry, no
+- No customer portal (operators enter requests and answer BA questions), no Knowledge Registry, no
   artifact store; the Living World has no sprites or animation.
-- No agent has practised, been assessed or received a transfer in a real run; the v5 independent
-  review was by an AI reviewer, not a person.
-- Baseline GitHub CI passed all four jobs, including `@aeos/research`. The v5 branch is local and has
-  no CI run.
+- No agent has practised, been assessed or received a transfer in a real run; the independent
+  reviews (QA2, QA3, QA4) were by AI reviewers, not people.
+- GitHub CI runs on draft PR #2 (all four jobs); nothing is merged to `main` without the owner.
   [Baseline CI](https://github.com/LoyGenics/aeos/actions/runs/46280666478)
 - The canonical `ai_enterprise_org_blueprint_v0_3.json` was never supplied; the blueprint is derived.
 - Full list: [docs/GAP_REGISTER.md](docs/GAP_REGISTER.md).

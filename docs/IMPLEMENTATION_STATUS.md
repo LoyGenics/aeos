@@ -1,7 +1,7 @@
 # Implementation status
 
-Last updated: 2026-12-01, against the local integration branch `codex/aeos-v5` (Implementation
-Directive v5.0 on top of `main` at `0cb729b`). Earlier sections describe `a04906a` (v4.0) unless a
+Last updated: 2026-12-01 for the **v1.0 release candidate** (`79ce9b0` on `codex/aeos-v5`, draft PR #2; release
+documents in [release/](release/)). Before that: Implementation Directive v5.0 on top of `main` at `0cb729b`. Earlier sections describe `a04906a` (v4.0) unless a
 row says otherwise. The v5 record, with commits and remaining human steps, is in
 [EXECUTION_LEDGER.md](EXECUTION_LEDGER.md).
 This file is the hand-off record for future sessions: update it in the same change as the
@@ -26,6 +26,8 @@ These words are used in this order of strength and are never interchanged.
 | scientifically validated | A pre-registered, adequately powered experiment with a defensible result. **Nothing in this repository qualifies.** |
 
 ## Test and gate results
+
+**v1.0 release candidate (`79ce9b0`, 2026-12-01).** `bin/check` with `AEOS_TEMPORAL_E2E=1`, `AEOS_DOCKER_E2E=1` and `AEOS_E2E=1` passed on the code at `79ce9b0` (`All checks passed.`; later release-candidate commits change documentation only). Counts: core-api 713 runs, 5423 assertions, 0 failures, 100% OpenAPI response coverage; RuboCop (429 files), Zeitwerk, Brakeman (0 warnings) and bundler-audit clean; `scan:secrets` found no credentials in 1046 tracked files. contracts 261; standards 51 (golden-path e2e included: real `rails new` and verification), `check:snapshot`, skill evaluation cases and `check:repo`; context-intelligence 30; execution 189 (+1 skipped, Docker suite included); intelligence 163; research 39; workflow-worker 163; manager-web 140 plus build; Temporal workflow e2e 8 of 8. On this host the golden-path preflight needs `RBENV_VERSION=3.4.13` because rbenv's global Ruby (3.2.2) is not installed. Not run: the real Claude sandbox test, which makes live model calls.
 
 **v5 (`codex/aeos-v5`, 2026-12-01).** `bin/check` with `AEOS_TEMPORAL_E2E=1` and `AEOS_DOCKER_E2E=1` passed at `9ac3154` (the
 QA2 runtime-fix merge) on 2026-12-01. Counts: core-api 608 runs, 4418 assertions, 0 failures,
@@ -64,6 +66,8 @@ run `@aeos/research` (GAP_REGISTER E1).
 | W11 live acceptance (worker CLI against registry.npmjs.org, rubygems.org, api.github.com and api.osv.dev; throwaway database `aeos_core_w11_live`) | 2026-11-29 | Repository `aeos`: 50 dependencies, 50 entries, 0 errors, 47 advisory checks (35 npm, 12 RubyGems; 3 GitHub toolchains not covered), 0 advisories. A labelled fixture repository pinning old versions (lodash 4.17.20, minimist 1.2.5, rack 2.2.3) returned 40 real OSV advisories (critical 2, high 17, moderate 15, low 6, all `in_range`) and put those three dependencies on hold. 44 Academy briefs built (40 security advisories, 3 major upgrades, 1 unmaintained); a manual rebuild wrote nothing and a rescan refreshed 3 briefs (ADR-0028) |
 | W4 provider probes on this host | 2026-11-29 | Claude Code logged in (`claude.ai` login); Codex install broken (empty platform binary directory); Gemini CLI exit 41 (not signed in); no API keys set, so every API provider is BLOCKED_EXTERNAL (ADR-0022, [PROVIDER_VERIFICATION.md](PROVIDER_VERIFICATION.md)) |
 | W8 pilot CEB-PILOT-001 — real Claude Code, commands in Docker, dataset `ceb-ledger@1.0.0` | 2026-11-29 | 2 held-out tasks × 2 conditions × 1 seed = 4 of 4 runs executed (n = 2 paired units). Consequence-aware: T2 and T4 pass. No-memory: T4 passes; T2 was blocked at the impact-prediction gate before any change, so its oracle failure reflects the gate, not an engineering outcome. Gain 0.5, bootstrap 95% CI [0, 1], exact sign test p = 1: **inconclusive**; the gain is driven by that one blocked run. Estimated cost $0.4537 ($0.1349 no-memory, $0.3188 consequence-aware; subscription CLI estimates, not invoices); no regressions. The model is not pinned. Bundle: `packages/research/experiments/ceb-pilot-001/` |
+
+**v1.0 added no live runs either.** The release-candidate work (BA clarification loop, code context, prompt caching, rework checkpoints, transfer compatibility and the negative-transfer monitor, company budgets and alerts, OpenTelemetry, five HTTP planning routes, prediction read confinement, data classification and data rights, the Needs you page, the department workspace, production Temporal and the worker runner) was exercised only with fakes, a local Temporal server, Docker and a local copy of the production stack. The owner's acceptance steps are in [release/OWNER_ACCEPTANCE.md](release/OWNER_ACCEPTANCE.md).
 
 **v5 added no live runs.** Every v5 capability below was exercised with fake CLIs, fake or real core-api,
 a real Temporal dev server and, for patch reversal, real Docker containers, but never with a real model,
@@ -183,7 +187,7 @@ domain standards and L4 model adaptation are deferred by the Constitution until 
 
 ## What needs a person
 
-Approvals, acceptance and lesson verification are human by design (agents and services never approve; only an
+The consolidated owner checklist for v1.0 is [release/OWNER_ACCEPTANCE.md](release/OWNER_ACCEPTANCE.md); the manager's **Needs you** page lists the same steps with eligibility. Approvals, acceptance and lesson verification are human by design (agents and services never approve; only an
 independent person verifies, promotes or rolls back a lesson). The batched list of human-only steps is in
 [EXECUTION_LEDGER.md](EXECUTION_LEDGER.md). Credentials and logins for Codex, Gemini and API providers are the owner's.
 
@@ -194,14 +198,15 @@ independent person verifies, promotes or rolls back a lesson). The batched list 
 - **Isolation limits.** Containers share the host kernel; the engineer session runs on the host inside Claude Code's native
   sandbox; no microVM or remote sandbox (THREAT_MODEL E5). Critical-risk Work Orders are refused by the worker. Codex runs only
   with `AEOS_CODEX_ALLOW_UNCONFINED_READS=1`. Since v5, Claude planning calls run `--restricted` in an empty scratch
-  directory, and every planning and prediction call gets `--max-budget-usd` from the workflow ledger. Impact prediction
-  still reads the engineer worktree without a separate read sandbox.
+  directory, and every planning and prediction call gets `--max-budget-usd` from the workflow ledger. Since v1.0, impact
+  prediction runs with the engineer session's sandbox settings and Read deny rules (ADR-0038; not observed with a real session).
 - **Learning loop not live.** See "Not live verified" above. Usefulness counts and outcome attributions are not causal.
 - **Research.** One pilot, n = 2 paired units, inconclusive, model not pinned, protocol unlocked, one authored dataset in one
   repository (one cluster). A first literature review exists. Nothing is scientifically validated.
 - **Canonical `ai_enterprise_org_blueprint_v0_3.json`** not supplied; the blueprint remains `derived` (ADR-0006).
 - **Outbox** has no relay process; consumers read the table (SSE, trace, event schedules).
-- **No customer portal**, no Knowledge Registry, no OpenTelemetry, no artifact store, no BA clarification loop. Interactions are recorded only after a slice. Capability packages are unsigned.
+- **No customer portal**, no Knowledge Registry, no artifact store, no pre-approval BA-only analysis (OpenTelemetry and the BA clarification loop exist since v1.0). Interactions are recorded only after a slice. Capability packages are unsigned.
+- **v1.0 independent review was by AI reviewers** (QA3 and QA4), not people. QA3 proved 8 defects and QA4 proved 10 (two release-blocking: an approval bypass through a plain block, and secret files reached through a parent path in code context); every one was fixed with its failing test first. Known limitations and the post-release backlog are in [release/RELEASE_NOTES_v1.0.md](release/RELEASE_NOTES_v1.0.md).
 - **v5 independent review was by an AI reviewer** (QA2), not a person. It proved 16 defects with failing tests, all fixed before this record (ADR-0029 and ADR-0030 QA2 amendments). One minor finding remains: the shared secret scanner echoes a matching member name in its 422 detail.
 - **Documentation hygiene.** Counts in this file were re-run on 2026-11-29; the live results above are cited as recorded
   and were not re-run.

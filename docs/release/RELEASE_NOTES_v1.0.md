@@ -20,11 +20,11 @@ Branch `codex/aeos-v5`, draft PR #2. Scope is frozen to the Constitution, the v5
 - **Security and governance (ADR-0040):** Work Order data classification in every routing decision and in lesson retrieval, locked after approval; retention and reuse consent enforced at reuse.
 - **Manager dashboard:** a Needs you page with every pending human step, its exact rule and your eligibility; forms for opening, assessing, exporting, importing, quarantining and rolling back skills; agent inspector run detail; Living World department workspace.
 - **Deployment and recovery (ADR-0039):** production Temporal in the Coolify stack, worker runner service templates, operations runbook with tested backup and restore drills.
-- **Review fixes:** QA3 (8 defects) and QA4 (see below), each proven by a failing test first.
+- **Review fixes:** QA3 found 8 defects in the v5 code; QA4 found 10 in the release-candidate code, two of them release-blocking (a Work Order could reach `queued` without approval through a plain block; a path such as `.env/x` delivered a secret file into the engineer's prompt). Each was proven by a failing test first and is fixed; the fixes are recorded as ADR amendments.
 
 ## Verification evidence
 
-Recorded in [EXECUTION_LEDGER.md](../EXECUTION_LEDGER.md) with exact commands; the final gate results for the release candidate commit are listed there and in the PR. Independent review was done by AI reviewers that did not write the code (QA2, QA3, QA4); it is not independent human verification.
+Recorded in [EXECUTION_LEDGER.md](../EXECUTION_LEDGER.md) and [IMPLEMENTATION_STATUS.md](../IMPLEMENTATION_STATUS.md#test-and-gate-results) with exact counts; GitHub Actions runs on draft PR #2. Independent review was done by AI reviewers that did not write the code (QA2, QA3, QA4); it is not independent human verification.
 
 ## Known limitations
 

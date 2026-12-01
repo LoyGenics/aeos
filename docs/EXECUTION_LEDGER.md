@@ -1,5 +1,36 @@
 # Execution ledger — AEOS implementation directives
 
+## v1.0 release candidate (2026-12-01)
+
+Directives: v5.1 completion and verification, then the v1.0 final release directive (scope frozen to the Constitution, v5 and v5.1).
+Branch `codex/aeos-v5`, draft PR #2 (https://github.com/LoyGenics/aeos/pull/2); release candidate `79ce9b0`. Nothing is merged to `main`.
+
+| Workstream | Merge | Evidence | Remaining |
+|---|---|---|---|
+| Cleanup and preparation | `8660c47` | 26 merged worktrees and 10 empty v5 test databases removed after checking for unique work; dev database backed up and migrated (row counts unchanged); `invoice-utils` sandbox kept at `~/aeos-sandboxes/invoice-utils` with a recovery bundle; WO-0004–WO-0006 prepared as drafts by `aeos:acceptance:prepare` | Owner checklist A |
+| CLAR BA clarification loop (ADR-0032) | `6560297` | `work_order_clarifications_api_test.rb`, `clarification.test.ts`, `clarifications.test.tsx` | Pre-approval analysis (C-7.3-04) |
+| CTX code context, prompt caching, rework checkpoints (ADR-0033) | `5131bf6` | `codeContext.test.ts`, `httpModels.test.ts`, `reworkCheckpoint.test.ts` | Usefulness not measured |
+| XFER transfer compatibility and negative transfer (ADR-0034) | `c032b9f` | `transfer_compatibility_gates_test.rb`, `capability_compatibility_api_test.rb` | Generalization (C-12.5-02) |
+| GOV budgets, alerts, FinOps, idempotency, overdue, sprawl (ADR-0037) | `8549052` | `company_budgets_api_test.rb`, `company_budget_concurrency_test.rb`, `budget_alerts_api_test.rb` | Per-agent budgets (M-10.4-02) |
+| RUNTIME telemetry, prediction confinement, HTTP providers (ADR-0038) | `81809e2` | `opentelemetry_tracing_test.rb`, `telemetry.test.ts`, `httpPlanningProviders.test.ts` | Live keys (checklist C) |
+| SEC classification and data rights (ADR-0040) | `8be3759` | `work_order_data_classification_api_test.rb`, `episode_data_rights_api_test.rb`, `dataRights.test.ts` | Customer/project/tool authorization (C-19.1-04) |
+| UI Needs you, capability forms, inspector | `13b0e88` | `action_items_api_test.rb`, `needsYou.test.tsx`, `capabilityActions.test.tsx`, `agentInspector.test.tsx` | Browser check by a person |
+| WORLD department workspace (ADR-0014 amendment) | `0573a62` | `world.test.tsx`, `intelligence_and_world_api_test.rb` | Sprites and animation (post-release) |
+| DEPLOY production Temporal, worker runner, runbooks (ADR-0039) | `33e0139` | Drill on a local copy of the production stack: backup and restore, token rotation, worker polling | Coolify itself (checklist F) |
+| RES protocol v2 draft (research) | `7d1b354` | `docs/research/EXPERIMENT_PROTOCOL.md` Part A, READINESS | Owner budget, pinned model, human authors |
+| CONSEQ replay and counterfactuals | not built | Stopped by the release freeze before any code | Post-release |
+
+### Integration record
+
+- **Review.** QA3 (v5 code) proved 8 defects; QA4-CP and QA4-RT (release-candidate code) proved 10. All were fixed after the failing test was merged (`c91d013`, `ae3eec7`, `0d0d995`) and recorded as ADR amendments. These were AI reviewers, not people.
+- **Migrations.** The six v1.0 migrations were renumbered at integration into `20261201400001`–`20261201400006`; Rails 8.1 rejects timestamps more than a day ahead, and the timestamp check stays on.
+- **Gates.** `bin/check` with `AEOS_TEMPORAL_E2E=1`, `AEOS_DOCKER_E2E=1` and `AEOS_E2E=1` passed on the code at `79ce9b0` (`All checks passed.`; later release-candidate commits change documentation only). Counts: core-api 713 runs, 5423 assertions, 0 failures, 100% OpenAPI response coverage; RuboCop (429 files), Zeitwerk, Brakeman (0 warnings) and bundler-audit clean; `scan:secrets` found no credentials in 1046 tracked files. contracts 261; standards 51 (golden-path e2e included: real `rails new` and verification), `check:snapshot`, skill evaluation cases and `check:repo`; context-intelligence 30; execution 189 (+1 skipped, Docker suite included); intelligence 163; research 39; workflow-worker 163; manager-web 140 plus build; Temporal workflow e2e 8 of 8. On this host the golden-path preflight needs `RBENV_VERSION=3.4.13` because rbenv's global Ruby (3.2.2) is not installed. Not run: the real Claude sandbox test, which makes live model calls.
+- **GitHub Actions.** All four jobs passed on `6078831`; the final run on the release candidate is linked from the PR.
+
+### Owner steps
+
+All owner-only steps (approvals, independent verification and assessment, provider keys and logins, decisions, deployment, merge) are in [release/OWNER_ACCEPTANCE.md](release/OWNER_ACCEPTANCE.md). Record each result here.
+
 ## v5 checkpoint (2026-12-01)
 
 Integration branch `codex/aeos-v5` starts from `0cb729b5040106c6b4a40fd1236ddd1989c0939f`. Two sessions worked on it:
