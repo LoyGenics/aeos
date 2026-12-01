@@ -28,6 +28,10 @@ export const routes: RouteObject[] = [
             lazy: () => import('../features/overview/OverviewPage').then((m) => ({ Component: m.OverviewPage })),
           },
           {
+            path: 'needs-you',
+            lazy: () => import('../features/needs-you/NeedsYouPage').then((m) => ({ Component: m.NeedsYouPage })),
+          },
+          {
             path: 'world',
             lazy: () => import('../features/world/WorldDualViewPage').then((m) => ({ Component: m.WorldDualViewPage })),
           },

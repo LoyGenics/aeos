@@ -119,7 +119,7 @@ function AgentProfile({ agent }: { agent: AgentDetail }) {
           </Panel>
 
           <AgentPerformancePanel handle={agent.handle} />
-          <AgentSkillsPanel handle={agent.handle} />
+          <AgentSkillsPanel handle={agent.handle} company={agent.company} />
           <ReportingChain agent={agent} />
           <PositionHistory agent={agent} />
         </div>

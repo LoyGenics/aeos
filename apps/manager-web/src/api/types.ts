@@ -95,6 +95,18 @@ export type CapabilityGapCandidate = Schemas['CapabilityGapCandidate'];
 export type AgentPerformance = Schemas['AgentPerformance'];
 export type AgentCapabilityProfile = Schemas['AgentCapabilityProfile'];
 export type AgentSkill = Schemas['AgentSkill'];
+export type AgentSkillDetail = Schemas['AgentSkillDetail'];
+export type CapabilityPackage = Schemas['CapabilityPackage'];
+export type CapabilityTransfer = Schemas['CapabilityTransfer'];
+export type CapabilityTransferDetail = Schemas['CapabilityTransferDetail'];
+export type AgentLatestRun = Schemas['AgentLatestRun'];
+export type AgentRunUsageTotal = Schemas['AgentRunUsageTotal'];
+
+// Pending human actions ("Needs you")
+export type ActionItem = Schemas['ActionItem'];
+export type ActionItemKind = Schemas['ActionItemKind'];
+export type ActionItemEvidence = Schemas['ActionItemEvidence'];
+export type ActionItemsMeta = Schemas['ActionItemsMeta'];
 export type PerformanceListItem = paths['/api/v1/evolution/performance']['get']['responses']['200']['content']['application/json']['data'][number];
 export type ResearchExperimentRecord = Schemas['ResearchExperimentRecord'];
 export type ResearchExperimentResult = Schemas['ResearchExperimentResult'];

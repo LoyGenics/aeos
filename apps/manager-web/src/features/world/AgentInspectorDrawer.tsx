@@ -1,8 +1,9 @@
 import { ArrowUpRight, ExternalLink, X } from 'lucide-react';
 import { useEffect } from 'react';
 import { Link } from 'react-router';
-import { useAgent } from '../../api/queries';
+import { useAgent, useAgentCapabilityProfile, useAgentLatestRun } from '../../api/queries';
 import type {
+  AgentRunUsageTotal,
   CompanySummary,
   VisualStateProjection,
   WorkOrderSummary,
@@ -277,6 +278,10 @@ export function AgentInspectorDrawer({
           )}
         </section>
 
+        <LatestRunSection agentHandle={agentHandle} />
+
+        <VerifiedSkillsSection agentHandle={agentHandle} />
+
         <section className={styles.drawerSection} aria-label="Unit capabilities">
           <h3 className={styles.drawerSectionTitle}>Unit capabilities</h3>
           <p className={styles.honestNote}>{UNIT_CAPABILITY_NOTE}</p>
@@ -308,5 +313,170 @@ export function AgentInspectorDrawer({
         ) : null}
       </footer>
     </aside>
+  );
+}
+
+const USAGE_LABEL: Record<string, string> = {
+  input_tokens: 'Input tokens',
+  output_tokens: 'Output tokens',
+  cached_input_tokens: 'Cached input tokens',
+  tool_calls: 'Tool calls',
+  wall_clock_seconds: 'Wall clock (s)',
+  cost: 'Cost',
+  sandbox_seconds: 'Sandbox (s)',
+  gpu_seconds: 'GPU (s)',
+  subscription_quota: 'Subscription quota',
+};
+
+/** "25254 tokens (actual)", or "unknown" when the run could not measure it (never a fake zero). */
+function formatUsage(total: AgentRunUsageTotal): string {
+  const amount = total.amount === null ? 'unknown' : `${total.amount} ${total.unit}`;
+  return `${amount} (${total.measurement.replace('_', ' ')})`;
+}
+
+/**
+ * Agent Inspector execution detail (ADR-0014 §3, C-18.3-02): what the newest
+ * run in a visible company recorded. Nothing is shown that the run did not
+ * record; without a run the state is no_activity_recorded.
+ */
+function LatestRunSection({ agentHandle }: { agentHandle: string }) {
+  const latest = useAgentLatestRun(agentHandle);
+  const run = latest.data?.run ?? null;
+
+  return (
+    <section className={styles.drawerSection} aria-label="Latest run">
+      <h3 className={styles.drawerSectionTitle}>Latest run</h3>
+      {latest.isPending ? (
+        <LoadingState label="Loading the latest run" rows={2} />
+      ) : latest.isError ? (
+        <p className={styles.honestNote}>The latest run could not be loaded.</p>
+      ) : run === null ? (
+        <p className={styles.honestNote}>
+          No activity recorded (no_activity_recorded): no run of this agent is recorded in a company you can see.
+        </p>
+      ) : (
+        <>
+          <dl className={styles.drawerFacts}>
+            <div className={styles.drawerFact}>
+              <dt>Run</dt>
+              <dd>
+                {run.status} · <Link to={paths.workOrder(run.work_order_key)}>{run.work_order_key}</Link>
+              </dd>
+            </div>
+            <div className={styles.drawerFact}>
+              <dt>Started</dt>
+              <dd>{run.started_at ? formatDateTime(run.started_at) : 'Not started'}</dd>
+            </div>
+            <div className={styles.drawerFact}>
+              <dt>Backend</dt>
+              <dd>
+                <KeyText>{run.backend.key}</KeyText> · {run.backend.contract.replace('_', ' ')}
+                {run.backend.client_version ? ` · ${run.backend.client_version}` : ''}
+              </dd>
+            </div>
+            <div className={styles.drawerFact}>
+              <dt>Model</dt>
+              <dd>
+                {run.model
+                  ? `${run.model.resolved ?? run.model.requested}${run.model.pinned ? ' (pinned)' : ' (not pinned)'}`
+                  : 'Not reported'}
+              </dd>
+            </div>
+          </dl>
+          {run.metadata_recorded ? null : (
+            <p className={styles.honestNote}>
+              This run has not recorded its execution metadata yet; model, tools, usage and served lessons appear when it ends.
+            </p>
+          )}
+          <div>
+            <h4 className={styles.drawerSectionTitle}>Tools</h4>
+            {run.tools && run.tools.length > 0 ? (
+              <ul role="list" aria-label="Tools used" className={styles.capChipList}>
+                {run.tools.map((tool) => (
+                  <li key={tool} className={styles.capChip}>
+                    {tool}
+                  </li>
+                ))}
+              </ul>
+            ) : (
+              <p className={styles.honestNote}>{run.tools ? 'No tools recorded.' : 'Not reported.'}</p>
+            )}
+          </div>
+          <div>
+            <h4 className={styles.drawerSectionTitle}>Token usage and cost</h4>
+            {run.usage.length > 0 ? (
+              <dl aria-label="Recorded usage" className={styles.drawerFacts}>
+                {run.usage.map((total) => (
+                  <div key={`${total.kind}:${total.unit}:${total.measurement}`} className={styles.drawerFact}>
+                    <dt>{USAGE_LABEL[total.kind] ?? total.kind}</dt>
+                    <dd>{formatUsage(total)}</dd>
+                  </div>
+                ))}
+              </dl>
+            ) : (
+              <p className={styles.honestNote}>No usage recorded for this run.</p>
+            )}
+          </div>
+          <div>
+            <h4 className={styles.drawerSectionTitle}>Lessons served</h4>
+            {run.served_lessons.length > 0 ? (
+              <ul role="list" aria-label="Lessons served" className={styles.drawerChain}>
+                {run.served_lessons.map((lesson) => (
+                  <li key={`${lesson.id}:${lesson.version}`} className={styles.drawerChainItem}>
+                    {lesson.visible ? (
+                      <Link to={paths.lesson(lesson.id)}>
+                        {lesson.key} v{lesson.version}
+                      </Link>
+                    ) : (
+                      <span>Lesson in a company you cannot see (v{lesson.version})</span>
+                    )}
+                    <span className={styles.honestNote}>
+                      {lesson.status ?? lesson.disclosure_level} · {lesson.digest.replace(/^sha256:/, '').slice(0, 12)}
+                    </span>
+                  </li>
+                ))}
+              </ul>
+            ) : (
+              <p className={styles.honestNote}>
+                {run.skip_experience ? 'Experience was skipped for this run.' : 'No lesson was served to this run.'}
+              </p>
+            )}
+          </div>
+        </>
+      )}
+    </section>
+  );
+}
+
+const VERIFIED_STATUSES = new Set(['verified', 'operational']);
+
+function VerifiedSkillsSection({ agentHandle }: { agentHandle: string }) {
+  const profile = useAgentCapabilityProfile(agentHandle);
+  const verified = (profile.data?.skills ?? []).filter((skill) => VERIFIED_STATUSES.has(skill.status));
+
+  return (
+    <section className={styles.drawerSection} aria-label="Verified skills">
+      <h3 className={styles.drawerSectionTitle}>Verified skills</h3>
+      {profile.isPending ? (
+        <LoadingState label="Loading verified skills" rows={1} />
+      ) : profile.isError ? (
+        <p className={styles.honestNote}>Verified skills could not be loaded.</p>
+      ) : verified.length > 0 ? (
+        <ul role="list" aria-label="Verified skills of this agent" className={styles.capChipList}>
+          {verified.map((skill) => {
+            const { held_out_cases: cases, passed_cases: passed } = skill.proficiency;
+            return (
+              <li key={skill.id} className={styles.capChip}>
+                {skill.skill_key} · {skill.status} ({passed}/{cases} held-out)
+              </li>
+            );
+          })}
+        </ul>
+      ) : (
+        <p className={styles.honestNote}>
+          No verified skills. A skill is verified only by an independent person’s held-out assessment.
+        </p>
+      )}
+    </section>
   );
 }

@@ -1,10 +1,11 @@
 import { useAgentCapabilityProfile } from '../../api/queries';
-import type { AgentCapabilityProfile, AgentSkill } from '../../api/types';
+import type { AgentCapabilityProfile, AgentSkill, CompanyRef } from '../../api/types';
 import { Badge, type BadgeTone } from '../../components/Badge';
 import { Panel } from '../../components/Panel';
 import { EmptyState, ErrorState, LoadingState } from '../../components/States';
 import tableStyles from '../../components/Table.module.css';
 import { formatNumber, shortHash } from '../../lib/format';
+import { CapabilityActions } from './CapabilityActions';
 import styles from './SkillsPanel.module.css';
 
 export const SKILLS_NOTE =
@@ -32,19 +33,24 @@ export function proficiencyLabel(skill: AgentSkill): string {
   return `${level === 'proficient' ? 'Proficient' : 'Demonstrated'} (${passed}/${cases} held-out)`;
 }
 
-export function AgentSkillsPanel({ handle }: { handle: string }) {
+export function AgentSkillsPanel({ handle, company }: { handle: string; company?: CompanyRef | null }) {
   const profile = useAgentCapabilityProfile(handle);
 
   return (
-    <Panel title="Verified skills" description={SKILLS_NOTE} flush>
-      {profile.isPending ? (
-        <LoadingState label="Loading verified skills" rows={2} />
-      ) : profile.isError ? (
-        <ErrorState compact error={profile.error} resource="Verified skills" onRetry={() => void profile.refetch()} />
-      ) : (
-        <SkillsTable profile={profile.data} />
-      )}
-    </Panel>
+    <div id="verified-skills">
+      <Panel title="Verified skills" description={SKILLS_NOTE} flush>
+        {profile.isPending ? (
+          <LoadingState label="Loading verified skills" rows={2} />
+        ) : profile.isError ? (
+          <ErrorState compact error={profile.error} resource="Verified skills" onRetry={() => void profile.refetch()} />
+        ) : (
+          <>
+            <SkillsTable profile={profile.data} />
+            <CapabilityActions handle={handle} company={company} profile={profile.data} />
+          </>
+        )}
+      </Panel>
+    </div>
   );
 }
 

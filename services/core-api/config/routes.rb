@@ -12,6 +12,8 @@ Rails.application.routes.draw do
       resources :org_units, only: :show, param: :key, format: false, constraints: { key: %r{[^/]+} }
       resources :agents, only: %i[index show], param: :handle, format: false, constraints: { handle: %r{[^/]+} } do
         get :performance, on: :member
+        # Agent Inspector: the latest recorded run in a visible company (ADR-0014 §3)
+        get :latest_run, on: :member
         # Evidence-backed agent capability profiles and skills (ADR-0029)
         get :capability_profile, on: :member, to: "agent_skills#profile"
         resources :skills, only: %i[index show create], controller: "agent_skills", format: false, constraints: { agent_handle: %r{[^/]+} } do
@@ -69,6 +71,8 @@ Rails.application.routes.draw do
       resources :standing_approval_policies, only: %i[index create] do
         post :revoke, on: :member
       end
+      # Pending human actions for the signed-in principal (read-only aggregation)
+      resources :action_items, only: :index
 
       # Enterprise operations lifecycle: customer requests, plans, delivery (ADR-0025)
       resources :customer_requests, only: %i[index show create], param: :key, format: false, constraints: { key: %r{[^/]+} } do

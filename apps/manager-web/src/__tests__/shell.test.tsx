@@ -11,6 +11,7 @@ describe('app shell', () => {
 
     const activeLinks: [string, string][] = [
       ['Enterprise Overview', '/'],
+      ['Needs you', '/needs-you'],
       ['Living World', '/world?view=world'],
       ['Operations Network', '/world?view=network'],
       ['Organization Explorer', '/organization'],

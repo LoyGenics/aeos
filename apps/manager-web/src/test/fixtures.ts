@@ -4,6 +4,9 @@
  * display names are invented for tests and carry no meaning.
  */
 import type {
+  ActionItem,
+  ActionItemKind,
+  ActionItemsMeta,
   ActivitySnapshot,
   AgentCapabilityProfile,
   AgentDetail,
@@ -883,3 +886,59 @@ export const registryGoldenPaths: RegistryGoldenPath[] = [
     ],
   },
 ];
+
+// ---------------------------------------------------------------------------
+// Pending human actions ("Needs you")
+// ---------------------------------------------------------------------------
+
+const ACTION_ITEM_KINDS: ActionItemKind[] = [
+  'work_order_approval',
+  'work_order_acceptance',
+  'lesson_verification',
+  'lesson_review',
+  'skill_assessment',
+  'transfer_assessment',
+  'practice_decision',
+  'backend_unblock',
+];
+
+export function actionItem(overrides: Partial<ActionItem> & Pick<ActionItem, 'kind' | 'step'>): ActionItem {
+  const id = uuid();
+  return {
+    id: `${overrides.kind}:${overrides.subject?.id ?? id}`,
+    subject: { type: 'approval', id, key: 'WO-0003' },
+    title: 'Round invoice discounts to the nearest cent',
+    company: companyRefs.software,
+    agent: null,
+    action: 'Approve or reject the before execution approval of WO-0003 on the Approvals page.',
+    acceptance_rule: 'A person with manage rights on Software & Digital Systems decides; agents and services never approve (ADR-0018).',
+    evidence: [],
+    eligible_to_act: true,
+    ineligibility_reason: null,
+    blocker: null,
+    waiting_since: T0,
+    ...overrides,
+  };
+}
+
+export function actionItemsPage(items: ActionItem[], totals: Partial<Record<ActionItemKind, number>> = {}): { data: ActionItem[]; meta: ActionItemsMeta } {
+  const kinds = ACTION_ITEM_KINDS.map((kind) => {
+    const ofKind = items.filter((item) => item.kind === kind);
+    return {
+      kind,
+      total: totals[kind] ?? ofKind.length,
+      returned: ofKind.length,
+      eligible: ofKind.filter((item) => item.eligible_to_act).length,
+    };
+  });
+  return {
+    data: items,
+    meta: {
+      total: kinds.reduce((sum, group) => sum + group.total, 0),
+      returned: items.length,
+      eligible: items.filter((item) => item.eligible_to_act).length,
+      limit_per_kind: 100,
+      kinds,
+    },
+  };
+}

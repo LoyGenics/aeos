@@ -10,6 +10,7 @@ import {
   GitBranch,
   Globe,
   GraduationCap,
+  Hand,
   Inbox,
   LayoutDashboard,
   Network,
@@ -32,6 +33,8 @@ export interface AvailableNavItem extends BaseItem {
   to: string;
   /** Path and search matcher that marks this item as current. */
   match: (pathname: string, search?: string) => boolean;
+  /** Shows a live count next to the label (pending human actions this person may perform). */
+  count?: 'actionItems';
 }
 
 export interface PlannedNavItem extends BaseItem {
@@ -67,6 +70,15 @@ export const NAV_GROUPS: NavGroup[] = [
         status: 'available',
         to: paths.overview(),
         match: (pathname) => pathname === '/',
+      },
+      {
+        id: 'needs-you',
+        label: 'Needs you',
+        icon: Hand,
+        status: 'available',
+        to: paths.needsYou(),
+        match: startsWith('/needs-you'),
+        count: 'actionItems',
       },
       {
         id: 'living-world',

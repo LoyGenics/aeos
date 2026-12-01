@@ -198,6 +198,61 @@ module Api
         )
       end
 
+      # Agent Inspector view of one run. Fields the run did not record are null
+      # (never a fake zero): a run still in progress has no execution metadata yet.
+      def agent_latest_run(agent, run, usage:, visible_lessons:)
+        base = { agent: OrganizationSerializer.agent_ref(agent) }
+        return base.merge(activity_state: "no_activity_recorded", run: nil) unless run
+
+        metadata = run.execution_metadata.is_a?(Hash) ? run.execution_metadata : {}
+        recorded = metadata.present?
+        model = metadata["model"]
+        harness = metadata["harness"] || {}
+        backend = run.execution_backend
+        base.merge(
+          activity_state: "recorded",
+          run: {
+            id: run.id, status: run.status, work_order_key: run.work_order.key, company: OrganizationSerializer.company_ref(run.company),
+            created_at: run.created_at.utc.iso8601, started_at: run.started_at&.utc&.iso8601, ended_at: run.ended_at&.utc&.iso8601,
+            metadata_recorded: recorded,
+            backend: { key: backend.key, contract: backend.contract, provider: backend.provider,
+                       client_version: metadata.dig("backend", "client_version") },
+            model: model.is_a?(Hash) ? model.slice("provider", "requested", "resolved", "pinned") : nil,
+            tools: recorded ? Array(harness["tools"]) : nil,
+            memory_mode: harness["memory_mode"],
+            skip_experience: harness.key?("skip_experience") ? harness["skip_experience"] : nil,
+            data_origin: metadata.dig("research", "data_origin"),
+            usage: usage_totals(usage),
+            served_lessons: served_lesson_refs(run).map { served_lesson(_1, visible_lessons[_1["id"]]) }
+          }
+        )
+      end
+
+      def served_lesson_refs(run)
+        refs = run.execution_metadata.is_a?(Hash) ? Array(run.execution_metadata.dig("harness", "experience_refs")) : []
+        refs.select { _1.is_a?(Hash) && _1["kind"] == "lesson" }
+      end
+
+      # A lesson in a company the caller cannot see is listed by its pinned digest only.
+      def served_lesson(ref, lesson)
+        { id: ref["id"], version: ref["version"], digest: ref["digest"], disclosure_level: ref["disclosure_level"], visible: lesson.present?,
+          key: lesson&.key, title: lesson&.title, status: lesson&.status }
+      end
+
+      # Recorded usage by kind, unit and measurement class; the amount is null when
+      # the measurement is unknown (ADR-0013: never a fake zero).
+      def usage_totals(events)
+        events.group_by { [ _1.kind, _1.unit, _1.measurement ] }.map do |(kind, unit, measurement), rows|
+          amounts = rows.map(&:amount)
+          total = measurement == "unknown" || amounts.any?(&:nil?) ? nil : amounts.sum(BigDecimal("0"))
+          { kind:, unit:, measurement:, amount: total && decimal_string(total), entries: rows.size }
+        end
+      end
+
+      def decimal_string(value)
+        value.to_s("F").sub(/\.0+\z/, "")
+      end
+
       def impact_prediction(pred)
         {
           id: pred.id,

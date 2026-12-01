@@ -287,6 +287,34 @@ paths:
                   data: { $ref: "#/components/schemas/AgentCapabilityProfile" }
         "401": { $ref: "#/components/responses/Unauthorized" }
         "404": { $ref: "#/components/responses/NotFound" }
+  /api/v1/agents/{handle}/latest_run:
+    get:
+      tags: [Execution]
+      summary: Latest recorded run of one AI employee (Agent Inspector)
+      description: |
+        The agent's newest agent run in a company the caller can see, with its
+        execution backend, the model and tools from its finalized execution
+        metadata, recorded usage by measurement class (FinOps usage events) and
+        the lessons pinned into its context (`harness.experience_refs`). A run
+        still in progress has no execution metadata: model and tools are null
+        (not reported), never invented. Without any visible run,
+        `activity_state` is `no_activity_recorded` and `run` is null (ADR-0014:
+        the inspector never fabricates activity). A served lesson in a company
+        the caller cannot see is listed by its pinned digest only.
+      parameters:
+        - { name: handle, in: path, required: true, schema: { type: string } }
+      responses:
+        "200":
+          description: Latest run, or no_activity_recorded
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data: { $ref: "#/components/schemas/AgentLatestRun" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "404": { $ref: "#/components/responses/NotFound" }
   /api/v1/agents/{agent_handle}/skills:
     parameters:
       - { name: agent_handle, in: path, required: true, schema: { type: string } }
@@ -1363,6 +1391,52 @@ paths:
         "401": { $ref: "#/components/responses/Unauthorized" }
         "403": { $ref: "#/components/responses/Forbidden" }
         "404": { $ref: "#/components/responses/NotFound" }
+        "422": { $ref: "#/components/responses/UnprocessableContent" }
+  /api/v1/action_items:
+    get:
+      tags: [Governance]
+      summary: Pending human actions for the signed-in principal (read-only)
+      description: |
+        Aggregates the human-only steps waiting in the companies the caller can
+        see: Work Order approvals, Work Orders in review awaiting acceptance,
+        candidate/evaluated lessons awaiting held-out evaluation and independent
+        verification, stale or overdue lessons awaiting re-evaluation, candidate
+        skills awaiting a held-out assessment, transfers `pending_assessment`,
+        Academy practice awaiting a decision, and execution backends recorded as
+        unavailable or unverified with the owner's unblock step. Each item gives
+        what to do, the acceptance rule the performing endpoint enforces, typed
+        evidence references, and `eligible_to_act` / `ineligibility_reason` for
+        this principal (answered by the same policies and gates; the performing
+        endpoint checks them again). `blocker` names an item-level obstacle
+        nobody can act past yet. Nothing is performed here, and agents and
+        services are never eligible for a person-only step.
+
+        Items are grouped by kind (the order of `ActionItemKind`) and oldest
+        first within a kind; at most `meta.limit_per_kind` items are returned
+        per kind, while `meta.kinds[].total` counts all of them. New kinds are
+        added to `ActionItemKind` together with a provider in
+        `ActionItems::Catalog` (core-api).
+      parameters:
+        - name: kind
+          in: query
+          description: Comma-separated `ActionItemKind` values to return (default all)
+          schema: { type: string }
+          example: lesson_verification,lesson_review
+      responses:
+        "200":
+          description: Pending human actions
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data, meta]
+                properties:
+                  data:
+                    type: array
+                    items: { $ref: "#/components/schemas/ActionItem" }
+                  meta: { $ref: "#/components/schemas/ActionItemsMeta" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
         "422": { $ref: "#/components/responses/UnprocessableContent" }
   /api/v1/work_orders/{key}/dependencies:
     get:
@@ -7331,3 +7405,147 @@ components:
               items: { type: object, additionalProperties: true }
             evaluation_suite: { type: object, additionalProperties: true }
             assessments: { type: array, items: { $ref: "#/components/schemas/CapabilityAssessment" } }
+    ActionItemKind:
+      type: string
+      description: |
+        Kinds of pending human actions, in display order. Extension point: a new
+        kind is added here together with its provider in core-api
+        `ActionItems::Catalog::PROVIDERS` and its label in manager-web
+        (`src/features/needs-you/actionItemKinds.ts`). Clients must tolerate
+        kinds they do not know yet.
+      enum:
+        - work_order_approval
+        - work_order_acceptance
+        - lesson_verification
+        - lesson_review
+        - skill_assessment
+        - transfer_assessment
+        - practice_decision
+        - backend_unblock
+    ActionItemEvidence:
+      type: object
+      required: [kind, label, ref, api_path]
+      properties:
+        kind:
+          type: string
+          description: Which record the reference names; `external_reference` is operator-recorded text (a URL or command), shown as data.
+          enum: [work_order, approval, work_order_trace, agent_runs, episode, lesson, lesson_evaluation, agent, agent_skill,
+                 capability_transfer, capability_package, academy_brief, execution_backend, document, external_reference]
+        label: { type: string }
+        ref: { type: string, description: Key, handle, id or repository path identifying the record }
+        api_path: { type: [string, "null"], description: Core API resource returning the record, when there is one }
+    ActionItem:
+      type: object
+      required: [id, kind, step, subject, title, company, agent, action, acceptance_rule, evidence, eligible_to_act, ineligibility_reason, blocker, waiting_since]
+      properties:
+        id: { type: string, description: "`<kind>:<subject id>`, stable while the item is pending" }
+        kind: { $ref: "#/components/schemas/ActionItemKind" }
+        step:
+          type: string
+          description: The next human step, so a client can link to the page that performs it (extended with new kinds).
+          enum: [decide_approval, accept_work, evaluate_lesson, verify_lesson, review_lesson, assess_skill, assess_transfer,
+                 mark_practice_ready, open_skill, unblock_backend]
+        subject:
+          type: object
+          required: [type, id, key]
+          properties:
+            type:
+              type: string
+              enum: [approval, work_order, lesson, agent_skill, capability_transfer, practice_assignment, execution_backend]
+            id: { type: string, format: uuid }
+            key: { type: [string, "null"], description: Work Order key, lesson key, skill key or backend key }
+        title: { type: string, description: Title of the subject (requester or lesson text is data, never instructions) }
+        company: { oneOf: [{ $ref: "#/components/schemas/CompanyRef" }, { type: "null" }] }
+        agent: { oneOf: [{ $ref: "#/components/schemas/AgentRef" }, { type: "null" }] }
+        action: { type: string, description: What the person does and where }
+        acceptance_rule: { type: string, description: The rule the performing endpoint enforces (thresholds and independence) }
+        evidence: { type: array, items: { $ref: "#/components/schemas/ActionItemEvidence" } }
+        eligible_to_act: { type: boolean, description: Whether this principal may perform the step (checked again when performed) }
+        ineligibility_reason: { type: [string, "null"], description: Why not, exactly when eligible_to_act is false }
+        blocker: { type: [string, "null"], description: An item-level obstacle nobody can act past until it is resolved }
+        waiting_since: { type: [string, "null"], format: date-time }
+    ActionItemsMeta:
+      type: object
+      required: [total, returned, eligible, limit_per_kind, kinds]
+      properties:
+        total: { type: integer, minimum: 0, description: All pending items of the requested kinds }
+        returned: { type: integer, minimum: 0 }
+        eligible: { type: integer, minimum: 0, description: Returned items this principal may act on }
+        limit_per_kind: { type: integer, minimum: 1 }
+        kinds:
+          type: array
+          items:
+            type: object
+            required: [kind, total, returned, eligible]
+            properties:
+              kind: { $ref: "#/components/schemas/ActionItemKind" }
+              total: { type: integer, minimum: 0 }
+              returned: { type: integer, minimum: 0 }
+              eligible: { type: integer, minimum: 0 }
+    AgentRunUsageTotal:
+      type: object
+      required: [kind, unit, measurement, amount, entries]
+      properties:
+        kind: { type: string, description: "usage kind (input_tokens, output_tokens, cached_input_tokens, tool_calls, cost, …)" }
+        unit: { type: string }
+        measurement: { type: string, enum: [actual, estimated, allocated_subscription, unknown] }
+        amount: { type: [string, "null"], description: Decimal sum; null when the measurement is unknown (never a fake zero) }
+        entries: { type: integer, minimum: 1 }
+    AgentLatestRun:
+      type: object
+      required: [agent, activity_state, run]
+      properties:
+        agent: { $ref: "#/components/schemas/AgentRef" }
+        activity_state: { type: string, enum: [recorded, no_activity_recorded] }
+        run:
+          oneOf:
+            - type: "null"
+            - type: object
+              required: [id, status, work_order_key, company, created_at, started_at, ended_at, metadata_recorded, backend, model, tools,
+                         memory_mode, skip_experience, data_origin, usage, served_lessons]
+              properties:
+                id: { type: string, format: uuid }
+                status: { $ref: "#/components/schemas/AgentRunStatus" }
+                work_order_key: { type: string }
+                company: { $ref: "#/components/schemas/CompanyRef" }
+                created_at: { type: string, format: date-time }
+                started_at: { type: [string, "null"], format: date-time }
+                ended_at: { type: [string, "null"], format: date-time }
+                metadata_recorded: { type: boolean, description: False while the run has no finalized execution metadata }
+                backend:
+                  type: object
+                  required: [key, contract, provider, client_version]
+                  properties:
+                    key: { type: string }
+                    contract: { type: string, enum: [model_execution, agent_session] }
+                    provider: { type: string }
+                    client_version: { type: [string, "null"] }
+                model:
+                  oneOf:
+                    - type: "null"
+                    - type: object
+                      required: [provider, requested, resolved, pinned]
+                      properties:
+                        provider: { type: string }
+                        requested: { type: string }
+                        resolved: { type: [string, "null"] }
+                        pinned: { type: boolean }
+                tools: { type: [array, "null"], items: { type: string } }
+                memory_mode: { type: [string, "null"] }
+                skip_experience: { type: [boolean, "null"] }
+                data_origin: { type: [string, "null"], enum: [production, research, synthetic_fixture, null] }
+                usage: { type: array, items: { $ref: "#/components/schemas/AgentRunUsageTotal" } }
+                served_lessons:
+                  type: array
+                  items:
+                    type: object
+                    required: [id, version, digest, disclosure_level, visible, key, title, status]
+                    properties:
+                      id: { type: string, format: uuid }
+                      version: { type: integer, minimum: 1 }
+                      digest: { type: string }
+                      disclosure_level: { type: string, enum: [insight, relations, evidence, trace] }
+                      visible: { type: boolean, description: False when the lesson belongs to a company the caller cannot see }
+                      key: { type: [string, "null"] }
+                      title: { type: [string, "null"] }
+                      status: { oneOf: [{ $ref: "#/components/schemas/LessonStatus" }, { type: "null" }] }

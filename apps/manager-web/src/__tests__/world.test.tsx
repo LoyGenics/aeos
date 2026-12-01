@@ -522,6 +522,12 @@ function setupWorldMocks(options: { projection?: VisualStateProjection } = {}) {
         return { data: BA_AGENT_DETAIL };
       }
       return problem(404, 'Not Found');
+    })
+    .on('get', '/api/v1/agents/{handle}/latest_run', {
+      data: { agent: BA_AGENT_DETAIL, activity_state: 'no_activity_recorded' as const, run: null },
+    })
+    .on('get', '/api/v1/agents/{handle}/capability_profile', {
+      data: { agent: BA_AGENT_DETAIL, current_version: null, skills: [], versions: [] },
     });
 
   return api;
@@ -616,6 +622,10 @@ describe('WorldDualViewPage (Concept A Living World & Operations Network)', () =
       expect(api.calls('/api/v1/agents/{handle}').length).toBeGreaterThan(0);
     });
     expect(await within(drawer).findByText('Requirements engineering')).toBeInTheDocument();
+    // Without a recorded run the inspector says so instead of inventing a backend, model or usage (ADR-0014).
+    expect(await within(drawer).findByText(/No activity recorded \(no_activity_recorded\)/)).toBeInTheDocument();
+    expect(await within(drawer).findByText(/No verified skills\./)).toBeInTheDocument();
+    expect(within(drawer).queryByText('Not reported')).not.toBeInTheDocument();
 
     // Pressing Escape closes the Agent Inspector drawer and removes agent from URL.
     await user.keyboard('{Escape}');

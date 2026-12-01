@@ -365,19 +365,34 @@ module WorkManagement
       end
       return unless work_order.independent_review_required?
 
-      author_principal_ids = Set.new
-      author_principal_ids.merge(work_order.transitions.where(event: "submit_for_review").where.not(actor_principal_id: nil).pluck(:actor_principal_id))
-      run_agent_ids = work_order.agent_runs.pluck(:agent_id).uniq
-      if run_agent_ids.any?
-        author_principal_ids.merge(Identity::Principal.where(enterprise_id: work_order.enterprise_id, agent_id: run_agent_ids).pluck(:id))
-      end
-      author_principal_ids.add(work_order.requester_principal_id) if author_principal_ids.empty?
-
-      if author_principal_ids.include?(reviewer_id)
+      if author_principal_ids_by_work_order([ work_order ]).fetch(work_order.id).include?(reviewer_id)
         raise TransitionError, "independent review required: author cannot accept their own work"
       end
     end
     private_class_method :enforce_independent_reviewer!
+
+    # The principals who count as authors of each Work Order's work and so may not
+    # accept it under independent review: whoever submitted it for review and the
+    # principals of the agents that ran it; the requester when neither exists.
+    # One query per kind of fact, whatever the number of Work Orders (also used by
+    # ActionItems to tell a person in advance whether they may accept).
+    def author_principal_ids_by_work_order(work_orders)
+      ids = work_orders.map(&:id)
+      return {} if ids.empty?
+
+      enterprise_id = work_orders.first.enterprise_id
+      submitters = WorkOrderTransition.where(work_order_id: ids, event: "submit_for_review").where.not(actor_principal_id: nil)
+                                      .distinct.pluck(:work_order_id, :actor_principal_id)
+      run_agents = Execution::AgentRun.where(work_order_id: ids).distinct.pluck(:work_order_id, :agent_id)
+      principals_by_agent = Identity::Principal.where(enterprise_id:, agent_id: run_agents.map(&:last).uniq)
+                                               .pluck(:agent_id, :id).group_by(&:first).transform_values { _1.map(&:last) }
+
+      authors = ids.index_with { Set.new }
+      submitters.each { |work_order_id, principal_id| authors[work_order_id] << principal_id }
+      run_agents.each { |work_order_id, agent_id| authors[work_order_id].merge(principals_by_agent.fetch(agent_id, [])) }
+      work_orders.each { |work_order| authors[work_order.id] << work_order.requester_principal_id if authors[work_order.id].empty? }
+      authors
+    end
 
     def ensure_before_execution_approval!(work_order, actor:)
       before_execution = work_order.approvals.where(kind: "before_execution")
