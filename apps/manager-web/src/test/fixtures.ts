@@ -5,6 +5,7 @@
  */
 import type {
   ActivitySnapshot,
+  AgentCapabilityProfile,
   AgentDetail,
   AgentPerformance,
   AgentRef,
@@ -506,6 +507,69 @@ export function emptyPerformance(): AgentPerformance {
     evidence: [],
   };
 }
+
+/** An agent without skills: no profile version, nothing invented. */
+export function emptyCapabilityProfile(): AgentCapabilityProfile {
+  return { agent: agents.businessAnalyst, current_version: null, skills: [], versions: [] };
+}
+
+const skillBase = {
+  agent: agents.businessAnalyst,
+  company: companyRefs.software,
+  status_reason: null,
+  environment_fingerprints: [],
+  known_weaknesses: [],
+  practice_work_order_key: 'WO-0007',
+  transfer_id: null,
+  verified_at: null,
+  created_at: T0,
+  updated_at: T0,
+};
+
+export const verifiedCapabilityProfile: AgentCapabilityProfile = {
+  agent: agents.businessAnalyst,
+  current_version: {
+    version: 2,
+    reason: 'impact-analysis: candidate → verified',
+    digest: `sha256:${'ab'.repeat(32)}`,
+    skill_count: 2,
+    created_by_principal_id: uuid(),
+    created_at: T0,
+    snapshot_withheld: false,
+    snapshot: {},
+  },
+  skills: [
+    {
+      ...skillBase,
+      id: uuid(),
+      skill_key: 'impact-analysis',
+      skill_source: 'registry_skill',
+      registry_version: '0.2.0',
+      registry_digest: `sha256:${'cd'.repeat(32)}`,
+      status: 'verified',
+      origin: 'practice',
+      proficiency: { level: 'demonstrated', assessment_id: uuid(), held_out_cases: 2, passed_cases: 2, pass_rate: '1' },
+      evidence_count: 3,
+      assessment_count: 1,
+      verified_at: T0,
+    },
+    {
+      ...skillBase,
+      id: uuid(),
+      skill_key: 'software.qa',
+      skill_source: 'capability',
+      registry_version: null,
+      registry_digest: null,
+      status: 'candidate',
+      origin: 'transfer',
+      proficiency: { level: 'unassessed', assessment_id: null, held_out_cases: 0, passed_cases: 0, pass_rate: null },
+      evidence_count: 0,
+      assessment_count: 0,
+      practice_work_order_key: null,
+    },
+  ],
+  versions: [],
+};
 
 export const verifiedPerformance: AgentPerformance = {
   ...emptyPerformance(),

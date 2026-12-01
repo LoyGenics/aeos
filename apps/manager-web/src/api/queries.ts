@@ -77,6 +77,7 @@ export const queryKeys = {
   capabilityGaps: (params: CapabilityGapsParams) => ['evolution', 'capability-gaps', params] as const,
   performance: (params: PerformanceParams) => ['evolution', 'performance', params] as const,
   agentPerformance: (handle: string) => ['agents', 'performance', handle] as const,
+  agentCapabilityProfile: (handle: string) => ['agents', 'capability-profile', handle] as const,
   experiments: (params: ExperimentsParams) => ['research', 'experiments', params] as const,
   worldScene: (params: WorldSceneParams) => ['world', 'scene', params] as const,
   worldProjection: (params: WorldProjectionParams) => ['world', 'projection', params] as const,
@@ -827,6 +828,17 @@ export function useAgentPerformance(handle: string | undefined) {
     queryKey: queryKeys.agentPerformance(handle ?? ''),
     queryFn: ({ signal }) =>
       api.get('/api/v1/agents/{handle}/performance', { path: { handle: handle ?? '' }, signal }).then((r) => r.data),
+    enabled: Boolean(handle),
+  });
+}
+
+export function useAgentCapabilityProfile(handle: string | undefined) {
+  return useQuery({
+    queryKey: queryKeys.agentCapabilityProfile(handle ?? ''),
+    queryFn: ({ signal }) =>
+      api
+        .get('/api/v1/agents/{handle}/capability_profile', { path: { handle: handle ?? '' }, signal })
+        .then((r) => r.data),
     enabled: Boolean(handle),
   });
 }
