@@ -1,7 +1,8 @@
 # Provider verification matrix
 
 Last updated 2026-12-01. The local `cli probe-backends` run checked installed CLI versions and
-login status. It started zero model sessions. Prior AEOS model calls are recorded in ADR-0021,
+login status, and the integration session re-checked PATH, environment variable names and the
+Antigravity bundle later that day. Neither started a model session. Prior AEOS model calls are recorded in ADR-0021,
 ADR-0022, the pilot bundle and [implementation status](IMPLEMENTATION_STATUS.md).
 
 ## Columns
@@ -13,15 +14,17 @@ ADR-0022, the pilot bundle and [implementation status](IMPLEMENTATION_STATUS.md)
   real provider.
 - **Live**: a recorded real run or call through the AEOS adapter.
 - **Status** uses the traceability vocabulary: `LIVE_VERIFIED`, `IMPLEMENTED` (code and tests, never run live),
-  `BLOCKED_EXTERNAL` (needs something only the owner can supply).
+  `BLOCKED_EXTERNAL` (needs something only the owner can supply), `UNAVAILABLE` (no officially supported
+  integration exists, so AEOS has no adapter and will not add one through undocumented means).
 
 ## Matrix
 
 | Provider | Adapter (code) | Probed | Unit-tested | Live | Status | Reason |
 |---|---|---|---|---|---|---|
 | **Claude Code CLI** (`claude-code-cli`) | `ClaudeCodeSessionAdapter`, `runClaudeStructured`, `predictImpactWithClaude` | 2.1.330 starts and `claude auth status --json` reports `claude.ai` login | `claudeCode.test.ts`, `pipeline.test.ts`, worker `activities.test.ts` | WO-0001, WO-0002, medium-risk smoke, real sandbox session and CEB pilot on earlier CLI versions | `LIVE_VERIFIED` on recorded earlier runs, supervised only | Current-version sandbox smoke remains due. Unattended-use terms are unverified, and the subscription alias can drift |
-| **Codex CLI** (`codex-cli`) | `CodexCliSessionAdapter`, `runCodexStructured` | The bundled `0.171.0-alpha.13.2` starts and `codex login status` reports a ChatGPT login | `cliAdapters.test.ts` with a fake CLI | No | `BLOCKED_EXTERNAL` for live use | The worker requires an acceptable read boundary or the existing operator override for unconfined reads. No Work Order was routed to it during this checkpoint |
+| **Codex CLI** (`codex-cli`) | `CodexCliSessionAdapter`, `runCodexStructured` | An earlier probe on 2026-12-01 found a bundled `0.171.0-alpha.13.2` with a ChatGPT login. Later that day the integration session found no `codex` on PATH; the only binary on the host was in a VS Code extension cache (`0.163.0`), which is not an official install for AEOS | `cliAdapters.test.ts` with a fake CLI | No | `BLOCKED_EXTERNAL` for live use | Needs an official install on the worker PATH and an environment whose reads are confined (ADR-0021). No Work Order was routed to it |
 | **Gemini CLI** (`gemini-cli`) | `GeminiCliSessionAdapter`, `runGeminiStructured` | 0.46.0 starts. There is no official login status command, so login is `not_reported`. The 2026-11-29 supervised smoke call exited 41 (`FatalAuthenticationError`) | `cliAdapters.test.ts` with a fake CLI | No | `BLOCKED_EXTERNAL` | Headless login remains unverified. The adapter sets `NO_BROWSER=true` |
+| **Antigravity** | None | `Antigravity.app` 2.36.0 is installed. Its bundle holds desktop helpers and a language server, but no documented headless agent CLI | None | No | `UNAVAILABLE` | No officially supported integration was found. Driving the bundled helpers would be an undocumented access method, so AEOS does not use them |
 | **Anthropic Messages API** (`anthropic-messages-api`) | `AnthropicMessagesAdapter` with structured output | The dedicated worker key `AEOS_HTTP_PLANNING_ANTHROPIC_API_KEY` is unset in the checked environment | `httpModels.test.ts` and workflow worker tests with a fake API | No | Integrated for explicit supervised planning, `BLOCKED_EXTERNAL` for live use | Requires operator key configuration, an active AI Connection with a model and approved spend |
 | **OpenAI API** (OpenAI-compatible chat) | `OpenAiCompatibleChatAdapter`, preset `openai` | No: `OPENAI_API_KEY` not set | Yes: `httpModels.test.ts` | No | `BLOCKED_EXTERNAL` for live use | No key |
 | **Google Gemini API** | `GeminiGenerateContentAdapter` (`responseJsonSchema`, thinking tokens counted as output) | No: `GEMINI_API_KEY` not set | Yes: `httpModels.test.ts` | No | `BLOCKED_EXTERNAL` for live use | No key |

@@ -62,7 +62,7 @@ core-api database.
    --p-discordant 0.5 --p-favor 0.8`). These are planning assumptions, not estimates: the pilot had 1 discordant pair out of 2. Size the main experiment from pilot variance, which needs a pilot with more than 2 units first; the current dataset has
    only 2 held-out tasks, so **new tasks are the bottleneck**, and they need hidden oracles, consequence probes and `dataset verify`.
 2. **Model pinning.** Pinned models are required by the Model Capability track and for any reproducibility claim. The subscription CLI alias can change silently. This needs
-   an API key or a dated model id (see [../PROVIDER_VERIFICATION.md](../PROVIDER_VERIFICATION.md)) and an HTTP-adapter routing step that is not built yet.
+   an API key or a dated model id (see [../PROVIDER_VERIFICATION.md](../PROVIDER_VERIFICATION.md)). The worker can now route supervised planning calls to the Anthropic Messages API (ADR-0022 amendment of 2026-12-01), but the research runner and the engineer session do not use it yet.
 3. **Budget.** The pilot's estimated cost per run was about $0.13–0.18 on subscription pricing. Cost scales with tasks × conditions × seeds; for illustration, 30 tasks × 2 conditions at that rate is
    roughly $8–11 of CLI-estimated cost per pass, before dataset authoring effort and any re-runs. API-key runs would be billed at real rates and need an owner-set spending limit; the
    runner's cost, token and wall-clock stop and `--max-budget-usd` must be set from it.
@@ -70,7 +70,15 @@ core-api database.
    backend, or verified terms. This is the owner's decision.
 5. **Locked protocol and pre-registration.** Lock `EXPERIMENT_PROTOCOL.md` (versioned, dated, hashed) before the main run, fix the primary metric and the analysis rule (the platform
    already calls a comparison positive or negative only when the interval excludes 0 and p < 0.05), and record the predictions before running.
-6. **Supporting work.** A systematic literature review before any novelty claim; a curated dataset with rights review; the end-to-end evolution mode run live (it has only run with the
+6. **Supporting work.** A first literature review exists ([LITERATURE_REVIEW.md](LITERATURE_REVIEW.md), draft v1, mostly abstract-level, no novelty claim); a curated dataset with rights review; the end-to-end evolution mode run live (it has only run with the
    deterministic executor); ablations; and, for experience that is distilled rather than authored, lessons verified by an independent person (human step) instead of an authored corpus.
 7. **Known threats to validity to resolve or state.** Planning and prediction calls read the host filesystem without a sandbox (a determined agent could look for the dataset directory); the
    visible QA verdict accepted runs the hidden oracle would reject, so the QA verdict is not the outcome measure; one repository and one language; CLI cost figures are estimates.
+8. **Design changes the literature review calls for (2026-12-01).** These are recorded here and not yet in the protocol:
+   - **Clustering.** Tasks that share a repository are clustered. All `ceb-ledger` v1 tasks are in one repository, so it is effectively one cluster. Use tasks from several repositories and report clustered uncertainty.
+   - **Raw-trajectory arm.** Agents were reported to ignore or misread distilled experience (arXiv:2601.22436). Add an arm that supplies raw recorded experience, and a perturbation test that changes or removes a lesson and checks whether behaviour changes.
+   - **Stronger H2 baseline.** Compare consequence-aware memory with a deterministic dependency-analysis or regression-test-selection baseline that uses no memory, not only with episodic memory (TDAD preprint).
+   - **Expect small or null effects.** In one skill benchmark most skills had no significant effect and some harmed (SWE-Skills-Bench). Report results per lesson. Treat static instructions as an intervention, not a neutral control.
+   - **Oracle adequacy.** Detect when an agent modifies tests, check that the oracle is adequate, and run leakage checks that survive paraphrase. The current hidden-text check is string matching.
+   - **Transfer (H4).** Report a negative-transfer rate for each recipient backend. Memory moved across model backbones was reported to degrade performance (MemCollab preprint).
+   - **Cost.** Report cost with quality at matched budgets, with the harness pinned. ADR-0030 now enforces a workflow-wide token and USD budget that a manifest can set.

@@ -172,3 +172,31 @@ dependencies, and every adapter is tested against a local fake HTTP server.
   read-only planning calls).
 - Gemini CLI adds JSON-schema output or an auth status command; Codex adds
   per-tool allow-lists.
+
+## Amendment (2026-12-01): supervised Anthropic HTTP planning in the worker
+
+Recorded by the v5 integration lead from the code and tests, because commits `b3b1201`
+and `0a16bf2` added the route without an ADR. Code: `services/workflow-worker/src/httpPlanning.ts`
+and the planning section of `activities.ts`. Tests: `services/workflow-worker/test/routing.test.ts`
+with a loopback fake API.
+
+- `anthropic-messages-api` is a `model_execution` backend used only for the BA and Architect
+  `structured_text` calls. The engineer session and impact prediction keep their CLI route.
+  The descriptor has no tools, no workspace and `unattended_use: unverified`.
+- Routing requires all of the following:
+  - an explicit `preferredBackendKey` and a supervised run;
+  - an operational (`production`) Work Order, since research runs need a locked manifest;
+  - a positive USD Work Order budget, plus a nonzero token budget when one is set;
+  - an active AI connection with auth `api_key_env`, credential reference
+    `env:AEOS_HTTP_PLANNING_ANTHROPIC_API_KEY`, `metered_api` billing and a `structured_text`
+    model.
+- The connection, model, Work Order state, risk and budget are checked again before each
+  call. A change after preparation stops the call with `PlanningBackendUnavailable`.
+- Each call is bounded to 64 KiB of prompt and schema and 4,096 output tokens. It uses a
+  fixed system message ("use only the supplied context; no repository tools"). Since
+  ADR-0030, each call also reserves from the workflow budget ledger. Provider token telemetry
+  is recorded as `actual`. Monetary cost comes from the connection's pricing, or is
+  `unknown`.
+- Not live verified: no key is configured on this host and no spend was authorized
+  ([PROVIDER_VERIFICATION.md](../PROVIDER_VERIFICATION.md)). The OpenAI-compatible and
+  Gemini HTTP adapters are still not wired into the worker.
