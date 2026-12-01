@@ -1,5 +1,5 @@
 import { ApplicationFailure } from '@temporalio/common';
-import type { ExecutionMetadata } from '@aeos/execution';
+import type { DataSensitivity, ExecutionMetadata } from '@aeos/execution';
 import { CoreApiError, type CoreApiClient } from './coreApi.ts';
 import { lessonAvailabilityProblem } from './memoryPolicy.ts';
 
@@ -27,7 +27,8 @@ export interface LessonDisclosureCheckRecord {
 export function createLessonDisclosureCheck(params: {
   coreApi: Pick<CoreApiClient, 'listLessons'>;
   pins: ReadonlyArray<ExecutionMetadata['harness']['experience_refs'][number]>;
-  scope: { companyId: string; dataOrigin: 'production' | 'research' };
+  /** The requesting Work Order: core-api serves only lessons it may receive, and the worker rechecks (ADR-0040). */
+  scope: { companyId: string; dataOrigin: 'production' | 'research'; workOrderKey: string; dataClassification: DataSensitivity };
   now?: () => Date;
   /** Receives every passed check (tests and diagnostics). */
   onChecked?: (record: LessonDisclosureCheckRecord) => void;
@@ -39,7 +40,7 @@ export function createLessonDisclosureCheck(params: {
     if (pins.length > 0) {
       let lessons;
       try {
-        lessons = new Map((await params.coreApi.listLessons()).map((lesson) => [lesson.id, lesson]));
+        lessons = new Map((await params.coreApi.listLessons(params.scope.workOrderKey)).map((lesson) => [lesson.id, lesson]));
       } catch (error) {
         if (error instanceof CoreApiError && error.permanent) throw ApplicationFailure.nonRetryable(error.message, 'CoreApiRejection');
         throw error;

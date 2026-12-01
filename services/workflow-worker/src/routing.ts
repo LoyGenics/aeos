@@ -16,6 +16,7 @@ import {
   type AgentSessionAdapter,
   type ClaudeStructuredCallOptions,
   type ConnectionRecord,
+  type DataSensitivity,
   type ExecutionBackend,
   type RoutingDecision,
   type StructuredCaller,
@@ -41,6 +42,8 @@ export interface RouteWorkOrderInput {
   backends: ReadonlyArray<ExecutionBackendSummary>;
   connections: ReadonlyArray<ConnectionRecord>;
   risk: 'low' | 'medium' | 'high' | 'critical';
+  /** The Work Order's data classification (ADR-0040): a connection with a lower ceiling is refused. */
+  dataClassification: DataSensitivity;
   supervised: boolean;
   preferredBackendKey?: string | null;
   anthropicPlanningKeyConfigured?: boolean;
@@ -57,6 +60,13 @@ function refusal(capability: TaskCapability, decision: Extract<RoutingDecision, 
   }
   const all = (codes: ReadonlyArray<string>) => relevant.every((r) => r.reasons.some((x) => codes.includes(x.code)));
   if (all(['unavailable'])) return ApplicationFailure.nonRetryable(`Every backend offering "${capability}" is unavailable on this runner: ${detail}`, 'BackendUnavailable');
+  // ADR-0040: the Work Order's data classification exceeds every connection's ceiling.
+  if (all(['data_classification_exceeds_connection', 'restricted_data_requires_local', 'confidential_data_remote_runner'])) {
+    return ApplicationFailure.nonRetryable(
+      `No backend offering "${capability}" may receive this Work Order's data classification: ${detail}`,
+      'DataClassificationNotPermitted',
+    );
+  }
   if (all(['unattended_not_permitted', 'unverified_requires_supervision'])) {
     return ApplicationFailure.nonRetryable(
       `Unattended dispatch is blocked: ${detail}. Start the run with --supervised while a person watches it.`,
@@ -71,8 +81,8 @@ function routeOne(input: RouteWorkOrderInput, capability: TaskCapability): Route
   const decision = routeTask(candidatesFromRecords(records, input.connections, capability), {
     capability,
     risk: input.risk,
-    // Work Orders carry no data classification yet: route as internal data (descriptor-only candidates accept only that).
-    dataClassification: 'internal',
+    // The Work Order's classification (ADR-0040); descriptor-only candidates accept internal data only.
+    dataClassification: input.dataClassification,
     unattended: !input.supervised,
     supportedBackendKeys: WORKER_AGENT_BACKENDS,
     preferredBackendKey: input.preferredBackendKey ?? null,

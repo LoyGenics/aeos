@@ -52,6 +52,8 @@ export interface WorkOrderDetail {
   state: string;
   company: CompanyRef;
   risk_classification: 'low' | 'medium' | 'high' | 'critical';
+  /** ADR-0040: used in every routing decision of the run and taken by its episodes; validated by the worker. */
+  data_classification: string;
   required_capabilities?: string[];
   requirements: Array<{ id: string; statement?: string; text?: string }>;
   acceptance_criteria: Array<{ id: string; statement?: string; text?: string }>;
@@ -281,6 +283,12 @@ export interface LessonRecord {
   review_by: string | null;
   /** Evaluated by core-api at read: past the review date (or status `stale`); never supplied to agents. */
   stale: boolean;
+  /** Highest classification of the source episodes (ADR-0040); a Work Order classified lower never receives the lesson. */
+  source_classification: string;
+  /** Latest retention date (YYYY-MM-DD) of the source episodes; null without sources or when one is kept indefinitely. */
+  evidence_retain_until: string | null;
+  /** Every source episode is past its retention date (evaluated by core-api at read): never reused. */
+  evidence_expired: boolean;
   open_contradiction_count: number;
   created_at: string;
   updated_at: string;
@@ -556,9 +564,14 @@ export class CoreApiClient {
     return this.request('POST', '/api/v1/experience/episodes', { episode });
   }
 
-  /** Every lesson the principal may see; the worker filters client-side (status, company, applicability). */
-  listLessons(): Promise<LessonRecord[]> {
-    return this.request('GET', '/api/v1/experience/lessons');
+  /**
+   * Lessons the principal may see. With a Work Order key, core-api leaves out lessons that Work Order
+   * may not receive (source classification above its own, evidence past retention; ADR-0040); the
+   * worker still screens client-side (status, company, review date, classification, retention).
+   */
+  listLessons(forWorkOrderKey?: string): Promise<LessonRecord[]> {
+    const query = forWorkOrderKey ? `?for_work_order=${encodeURIComponent(forWorkOrderKey)}` : '';
+    return this.request('GET', `/api/v1/experience/lessons${query}`);
   }
 
   /** A lesson with every immutable version document (to verify the served digest of the version it supplies). */

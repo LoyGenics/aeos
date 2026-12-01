@@ -216,6 +216,8 @@ export function fakeCoreApi(
     connections?: ConnectionRecord[];
     /** Registry digest core-api serves and records on runs (default: this repository's registry). */
     registryDigest?: string;
+    /** WO-1's data classification (ADR-0040; core-api's default is internal). */
+    dataClassification?: string;
   } = {},
 ) {
   const enterpriseId = randomUUID();
@@ -224,14 +226,14 @@ export function fakeCoreApi(
   const companyRef = { key: company.key, name: company.name };
   type FakeWorkOrder = {
     id: string; key: string; title: string; description: string | null; state: string; company: typeof companyRef;
-    risk_classification: 'low' | 'medium' | 'high' | 'critical'; required_capabilities: string[];
+    risk_classification: 'low' | 'medium' | 'high' | 'critical'; data_classification: string; required_capabilities: string[];
     requirements: Array<{ id: string; statement: string }>; acceptance_criteria: Array<{ id: string; statement: string }>;
     budget: Record<string, unknown>;
     academy_practice?: WorkOrderDetail['academy_practice'];
   };
   const workOrder: FakeWorkOrder = {
     id: randomUUID(), key: 'WO-1', title: 'Fix add()', description: 'add() subtracts instead of adding.', state: options.state ?? 'queued', company: companyRef,
-    risk_classification: options.risk ?? 'low', required_capabilities: [],
+    risk_classification: options.risk ?? 'low', data_classification: options.dataClassification ?? 'internal', required_capabilities: [],
     requirements: [{ id: 'REQ-1', statement: 'add(a, b) returns a + b.' }],
     acceptance_criteria: [{ id: 'AC-1', statement: 'add(2, 3) equals 5.' }],
     // Mirrors WorkManagement::WorkOrder::DEFAULT_BUDGET.
@@ -268,7 +270,7 @@ export function fakeCoreApi(
   const lessons: LessonRecord[] = [];
   /** Per lesson: source episodes, immutable version documents and recorded outcomes. */
   const lessonHistory = new Map<string, { sourceEpisodeIds: string[]; versions: LessonDetailRecord['versions']; outcomes: LessonOutcomeRecord[] }>();
-  const requests: Array<{ method: string; path: string; body?: unknown }> = [];
+  const requests: Array<{ method: string; path: string; query?: string; body?: unknown }> = [];
   const now = () => new Date().toISOString().replace(/\.\d+Z$/, 'Z');
   const workerPrincipalId = randomUUID();
 
@@ -325,7 +327,8 @@ export function fakeCoreApi(
       distillation_level: 'L1', status: 'candidate', evidence_level: 'hypothesis', data_origin: 'production', title: 'Untitled lesson',
       mechanism: 'Unknown mechanism.', applicability: normalizedApplicability({}), limitations: [], recommendation: null, evaluation_evidence: {}, evaluation: null,
       promoted_registry_item_key: null, registry_ref: null, author_principal_id: randomUUID(), verified_by_principal_id: null, verified_at: null,
-      review_by: null, stale: false, open_contradiction_count: 0, created_at: now(), updated_at: now(), ...overrides,
+      review_by: null, stale: false, source_classification: 'internal', evidence_retain_until: null, evidence_expired: false,
+      open_contradiction_count: 0, created_at: now(), updated_at: now(), ...overrides,
     };
     lessons.push(lesson);
     lessonHistory.set(lesson.id, { sourceEpisodeIds, versions: [], outcomes: [] });
@@ -390,11 +393,11 @@ export function fakeCoreApi(
   const problem = (status: number, title: string) => json(status, { type: `https://aeos.dev/problems/${title}`, title, status });
 
   const fetchFn: FetchFn = async (url, init) => {
-    const { pathname } = new URL(url);
+    const { pathname, search, searchParams } = new URL(url);
     const method = init.method ?? 'GET';
     const body = init.body ? JSON.parse(String(init.body)) : null;
     if ((init.headers as Record<string, string>)['Authorization'] !== 'Bearer aeos_test') return problem(401, 'unauthenticated');
-    requests.push({ method, path: pathname, ...(body === null ? {} : { body }) });
+    requests.push({ method, path: pathname, ...(search ? { query: search } : {}), ...(body === null ? {} : { body }) });
     if (method === 'GET' && pathname === '/api/v1/enterprise') return json(200, { data: { id: enterpriseId, key: 'aeos', name: 'AEOS' } });
     if (method === 'GET' && pathname === '/api/v1/registry') return json(200, { data: { digest: registryDigest, registry_version: '0.3.1' } });
     const woMatch = pathname.match(/^\/api\/v1\/work_orders\/([^/]+)(\/transitions)?$/);
@@ -496,6 +499,13 @@ export function fakeCoreApi(
         problems.push(`episode invariants: ${invariantProblems.map((p) => p.code).join(', ')}`);
         return problem(422, 'invalid-episode');
       }
+      // Like EpisodeRecorder (ADR-0040): an episode of a Work Order takes at least its data classification.
+      const governing = [...workOrders.values()].find((wo) => wo.id === episode.scope.work_order_id);
+      const levels = ['internal', 'confidential', 'restricted'];
+      if (governing && levels.indexOf(governing.data_classification) > levels.indexOf(episode.access.classification)) {
+        problems.push(`episode classification ${episode.access.classification} below ${governing.data_classification}`);
+        return problem(422, 'invalid-episode');
+      }
       const recorded: StoredEpisode = {
         id: randomUUID(), episode_id: episode.id, version: episode.provenance.version, company_id: episode.scope.company_id, data_origin: episode.data_origin,
         digest: episode.seal.digest, payload: episode,
@@ -510,13 +520,39 @@ export function fakeCoreApi(
         ...(codes.length > 0 ? { errors: { problems: codes } } : {}),
       });
     };
-    // Like IntelligenceSerializer.lesson: `stale` is evaluated at read (ADR-0031).
-    const served = (lesson: LessonRecord): LessonRecord => ({
-      ...lesson,
-      stale: lessonReviewDecision({ status: lesson.status, registry_ref: Boolean(lesson.registry_ref), review_by: lesson.review_by, now: now() }).stale,
-    });
+    // Like IntelligenceSerializer.lesson: `stale` (ADR-0031) and the source-evidence facts
+    // (Experience::LessonReuse, ADR-0040) are evaluated at read; without recorded sources the stored facts apply.
+    const served = (lesson: LessonRecord): LessonRecord => {
+      const sources = episodes.filter((e) => lessonHistory.get(lesson.id)?.sourceEpisodeIds.includes(e.id));
+      const order = ['internal', 'confidential', 'restricted'];
+      const dates = sources.map((e) => e.payload.retention.retain_until);
+      const retainUntil = sources.length > 0 && dates.every((d) => d !== null) ? (dates as string[]).sort().at(-1) ?? null : null;
+      const evidence = sources.length === 0 ? {} : {
+        source_classification: sources.map((e) => e.payload.access.classification).sort((a, b) => order.indexOf(a) - order.indexOf(b)).at(-1) as string,
+        evidence_retain_until: retainUntil,
+        evidence_expired: retainUntil !== null && retainUntil < now().slice(0, 10),
+      };
+      return {
+        ...lesson,
+        ...evidence,
+        stale: lessonReviewDecision({ status: lesson.status, registry_ref: Boolean(lesson.registry_ref), review_by: lesson.review_by, now: now() }).stale,
+      };
+    };
+    // Like Experience::LessonReuse.work_order_refusal for GET /experience/lessons?for_work_order= (404 when unknown).
+    const permittedFor = (key: string | null) => {
+      if (key === null) return () => true;
+      const requesting = workOrders.get(key);
+      if (!requesting) return null;
+      const order = ['internal', 'confidential', 'restricted'];
+      return (lesson: LessonRecord) => !lesson.evidence_expired && order.indexOf(lesson.source_classification) <= order.indexOf(requesting.data_classification) &&
+        order.indexOf(lesson.source_classification) >= 0;
+    };
     if (pathname === '/api/v1/experience/lessons') {
-      if (method === 'GET') return json(200, { data: lessons.map(served) });
+      if (method === 'GET') {
+        const permitted = permittedFor(searchParams.get('for_work_order'));
+        if (!permitted) return problem(404, 'not-found');
+        return json(200, { data: lessons.map(served).filter(permitted) });
+      }
       // Mirrors Experience::LessonManager.create!: always a candidate at version 1, built only from recorded episodes.
       const allowed = ['company_key', 'source_episode_id', 'source_episode_ids', 'key', 'version', 'distillation_level', 'evidence_level', 'data_origin', 'title', 'mechanism', 'applicability', 'limitations', 'recommendation', 'evaluation_evidence'];
       const unknown = Object.keys(body).filter((k) => !allowed.includes(k));
@@ -579,7 +615,7 @@ export function fakeCoreApi(
       const lesson = lessons.find((l) => l.id === lessonMatch[1]);
       if (!lesson) return problem(404, 'not-found');
       const history = lessonHistory.get(lesson.id) as NonNullable<ReturnType<typeof lessonHistory.get>>;
-      if (method === 'GET' && !lessonMatch[2]) return json(200, { data: { ...serializeLessonDetail(lesson), stale: served(lesson).stale } });
+      if (method === 'GET' && !lessonMatch[2]) return json(200, { data: { ...serializeLessonDetail(lesson), ...served(lesson) } });
       if (method === 'POST' && lessonMatch[2] === 'outcomes') {
         // Mirrors Aeos::LessonGates.check_outcome_observation over the stored run and episode.
         if (typeof body.agent_run_id !== 'string' || typeof body.episode_id !== 'string') return lessonError('agent_run_id and episode_id are required');

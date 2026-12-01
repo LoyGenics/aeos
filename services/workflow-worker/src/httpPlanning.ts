@@ -9,6 +9,7 @@ import {
   toUtcSecondTimestamp,
   usageFromModelTelemetry,
   type ConnectionRecord,
+  type DataSensitivity,
   type ExecutionBackend,
   type FetchLike,
   type RiskLevel,
@@ -68,6 +69,8 @@ interface AnthropicPlanningRouteInput {
   backends: ReadonlyArray<ExecutionBackendSummary>;
   connections: ReadonlyArray<ConnectionRecord>;
   risk: RiskLevel;
+  /** The Work Order's data classification (ADR-0040), checked against the connection's ceiling. */
+  dataClassification: DataSensitivity;
 }
 
 export function routeAnthropicPlanning(
@@ -87,7 +90,7 @@ export function routeAnthropicPlanning(
     Boolean(c.model_defaults.structured_text) && (!expectedConnectionKey || c.key === expectedConnectionKey),
   );
   const decision = routeTask(candidatesFromRecords([record], connections, 'structured_text'), {
-    capability: 'structured_text', risk: input.risk, dataClassification: 'internal', unattended: false,
+    capability: 'structured_text', risk: input.risk, dataClassification: input.dataClassification, unattended: false,
   });
   if (decision.kind === 'refused') {
     throw reject(`Anthropic HTTP planning requires an eligible metered API connection with a structured_text model and env:${ANTHROPIC_PLANNING_KEY_ENV}. ${decision.reasons.join(' | ')}`);

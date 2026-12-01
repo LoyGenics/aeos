@@ -99,7 +99,7 @@ describe('learning loop through the workflow activities', () => {
 
     // Still a candidate: a related run must not receive it.
     const unverifiedDecision = decideMemory({
-      skipExperience: false, experienceArm: null, dataOrigin: 'production', enterpriseId: api.enterpriseId, companyId: api.company.id, companyKey: api.company.key,
+      skipExperience: false, experienceArm: null, dataOrigin: 'production', dataClassification: 'internal', enterpriseId: api.enterpriseId, companyId: api.company.id, companyKey: api.company.key,
       task: { title: 'Make add() handle negative numbers', description: null, requirements: [], acceptanceCriteria: [], risk: 'medium', repositoryRef: REPOSITORY_REF, capabilities: [] },
       lessons: api.lessons,
     });

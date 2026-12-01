@@ -110,8 +110,11 @@ export type { CliAuthStatus, CliBackendProbe } from './adapters.ts';
 export {
   blendedPricePerMTok,
   candidatesFromRecords,
+  DATA_CLASSIFICATIONS,
   DEFAULT_RETRY_POLICY,
+  exceedsDataClassification,
   executeWithFallback,
+  isDataClassification,
   KNOWN_BACKEND_CAPABILITIES,
   routeTask,
   RoutingExhaustedError,
