@@ -388,6 +388,22 @@ describe('Lesson management', () => {
     expect(screen.queryByRole('form', { name: /Resolve contradiction/ })).not.toBeInTheDocument();
   });
 
+  it('shows a lesson past its review date as stale before the sweep records the status (ADR-0031)', async () => {
+    installLessonApi(lessonDetail({ status: 'verified', stale: true, review_by: '2026-11-01T00:00:00Z' }));
+    renderLessons(lessonPath);
+
+    const facts = await screen.findByRole('complementary', { name: 'Lesson facts' });
+    expect(within(facts).getByText(/stale: not supplied to agents until re-verified/)).toBeInTheDocument();
+    expect(screen.getAllByText('Stale (review due)').length).toBeGreaterThan(0);
+  });
+
+  it('offers a fresh held-out evaluation for a lesson the sweep marked stale', async () => {
+    installLessonApi(lessonDetail({ status: 'stale', stale: true }));
+    renderLessons(lessonPath);
+    expect(await screen.findByRole('form', { name: 'Held-out evaluation' })).toBeInTheDocument();
+    expect(screen.queryByRole('form', { name: 'Verification' })).not.toBeInTheDocument();
+  });
+
   it('shows a 404 for a lesson the principal cannot see', async () => {
     installLessonApi(lessonDetail());
     renderLessons('/experience/lessons/70000000-0000-4000-8000-0000000000ff');

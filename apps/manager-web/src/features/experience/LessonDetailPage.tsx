@@ -92,7 +92,7 @@ function principalLabel(id: string | null, viewer: Viewer): string {
 
 function LessonDetailView({ lesson, viewer }: { lesson: ExperienceLessonDetail; viewer: Viewer }) {
   const level = distillationMeta[lesson.distillation_level];
-  const status = lessonStatusMeta[lesson.status];
+  const status = lessonStatusMeta[lesson.stale ? 'stale' : lesson.status];
 
   return (
     <>

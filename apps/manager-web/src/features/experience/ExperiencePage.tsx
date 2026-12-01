@@ -599,9 +599,10 @@ function LessonCard({ lesson }: { lesson: ExperienceLesson }) {
   const [registryDigest, setRegistryDigest] = useState('');
 
   const level = distillationMeta[lesson.distillation_level];
-  const status = lessonStatusMeta[lesson.status];
+  // A lesson past its review date is shown as stale even before the sweep records the status (ADR-0031).
+  const status = lessonStatusMeta[lesson.stale ? 'stale' : lesson.status];
   const evaluation = lesson.evaluation;
-  const canEvaluate = lesson.status === 'candidate' || lesson.status === 'evaluated';
+  const canEvaluate = lesson.status === 'candidate' || lesson.status === 'evaluated' || lesson.status === 'stale';
   const canPromote = lesson.status === 'verified' || lesson.status === 'promoted' || lesson.status === 'monitored';
 
   const runTransition = (toStatus: LessonStatus) => {
