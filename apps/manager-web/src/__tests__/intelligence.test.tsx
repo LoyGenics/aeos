@@ -557,6 +557,44 @@ describe('EvolutionPage', () => {
     expect(row).toHaveTextContent('0.84 USD actual · 0.3 USD estimated');
     expect(screen.getByText('Agents with recorded runs, listed by handle — not ranked.')).toBeInTheDocument();
   });
+
+  it('shows the read-only anti-sprawl report with its findings and how inputs were measured', async () => {
+    const api = installMockApi();
+    const software = { key: 'software', name: 'Software & Digital Systems', short_name: 'Software', kind: 'subsidiary' as const, color: null };
+    api
+      .on('get', '/api/v1/evolution/proposals', { data: [] })
+      .on('get', '/api/v1/evolution/capability_gaps', emptyGaps)
+      .on('get', '/api/v1/evolution/performance', { data: [], meta: { agent_count: 0, data_origin: 'production', ranking: 'none' } })
+      .on('get', '/api/v1/evolution/sprawl_report', {
+        data: {
+          enterprise_id: '00000000-0000-4000-8000-000000000001',
+          captured_at: '2026-12-10T12:00:00Z',
+          findings: [
+            {
+              type: 'expired_temporary_team', severity: 'high', company: software, affected_ids: ['00000000-0000-4000-8000-0000000000e1'],
+              detail: 'Temporary team "Release taskforce" (00000000-0000-4000-8000-0000000000e1) expired at 2026-12-09T12:00:00Z and has not been retired',
+              recommended_action: 'dissolve_team', metrics: { expires_at: '2026-12-09T12:00:00Z', member_count: 0 },
+            },
+          ],
+          summary: {
+            total_findings: 1, active_agent_count: 4, average_utilization: 0.0333,
+            counts_by_type: { duplicate_capability: 0, overlapping_role: 0, underutilized_agent: 0, expired_temporary_team: 1, excessive_management_layers: 0 },
+          },
+          thresholds: { underutilization_threshold: 0.25, role_overlap_threshold: 0.7, max_management_layers: 3, duplicate_capability_utilization_cap: 0.6 },
+          window_days: 30,
+          inputs: { utilization: 'Share of the last 30 UTC days with at least one agent run started by the agent; no run is 0.' },
+        },
+      });
+
+    renderIntelligenceRoute('/evolution');
+    const findings = await screen.findByRole('list', { name: 'Sprawl findings' });
+    expect(within(findings).getByText(/Temporary team "Release taskforce"/)).toBeInTheDocument();
+    expect(within(findings).getByText('Suggested review: dissolve the team')).toBeInTheDocument();
+    expect(screen.getByRole('list', { name: 'Findings by type' })).toHaveTextContent('1 Expired temporary team');
+    expect(screen.getByText(/average utilization 0.03/)).toBeInTheDocument();
+    expect(screen.getByText(/agent run started by the agent/)).toBeInTheDocument();
+    expect(api.calls('/api/v1/evolution/sprawl_report', 'POST')).toHaveLength(0);
+  });
 });
 
 describe('FinopsPage', () => {

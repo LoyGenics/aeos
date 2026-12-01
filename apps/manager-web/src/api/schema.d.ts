@@ -5955,6 +5955,53 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/evolution/sprawl_report": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Anti-sprawl report over the visible companies' organization (read-only; ADR-0037)
+         * @description Port of @aeos/intelligence detectSprawl run on a snapshot of the organization tables of the
+         *     companies the principal can see. Findings are measurements; acting on one is an Organization
+         *     Change Proposal. `inputs` states how every input was derived.
+         */
+        get: {
+            parameters: {
+                query?: {
+                    company?: string;
+                };
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Sprawl report */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            data: components["schemas"]["SprawlReport"];
+                        };
+                    };
+                };
+                401: components["responses"]["Unauthorized"];
+                403: components["responses"]["Forbidden"];
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/evolution/performance": {
         parameters: {
             query?: never;
@@ -8837,6 +8884,46 @@ export interface components {
                 name: string;
             };
             active_runs: number;
+        };
+        /** @enum {string} */
+        SprawlFindingType: "duplicate_capability" | "overlapping_role" | "underutilized_agent" | "expired_temporary_team" | "excessive_management_layers";
+        SprawlFinding: {
+            type: components["schemas"]["SprawlFindingType"];
+            /** @enum {string} */
+            severity: "low" | "medium" | "high";
+            company: components["schemas"]["CompanyRef"];
+            affected_ids: string[];
+            detail: string;
+            /** @enum {string} */
+            recommended_action: "merge" | "reassign" | "retire" | "flatten_hierarchy" | "dissolve_team";
+            metrics: {
+                [key: string]: number | string;
+            };
+        };
+        SprawlReport: {
+            /** Format: uuid */
+            enterprise_id: string;
+            /** Format: date-time */
+            captured_at: string;
+            findings: components["schemas"]["SprawlFinding"][];
+            summary: {
+                total_findings: number;
+                counts_by_type: {
+                    [key: string]: number;
+                };
+                active_agent_count: number;
+                average_utilization: number | null;
+            };
+            thresholds: {
+                underutilization_threshold: number;
+                role_overlap_threshold: number;
+                max_management_layers: number;
+                duplicate_capability_utilization_cap: number;
+            };
+            window_days: number;
+            inputs: {
+                [key: string]: string;
+            };
         };
         CapabilityGap: {
             id: string;
