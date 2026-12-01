@@ -113,6 +113,23 @@ describe('workflow budget ledger (ADR-0030)', () => {
     expect(sub.reconcile('ba:1', tokens(10, 0, 5))).toMatchObject({ charged_cost: '0', cost_measurement: 'allocated_subscription', basis: 'subscription' });
   });
 
+  it('prices Anthropic prompt-cache writes and reads at their documented multipliers, conservatively when inconsistent (ADR-0033)', () => {
+    const rate: BudgetCostSource = { kind: 'rate_card', inputPerMTokUsd: 4, outputPerMTokUsd: 20, ref: 'ai_connection:anthropic' };
+    const ledger = WorkflowBudgetLedger.open({ workflowRef: 'wf-cache', tokenLimit: null, costLimit: '10', currency: 'USD' });
+    // Caching requested: input reserved at the 5-minute write rate (1000 * 1.25 * 4 + 1000 * 20 = 25000 micro-USD).
+    expect(ledger.reserve({ ...call('ba:c', 'business_analyst', rate), bounded: true, promptCaching: true })).toMatchObject({ reserved_cost: '0.025' });
+    expect(ledger.reserve({ ...call('ba:p', 'business_analyst', rate), bounded: true })).toMatchObject({ reserved_cost: '0.024' });
+    // 100 uncached + 800 written (600 for 5 min, 200 for 1 h) as input, 1000 read: (100 + 600*1.25 + 200*2 + 1000*0.1) * 4 + 50 * 20.
+    const write = ledger.reconcile('ba:c', tokens(900, 1000, 50), { promptCache: { pricing: 'anthropic', writeTokens5m: 600, writeTokens1h: 200, readTokens: 1000 } });
+    expect(write).toMatchObject({ charged_tokens: 1950, charged_cost: '0.0064', basis: 'rate_card', cost_measurement: 'estimated' });
+    // A cache record that disagrees with the token counts: every input token at the 1-hour write rate, reads at full price.
+    const bad = ledger.reconcile('ba:p', tokens(900, 1000, 50), { promptCache: { pricing: 'anthropic', writeTokens5m: 0, writeTokens1h: 0, readTokens: 999 } });
+    expect(bad).toMatchObject({ charged_cost: '0.0122' });
+    // Without a cache record: unchanged pricing (cached input at the full input price).
+    ledger.reserve({ ...call('arch:p', 'solution_architect', rate), bounded: true });
+    expect(ledger.reconcile('arch:p', tokens(900, 1000, 50))).toMatchObject({ charged_cost: '0.0086' });
+  });
+
   it('converts decimals without floating point drift and rounds up', () => {
     expect(decimalToMicros('0.0000001')).toBe(1);
     expect(decimalToMicros('12.5')).toBe(12_500_000);

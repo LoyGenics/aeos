@@ -1,5 +1,5 @@
 import type { ConsequenceApplicability } from '@aeos/contracts';
-import type { ConnectionRecord, ExecutionBackend } from '@aeos/execution';
+import type { ConnectionRecord, ExecutionBackend, ExperienceEpisode } from '@aeos/execution';
 
 /**
  * Minimal typed client for the core-api endpoints the worker uses. core-api
@@ -111,6 +111,19 @@ export interface AgentRunSummary {
   standards_lock_digest: string;
   context_packet_digest: string | null;
   execution_metadata_digest?: string | null;
+}
+
+/** An experience episode as core-api serves it (the document is `payload`). */
+export interface EpisodeRecord {
+  id: string;
+  episode_id: string;
+  version: number;
+  company_id: string | null;
+  work_order_id?: string | null;
+  data_origin: string;
+  digest: string;
+  recorded_at?: string;
+  payload: ExperienceEpisode;
 }
 
 export interface AgentInteractionBody {
@@ -597,6 +610,11 @@ export class CoreApiClient {
 
   listEpisodes(): Promise<Array<{ id: string; episode_id: string; version: number; digest: string }>> {
     return this.request('GET', '/api/v1/experience/episodes');
+  }
+
+  /** Episodes recorded for one Work Order, newest first (IntelligenceSerializer.episode, payload included). */
+  listWorkOrderEpisodes(workOrderId: string): Promise<EpisodeRecord[]> {
+    return this.request('GET', `/api/v1/experience/episodes?work_order_id=${encodeURIComponent(workOrderId)}`);
   }
 
   createEpisode(episode: unknown): Promise<{ id: string; episode_id: string; version: number; digest: string }> {

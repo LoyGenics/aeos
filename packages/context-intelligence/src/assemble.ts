@@ -333,7 +333,7 @@ export function compactContextPacket(packet: ContextPacket, options: CompactCont
       options.summary?.trim() ||
       `Checkpoint ${checkpointId.slice(0, 8)}: compacted ${prunedSnapshots.length} snapshot(s); ${mergedRefs.length} evidence ref(s) preserved.`;
 
-    const checkpointDigest = digestOf({
+    const checkpointDigest = checkpointContextDigest({
       checkpoint_id: checkpointId,
       compacted_at: compactedAt,
       pruned_snapshot_ids: prunedSnapshots.map((s) => s.id),
@@ -388,6 +388,26 @@ export function compactContextPacket(packet: ContextPacket, options: CompactCont
 
   assertValidContextPacket(compactedPacket);
   return compactedPacket;
+}
+
+/** The content a compacted checkpoint item pins (ADR-0013 §6): what supply re-checks before a model sees it. */
+export interface CheckpointContent {
+  checkpoint_id: string;
+  compacted_at: string;
+  pruned_snapshot_ids: string[];
+  preserved_evidence_refs: string[];
+  summary: string;
+}
+
+/** Digest of a checkpoint item created by `compactContextPacket`. */
+export function checkpointContextDigest(content: CheckpointContent): string {
+  return digestOf({
+    checkpoint_id: content.checkpoint_id,
+    compacted_at: content.compacted_at,
+    pruned_snapshot_ids: content.pruned_snapshot_ids,
+    preserved_evidence_refs: content.preserved_evidence_refs,
+    summary: content.summary,
+  });
 }
 
 /**

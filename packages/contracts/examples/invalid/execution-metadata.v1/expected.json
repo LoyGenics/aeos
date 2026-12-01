@@ -22,5 +22,7 @@
   "reconciled-entry-without-measurement.json": "/enforcement/workflow_budget/entries/0/token_measurement",
   "passing-skill-evaluation-with-findings.json": "/skill_evaluations/0/findings",
   "blocking-skill-evaluation.json": "/skill_evaluations/0/effect",
-  "standards-pin-without-lock-digest.json": "/harness/standards_pin"
+  "standards-pin-without-lock-digest.json": "/harness/standards_pin",
+  "code-context-digest-without-slices.json": "/harness/code_context/supplied_digest",
+  "code-context-unknown-refusal.json": "/harness/code_context/refused/0/reason"
 }

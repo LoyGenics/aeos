@@ -3,6 +3,7 @@ import type {
   AgentSessionContext,
   AgentSessionEnforcementReport,
   AgentSessionOutcome,
+  PromptCacheUsage,
 } from './adapters.ts';
 import type { StructuredCaller, StructuredCallResult } from './claudeAgents.ts';
 import type {
@@ -73,6 +74,8 @@ export interface BudgetReservationRequest {
   /** True when input and output are fixed by the request (one HTTP call with a max output), false for CLI calls and sessions. */
   bounded: boolean;
   cost: BudgetCostSource;
+  /** The call asks the provider to write a prompt cache (ADR-0033): its input is reserved at the 5-minute write rate. */
+  promptCaching?: boolean;
 }
 
 /** A refused reservation: non-retryable, the Work Order budget would be exceeded. */
@@ -153,11 +156,13 @@ function tokensOf(usage: ReadonlyArray<UsageItem>): number | null {
   return amounts.reduce((sum, n) => sum + n, 0);
 }
 
-function tokenSplitOf(usage: ReadonlyArray<UsageItem>): { input: number; output: number } | null {
+function tokenSplitOf(usage: ReadonlyArray<UsageItem>, cache: PromptCacheUsage | null = null): { input: number; output: number } | null {
   if (tokensOf(usage) === null) return null;
   const sum = (kinds: ReadonlyArray<UsageItem['kind']>) =>
     usage.filter((item) => kinds.includes(item.kind)).reduce((total, item) => total + Number(item.amount), 0);
-  return { input: sum(['input_tokens', 'cached_input_tokens']), output: sum(['output_tokens']) };
+  // With explicit prompt caching the input side is weighted by the provider's cache prices (ADR-0033).
+  const input = cache ? cacheWeightedInput(sum(['input_tokens']), sum(['cached_input_tokens']), cache) : sum(['input_tokens', 'cached_input_tokens']);
+  return { input, output: sum(['output_tokens']) };
 }
 
 /**
@@ -195,6 +200,28 @@ function rateMicros(source: BudgetCostSource, input: number, output: number): nu
   if (typeof inPrice !== 'number' || typeof outPrice !== 'number') return null;
   // USD per million tokens × tokens = micro-USD per token × tokens.
   return Math.ceil(input * inPrice + output * outPrice);
+}
+
+/**
+ * Anthropic prompt-caching prices relative to the base input price (Claude prompt caching
+ * documentation, platform.claude.com/docs/en/build-with-claude/prompt-caching, read
+ * 2026-12-01): 5-minute cache writes 1.25×, 1-hour writes 2×, reads 0.1×. Some current
+ * models read at 0.05× or 0.025×; 0.1× is the highest documented read multiplier, so the
+ * ledger never under-charges a read (ADR-0033).
+ */
+export const ANTHROPIC_PROMPT_CACHE_MULTIPLIERS = { write5m: 1.25, write1h: 2, read: 0.1 } as const;
+
+/**
+ * Input tokens priced at the base rate that the call's cache activity is worth: writes at
+ * their premium, reads at the read rate. `inputTokens` (reported input, writes included) and
+ * `cachedTokens` (reported reads) must agree with the cache record; otherwise every input
+ * token is priced at the 1-hour write rate and reads at the full input rate (conservative).
+ */
+function cacheWeightedInput(inputTokens: number, cachedTokens: number, cache: PromptCacheUsage): number {
+  const writes = cache.writeTokens5m + cache.writeTokens1h;
+  const m = ANTHROPIC_PROMPT_CACHE_MULTIPLIERS;
+  if (cache.readTokens !== cachedTokens || writes > inputTokens) return inputTokens * m.write1h + cachedTokens;
+  return inputTokens - writes + cache.writeTokens5m * m.write5m + cache.writeTokens1h * m.write1h + cache.readTokens * m.read;
 }
 
 export class WorkflowBudgetLedger {
@@ -358,7 +385,8 @@ export class WorkflowBudgetLedger {
     }
     let reservedCostMicros: number | null = null;
     if (request.cost.kind === 'rate_card') {
-      reservedCostMicros = rateMicros(request.cost, Math.ceil(request.inputTokens), Math.ceil(request.maxOutputTokens));
+      const inputWeight = request.promptCaching ? ANTHROPIC_PROMPT_CACHE_MULTIPLIERS.write5m : 1;
+      reservedCostMicros = rateMicros(request.cost, Math.ceil(request.inputTokens * inputWeight), Math.ceil(request.maxOutputTokens));
     } else if (request.cost.kind === 'subscription') {
       reservedCostMicros = 0;
     }
@@ -410,7 +438,7 @@ export class WorkflowBudgetLedger {
    * reported nothing). Idempotent: a reconciled, released or refused key is
    * returned unchanged, so a replayed record is never counted twice.
    */
-  reconcile(key: string, usage: ReadonlyArray<UsageItem>): WorkflowBudgetEntry {
+  reconcile(key: string, usage: ReadonlyArray<UsageItem>, detail: { promptCache?: PromptCacheUsage | null } = {}): WorkflowBudgetEntry {
     const entry = this.state.entries.find((e) => e.key === key);
     if (!entry) throw new Error(`No budget reservation ${key}`);
     if (entry.status !== 'reserved') return { ...entry };
@@ -441,7 +469,7 @@ export class WorkflowBudgetLedger {
     let chargedCost: number | null;
     let costMeasurement: BudgetCostMeasurement;
     const reported = reportedCostOf(usage, limits.currency);
-    const split = tokenSplitOf(usage);
+    const split = tokenSplitOf(usage, detail.promptCache ?? null);
     if (reported !== null && reported !== 'unreadable' && reported.canonical) {
       chargedCost = reported.micros;
       costMeasurement = reported.measurement;
@@ -569,6 +597,8 @@ export interface MeteredCallOptions {
   bounded: boolean;
   /** Failures known to happen before the provider is contacted (nothing spent): the reservation is released. */
   isPreflightRefusal?: (error: unknown) => boolean;
+  /** The backend writes explicit prompt caches (ADR-0033): reservations price input at the cache-write rate. */
+  promptCaching?: boolean;
 }
 
 export interface MeteredStructuredCaller {
@@ -586,7 +616,7 @@ export interface MeteredStructuredCaller {
 export function meterStructuredCaller(caller: StructuredCaller, options: MeteredCallOptions): MeteredStructuredCaller {
   let calls = 0;
   let last: UsageItem[] | null = null;
-  const metered: StructuredCaller = async <T>(prompt: string, schema: unknown, callOptions: { cwd: string; signal?: AbortSignal; maxBudgetUsd?: string }) => {
+  const metered: StructuredCaller = async <T>(prompt: string, schema: unknown, callOptions: { cwd: string; signal?: AbortSignal; maxBudgetUsd?: string; stablePrefix?: string }) => {
     const { signal } = callOptions;
     // Nothing starts after an abort: its reservation could only be charged after the run was recorded.
     if (signal?.aborted) throw signal.reason instanceof Error ? signal.reason : new Error(`${options.stage} call aborted before it started`);
@@ -600,6 +630,7 @@ export function meterStructuredCaller(caller: StructuredCaller, options: Metered
       maxOutputTokens: options.maxOutputTokens,
       bounded: options.bounded,
       cost: options.cost,
+      ...(options.promptCaching ? { promptCaching: true } : {}),
     });
     // An aborted call is charged at once (as an aborted session is): the run is recorded without waiting for
     // the killed process, which reports no usage. The reconcile after it settles is then a no-op.
@@ -615,7 +646,7 @@ export function meterStructuredCaller(caller: StructuredCaller, options: Metered
     } finally {
       signal?.removeEventListener('abort', onAbort);
     }
-    options.ledger.reconcile(key, result.usage);
+    options.ledger.reconcile(key, result.usage, { promptCache: result.promptCache ?? null });
     last = result.usage;
     return result;
   };
@@ -713,7 +744,8 @@ export class MeteredSessionAdapter implements AgentSessionAdapter {
       key: this.key,
       stage: 'engineer_session',
       executionId: this.options.executionId,
-      inputTokens: this.options.inputTokens,
+      // The code block (ADR-0033) is built after the prediction, so it is added to the estimate here.
+      inputTokens: this.options.inputTokens + (context.codeContext?.record.estimated_tokens ?? 0),
       maxOutputTokens: this.options.outputReserveTokens,
       bounded: false,
       cost: this.options.cost,

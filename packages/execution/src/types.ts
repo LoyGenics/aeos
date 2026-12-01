@@ -378,6 +378,8 @@ export interface ExecutionMetadata {
     standards_lock_digest: string | null;
     /** Standards lock and instruction files compiled into the worktree, verified before and after the session (ADR-0030). */
     standards_pin?: StandardsPinRecord;
+    /** Repository code placed in the model input as a data_only block, and what was refused (ADR-0033). */
+    code_context?: CodeContextRecord;
   };
   repository: {
     ref: string;
@@ -417,6 +419,49 @@ export interface StandardsPinRecord {
   lock_digest: string;
   instructions_digest: string;
   files: Array<{ path: string; sha256: string }>;
+}
+
+/** Which output named a file delivered as code context (ADR-0033). */
+export type CodeContextSource = 'architect_plan' | 'impact_prediction' | 'prediction_test';
+
+/** Why a named file was not delivered as code context (ADR-0033). */
+export type CodeSliceRefusal =
+  | 'invalid_path'
+  | 'outside_worktree'
+  | 'git_internal'
+  | 'secret_like'
+  | 'not_found'
+  | 'symlink'
+  | 'not_a_file'
+  | 'too_large'
+  | 'binary'
+  | 'ignored'
+  | 'budget';
+
+/** One file excerpt placed in a model input (path, line range, blob id at the base revision, digest of what was delivered). */
+export interface DeliveredCodeSlice {
+  id: string;
+  path: string;
+  start_line: number;
+  end_line: number;
+  total_lines: number;
+  blob: string;
+  digest: string;
+  bytes: number;
+  estimated_tokens: number;
+  truncated: boolean;
+  redacted: boolean;
+  sources: CodeContextSource[];
+}
+
+/** `execution-metadata.v1` `harness.code_context` (ADR-0033). */
+export interface CodeContextRecord {
+  supplied_digest: string;
+  base_revision: string;
+  budget: { max_total_tokens: number; max_slice_tokens: number; max_slices: number };
+  estimated_tokens: number;
+  slices: DeliveredCodeSlice[];
+  refused: Array<{ path: string; source: CodeContextSource; reason: CodeSliceRefusal }>;
 }
 
 export type SkillEvaluationSubject = 'requirements_analysis' | 'impact_prediction' | 'verification_report';

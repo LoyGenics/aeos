@@ -11,6 +11,7 @@ import {
   type AgentSessionAdapter,
   type AgentSessionEvent,
 } from './adapters.ts';
+import { buildCodeContext, codeContextTargets, type CodeContextBudget } from './codeContext.ts';
 import { distillCandidateLessons, distillUnsuccessfulRunLessons, type DistillComparison } from './distill.ts';
 import { harnessContextFields, type SuppliedModelContext } from './modelContext.ts';
 import {
@@ -300,6 +301,12 @@ export interface VerticalSliceInput {
   workflowBudget?: () => WorkflowBudgetRecord | null;
   /** Limits the caller enforces around the engineer run, merged into its enforcement record. */
   engineerLimitOverrides?: LimitEnforcement[];
+  /**
+   * Code context for the engineer session (ADR-0033): the files the architect plan and the
+   * sealed impact prediction name, read at the base revision within these caps (derived by
+   * the caller from the routed model's window). Omitted: no code is placed in the prompt.
+   */
+  codeContext?: { budget: CodeContextBudget } | null;
 }
 
 export interface VerticalSliceResult {
@@ -870,6 +877,12 @@ export async function runSoftwareCompanyVerticalSlice(
     ...(input.skillEvaluator ? { evaluatePrediction: (prediction: ImpactPrediction) => input.skillEvaluator?.('impact_prediction', prediction) ?? [] } : {}),
     ...(input.workflowBudget ? { workflowBudget: input.workflowBudget } : {}),
     ...(input.engineerLimitOverrides ? { limitOverrides: input.engineerLimitOverrides } : {}),
+    ...(input.codeContext
+      ? {
+          codeContext: ({ worktreeDir, gitDir, baseRevision: base, prediction }: { worktreeDir: string; gitDir: string; baseRevision: string; prediction: ImpactPrediction | null }) =>
+            buildCodeContext({ worktreeDir, gitDir, baseRevision: base, targets: codeContextTargets(architecturalPlan, prediction), budget: (input.codeContext as { budget: CodeContextBudget }).budget }),
+        }
+      : {}),
   });
 
   if (engineerRun.result.status !== 'completed' || !engineerRun.worktreeOutcome || !engineerRun.actionStartedAt) {

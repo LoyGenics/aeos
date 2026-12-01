@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import { MockActivityEnvironment } from '@temporalio/testing';
+import { renderContextSupply } from '@aeos/context-intelligence';
 import { probeCliBackends, type ConnectionRecord, type ExecutionBackend } from '@aeos/execution';
 import { createActivities } from '../src/activities.ts';
 import { smokeBackend } from '../src/cli.ts';
@@ -132,7 +133,13 @@ describe('supervised Anthropic Messages planning', () => {
     while (cleanups.length > 0) cleanups.pop()?.();
   });
 
-  function setup(options: { keyConfigured?: boolean; connectionRef?: string } = {}) {
+  /** Text of a Messages request's first user turn (a string, or text blocks when caching is used). */
+  const firstUserText = (body: Record<string, unknown>): string => {
+    const content = (body['messages'] as Array<{ content: string | Array<{ text: string }> }>)[0]?.content;
+    return typeof content === 'string' ? content : (content ?? []).map((block) => block.text).join('');
+  };
+
+  function setup(options: { keyConfigured?: boolean; connectionRef?: string; usage?: { ba: Record<string, unknown>; architect: Record<string, unknown> } } = {}) {
     const repo = createRepo();
     const claude = fakeClaude();
     cleanups.push(repo.cleanup, claude.cleanup);
@@ -163,7 +170,7 @@ describe('supervised Anthropic Messages planning', () => {
         const body = JSON.parse(init.body as string) as Record<string, unknown>;
         requests.push({ url, init, body });
         if (providerError) return Response.json({ error: { message: 'Echoed test-only-planning-credential' } }, { status: 429 });
-        const isBusinessAnalyst = (body['messages'] as { content: string }[])[0]?.content.includes('Business Analyst');
+        const isBusinessAnalyst = firstUserText(body).includes('Business Analyst');
         const output = isBusinessAnalyst
           ? {
               schema: 'aeos.requirements-analysis/v1',
@@ -178,7 +185,7 @@ describe('supervised Anthropic Messages planning', () => {
           model: 'claude-test-model-resolved',
           stop_reason: 'end_turn',
           content: [{ type: 'text', text: JSON.stringify(output) }],
-          usage: { input_tokens: 75, cache_read_input_tokens: 10, output_tokens: 16 },
+          usage: options.usage ? options.usage[isBusinessAnalyst ? 'ba' : 'architect'] : { input_tokens: 75, cache_read_input_tokens: 10, output_tokens: 16 },
         });
       },
     });
@@ -204,7 +211,9 @@ describe('supervised Anthropic Messages planning', () => {
       expect(url).toBe('https://api.anthropic.com/v1/messages');
       expect(init).toMatchObject({ method: 'POST', redirect: 'manual', headers: { 'x-api-key': 'test-only-planning-credential' } });
       expect(body).toMatchObject({
-        model: 'claude-test-model', max_tokens: 4096, system: expect.stringContaining('No repository tools'),
+        model: 'claude-test-model', max_tokens: 4096,
+        // Explicit prompt caching (ADR-0033): the system text and the stable context prefix end in cache breakpoints.
+        system: [{ type: 'text', text: expect.stringContaining('No repository tools'), cache_control: { type: 'ephemeral' } }],
         output_config: { format: { type: 'json_schema' } },
       });
       expect(body['tools']).toBeUndefined();
@@ -252,6 +261,47 @@ describe('supervised Anthropic Messages planning', () => {
     });
     expect(api.runs.size).toBe(0);
     expect(requests).toEqual([]);
+  });
+
+  it('caches the stable prefix chosen by the packet cache hint and prices cache writes and reads in the ledger', async () => {
+    const { activities, input, requests, env } = setup({
+      usage: {
+        ba: { input_tokens: 75, cache_creation_input_tokens: 1000, cache_read_input_tokens: 0, cache_creation: { ephemeral_5m_input_tokens: 1000, ephemeral_1h_input_tokens: 0 }, output_tokens: 16 },
+        architect: { input_tokens: 75, cache_creation_input_tokens: 0, cache_read_input_tokens: 1000, cache_creation: { ephemeral_5m_input_tokens: 0, ephemeral_1h_input_tokens: 0 }, output_tokens: 16 },
+      },
+    });
+    const prepared = await env.run(activities.prepareSoftwareWorkOrder, input);
+    const outcome = await env.run(activities.executeVerticalSlice, input, prepared);
+    expect(outcome.kind).toBe('completed');
+    expect(requests).toHaveLength(2);
+    const stableBlocks = requests.map(({ body }) => {
+      const turns = body['messages'] as Array<{ role: string; content: Array<{ type: string; text: string; cache_control?: unknown }> }>;
+      expect(turns).toHaveLength(1);
+      const [stable, dynamic] = turns[0]?.content ?? [];
+      expect(stable?.cache_control).toEqual({ type: 'ephemeral' });
+      expect(dynamic?.cache_control).toBeUndefined();
+      // The cached prefix is the verified block's governance only: no packet, Work Order or role specifics.
+      expect(stable?.text.startsWith('AEOS context for this work order')).toBe(true);
+      expect(stable?.text).toContain('<<<AEOS CONTEXT>>>\n## Trusted instructions (AEOS governance; follow them)\n### Mandatory policies');
+      for (const dynamicText of [prepared.contextPacketRef.id, 'WO-1', 'Fix add()', 'Business Analyst', 'Solution Architect']) expect(stable?.text).not.toContain(dynamicText);
+      expect(dynamic?.text.startsWith(`## Context packet ${prepared.contextPacketRef.id}`)).toBe(true);
+      return stable?.text;
+    });
+    // Both roles send the same stable prefix (the cache is still per output schema: a changed format invalidates it).
+    expect(stableBlocks[0]).toBe(stableBlocks[1]);
+    const rendered = renderContextSupply(prepared.contextSupply);
+    expect(rendered.stable_prefix?.cache_hint_digest).toBe(prepared.contextSupply.packet.cache_hint.stable_prefix_digest);
+    expect(stableBlocks[0]?.endsWith(rendered.text.slice(0, rendered.stable_prefix?.length))).toBe(true);
+
+    // Ledger (ADR-0033): $3 / $15 per MTok; writes 1.25x, reads 0.1x of the input price.
+    // BA: (75 + 1000 * 1.25) * 3 + 16 * 15 = 4215 micro-USD; architect: (75 + 1000 * 0.1) * 3 + 16 * 15 = 765 micro-USD.
+    const entries = outcome.budgetLedger?.entries ?? [];
+    expect(entries.find((e) => e.stage === 'business_analyst')).toMatchObject({ charged_tokens: 1091, charged_cost: '0.004215', cost_measurement: 'estimated', basis: 'rate_card' });
+    expect(entries.find((e) => e.stage === 'solution_architect')).toMatchObject({ charged_tokens: 1091, charged_cost: '0.000765', cost_measurement: 'estimated', basis: 'rate_card' });
+    // Telemetry: cache writes count as input tokens, reads as cached input tokens.
+    const usage = (stage: string) => outcome.planningCalls.find((c) => c.stage === stage)?.usage;
+    expect(usage('business_analyst')).toEqual(expect.arrayContaining([expect.objectContaining({ kind: 'input_tokens', amount: '1075' }), expect.objectContaining({ kind: 'cached_input_tokens', amount: '0' })]));
+    expect(usage('solution_architect')).toEqual(expect.arrayContaining([expect.objectContaining({ kind: 'input_tokens', amount: '75' }), expect.objectContaining({ kind: 'cached_input_tokens', amount: '1000' })]));
   });
 
   it('rechecks the bound connection before sending model context', async () => {

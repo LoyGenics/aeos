@@ -56,6 +56,10 @@ export type {
   SkillEvaluationRecord,
   SkillEvaluationSubject,
   StandardsPinRecord,
+  CodeContextRecord,
+  CodeContextSource,
+  CodeSliceRefusal,
+  DeliveredCodeSlice,
   WorkflowBudgetEntry,
   WorkflowBudgetRecord,
   WorkflowBudgetStage,
@@ -170,6 +174,7 @@ export {
 export type { GeminiCliOptions, GeminiStructuredOptions } from './geminiCli.ts';
 export {
   ANTHROPIC_API_VERSION,
+  ANTHROPIC_MAX_CACHE_BREAKPOINTS,
   AnthropicMessagesAdapter,
   GeminiGenerateContentAdapter,
   ModelCallError,
@@ -260,7 +265,20 @@ export type {
   StructuredCallResult,
   WorkOrderBrief,
 } from './claudeAgents.ts';
-export { assertModelContextForRequest, assertModelContextIntegrity, harnessContextFields, ModelContextError, quoteRequestText, withDisclosureCheck } from './modelContext.ts';
+export {
+  assertCodeContextIntegrity,
+  buildCodeContext,
+  CodeContextError,
+  codeContextBudget,
+  codeContextTargets,
+  DEFAULT_MAX_CODE_SLICES,
+  isSecretLikePath,
+  MAX_CODE_BLOB_BYTES,
+  MAX_CODE_SLICE_TOKENS,
+  normalizeCodeTargetPath,
+} from './codeContext.ts';
+export type { BuildCodeContextInput, CodeContextBudget, CodeContextTarget, SuppliedCodeContext } from './codeContext.ts';
+export { assertModelContextForRequest, assertModelContextIntegrity, harnessContextFields, ModelContextError, quoteRequestText, stablePrefixText, withDisclosureCheck } from './modelContext.ts';
 export type { DisclosureCheck, ModelDisclosureStage, SuppliedModelContext } from './modelContext.ts';
 export { distillCandidateLessons, distillUnsuccessfulRunLessons } from './distill.ts';
 export {
@@ -293,6 +311,7 @@ export type {
   ModelMessage,
   ModelProviderTelemetry,
   ModelStopReason,
+  PromptCacheUsage,
   RequiredBackendCapabilities,
 } from './adapters.ts';
 
@@ -374,6 +393,7 @@ export {
   sessionUsageOf,
   WORKFLOW_BUDGET_LEDGER_SCHEMA,
   WorkflowBudgetLedger,
+  ANTHROPIC_PROMPT_CACHE_MULTIPLIERS,
 } from './budgetLedger.ts';
 export type {
   BudgetCostSource,

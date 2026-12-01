@@ -19,6 +19,23 @@ export interface SuppliedModelContext {
   memory_mode: ExecutionMetadata['harness']['memory_mode'];
   skip_experience: boolean;
   experience_refs: ExecutionMetadata['harness']['experience_refs'];
+  /**
+   * Leading part of `text` that depends only on the packet's stable items (its cache hint):
+   * the prefix a provider with explicit prompt caching may cache (ADR-0033). Absent or null:
+   * no cacheable prefix.
+   */
+  stable_prefix?: { length: number; digest: string; cache_hint_digest: string } | null;
+}
+
+/** The cacheable leading text of a supplied context, verified against its recorded digest; null when there is none. */
+export function stablePrefixText(context: SuppliedModelContext): string | null {
+  const prefix = context.stable_prefix;
+  if (!prefix) return null;
+  const text = context.text.slice(0, prefix.length);
+  if (prefix.length <= 0 || prefix.length > context.text.length || `sha256:${sha256Hex(text)}` !== prefix.digest) {
+    throw new ModelContextError('Supplied context stable prefix does not match its digest');
+  }
+  return text;
 }
 
 /** Every line break a model or parser may honour, not only `\n`. */
@@ -54,6 +71,7 @@ export function assertModelContextIntegrity(context: SuppliedModelContext): void
   if (context.skip_experience !== (context.experience_refs.length === 0)) {
     throw new ModelContextError('Supplied context says skip_experience but lists experience refs (or the reverse)');
   }
+  stablePrefixText(context);
 }
 
 /** Validates the supplied context against the run request before it reaches the model (packet ref and tenant scope). */
