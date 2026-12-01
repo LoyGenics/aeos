@@ -12,6 +12,8 @@ module Governance
       impact_predictions experience_episodes
       experience_lesson_versions experience_lesson_sources experience_lesson_evaluations experience_lesson_evaluation_cases
       experience_lesson_events experience_lesson_outcomes customer_request_events academy_practice_assignments
+      agent_skill_events capability_evidence capability_assessments capability_assessment_cases
+      agent_capability_profile_versions capability_packages
     ].freeze
     FUNCTION = "aeos_forbid_history_mutation".freeze
 

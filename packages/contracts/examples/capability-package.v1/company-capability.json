@@ -1,0 +1,79 @@
+{
+  "schema": "aeos.capability-package/v1",
+  "package_id": "019a7c3e-0000-7000-8000-00000000c002",
+  "exported_at": "2026-12-01T10:00:00Z",
+  "authority": "data_only",
+  "scope": "company",
+  "skill": {
+    "key": "software.qa",
+    "source": "capability",
+    "version": null,
+    "registry_digest": null,
+    "title": "Quality Assurance"
+  },
+  "lessons": [],
+  "required_standards": {
+    "standards_lock_digests": [
+      "sha256:1111111111111111111111111111111111111111111111111111111111111111"
+    ],
+    "registry_refs": []
+  },
+  "evaluation_suite": {
+    "acceptance": {
+      "min_held_out_cases": 1,
+      "min_pass_rate": "4/5",
+      "max_regressions": 0,
+      "assessor": "independent_human"
+    },
+    "cases": [
+      {
+        "case_id": "019a7c3e-0000-7000-8000-0000000ca5e1",
+        "acceptance_criteria": [
+          {
+            "id": "AC-1",
+            "statement": "Totals are rounded to the nearest cent."
+          }
+        ]
+      }
+    ]
+  },
+  "dependencies": {
+    "tools": [
+      "file_edit",
+      "shell_test"
+    ],
+    "runtimes": [],
+    "registry_items": []
+  },
+  "compatibility": {
+    "environments": [
+      {
+        "backend_key": "claude-code-local",
+        "model": "anthropic/claude-sonnet-4-5-20250929",
+        "tools": [
+          "file_edit",
+          "shell_test"
+        ],
+        "standards_lock_digest": "sha256:1111111111111111111111111111111111111111111111111111111111111111",
+        "domain": "Web · Mobile · APIs"
+      }
+    ]
+  },
+  "provenance": {
+    "source_enterprise_id": "019a7c3e-0000-7000-8000-0000000e0001",
+    "source_company_key": "software",
+    "source_department_key": "software.product",
+    "source_agent_handle": "software.product.business-analyst",
+    "source_skill_id": "019a7c3e-0000-7000-8000-00000005c111",
+    "source_origin": "practice",
+    "assessment_ids": [
+      "019a7c3e-0000-7000-8000-0000000a5e55"
+    ],
+    "evidence_digests": [
+      "sha256:3333333333333333333333333333333333333333333333333333333333333333"
+    ],
+    "exported_by_principal_id": "019a7c3e-0000-7000-8000-0000000b0001",
+    "practice_cost": "unknown"
+  },
+  "digest": "sha256:26d1839fff523791b4e1033f5e93fdd8e9500609b42a00e40d2a05b19aa5bbca"
+}

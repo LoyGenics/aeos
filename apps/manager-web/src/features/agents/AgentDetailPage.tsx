@@ -15,6 +15,7 @@ import { paths, unitHref } from '../../lib/routes';
 import { useDocumentTitle } from '../../lib/useDocumentTitle';
 import styles from './AgentDetailPage.module.css';
 import { AgentPerformancePanel } from './PerformancePanel';
+import { AgentSkillsPanel } from './SkillsPanel';
 
 export function AgentDetailPage() {
   const { handle } = useParams();
@@ -118,6 +119,7 @@ function AgentProfile({ agent }: { agent: AgentDetail }) {
           </Panel>
 
           <AgentPerformancePanel handle={agent.handle} />
+          <AgentSkillsPanel handle={agent.handle} />
           <ReportingChain agent={agent} />
           <PositionHistory agent={agent} />
         </div>

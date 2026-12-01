@@ -1,0 +1,20 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:aeos:schema:events:capability_transfer.state_changed:v1",
+  "title": "capability_transfer.state_changed v1 — data payload",
+  "description": "A capability transfer was imported (from_status null), recognized or rejected by a recipient-side assessment, quarantined or rolled back (ADR-0029).",
+  "type": "object",
+  "required": ["transfer_id", "package_digest", "recipient_agent_id", "recipient_skill_id", "from_status", "to_status", "action", "negative_transfer", "quarantined"],
+  "additionalProperties": false,
+  "properties": {
+    "transfer_id": { "type": "string", "format": "uuid" },
+    "package_digest": { "type": "string", "pattern": "^sha256:[0-9a-f]{64}$" },
+    "recipient_agent_id": { "type": "string", "format": "uuid" },
+    "recipient_skill_id": { "type": "string", "format": "uuid" },
+    "from_status": { "enum": ["pending_assessment", "recognized", "rejected", "rolled_back", null] },
+    "to_status": { "enum": ["pending_assessment", "recognized", "rejected", "rolled_back"] },
+    "action": { "enum": ["imported", "recognized", "rejected", "quarantined", "rolled_back"] },
+    "negative_transfer": { "type": "boolean" },
+    "quarantined": { "type": "boolean" }
+  }
+}

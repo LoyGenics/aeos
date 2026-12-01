@@ -30,5 +30,6 @@
 | [0026](adr/0026-operations-network-graphs-trace-and-investigation.md) | Operations Network graphs, Work Order trace, replay and investigation | Accepted (amended: QA1 dependency edges) |
 | [0027](adr/0027-executable-aeos-ceb-research-platform.md) | Executable AEOS-CEB research platform | Accepted |
 | [0028](adr/0028-security-advisories-relevance-and-ai-academy.md) | Security advisories, relevance assessment and the AI Academy | Accepted (built and tested; not yet independently reviewed) |
+| [0029](adr/0029-agent-capability-profiles-and-transfer.md) | Evidence-backed agent capability profiles, capability packages and transfer | Proposed (built and tested; not live verified, not independently reviewed) |
 
 New decisions: copy [adr/0000-template.md](adr/0000-template.md).

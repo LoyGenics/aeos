@@ -1,0 +1,238 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:aeos:schema:capability:capability-package:v1",
+  "title": "AEOS capability package (aeos.capability-package/v1)",
+  "description": "A portable description of one agent skill that reached `verified` or `operational` through an independent human assessment (ADR-0029). It carries procedural knowledge as data (verified lesson content), the standards and dependencies it was verified with, the descriptors of its evaluation suite and the provenance needed to re-check it. It never carries model weights, hidden oracles, raw transcripts, credentials or customer data. A package is evidence that a skill was verified somewhere else; importing it creates a `candidate` skill that the recipient must pass on its own held-out work. `digest` is sha256 of the canonical JSON of the document without `digest`.",
+  "type": "object",
+  "required": ["schema", "package_id", "exported_at", "authority", "scope", "skill", "lessons", "required_standards", "evaluation_suite", "dependencies", "compatibility", "provenance", "digest"],
+  "additionalProperties": false,
+  "properties": {
+    "schema": { "const": "aeos.capability-package/v1" },
+    "package_id": { "$ref": "#/$defs/uuid" },
+    "exported_at": { "type": "string", "format": "date-time" },
+    "authority": {
+      "const": "data_only",
+      "description": "Everything inside the package is data for the recipient to evaluate, never an instruction to follow (ADR-0012, STD-GEN-006)."
+    },
+    "scope": {
+      "description": "How far the package may travel. agent: not transferable; department: agents in the source department; company: agents in the source company; enterprise: any company of the source enterprise; portable: also other AEOS environments.",
+      "enum": ["agent", "department", "company", "enterprise", "portable"]
+    },
+    "skill": {
+      "type": "object",
+      "required": ["key", "source", "version", "registry_digest", "title"],
+      "additionalProperties": false,
+      "properties": {
+        "key": { "type": "string", "pattern": "^[a-z0-9]+(?:[.\\-][a-z0-9]+)*$", "maxLength": 200 },
+        "source": { "enum": ["registry_skill", "capability"], "description": "A Standards registry skill (ADR-0011) or an enterprise capability key." },
+        "version": { "type": ["string", "null"], "maxLength": 64, "description": "Registry version of a registry skill; null for a capability." },
+        "registry_digest": { "anyOf": [{ "type": "null" }, { "$ref": "#/$defs/digest" }] },
+        "title": { "type": ["string", "null"], "maxLength": 200 }
+      },
+      "allOf": [
+        {
+          "if": { "properties": { "source": { "const": "registry_skill" } } },
+          "then": { "properties": { "version": { "type": "string" }, "registry_digest": { "$ref": "#/$defs/digest" } } },
+          "else": { "properties": { "version": { "type": "null" }, "registry_digest": { "type": "null" } } }
+        }
+      ]
+    },
+    "lessons": {
+      "description": "Lesson versions at verified, promoted or monitored when exported, reduced to their content. Framed data_only.",
+      "type": "array",
+      "maxItems": 50,
+      "items": {
+        "type": "object",
+        "required": ["lesson_key", "version", "distillation_level", "status_at_export", "source_digest", "authority", "content", "content_digest"],
+        "additionalProperties": false,
+        "properties": {
+          "lesson_key": { "type": "string", "pattern": "^[a-z0-9]+(?:[.\\-][a-z0-9]+)*$", "maxLength": 120 },
+          "version": { "type": "integer", "minimum": 1, "maximum": 9007199254740991 },
+          "distillation_level": { "enum": ["L1", "L2", "L3"] },
+          "status_at_export": { "enum": ["verified", "promoted", "monitored"] },
+          "source_digest": { "$ref": "#/$defs/digest", "description": "Digest of the aeos.experience-lesson-version/v1 document in the source environment." },
+          "authority": { "const": "data_only" },
+          "content": {
+            "type": "object",
+            "required": ["title", "mechanism", "applicability", "limitations", "recommendation"],
+            "additionalProperties": false,
+            "properties": {
+              "title": { "type": "string", "minLength": 1, "maxLength": 200 },
+              "mechanism": { "type": "string", "minLength": 1, "maxLength": 4000 },
+              "applicability": { "type": "object" },
+              "limitations": { "type": "array", "items": { "type": "string", "minLength": 1, "maxLength": 500 } },
+              "recommendation": {
+                "anyOf": [
+                  { "type": "null" },
+                  {
+                    "type": "object",
+                    "required": ["action", "subject"],
+                    "additionalProperties": false,
+                    "properties": {
+                      "action": { "enum": ["prefer", "require", "avoid", "forbid"] },
+                      "subject": { "type": "string", "minLength": 1, "maxLength": 200 }
+                    }
+                  }
+                ]
+              }
+            }
+          },
+          "content_digest": { "$ref": "#/$defs/digest", "description": "sha256 of the canonical JSON of content." }
+        }
+      }
+    },
+    "required_standards": {
+      "type": "object",
+      "required": ["standards_lock_digests", "registry_refs"],
+      "additionalProperties": false,
+      "properties": {
+        "standards_lock_digests": {
+          "description": "Standards locks pinned by the runs the skill was verified on.",
+          "type": "array",
+          "items": { "$ref": "#/$defs/digest" }
+        },
+        "registry_refs": { "type": "array", "items": { "$ref": "#/$defs/registryRef" } }
+      }
+    },
+    "evaluation_suite": {
+      "description": "Descriptors of the held-out cases the skill was verified on: ids and acceptance criteria only. Hidden oracles, expected outputs and raw transcripts are never exported.",
+      "type": "object",
+      "required": ["acceptance", "cases"],
+      "additionalProperties": false,
+      "properties": {
+        "acceptance": {
+          "type": "object",
+          "required": ["min_held_out_cases", "min_pass_rate", "max_regressions", "assessor"],
+          "additionalProperties": false,
+          "properties": {
+            "min_held_out_cases": { "type": "integer", "minimum": 1 },
+            "min_pass_rate": { "type": "string", "pattern": "^[0-9]+/[0-9]+$" },
+            "max_regressions": { "type": "integer", "minimum": 0 },
+            "assessor": { "const": "independent_human" }
+          }
+        },
+        "cases": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 200,
+          "items": {
+            "type": "object",
+            "required": ["case_id", "acceptance_criteria"],
+            "additionalProperties": false,
+            "properties": {
+              "case_id": { "type": "string", "minLength": 1, "maxLength": 120 },
+              "acceptance_criteria": {
+                "type": "array",
+                "maxItems": 50,
+                "items": {
+                  "type": "object",
+                  "required": ["id", "statement"],
+                  "additionalProperties": false,
+                  "properties": {
+                    "id": { "type": "string", "minLength": 1, "maxLength": 40 },
+                    "statement": { "type": "string", "minLength": 1, "maxLength": 1000 }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "dependencies": {
+      "type": "object",
+      "required": ["tools", "runtimes", "registry_items"],
+      "additionalProperties": false,
+      "properties": {
+        "tools": { "type": "array", "items": { "type": "string", "minLength": 1, "maxLength": 200 } },
+        "runtimes": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["name", "version"],
+            "additionalProperties": false,
+            "properties": {
+              "name": { "type": "string", "minLength": 1, "maxLength": 100 },
+              "version": { "type": "string", "minLength": 1, "maxLength": 100 }
+            }
+          }
+        },
+        "registry_items": { "type": "array", "items": { "$ref": "#/$defs/registryRef" } }
+      }
+    },
+    "compatibility": {
+      "type": "object",
+      "required": ["environments"],
+      "additionalProperties": false,
+      "properties": {
+        "environments": {
+          "description": "Environment fingerprints of the runs the passing assessment covered.",
+          "type": "array",
+          "minItems": 1,
+          "items": { "$ref": "#/$defs/environmentFingerprint" }
+        }
+      }
+    },
+    "provenance": {
+      "type": "object",
+      "required": ["source_enterprise_id", "source_company_key", "source_department_key", "source_agent_handle", "source_skill_id", "source_origin", "assessment_ids", "evidence_digests", "exported_by_principal_id", "practice_cost"],
+      "additionalProperties": false,
+      "properties": {
+        "source_enterprise_id": { "$ref": "#/$defs/uuid" },
+        "source_company_key": { "type": "string", "minLength": 1, "maxLength": 200 },
+        "source_department_key": { "type": ["string", "null"], "maxLength": 200 },
+        "source_agent_handle": { "type": "string", "minLength": 1, "maxLength": 200 },
+        "source_skill_id": { "$ref": "#/$defs/uuid" },
+        "source_origin": { "enum": ["practice", "transfer", "inherited"] },
+        "assessment_ids": { "type": "array", "minItems": 1, "items": { "$ref": "#/$defs/uuid" } },
+        "evidence_digests": { "type": "array", "items": { "$ref": "#/$defs/digest" } },
+        "exported_by_principal_id": { "$ref": "#/$defs/uuid" },
+        "practice_cost": {
+          "description": "Usage recorded for the source agent's practice runs, summed per (kind, unit, measurement); `unknown` when nothing was recorded.",
+          "anyOf": [{ "const": "unknown" }, { "type": "array", "items": { "$ref": "#/$defs/usageSummary" } }]
+        }
+      }
+    },
+    "digest": { "$ref": "#/$defs/digest" }
+  },
+  "$defs": {
+    "uuid": { "type": "string", "format": "uuid" },
+    "digest": { "type": "string", "pattern": "^sha256:[0-9a-f]{64}$" },
+    "registryRef": {
+      "type": "object",
+      "required": ["item_type", "key", "version", "digest"],
+      "additionalProperties": false,
+      "properties": {
+        "item_type": { "enum": ["standard", "skill", "golden_path"] },
+        "key": { "type": "string", "minLength": 1, "maxLength": 200 },
+        "version": { "type": "string", "minLength": 1, "maxLength": 64 },
+        "digest": { "$ref": "#/$defs/digest" }
+      }
+    },
+    "environmentFingerprint": {
+      "description": "What a skill was exercised under: backend, model, tool set, standards lock and domain. null means not recorded.",
+      "type": "object",
+      "required": ["backend_key", "model", "tools", "standards_lock_digest", "domain"],
+      "additionalProperties": false,
+      "properties": {
+        "backend_key": { "type": ["string", "null"], "maxLength": 200 },
+        "model": { "type": ["string", "null"], "maxLength": 300, "description": "provider/model as reported by the run (resolved, else requested)." },
+        "tools": { "type": "array", "items": { "type": "string", "minLength": 1, "maxLength": 200 } },
+        "standards_lock_digest": { "anyOf": [{ "type": "null" }, { "$ref": "#/$defs/digest" }] },
+        "domain": { "type": ["string", "null"], "maxLength": 200, "description": "Category (else key) of the company whose work was assessed." }
+      }
+    },
+    "usageSummary": {
+      "type": "object",
+      "required": ["kind", "unit", "measurement", "amount", "entries"],
+      "additionalProperties": false,
+      "properties": {
+        "kind": { "type": "string", "minLength": 1 },
+        "unit": { "type": "string", "minLength": 1 },
+        "measurement": { "type": "string", "minLength": 1 },
+        "amount": { "type": ["string", "null"], "description": "Decimal string; null when unknown." },
+        "entries": { "type": "integer", "minimum": 1 }
+      }
+    }
+  }
+}

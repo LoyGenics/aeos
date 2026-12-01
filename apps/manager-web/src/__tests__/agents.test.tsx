@@ -1,7 +1,7 @@
 import { screen, waitFor, within } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
 import { CAPABILITY_DISCLAIMER } from '../features/agents/AgentDetailPage';
-import { agents, agentsPage, agentSummaries, verifiedPerformance } from '../test/fixtures';
+import { agents, agentsPage, agentSummaries, verifiedCapabilityProfile, verifiedPerformance } from '../test/fixtures';
 import { installDefaultApi, renderApp } from '../test/renderApp';
 
 describe('agents & skills', () => {
@@ -91,6 +91,33 @@ describe('agents & skills', () => {
     expect(within(recognition).getByText(/First accepted outcome/)).toBeInTheDocument();
     expect(within(recognition).getByRole('link', { name: 'WO-0001' })).toBeInTheDocument();
     expect(api.calls('/api/v1/agents/{handle}/performance')).toHaveLength(1);
+  });
+
+  it('shows no skills for an agent without recorded skills, never an implied proficiency', async () => {
+    installDefaultApi();
+    renderApp('/agents/software.product-requirements.business-analyst');
+
+    const panel = await screen.findByRole('region', { name: 'Verified skills' });
+    expect(await within(panel).findByText('No skills recorded')).toBeInTheDocument();
+    expect(within(panel).queryByText(/Proficient|Demonstrated/)).not.toBeInTheDocument();
+  });
+
+  it('lists skills with status, derived proficiency, evidence and the profile version', async () => {
+    const api = installDefaultApi();
+    api.on('get', '/api/v1/agents/{handle}/capability_profile', { data: verifiedCapabilityProfile });
+    renderApp('/agents/software.product-requirements.business-analyst');
+
+    const panel = await screen.findByRole('region', { name: 'Verified skills' });
+    const table = await within(panel).findByRole('table', { name: 'Agent skills' });
+    const [verified, candidate] = within(table).getAllByRole('row').slice(1);
+    expect(verified).toHaveTextContent('impact-analysis');
+    expect(verified).toHaveTextContent('verified');
+    expect(verified).toHaveTextContent('Demonstrated (2/2 held-out)');
+    expect(verified).toHaveTextContent('3 record(s), 1 assessment(s)');
+    expect(candidate).toHaveTextContent('Unassessed');
+    expect(candidate).toHaveTextContent('Transfer');
+    expect(within(panel).getByText(/Profile version 2/)).toBeInTheDocument();
+    expect(api.calls('/api/v1/agents/{handle}/capability_profile')).toHaveLength(1);
   });
 
   it('highlights critical roles with zero positions as capability gaps', async () => {
