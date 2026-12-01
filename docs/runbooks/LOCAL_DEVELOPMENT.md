@@ -185,6 +185,51 @@ supervised run, collect the work revision, test results and episode, and have a 
 review the Work Order. Track held-out capability evaluation separately from ordinary
 Work Order acceptance until the capability pipeline is built.
 
+## v5 migrations
+
+The v5 branch adds migrations for agent capabilities (`20261201100001`), lesson review
+dates and attributed outcomes (`20261201200001`, `20261201200002`) and interaction run
+evidence (`20261201300001`). Before running the app on this branch, run
+`cd services/core-api && bin/rails db:migrate`. Lessons verified before the migration
+have no review date, so they are `stale` until a person re-verifies them. No lesson had
+been verified in a real run when this was written. `bin/rails aeos:experience:mark_stale_lessons`
+records staleness that is already evaluated at read. The daily expiry schedule does the
+same as `lessons_marked_stale`.
+
+## Capability verification and transfer (ADR-0029)
+
+Agents and services never verify, promote, export, import, quarantine or roll back a
+skill. Each step below needs a person.
+
+1. **Practice.** Assign practice from a fresh Academy brief (see Academy practice above).
+   Run it supervised, and have a person other than the requester accept the Work Order.
+2. **Open the skill.** `POST /api/v1/agents/{agent_handle}/skills` with `skill_key` (a
+   registry skill or an enterprise capability key) and `practice_work_order_key`. The
+   skill starts as `candidate`, with proficiency `unassessed`.
+3. **Held-out assessment.** Choose decided Work Orders of the skill's company that the
+   agent authored, distinct from its practice and from any earlier assessment of the skill.
+   A person who did not assign the practice, open the skill, import it or export its package
+   posts `POST /api/v1/agents/{agent_handle}/skills/{id}/assessments` with
+   `held_out_work_order_keys`. The skill is verified at 4 of 5 passing cases and zero
+   regressions. A failing result is kept as a negative result.
+4. **Operate and monitor.** A person moves a verified skill to `operational` with
+   `POST …/skills/{id}/transitions`. Outcome evidence with a regression
+   (`POST …/skills/{id}/evidence`, kind `outcome`) suspends it.
+5. **Export and import.** A person exports with `POST /api/v1/capability_packages`
+   (`skill_id`, `scope`), or `bin/rails aeos:capabilities:export SKILL_ID=… OUT=file
+   SCOPE=portable AS=email` for another environment. They import with
+   `POST /api/v1/capability_packages/import` (`package_record_id` or `package`, plus
+   `recipient`), or `bin/rails aeos:capabilities:import FILE=… AGENT=handle AS=email`.
+   The recipient gets a `candidate` skill and a transfer `pending_assessment`.
+6. **Recipient-side assessment.** Assess the recipient as in step 3, on work it authored
+   after the import. A pass recognizes the transfer. A failure rejects it and records a
+   negative transfer. Quarantine and rollback are `POST /api/v1/capability_transfers/{id}/quarantine`
+   and `…/rollback`.
+
+Record each step's Work Order keys, assessment ids, package digest and transfer id in the
+[execution ledger](../EXECUTION_LEDGER.md). Steps 1 to 6 have been exercised only by
+automated tests, never with real agents or people.
+
 ## Regenerating the v0.3 blueprint
 ```bash
 ruby organization/blueprints/tools/extract_v0_3_from_demo.rb /path/to/demo_data.json \
