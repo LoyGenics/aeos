@@ -243,6 +243,7 @@ describe('operations UI (Work Orders, Approvals, AI Connections & Runners)', () 
       to_state: 'running',
       event: 'start',
       reason: 'Runner picked up queued work order',
+      reason_code: null,
       actor_principal_id: null,
       actor_display: 'Morgan Lee',
       correlation_id: '66666666-6666-4666-8666-666666666601',
@@ -299,6 +300,7 @@ describe('operations UI (Work Orders, Approvals, AI Connections & Runners)', () 
         required_approvals: [],
         independent_review_required: true,
       },
+      blocked_reason_code: null,
       transitions: [initialTransition],
       approvals: [],
       agent_runs: [activeRun],
@@ -316,6 +318,7 @@ describe('operations UI (Work Orders, Approvals, AI Connections & Runners)', () 
           to_state: 'review',
           event: req.event,
           reason: req.reason ?? null,
+          reason_code: null,
           actor_principal_id: null,
           actor_display: 'Morgan Lee',
           correlation_id: '66666666-6666-4666-8666-666666666602',
@@ -629,6 +632,7 @@ describe('AI execution requests on the Work Order detail', () => {
       budget: {},
       risk: { classification: 'low' },
       approval_policy: {},
+      blocked_reason_code: null,
       transitions: [],
       approvals: [],
       agent_runs: [],
@@ -877,7 +881,7 @@ describe('Work Orders awaiting review on the Approvals page', () => {
         const toState: WorkOrderSummary['state'] = event === 'accept' ? 'accepted' : 'rework_required';
         inReview = inReview.filter((wo) => wo.key !== params.key);
         const transition: WorkOrderTransition = {
-          id: '55555555-5555-4555-8555-555555555509', from_state: 'review', to_state: toState, event, reason: null,
+          id: '55555555-5555-4555-8555-555555555509', from_state: 'review', to_state: toState, event, reason: null, reason_code: null,
           actor_principal_id: null, actor_display: 'Independent Reviewer', correlation_id: null, occurred_at: T2,
         };
         return { data: { work_order: { ...current, state: toState }, transition } };

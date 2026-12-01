@@ -1784,6 +1784,162 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/work_orders/{key}/clarifications": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Business Analyst questions about a Work Order and the requester's answers (ADR-0032)
+         * @description The current revision of every question, oldest first, with its earlier revisions in `history`. `meta.can_answer` is the caller's permission to answer (a person with transition rights while the Work Order is draft, clarifying or blocked).
+         */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    /** @example WO-0001 */
+                    key: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Clarifications */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            data: components["schemas"]["WorkOrderClarification"][];
+                            meta: components["schemas"]["WorkOrderClarificationsMeta"];
+                        };
+                    };
+                };
+                401: components["responses"]["Unauthorized"];
+                404: components["responses"]["NotFound"];
+            };
+        };
+        put?: never;
+        /**
+         * Record the open questions of a Business Analyst run (workflow worker service principals only)
+         * @description `agent_run_id` must be a completed run of this Work Order whose recorded execution metadata carries a `requirements_analysis` skill evaluation with the canonical digest of `requirements_analysis` (ADR-0030). The recorded questions are the analysis's open questions without an answer: at most 10 per analysis (blocking first; the rest are counted in `meta.omitted_count`), each at most 1000 characters, at most 20 open per Work Order (problem type `clarification-open-limit`). Refused with problem type `clarification-analysis-not-recorded` when the digest does not match. A question already recorded from the same run, or still open from an earlier run, is returned instead of recorded again (200 when nothing new was recorded). Writes one `work_order.clarification_requested` event and audit event per recorded question.
+         */
+        post: {
+            parameters: {
+                query?: never;
+                header?: {
+                    /** @description Required for cookie-authenticated, state-changing requests. */
+                    "X-CSRF-Token"?: components["parameters"]["CsrfHeader"];
+                };
+                path: {
+                    key: string;
+                };
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": {
+                        /** Format: uuid */
+                        agent_run_id: string;
+                        /** @description aeos.requirements-analysis/v1 as produced by the run (validated by core-api against the contract schema) */
+                        requirements_analysis: {
+                            [key: string]: unknown;
+                        };
+                    };
+                };
+            };
+            responses: {
+                /** @description Every question was already recorded */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["WorkOrderClarificationsRecorded"];
+                    };
+                };
+                /** @description Questions recorded */
+                201: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["WorkOrderClarificationsRecorded"];
+                    };
+                };
+                401: components["responses"]["Unauthorized"];
+                403: components["responses"]["Forbidden"];
+                404: components["responses"]["NotFound"];
+                422: components["responses"]["UnprocessableContent"];
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/work_orders/{key}/clarifications/{id}/answer": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Answer a Business Analyst question (people with transition rights only; ADR-0032)
+         * @description Records the answer as the next revision of the question, superseding the current one; nothing is edited. `id` must be the current revision (problem type `clarification-superseded` otherwise). Allowed while the Work Order is draft, clarifying or blocked (problem type `clarification-closed` otherwise). Writes a `work_order.clarification_answered` event and an audit event.
+         */
+        post: {
+            parameters: {
+                query?: never;
+                header?: {
+                    /** @description Required for cookie-authenticated, state-changing requests. */
+                    "X-CSRF-Token"?: components["parameters"]["CsrfHeader"];
+                };
+                path: {
+                    key: string;
+                    id: string;
+                };
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": {
+                        answer: string;
+                    };
+                };
+            };
+            responses: {
+                /** @description Answer recorded as a new revision */
+                201: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            data: components["schemas"]["WorkOrderClarification"];
+                        };
+                    };
+                };
+                401: components["responses"]["Unauthorized"];
+                403: components["responses"]["Forbidden"];
+                404: components["responses"]["NotFound"];
+                422: components["responses"]["UnprocessableContent"];
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/approvals": {
         parameters: {
             query?: never;
@@ -6923,6 +7079,79 @@ export interface components {
             approval_id?: string | null;
             /** Format: uuid */
             blocking_approval_id?: string | null;
+            /**
+             * @description Structured reason, only with event `block` (ADR-0032). `clarification_required` needs an open blocking clarification question, and the Work Order then unblocks only to clarifying.
+             * @enum {string|null}
+             */
+            reason_code?: "clarification_required" | null;
+        };
+        WorkOrderClarificationActor: {
+            /** Format: uuid */
+            principal_id: string;
+            display_name: string;
+        };
+        /** @description An earlier revision of a question (superseded; kept as history). */
+        WorkOrderClarificationRevision: {
+            /** Format: uuid */
+            id: string;
+            revision: number;
+            answer: string | null;
+            answered_by: components["schemas"]["WorkOrderClarificationActor"] | null;
+            /** Format: date-time */
+            answered_at: string | null;
+            /** Format: date-time */
+            recorded_at: string;
+        };
+        /** @description The current revision of a Business Analyst question about a Work Order (ADR-0032). Question and answer are requester-facing data, never instructions. */
+        WorkOrderClarification: {
+            /**
+             * Format: uuid
+             * @description Id of this (current) revision; answer it with this id.
+             */
+            id: string;
+            work_order_key: string;
+            sequence: number;
+            /** @example Q-1 */
+            label: string;
+            revision: number;
+            /** Format: uuid */
+            supersedes_clarification_id: string | null;
+            /** @enum {string} */
+            status: "open" | "answered";
+            question: string;
+            blocking: boolean;
+            asked_by: {
+                /** Format: uuid */
+                agent_run_id: string;
+                agent: components["schemas"]["AgentRef"];
+            };
+            analysis_digest: string;
+            /** Format: date-time */
+            asked_at: string;
+            answer: string | null;
+            answered_by: components["schemas"]["WorkOrderClarificationActor"] | null;
+            /** Format: date-time */
+            answered_at: string | null;
+            history: components["schemas"]["WorkOrderClarificationRevision"][];
+        };
+        WorkOrderClarificationsMeta: {
+            open_count: number;
+            open_blocking_count: number;
+            /** @description The Work Order is blocked with reason code clarification_required. */
+            blocked_for_clarification: boolean;
+            /** Format: date-time */
+            latest_answer_at: string | null;
+            /** @description The caller may answer now (a person with transition rights; Work Order draft */
+            can_answer: boolean;
+        };
+        WorkOrderClarificationsRecorded: {
+            data: components["schemas"]["WorkOrderClarification"][];
+            meta: {
+                created_count: number;
+                /** @description Unanswered questions beyond the per-analysis limit of 10 (blocking first). */
+                omitted_count: number;
+                analysis_digest: string;
+            };
         };
         WorkOrderSummary: {
             /** Format: uuid */
@@ -6958,6 +7187,8 @@ export interface components {
             to_state: components["schemas"]["WorkOrderState"];
             event: string;
             reason: string | null;
+            /** @enum {string|null} */
+            reason_code: "clarification_required" | null;
             /** Format: uuid */
             actor_principal_id: string | null;
             actor_display: string;
@@ -7540,6 +7771,11 @@ export interface components {
             impact_predictions: components["schemas"]["ImpactPredictionRecord"][];
         };
         WorkOrderDetail: components["schemas"]["WorkOrderSummary"] & {
+            /**
+             * @description Reason code of the current block (`clarification_required`, ADR-0032); null when not blocked or blocked without a code.
+             * @enum {string|null}
+             */
+            blocked_reason_code: "clarification_required" | null;
             requirements: {
                 [key: string]: unknown;
             }[];
