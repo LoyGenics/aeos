@@ -315,7 +315,7 @@ describe('Claude read-only structured agents', () => {
     while (dirs.length > 0) rmSync(dirs.pop() as string, { recursive: true, force: true });
   });
 
-  function fakeJsonCli(payload: unknown) {
+  function fakeJsonCli(payload: unknown, exitCode = 0) {
     const dir = mkdtempSync(join(tmpdir(), 'aeos-fake-claude-json-'));
     dirs.push(dir);
     const script = join(dir, 'claude.cjs');
@@ -323,7 +323,7 @@ describe('Claude read-only structured agents', () => {
     writeFileSync(
       script,
       `require('node:fs').writeFileSync(${JSON.stringify(recordFile)}, JSON.stringify(process.argv.slice(2)));
-       process.stdout.write(${JSON.stringify(JSON.stringify(payload))});`,
+       process.stdout.write(${JSON.stringify(JSON.stringify(payload))}); process.exitCode = ${exitCode};`,
     );
     const spawnFn = (_c: string, args: ReadonlyArray<string>, options: Parameters<typeof spawn>[2]) =>
       spawn(process.execPath, [script, ...args], options);
@@ -346,13 +346,38 @@ describe('Claude read-only structured agents', () => {
     expect(result.resolvedModel).toBe('claude-haiku-5-5');
     expect(result.usage[0]).toMatchObject({ kind: 'input_tokens', amount: '16', measurement: 'actual' });
     const argv = cli.argv();
+    expect(argv).toContain('--restricted');
+    expect(argv).toContain('--strict-mcp-config');
+    expect(argv).toContain('--no-chrome');
+    expect(argv).not.toContain('--setting-sources');
+    expect(argv[argv.indexOf('--tools') + 1]).toBe('Read,Glob,Grep');
     expect(argv[argv.indexOf('--allowedTools') + 1]).toBe('Read,Glob,Grep');
+    expect(argv[argv.indexOf('--disallowedTools') + 1]).toContain('mcp__*');
     expect(argv[argv.indexOf('--disallowedTools') + 1]).toContain('Bash');
   });
 
   it('rejects results without structured output', async () => {
     const cli = fakeJsonCli({ type: 'result', subtype: 'error_max_turns', is_error: true });
     await expect(runClaudeStructured('p', {}, { cwd: tmpdir(), spawnFn: cli.spawnFn })).rejects.toBeInstanceOf(ClaudeStructuredCallError);
+  });
+
+  it('rejects a success-shaped result from a failing CLI process', async () => {
+    const cli = fakeJsonCli({ subtype: 'success', structured_output: { x: 1 } }, 2);
+    await expect(runClaudeStructured('p', {}, { cwd: tmpdir(), spawnFn: cli.spawnFn })).rejects.toThrow('exit 2');
+  });
+
+  it('does not spawn a CLI when the call is cancelled before launch', async () => {
+    await expect(runClaudeStructured('p', {}, {
+      cwd: tmpdir(),
+      signal: AbortSignal.abort(),
+      spawnFn: () => { throw new Error('CLI spawned after cancellation'); },
+    })).rejects.toThrow('Claude structured call cancelled');
+  });
+
+  it('ends a structured call when the subprocess exceeds its deadline', async () => {
+    const spawnFn = (_command: string, _args: ReadonlyArray<string>, options: Parameters<typeof spawn>[2]) =>
+      spawn(process.execPath, ['-e', 'setInterval(() => {}, 1000)'], options);
+    await expect(runClaudeStructured('p', {}, { cwd: tmpdir(), timeoutMs: 50, spawnFn })).rejects.toThrow('Claude structured call timed out');
   });
 
   it('keeps only operator-approved commands and known acceptance criteria in the plan', () => {

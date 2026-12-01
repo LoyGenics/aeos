@@ -1,3 +1,4 @@
+import { existsSync } from 'node:fs';
 import { afterEach, describe, expect, it } from 'vitest';
 import { MockActivityEnvironment } from '@temporalio/testing';
 import { createActivities } from '../src/activities.ts';
@@ -83,7 +84,16 @@ describe('workflow-worker activities', () => {
     );
     expect(outcome.qaMetadata.enforcement?.commands).toMatchObject({ isolation: 'host', workspace_mount: 'read_write' });
 
-    const argv = claude.takeInvocations().find((i) => i.kind === 'engineer_session')?.argv ?? [];
+    const invocations = claude.takeInvocations();
+    const planning = invocations.filter((i) => i.kind === 'business_analyst' || i.kind === 'solution_architect');
+    expect(planning).toHaveLength(2);
+    for (const call of planning) {
+      expect(call.cwd).toBe(planning[0]?.cwd);
+      expect(call.cwd).not.toBe(repo.dir);
+      expect(call.argv).toContain('--restricted');
+      expect(existsSync(call.cwd)).toBe(false);
+    }
+    const argv = invocations.find((i) => i.kind === 'engineer_session')?.argv ?? [];
     expect(argv).toContain('--restricted');
     expect(argv[argv.indexOf('--max-budget-usd') + 1]).toBe('12.5');
     const settings = JSON.parse(argv[argv.indexOf('--settings') + 1] as string) as { sandbox: { failIfUnavailable: boolean; credentials: { files: Array<{ path: string }> } } };

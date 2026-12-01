@@ -1,4 +1,4 @@
-import { spawn, type ChildProcess, type SpawnOptions } from 'node:child_process';
+import type { ChildProcess, SpawnOptions } from 'node:child_process';
 import type {
   AgentIdentity,
   ArchitecturalPlan,
@@ -9,6 +9,7 @@ import type {
   SolutionArchitectInput,
 } from './pipeline.ts';
 import { redactSecrets } from './redactor.ts';
+import { minimalCliEnv, runCliProcess } from './cliProcess.ts';
 import { checkExecutionMetadata } from '@aeos/contracts';
 import { assertExecutionMetadata, loadContractSchema } from './schemas.ts';
 import {
@@ -36,7 +37,7 @@ import { assertModelContextIntegrity, harnessContextFields, quoteRequestText, ty
  */
 
 const READ_ONLY_TOOLS = ['Read', 'Glob', 'Grep'];
-const DENIED_TOOLS = ['Edit', 'Write', 'NotebookEdit', 'Bash', 'WebFetch', 'WebSearch'];
+const DENIED_TOOLS = ['Edit', 'Write', 'NotebookEdit', 'Bash', 'WebFetch', 'WebSearch', 'mcp__*'];
 /** Keywords the model-facing schema drops; the full contract schema still validates the output. */
 const MODEL_UNSUPPORTED_KEYWORDS = new Set(['$schema', '$id', 'title', 'description', 'minLength', 'maxLength', 'minItems', 'maxItems', 'pattern', 'format']);
 
@@ -98,21 +99,14 @@ export function toModelSchema(schema: unknown): unknown {
   return out;
 }
 
-function childEnv(extra: Readonly<Record<string, string>> | undefined): Record<string, string> {
-  const env: Record<string, string> = { LANG: process.env['LANG'] ?? 'C.UTF-8', PATH: process.env['PATH'] ?? '' };
-  for (const key of ['HOME', 'TMPDIR', 'USER'] as const) {
-    const value = process.env[key];
-    if (value) env[key] = value;
-  }
-  return { ...env, ...(extra ?? {}) };
-}
-
 /** Runs one read-only structured-output Claude Code call. */
 export async function runClaudeStructured<T>(
   prompt: string,
   schema: unknown,
   options: ClaudeStructuredCallOptions,
 ): Promise<ClaudeStructuredResult<T>> {
+  if (options.signal?.aborted) throw new ClaudeStructuredCallError('Claude structured call cancelled');
+
   const args = [
     '-p',
     prompt,
@@ -124,69 +118,47 @@ export async function runClaudeStructured<T>(
     'dontAsk',
     '--permission-prompts',
     'none',
+    // Restricted mode loads no repository settings and confines built-in file tools to the working directories.
+    '--restricted',
+    '--tools',
+    READ_ONLY_TOOLS.join(','),
     '--allowedTools',
     READ_ONLY_TOOLS.join(','),
     '--disallowedTools',
     DENIED_TOOLS.join(','),
     '--no-session-persistence',
     '--strict-mcp-config',
+    '--no-chrome',
     '--disable-slash-commands',
-    ...(options.bare ? ['--bare'] : ['--setting-sources', 'project']),
+    ...(options.bare ? ['--bare'] : []),
     ...(options.model ? ['--model', options.model] : []),
     ...(options.maxTurns !== undefined ? ['--max-turns', String(options.maxTurns)] : []),
   ];
-  const spawnFn = options.spawnFn ?? ((cmd, argv, opts) => spawn(cmd, [...argv], opts));
   const startedAt = toUtcSecondTimestamp(new Date());
   const startMs = Date.now();
-
-  const { stdout, code, stderr } = await new Promise<{ stdout: string; stderr: string; code: number | null }>((resolvePromise, rejectPromise) => {
-    let child: ChildProcess;
-    try {
-      child = spawnFn(options.binary ?? 'claude', args, {
-        cwd: options.cwd,
-        shell: false,
-        stdio: ['ignore', 'pipe', 'pipe'],
-        env: childEnv(options.env),
-      });
-    } catch (error) {
-      rejectPromise(error);
-      return;
-    }
-    let out = '';
-    let err = '';
-    const kill = () => {
-      if (child.exitCode === null) child.kill('SIGTERM');
-    };
-    const timer = options.timeoutMs ? setTimeout(kill, options.timeoutMs) : undefined;
-    options.signal?.addEventListener('abort', kill, { once: true });
-    child.stdout?.setEncoding('utf8');
-    child.stdout?.on('data', (chunk: string) => {
-      out += chunk;
-    });
-    child.stderr?.setEncoding('utf8');
-    child.stderr?.on('data', (chunk: string) => {
-      err = (err + chunk).slice(-2000);
-    });
-    child.on('error', (error) => {
-      if (timer) clearTimeout(timer);
-      options.signal?.removeEventListener('abort', kill);
-      rejectPromise(error);
-    });
-    child.on('close', (exitCode) => {
-      if (timer) clearTimeout(timer);
-      options.signal?.removeEventListener('abort', kill);
-      resolvePromise({ stdout: out, stderr: err, code: exitCode });
-    });
+  const { stdout, exitCode, stderrTail, timedOut } = await runCliProcess({
+    binary: options.binary ?? 'claude',
+    args,
+    cwd: options.cwd,
+    env: minimalCliEnv(options.env),
+    ...(options.timeoutMs !== undefined ? { timeoutMs: options.timeoutMs } : {}),
+    ...(options.signal ? { signal: options.signal } : {}),
+    ...(options.spawnFn ? { spawnFn: options.spawnFn } : {}),
   });
+
+  if (options.signal?.aborted) throw new ClaudeStructuredCallError('Claude structured call cancelled');
+  if (timedOut) throw new ClaudeStructuredCallError('Claude structured call timed out');
 
   let parsed: Record<string, unknown>;
   try {
-    parsed = JSON.parse(stdout.trim()) as Record<string, unknown>;
+    const value: unknown = JSON.parse(stdout.trim());
+    if (!value || typeof value !== 'object' || Array.isArray(value)) throw new Error('Expected a JSON object');
+    parsed = value as Record<string, unknown>;
   } catch {
-    throw new ClaudeStructuredCallError(`claude exited with ${String(code)} without a JSON result: ${stderr.trim().split('\n').slice(-2).join(' | ')}`);
+    throw new ClaudeStructuredCallError(`claude exited with ${String(exitCode)} without a JSON result: ${stderrTail}`);
   }
-  if (parsed['subtype'] !== 'success' || parsed['is_error'] === true || parsed['structured_output'] === undefined) {
-    throw new ClaudeStructuredCallError(`Structured call ended with ${String(parsed['subtype'])} and no structured output`);
+  if (exitCode !== 0 || parsed['subtype'] !== 'success' || parsed['is_error'] === true || parsed['structured_output'] === undefined) {
+    throw new ClaudeStructuredCallError(`Structured call ended with ${String(parsed['subtype'])} (exit ${String(exitCode)}) without an accepted structured output`);
   }
   const modelUsage = parsed['modelUsage'];
   const models = modelUsage && typeof modelUsage === 'object' ? Object.keys(modelUsage) : [];
@@ -317,9 +289,11 @@ function structuredCall<T>(
   prompt: string,
   schema: unknown,
   options: ClaudeStructuredCallOptions,
+  workspaceDir: string | undefined,
 ): Promise<StructuredCallResult<T>> {
-  if (!caller) return runClaudeStructured<T>(prompt, schema, options);
-  return caller<T>(prompt, schema, { cwd: options.cwd, ...(options.signal ? { signal: options.signal } : {}) });
+  const cwd = workspaceDir ?? options.cwd;
+  if (!caller) return runClaudeStructured<T>(prompt, schema, { ...options, cwd });
+  return caller<T>(prompt, schema, { cwd, ...(options.signal ? { signal: options.signal } : {}) });
 }
 
 /**
@@ -370,7 +344,7 @@ export class ClaudeBusinessAnalyst implements BusinessAnalystAgent {
     ]
       .filter((line) => line.length > 0)
       .join('\n');
-    const result = await structuredCall<RequirementsAnalysis>(this.caller, prompt, loadContractSchema('requirementsAnalysis'), this.callOptions);
+    const result = await structuredCall<RequirementsAnalysis>(this.caller, prompt, loadContractSchema('requirementsAnalysis'), this.callOptions, input.workspaceDir);
     this.calls.push(result);
     return result.output;
   }
@@ -500,7 +474,7 @@ export class ClaudeSolutionArchitect implements SolutionArchitectAgent {
     ]
       .filter((line) => line.length > 0)
       .join('\n');
-    const result = await structuredCall<ArchitectModelOutput>(this.caller, prompt, ARCHITECT_SCHEMA, this.callOptions);
+    const result = await structuredCall<ArchitectModelOutput>(this.caller, prompt, ARCHITECT_SCHEMA, this.callOptions, input.workspaceDir);
     this.calls.push(result);
     return planFromArchitectOutput(
       result.output,

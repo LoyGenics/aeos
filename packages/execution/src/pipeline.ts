@@ -123,6 +123,7 @@ export interface BusinessAnalystInput {
   problemStatement: string;
   repositoryRef: string;
   constraints: ReadonlyArray<string>;
+  workspaceDir?: string;
 }
 
 export interface BusinessAnalystAgent {
@@ -156,6 +157,7 @@ export interface SolutionArchitectInput {
   requirementsDigest: string;
   repositoryRef: string;
   baseRevision: string;
+  workspaceDir?: string;
 }
 
 export interface SolutionArchitectAgent {
@@ -680,37 +682,46 @@ export async function runSoftwareCompanyVerticalSlice(
   const runner = new LocalRunner({ receiptStore, ...(input.clock ? { clock: input.clock } : {}) });
   const pipelineStartMs = Date.now();
 
-  // Resolve base revision cleanly via a quick read-only worktree probe or rev-parse via lease.
-  const baseRevisionProbe = createIsolatedWorktree(
+  // Planning sees the same committed base as repository detection and engineering.
+  const planningWorkspace = createIsolatedWorktree(
     input.scope.repoDir,
     `probe-base-${randomUUID()}`,
     input.scope.baseRevision,
     { readOnly: true, worktreeParentDir: input.worktreeOptions?.worktreeParentDir },
   );
-  const baseRevision = baseRevisionProbe.baseRevision;
-  const detectedFacts = detectRepository(baseRevisionProbe.worktreeDir);
-  baseRevisionProbe.release();
+  const { baseRevision, worktreeDir: workspaceDir } = planningWorkspace;
+  let detectedFacts: ReturnType<typeof detectRepository>;
+  let requirementsAnalysis: RequirementsAnalysis;
+  let requirementsDigest: string;
+  let architecturalPlan: ArchitecturalPlan;
+  try {
+    detectedFacts = detectRepository(workspaceDir);
 
-  // ---------------------------------------------------------------- Stage 1: Business Analyst
-  const rawRequirements = await input.businessAnalyst.analyze({
-    workOrderId: input.scope.workOrderId,
-    problemStatement: input.problemStatement,
-    repositoryRef: input.scope.repositoryRef,
-    constraints: input.constraints ?? [],
-  });
-  const requirementsAnalysis = redactSecrets(rawRequirements);
-  assertRequirementsAnalysis(requirementsAnalysis);
-  const requirementsDigest = digestOf(requirementsAnalysis);
+    // ---------------------------------------------------------------- Stage 1: Business Analyst
+    const rawRequirements = await input.businessAnalyst.analyze({
+      workOrderId: input.scope.workOrderId,
+      problemStatement: input.problemStatement,
+      repositoryRef: input.scope.repositoryRef,
+      constraints: input.constraints ?? [],
+      workspaceDir,
+    });
+    requirementsAnalysis = redactSecrets(rawRequirements);
+    assertRequirementsAnalysis(requirementsAnalysis);
+    requirementsDigest = digestOf(requirementsAnalysis);
 
-  // ---------------------------------------------------------------- Stage 2: Solution Architect
-  const rawPlan = await input.solutionArchitect.design({
-    workOrderId: input.scope.workOrderId,
-    requirements: requirementsAnalysis,
-    requirementsDigest,
-    repositoryRef: input.scope.repositoryRef,
-    baseRevision,
-  });
-  const architecturalPlan = redactSecrets(rawPlan);
+    // ---------------------------------------------------------------- Stage 2: Solution Architect
+    const rawPlan = await input.solutionArchitect.design({
+      workOrderId: input.scope.workOrderId,
+      requirements: requirementsAnalysis,
+      requirementsDigest,
+      repositoryRef: input.scope.repositoryRef,
+      baseRevision,
+      workspaceDir,
+    });
+    architecturalPlan = redactSecrets(rawPlan);
+  } finally {
+    planningWorkspace.release();
+  }
   const planDigest = digestOf(architecturalPlan);
 
   // ---------------------------------------------------------------- Stage 3: Engineer (LocalRunner)
