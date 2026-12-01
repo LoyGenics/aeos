@@ -5,7 +5,7 @@ import type { ConnectionRecord } from '@aeos/execution';
 import { createActivities } from '../src/activities.ts';
 import { DEFAULT_COMMAND_ISOLATION } from '../src/config.ts';
 import { CoreApiClient, type FetchFn } from '../src/coreApi.ts';
-import { ANTHROPIC_PLANNING_BACKEND, ANTHROPIC_PLANNING_KEY_ENV, anthropicPlanningDescriptor } from '../src/httpPlanning.ts';
+import { ANTHROPIC_PLANNING_BACKEND, ANTHROPIC_PLANNING_KEY_ENV, httpPlanningDescriptor } from '../src/httpPlanning.ts';
 import type { SlicePartial } from '../src/types.ts';
 import { createRepo, fakeClaude, fakeCoreApi, startInput } from './helpers.ts';
 
@@ -50,7 +50,7 @@ describe('QA3 HTTP planning budget', () => {
     const repo = createRepo();
     const claude = fakeClaude();
     cleanups.push(repo.cleanup, claude.cleanup);
-    const api = fakeCoreApi({ extraBackends: [anthropicPlanningDescriptor(true)], connections: [connection] });
+    const api = fakeCoreApi({ extraBackends: [httpPlanningDescriptor(ANTHROPIC_PLANNING_BACKEND, true)], connections: [connection] });
     let outage = false;
     // core-api answers 503 for the connection list once the slice has started (a transient outage).
     const fetchFn: FetchFn = async (url, init) => {

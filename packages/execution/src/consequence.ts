@@ -242,6 +242,8 @@ export async function runPatchReversals(params: {
       // symbolic link; writing there would follow the link out of the scratch worktree (QA3-X1).
       const target = containedWritePath(lease.worktreeDir, file);
       if (target === null) continue;
+      // A file the change replaced with a directory is not reversed one file at a time (QA4-RT-3).
+      if (isDirectory(target)) continue;
       const content = baseContent.get(file) ?? null;
       if (content === null) rmSync(target, { force: true });
       else {
@@ -267,6 +269,14 @@ export async function runPatchReversals(params: {
     }
   }
   return runs;
+}
+
+function isDirectory(path: string): boolean {
+  try {
+    return lstatSync(path).isDirectory();
+  } catch {
+    return false;
+  }
 }
 
 /**

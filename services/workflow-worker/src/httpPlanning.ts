@@ -84,7 +84,6 @@ export const HTTP_PLANNING_PROVIDERS: Readonly<Record<string, HttpPlanningProvid
   },
 });
 
-export const HTTP_PLANNING_BACKENDS: ReadonlyArray<string> = Object.keys(HTTP_PLANNING_PROVIDERS);
 /** Every dedicated planning key variable (the worker removes them from its environment at start). */
 export const HTTP_PLANNING_KEY_ENVS: ReadonlyArray<string> = Object.values(HTTP_PLANNING_PROVIDERS).map((p) => p.keyEnv);
 
@@ -150,10 +149,6 @@ export function httpPlanningDescriptor(backendKey: string, keyConfigured: boolea
     ],
     terms: { unattended_use: 'unverified', notes: 'AEOS allows this planning path on explicitly requested supervised Work Orders only.' },
   };
-}
-
-export function anthropicPlanningDescriptor(keyConfigured: boolean): ExecutionBackend {
-  return httpPlanningDescriptor(ANTHROPIC_PLANNING_BACKEND, keyConfigured);
 }
 
 interface HttpPlanningRouteInput {

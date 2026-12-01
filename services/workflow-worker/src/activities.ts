@@ -363,16 +363,32 @@ export function createActivities(deps: ActivityDeps) {
     let status: ClarificationReport['status'] = posted.refusal ? 'refused' : 'blocked';
     const current = await coreApi.getWorkOrder(prepared.workOrder.key);
     if (current.state === 'running') {
+      let blockRefusal: string | null = null;
       if (!posted.refusal) {
         const labels = posted.recorded.filter((r) => r.blocking && r.status === 'open').map((r) => r.label).join(', ');
+        try {
+          await coreApi.transitionWorkOrder(
+            prepared.workOrder.key,
+            'block',
+            `Business analyst run ${prepared.businessAnalystRunId} asked ${blocking} blocking question(s)${labels ? ` (${labels})` : ''}. ` +
+              'Next step: a person answers them on the Work Order, moves it to clarifying, then ready; it needs approval again before another run.',
+            'clarification_required',
+          );
+        } catch (error) {
+          // core-api refused the block (for example no open blocking question was recorded): fail closed
+          // below instead of leaving the Work Order running with its engineer and QA runs cancelled (QA4-RT-2).
+          if (!(error instanceof CoreApiError) || error.status !== 422) throw error;
+          blockRefusal = error.message;
+        }
+      }
+      if (blockRefusal) {
         await coreApi.transitionWorkOrder(
           prepared.workOrder.key,
-          'block',
-          `Business analyst run ${prepared.businessAnalystRunId} asked ${blocking} blocking question(s)${labels ? ` (${labels})` : ''}. ` +
-            'Next step: a person answers them on the Work Order, moves it to clarifying, then ready; it needs approval again before another run.',
-          'clarification_required',
+          'fail',
+          `The business analyst asked ${blocking} blocking question(s), but core-api refused to block the Work Order for them: ${blockRefusal}`.slice(0, 1000),
         );
-      } else {
+        status = 'failed_work_order';
+      } else if (posted.refusal) {
         // Fail closed: never block for clarification without recorded questions a person can answer.
         await coreApi.transitionWorkOrder(
           prepared.workOrder.key,

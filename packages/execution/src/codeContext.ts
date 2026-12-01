@@ -78,6 +78,7 @@ const BINARY_EXTENSIONS = new Set([
 const SECRET_SEGMENTS = new Set(['.ssh', '.aws', '.gnupg', '.docker', '.kube', '.azure', '.gcloud', 'secrets', '.secrets', 'credentials']);
 const SECRET_BASENAMES: ReadonlyArray<RegExp> = [
   /^\.env/i, // .env, .env.local, .env.production, .envrc …
+  /\.env(\.[^/]*)?$/i, // production.env, staging.env.local (QA4-RT-5)
   /\.(pem|key|p12|pfx|jks|keystore|kdbx|gpg|pgp|ppk|tfstate|tfvars)$/i,
   /\.tfstate\.backup$/i,
   /^id_(rsa|dsa|ecdsa|ed25519)(\.pub)?$/i,
@@ -94,8 +95,8 @@ const UNSAFE_IN_PATH = new RegExp(`[${CONTROL_RANGE}${String.fromCharCode(9)}${S
 export function isSecretLikePath(path: string): boolean {
   const segments = path.split('/');
   if (segments.some((segment) => SECRET_SEGMENTS.has(segment.toLowerCase()))) return true;
-  const base = segments[segments.length - 1] ?? '';
-  return SECRET_BASENAMES.some((pattern) => pattern.test(base));
+  // Every segment, not only the last: `.env/x` or `config/master.key/x` names a secret file too (QA4-RT-1).
+  return segments.some((segment) => SECRET_BASENAMES.some((pattern) => pattern.test(segment)));
 }
 
 type NormalizedTarget = { path: string; anchor: number | null } | { refusal: CodeSliceRefusal };
@@ -219,12 +220,15 @@ function gitReader(location: { worktreeDir: string; gitDir?: string }, baseRevis
     entry(path) {
       const found = lsTree(path);
       if (found) return found;
-      // Not in the tree: a symlinked or non-directory parent would explain it (git never resolves through symlinks).
+      // Not in the tree: a symlinked parent or a submodule would explain it (git never resolves through
+      // either), and the caller refuses that entry. A regular-file parent means the path does not exist:
+      // never return the parent file's blob for it (QA4-RT-1).
       const segments = path.split('/');
       for (let i = 1; i < segments.length; i += 1) {
         const parent = lsTree(segments.slice(0, i).join('/'));
         if (!parent) return null;
-        if (parent.mode !== '040000') return parent;
+        if (parent.mode === '120000' || parent.mode === '160000') return parent;
+        if (parent.mode !== '040000') return null;
       }
       return null;
     },

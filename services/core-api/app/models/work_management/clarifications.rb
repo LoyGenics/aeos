@@ -21,6 +21,10 @@ module WorkManagement
     RECORDABLE_STATES = %w[draft clarifying running blocked].freeze
     REASON_CODES = %w[clarification_required].freeze
     ANALYSIS_SCHEMA = "work/requirements-analysis.v1.schema.json".freeze
+    # An answer counts only with a character that is not whitespace, a separator, a
+    # control or a format character; the worker uses the same class (VISIBLE_ANSWER
+    # in packages/execution/src/pipeline.ts), so both sides agree on "unanswered" (QA4-RT-2).
+    VISIBLE_ANSWER = /[^\p{Z}\p{Cc}\p{Cf}\s]/
 
     module_function
 
@@ -137,7 +141,7 @@ module WorkManagement
     # Unanswered open questions, deduplicated, blocking first, at most MAX_PER_ANALYSIS.
     def questions_from(document)
       unanswered = Array(document["open_questions"]).filter_map do |entry|
-        next unless entry["answer"].to_s.strip.empty?
+        next if entry["answer"].to_s.match?(VISIBLE_ANSWER)
 
         text = entry["question"].to_s.strip
         unless Clarification::QUESTION_LENGTH.cover?(text.length)

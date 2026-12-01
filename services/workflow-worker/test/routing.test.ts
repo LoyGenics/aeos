@@ -13,7 +13,7 @@ import { CoreApiClient } from '../src/coreApi.ts';
 import {
   ANTHROPIC_PLANNING_BACKEND,
   ANTHROPIC_PLANNING_KEY_ENV,
-  anthropicPlanningDescriptor,
+  httpPlanningDescriptor,
 } from '../src/httpPlanning.ts';
 import { createRepo, fakeClaude, fakeCoreApi, startInput } from './helpers.ts';
 
@@ -156,7 +156,7 @@ describe('supervised Anthropic Messages planning', () => {
       capabilities: ['structured_text'],
       model_defaults: { structured_text: 'claude-test-model' },
     };
-    const api = fakeCoreApi({ extraBackends: [anthropicPlanningDescriptor(true)], connections: [connection] });
+    const api = fakeCoreApi({ extraBackends: [httpPlanningDescriptor(ANTHROPIC_PLANNING_BACKEND, true)], connections: [connection] });
     const requests: Array<{ url: string; init: RequestInit; body: Record<string, unknown> }> = [];
     let providerError = false;
     const activities = createActivities({

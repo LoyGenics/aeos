@@ -133,10 +133,17 @@ export interface UnansweredQuestion {
   blocking: boolean;
 }
 
+/**
+ * A character that makes an answer count: anything but whitespace, separators, controls and
+ * format characters. core-api uses the same class (WorkManagement::Clarifications::VISIBLE_ANSWER),
+ * so the worker never stops for a question core-api would not record, or the reverse (QA4-RT-2).
+ */
+export const VISIBLE_ANSWER = /[^\p{Z}\p{Cc}\p{Cf}\s]/u;
+
 /** Open questions without an answer (a question the analyst answered itself is part of the analysis). */
 export function unansweredQuestions(analysis: RequirementsAnalysis): UnansweredQuestion[] {
   return analysis.open_questions
-    .filter((q) => (q.answer ?? '').trim().length === 0)
+    .filter((q) => !VISIBLE_ANSWER.test(q.answer ?? ''))
     .map((q) => ({ question: q.question, blocking: q.blocking }));
 }
 

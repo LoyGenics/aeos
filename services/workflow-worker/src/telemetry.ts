@@ -2,6 +2,7 @@ import { metrics, SpanKind, SpanStatusCode, trace, type Attributes, type Attribu
 import type { Resource } from '@opentelemetry/resources';
 import type { ReadableSpan, SpanProcessor, TimedEvent } from '@opentelemetry/sdk-trace';
 import { SECRET_PATTERNS } from '@aeos/contracts';
+import { redactSecrets } from '@aeos/execution';
 
 /**
  * OpenTelemetry for the workflow worker (ADR-0038): traces (Temporal workflow and
@@ -106,8 +107,9 @@ export const ALLOWED_EVENT_ATTRIBUTES: ReadonlySet<string> = new Set(['exception
 const SAFE_VALUE = /^[A-Za-z0-9._:/@+(){}[\]-]{1,200}$/;
 const SAFE_NAME = /^[A-Za-z0-9 ._:/@+(){}[\]#-]{1,160}$/;
 
+/** The contract patterns plus everything the worker's own redactor treats as a credential (QA4-RT-4). */
 function looksSecret(value: string): boolean {
-  return SECRET_PATTERNS.some(({ pattern }) => pattern.test(value));
+  return SECRET_PATTERNS.some(({ pattern }) => pattern.test(value)) || redactSecrets(value) !== value;
 }
 
 function safeValue(value: AttributeValue | undefined): value is AttributeValue {

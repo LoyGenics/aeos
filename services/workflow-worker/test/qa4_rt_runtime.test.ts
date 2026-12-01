@@ -107,9 +107,10 @@ describe('QA4-RT worker runtime', () => {
     const api = fakeCoreApi();
 
     // core-api's own rule, evaluated by Ruby on the exact posted analysis (services/core-api/app/models/work_management/clarifications.rb).
+    // Mirrors WorkManagement::Clarifications.questions_from (VISIBLE_ANSWER), evaluated by Ruby itself.
     const coreApiRecords = (openQuestions: Array<{ question: string; answer?: string | null }>): Set<string> => {
       const mask = JSON.parse(
-        execFileSync('ruby', ['-rjson', '-e', 'doc = JSON.parse(STDIN.read); puts JSON.generate(doc.map { |e| e["answer"].to_s.strip.empty? })'], {
+        execFileSync('ruby', ['-rjson', '-e', 'doc = JSON.parse(STDIN.read); puts JSON.generate(doc.map { |e| !e["answer"].to_s.match?(/[^\\p{Z}\\p{Cc}\\p{Cf}\\s]/) })'], {
           input: JSON.stringify(openQuestions),
           encoding: 'utf8',
         }),
