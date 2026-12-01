@@ -68,6 +68,10 @@ describe('QA2 runtime governance through the worker activities', () => {
       changedFiles: ['src/math.mjs'],
       revisionChanges: ['src/math.mjs'],
     });
+    // Independent QA (and the before/after regression check) ran on that final revision.
+    expect(outcome.kind === 'completed' ? outcome.qaMetadata.repository.revision : outcome.kind).toBe(head);
+    // The agent's own commit (author and message) is kept; only the pinned files were taken out of it.
+    expect(execFileSync('git', ['log', '-1', '--format=%an|%s', head], { cwd: repo.dir, encoding: 'utf8' }).trim()).toBe('agent|Fix add');
   }, 60_000);
 
   it('drops correlation ids that could split or smuggle a header (correctly refused)', async () => {

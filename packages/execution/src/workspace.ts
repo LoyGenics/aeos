@@ -141,13 +141,23 @@ function gitPrefix(location: Pick<GitLocation, 'cwd' | 'gitDir'>): string[] {
   return ['--no-pager', ...(location.gitDir ? [`--git-dir=${location.gitDir}`, `--work-tree=${location.cwd}`] : [])];
 }
 
-function execGit(location: Pick<GitLocation, 'cwd' | 'gitDir'>, config: GitLocation['config'], args: ReadonlyArray<string>): string {
+/** Extra environment (e.g. `GIT_INDEX_FILE`, author identity) and standard input of one git command. */
+interface GitExtras {
+  env?: Record<string, string>;
+  input?: string | Buffer;
+}
+
+function execGitRaw(location: Pick<GitLocation, 'cwd' | 'gitDir'>, config: GitLocation['config'], args: ReadonlyArray<string>, extras: GitExtras = {}): Buffer {
   return execFileSync('git', [...gitPrefix(location), ...args], {
     cwd: location.cwd,
-    env: hostGitEnvironment(config),
-    encoding: 'utf8',
-    stdio: ['ignore', 'pipe', 'pipe'],
+    env: { ...hostGitEnvironment(config), ...(extras.env ?? {}) },
+    ...(extras.input !== undefined ? { input: extras.input } : {}),
+    stdio: [extras.input !== undefined ? 'pipe' : 'ignore', 'pipe', 'pipe'],
   });
+}
+
+function execGit(location: Pick<GitLocation, 'cwd' | 'gitDir'>, config: GitLocation['config'], args: ReadonlyArray<string>, extras: GitExtras = {}): string {
+  return execGitRaw(location, config, args, extras).toString('utf8');
 }
 
 /**
@@ -173,8 +183,46 @@ function hardenedLocation(cwd: string, gitDir?: string): GitLocation {
   return { cwd, ...(gitDir ? { gitDir } : {}), config: [...HOST_GIT_CONFIG, ...filterOverrides] };
 }
 
-function runGit(location: GitLocation, args: ReadonlyArray<string>): string {
-  return execGit(location, location.config, args);
+function runGit(location: GitLocation, args: ReadonlyArray<string>, extras: GitExtras = {}): string {
+  return execGit(location, location.config, args, extras);
+}
+
+// ------------------------------------------------------------------ pinned standards in committed history (ADR-0030 amendment, QA2)
+
+/** Flags for raw tree comparisons: full object ids, no rename pairing, submodule changes always shown. */
+const RAW_DIFF_FLAGS: ReadonlyArray<string> = ['-r', '-z', '--raw', '--no-renames', '--no-abbrev', '--ignore-submodules=none'];
+const REGULAR_FILE_MODES = new Set(['100644', '100755']);
+const ABSENT_MODE = '000000';
+const TREE_MODE = '040000';
+
+/** One path that differs between two trees (or a tree and the index), from `git diff-tree`/`diff-index --raw -z`. */
+interface RawTreeChange {
+  newMode: string;
+  newOid: string;
+  status: string;
+  path: string;
+}
+
+function parseRawChanges(output: string): RawTreeChange[] {
+  const fields = output.split('\0');
+  const changes: RawTreeChange[] = [];
+  for (let index = 0; index + 1 < fields.length; index += 2) {
+    const meta = fields[index] ?? '';
+    const match = /^:(\d{6}) (\d{6}) ([0-9a-f]+) ([0-9a-f]+) ([A-Z])\d*$/.exec(meta);
+    if (!match) throw new Error(`Unexpected git raw diff record: ${JSON.stringify(meta.slice(0, 120))}`);
+    changes.push({ newMode: match[2] as string, newOid: match[4] as string, status: match[5] as string, path: fields[index + 1] ?? '' });
+  }
+  return changes;
+}
+
+/** Tree entries (`mode`, `oid`) at exactly `paths` in `revision` (paths absent there are not in the map). */
+function parseTreeEntries(output: string, paths: ReadonlySet<string>): Map<string, { mode: string; oid: string }> {
+  const entries = new Map<string, { mode: string; oid: string }>();
+  for (const record of output.split('\0')) {
+    const match = /^(\d{6}) \S+ ([0-9a-f]+)\t(.*)$/s.exec(record);
+    if (match && paths.has(match[3] as string)) entries.set(match[3] as string, { mode: match[1] as string, oid: match[2] as string });
+  }
+  return entries;
 }
 
 /** The worktree's `.git` pointer changed after AEOS created it: nothing git reports from it is trusted. */
@@ -237,6 +285,8 @@ export class WorktreeLease {
   /** Exact `.git` pointer content written by `git worktree add`, before any agent action. */
   private readonly gitPointer: string;
   private readonly pinnedStandardsSnapshots: ReadonlyMap<string, string>;
+  /** Git blob id of each compiled standards file (what `git add` stores for the unmodified file). */
+  private readonly pinnedStandardsBlobs: ReadonlyMap<string, string>;
   private readonly excludePinnedStandardsFromDiff: boolean;
   private isReleased = false;
   private pinnedRevisionRef: string | null = null;
@@ -252,6 +302,7 @@ export class WorktreeLease {
     standardsLockPath: string | null;
     standardsPin?: StandardsPinRecord | null;
     pinnedStandardsSnapshots: ReadonlyMap<string, string>;
+    pinnedStandardsBlobs?: ReadonlyMap<string, string>;
     excludePinnedStandardsFromDiff: boolean;
     repoGit: GitLocation;
     worktreeGit: GitLocation;
@@ -267,6 +318,7 @@ export class WorktreeLease {
     this.standardsLockPath = params.standardsLockPath;
     this.standardsPin = params.standardsPin ?? null;
     this.pinnedStandardsSnapshots = params.pinnedStandardsSnapshots;
+    this.pinnedStandardsBlobs = params.pinnedStandardsBlobs ?? new Map();
     this.excludePinnedStandardsFromDiff = params.excludePinnedStandardsFromDiff;
     this.repoGit = params.repoGit;
     this.worktreeGit = params.worktreeGit;
@@ -330,13 +382,195 @@ export class WorktreeLease {
   }
 
   /** Runs a hardened git command pinned to this worktree's git dir, after checking the pointer is intact. */
-  private git(args: ReadonlyArray<string>): string {
+  private git(args: ReadonlyArray<string>, extras: GitExtras = {}): string {
+    return this.gitRaw(args, extras).toString('utf8');
+  }
+
+  private gitRaw(args: ReadonlyArray<string>, extras: GitExtras = {}): Buffer {
     this.assertActive();
     const problem = this.integrityProblem();
     if (problem) {
       throw new WorktreeIntegrityError(`Worktree of execution "${this.executionId}" is not trusted: ${problem}`);
     }
-    return runGit(this.worktreeGit, args);
+    return execGitRaw(this.worktreeGit, this.worktreeGit.config, args, extras);
+  }
+
+  /** True when the compiled standards files must never be part of the agent's revision. */
+  private get stripsPinnedStandards(): boolean {
+    return this.standardsPin !== null && this.excludePinnedStandardsFromDiff;
+  }
+
+  /**
+   * How a path that differs from the base revision relates to the compiled standards files:
+   * `compiled` when it is a pinned file carrying exactly the bytes the runner compiled (a
+   * regular file), `tampered` when it is a pinned file with any other content, type or a
+   * removal, a case variant of one (the same file on a case-insensitive file system), a
+   * non-directory in place of one of its parent directories, or anything inside a pinned
+   * file's path; otherwise `unrelated`. Paths equal to the base revision never appear.
+   */
+  private pinnedChangeKind(change: RawTreeChange): 'unrelated' | 'compiled' | 'tampered' {
+    let kind: 'unrelated' | 'compiled' | 'tampered' = 'unrelated';
+    const changed = change.path.toLowerCase();
+    for (const pinned of this.pinnedStandardsSnapshots.keys()) {
+      const lowered = pinned.toLowerCase();
+      if (change.path === pinned) {
+        const compiled =
+          change.status !== 'U' && REGULAR_FILE_MODES.has(change.newMode) && change.newOid === this.pinnedStandardsBlobs.get(pinned);
+        if (!compiled) return 'tampered';
+        kind = 'compiled';
+      } else if (changed === lowered) {
+        if (change.newMode !== ABSENT_MODE) return 'tampered';
+      } else if (lowered.startsWith(`${changed}/`)) {
+        if (change.newMode !== ABSENT_MODE && change.newMode !== TREE_MODE) return 'tampered';
+      } else if (changed.startsWith(`${lowered}/`)) {
+        if (change.newMode !== ABSENT_MODE) return 'tampered';
+      }
+    }
+    return kind;
+  }
+
+  private rawChanges(args: ReadonlyArray<string>): RawTreeChange[] {
+    return parseRawChanges(this.git(args));
+  }
+
+  /** Every commit reachable from HEAD and not from the base revision, and HEAD itself when it moved. */
+  private commitsSinceBase(): string[] {
+    const head = this.getHeadRevision();
+    const commits = this.git(['rev-list', '--topo-order', '--reverse', `${this.baseRevision}..HEAD`])
+      .split('\n')
+      .map((line) => line.trim())
+      .filter((line) => REVISION_PATTERN.test(line));
+    if (head !== this.baseRevision && !commits.includes(head)) commits.push(head);
+    return commits;
+  }
+
+  private pinnedTreeEntries(revision: string): Map<string, { mode: string; oid: string }> {
+    const paths = [...this.pinnedStandardsSnapshots.keys()];
+    return parseTreeEntries(this.git(['ls-tree', '-r', '-z', '--full-tree', revision, '--', ...paths]), new Set(paths));
+  }
+
+  /**
+   * Null when no commit since the base revision and nothing staged in the index carries
+   * a standards file with content other than its base-revision content (or absence) or
+   * the exact bytes the runner compiled; otherwise which paths and where. The working-tree
+   * check (`standardsPinProblem`) cannot see this: an agent with git can commit an edited
+   * AGENTS.md or lock and then put the compiled bytes back (ADR-0030 amendment, QA2-R1).
+   */
+  committedStandardsPinProblem(): string | null {
+    if (!this.standardsPin) return null;
+    const findings: string[] = [];
+    const inspect = (where: string, changes: RawTreeChange[]) => {
+      for (const change of changes) {
+        if (this.pinnedChangeKind(change) === 'tampered') findings.push(`${change.path} (${where})`);
+      }
+    };
+    inspect('staged', this.rawChanges(['diff-index', '--cached', ...RAW_DIFF_FLAGS, this.baseRevision]));
+    for (const commit of this.commitsSinceBase()) {
+      inspect(`commit ${commit.slice(0, 12)}`, this.rawChanges(['diff-tree', '-t', ...RAW_DIFF_FLAGS, this.baseRevision, commit]));
+    }
+    if (findings.length === 0) return null;
+    return `the standards files compiled from the registry were committed or staged with other content: ${findings.slice(0, 5).join(', ')}${findings.length > 5 ? ` and ${findings.length - 5} more` : ''}`;
+  }
+
+  /**
+   * Builds the tree of `commit` with every pinned path restored to its base-revision entry
+   * (or removed when absent at base), in a private index file; the worktree and its index
+   * are not touched.
+   */
+  private treeWithBaseStandards(commit: string, baseEntries: ReadonlyMap<string, { mode: string; oid: string }>, indexFile: string): string {
+    const env = { GIT_INDEX_FILE: indexFile };
+    this.git(['read-tree', commit], { env });
+    this.setPinnedIndexEntries(baseEntries, env);
+    return this.git(['write-tree'], { env }).trim();
+  }
+
+  /** Index entries of the pinned paths become `entries` (paths not in `entries` are removed from the index). */
+  private setPinnedIndexEntries(entries: ReadonlyMap<string, { mode: string; oid: string }>, env: Record<string, string> = {}): void {
+    const paths = [...this.pinnedStandardsSnapshots.keys()];
+    const present = paths.filter((path) => entries.has(path));
+    const absent = paths.filter((path) => !entries.has(path));
+    if (present.length > 0) {
+      this.git(['update-index', '--add', ...present.flatMap((path) => {
+        const entry = entries.get(path) as { mode: string; oid: string };
+        return ['--cacheinfo', `${entry.mode},${entry.oid},${path}`];
+      })], { env });
+    }
+    if (absent.length > 0) this.git(['update-index', '--force-remove', '--', ...absent], { env });
+  }
+
+  /** A copy of `commit` with `tree` and `parents`: same author (name, email, date) and message; the runner commits it. */
+  private recommit(commit: string, tree: string, parents: ReadonlyArray<string>, committer: GitCommitAuthor): string {
+    const raw = this.gitRaw(['cat-file', 'commit', commit]);
+    const split = raw.indexOf('\n\n');
+    const header = (split >= 0 ? raw.subarray(0, split) : raw).toString('utf8');
+    const message = split >= 0 ? raw.subarray(split + 2) : Buffer.alloc(0);
+    const author = /^author (.*) <([^>]*)> (\d+) ([+-]\d{4})$/m.exec(header);
+    if (!author) throw new Error(`Commit ${commit} has no readable author; its revision cannot be rebuilt without the standards files`);
+    const encoding = /^encoding (\S+)$/m.exec(header)?.[1];
+    const env = {
+      GIT_AUTHOR_NAME: author[1] as string,
+      GIT_AUTHOR_EMAIL: author[2] as string,
+      GIT_AUTHOR_DATE: `@${author[3] as string} ${author[4] as string}`,
+      GIT_COMMITTER_NAME: committer.name,
+      GIT_COMMITTER_EMAIL: committer.email,
+    };
+    const args = [...(encoding ? ['-c', `i18n.commitEncoding=${encoding}`] : []), 'commit-tree', tree, ...parents.flatMap((parent) => ['-p', parent])];
+    const rebuilt = this.git(args, { env, input: message }).trim();
+    if (!REVISION_PATTERN.test(rebuilt)) throw new Error(`Unexpected commit id from git commit-tree: ${rebuilt}`);
+    return rebuilt;
+  }
+
+  /**
+   * Keeps the runner-compiled standards files out of the revision under review (ADR-0030):
+   * every commit since the base revision that carries a pinned file (the agent staged
+   * everything, e.g. `git add -A && git commit`) is rebuilt with the pinned paths at their
+   * base-revision content, or absent when absent at base, keeping the agent's other changes,
+   * author identity and message; descendants are rebuilt onto the new commits, and a commit
+   * left empty by this is dropped. HEAD moves to the rebuilt revision (pinned under
+   * `refs/aeos/runs/<executionId>`) and the index entries of the pinned paths are reset, so
+   * neither the agent's staging nor the runner's own commit can carry them. The working
+   * tree is not touched. Call only after `committedStandardsPinProblem()` returned null.
+   * Returns the rebuilt HEAD, or null when nothing had to be rebuilt.
+   */
+  excludeStandardsFromRevision(committer: GitCommitAuthor = DEFAULT_GIT_AUTHOR): string | null {
+    this.assertActive();
+    if (!this.stripsPinnedStandards) return null;
+    const pinned = new Set(this.pinnedStandardsSnapshots.keys());
+    const baseEntries = this.pinnedTreeEntries(this.baseRevision);
+    const head = this.getHeadRevision();
+    const range = this.git(['rev-list', '--topo-order', '--reverse', '--parents', `${this.baseRevision}..HEAD`])
+      .split('\n')
+      .map((line) => line.trim().split(' '))
+      .filter((ids) => ids.every((id) => REVISION_PATTERN.test(id)));
+    const treeOf = (revision: string) => this.git(['rev-parse', `${revision}^{tree}`]).trim();
+    const rebuilt = new Map<string, string>();
+    const indexFile = join(this.tempParentDir, `aeos-standards-${process.pid}.index`);
+    try {
+      for (const [commit, ...parents] of range) {
+        if (!commit) continue;
+        const newParents = [...new Set(parents.map((parent) => rebuilt.get(parent) ?? parent))];
+        const parentsChanged = newParents.length !== parents.length || newParents.some((parent, index) => parent !== parents[index]);
+        const carriesStandards = this.rawChanges(['diff-tree', ...RAW_DIFF_FLAGS, this.baseRevision, commit]).some((change) => pinned.has(change.path));
+        if (!carriesStandards && !parentsChanged) continue;
+        const tree = carriesStandards ? this.treeWithBaseStandards(commit, baseEntries, indexFile) : treeOf(commit);
+        const onlyParent = newParents.length === 1 && parents.length === 1 ? newParents[0] : undefined;
+        if (carriesStandards && onlyParent && tree === treeOf(onlyParent) && treeOf(commit) !== treeOf(parents[0] as string)) {
+          // The commit only added the standards files: nothing of the agent's work is left in it.
+          rebuilt.set(commit, onlyParent);
+          continue;
+        }
+        rebuilt.set(commit, this.recommit(commit, tree, newParents, committer));
+      }
+    } finally {
+      rmSync(indexFile, { force: true });
+    }
+    const newHead = rebuilt.get(head) ?? head;
+    if (newHead !== head) {
+      this.git(['update-ref', '--no-deref', '-m', `aeos: standards files excluded from the revision of execution ${this.executionId}`, 'HEAD', newHead, head]);
+      if (newHead !== this.baseRevision) this.pinRevision(newHead);
+    }
+    this.setPinnedIndexEntries(this.pinnedTreeEntries('HEAD'));
+    return newHead !== head ? newHead : null;
   }
 
   private isUnmodifiedRunnerStandardsFile(relPath: string): boolean {
@@ -400,12 +634,9 @@ export class WorktreeLease {
     const untracked = this.listAgentUntrackedFiles();
     const toStage = [...new Set([...trackedModified, ...untracked])].sort();
 
-    if (toStage.length === 0) {
-      const stagedOnly = this.git(['diff', ...SAFE_DIFF_FLAGS, '--cached', '--name-only']).trim();
-      if (stagedOnly.length === 0) return null;
-    } else {
-      this.git(['add', '-A', '--', ...toStage]);
-    }
+    if (toStage.length > 0) this.git(['add', '-A', '--', ...toStage]);
+    // Whatever was staged, the runner's commit never carries the compiled standards files (ADR-0030).
+    if (this.stripsPinnedStandards) this.setPinnedIndexEntries(this.pinnedTreeEntries('HEAD'));
 
     const stagedAfterAdd = this.git(['diff', ...SAFE_DIFF_FLAGS, '--cached', '--name-only']).trim();
     if (stagedAfterAdd.length === 0) return null;
@@ -438,6 +669,17 @@ export class WorktreeLease {
   captureOutcome(): WorktreeOutcome {
     this.assertActive();
     const headRevision = this.getHeadRevision();
+    if (this.stripsPinnedStandards && headRevision !== this.baseRevision) {
+      // changedFiles and the patch hide unmodified standards files; the revision itself must not carry them either.
+      const carried = this.rawChanges(['diff-tree', ...RAW_DIFF_FLAGS, this.baseRevision, headRevision])
+        .filter((change) => this.pinnedStandardsSnapshots.has(change.path))
+        .map((change) => change.path);
+      if (carried.length > 0) {
+        throw new Error(
+          `Revision ${headRevision} of execution "${this.executionId}" carries standards files compiled by the runner (${carried.slice(0, 5).join(', ')}); call excludeStandardsFromRevision() before capturing the outcome`,
+        );
+      }
+    }
 
     const commitsRaw = this.git(['rev-list', '--reverse', `${this.baseRevision}..HEAD`]);
     const commits = commitsRaw
@@ -569,6 +811,7 @@ export function createIsolatedWorktree(
     let standardsLockPath: string | null = null;
     let standardsPin: StandardsPinRecord | null = null;
     const pinnedStandardsSnapshots = new Map<string, string>();
+    const pinnedStandardsBlobs = new Map<string, string>();
     let excludePinnedStandardsFromDiff = true;
 
     if (options.pinStandards) {
@@ -608,6 +851,13 @@ export function createIsolatedWorktree(
         writeFileSync(path, file.content);
         pinnedStandardsSnapshots.set(file.path, file.content);
       }
+      // The blob id `git add` gives each unmodified file, to recognise it in commits and the index.
+      const paths = [...pinnedStandardsSnapshots.keys()];
+      if (paths.length > 0) {
+        const oids = runGit(worktreeGit, ['hash-object', '--no-filters', '--', ...paths]).split('\n').map((line) => line.trim()).filter(Boolean);
+        if (oids.length !== paths.length) throw new Error('Could not hash the compiled standards files');
+        paths.forEach((path, index) => pinnedStandardsBlobs.set(path, oids[index] as string));
+      }
       standardsLockPath = join(worktreeDir, LOCK_PATH);
       standardsLockDigest = digestOf(compiled.lock);
       const outputs = (compiled.lock as { outputs: Array<{ path: string; sha256: string }> }).outputs;
@@ -631,6 +881,7 @@ export function createIsolatedWorktree(
       standardsLockPath,
       standardsPin,
       pinnedStandardsSnapshots,
+      pinnedStandardsBlobs,
       excludePinnedStandardsFromDiff,
       repoGit,
       worktreeGit,
