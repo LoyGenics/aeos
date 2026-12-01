@@ -73,6 +73,7 @@ function makeWorkOrderSummary(overrides: Partial<WorkOrderSummary> = {}): WorkOr
     rework_cycles_used: 0,
     delegation_depth: 0,
     deadline_at: null,
+    deadline_overdue: false,
     created_at: T0,
     updated_at: T0,
     ...overrides,
@@ -778,6 +779,40 @@ describe('AI execution requests on the Work Order detail', () => {
     await user.click(within(form).getByRole('button', { name: /Request AI execution/ }));
     expect(await within(form).findByRole('alert')).toHaveTextContent('Sandbox repository not found.');
     expect(api.calls('/api/v1/work_orders/{key}/execution_requests', 'POST')[0]?.body).toMatchObject({ agents: { engineer: learner.handle } });
+  });
+
+  it('shows a company budget refusal from the server', async () => {
+    const api = installMockApi();
+    api
+      .on('get', '/api/v1/csrf', { csrf_token: 'csrf-exec' })
+      .on('get', '/api/v1/work_orders/{key}', () => ({ data: approvedDetail('approved') }))
+      .on('get', '/api/v1/execution_backends', { data: [] })
+      .on('get', '/api/v1/agents', ({ query }) =>
+        fx.agentsPage([{ ...(fx.agentSummaries[0] as AgentSummary), handle: handlesByRole[query.get('role') ?? ''] ?? 'unknown' }]),
+      )
+      .on('get', '/api/v1/execution_requests', { data: [] })
+      .on('post', '/api/v1/work_orders/{key}/execution_requests', problem(422, 'Company monthly budget exceeded', {
+        detail: 'WO-0003 would exceed Software Co\'s monthly budget: 90.00 USD recorded since 2026-12-01 + 0.00 USD committed to 0 execution(s) in flight + 20.00 USD for this Work Order > 100.00 USD',
+      }));
+
+    const { user } = renderOperations('/work-orders/WO-0003');
+    const form = await screen.findByRole('form', { name: 'Request AI execution' });
+    await waitFor(() => expect(within(form).getByLabelText('Independent QA')).toHaveValue(handlesByRole['qa-engineer']));
+    await user.type(within(form).getByLabelText('Repository key'), 'invoice-utils');
+    await user.click(within(form).getByRole('button', { name: /Request AI execution/ }));
+    expect(await within(form).findByRole('alert')).toHaveTextContent(/would exceed Software Co's monthly budget/);
+  });
+
+  it('flags a Work Order whose deadline has passed', async () => {
+    const api = installMockApi();
+    const overdue = { ...approvedDetail('running'), deadline_at: '2026-11-25T17:00:00Z', deadline_overdue: true };
+    api
+      .on('get', '/api/v1/work_orders/{key}', { data: overdue })
+      .on('get', '/api/v1/execution_backends', { data: [] })
+      .on('get', '/api/v1/execution_requests', { data: [] });
+    renderOperations('/work-orders/WO-0003');
+    expect(await screen.findByText(/^Overdue since/)).toBeInTheDocument();
+    expect(screen.queryByText(/^Due /)).not.toBeInTheDocument();
   });
 
   it('explains that execution needs a human approval first', async () => {

@@ -110,7 +110,13 @@ function WorkOrderDetailView({ workOrder }: { workOrder: WorkOrderDetail }) {
           ) : null}
           {workOrder.responsible_agent ? <Occupant agent={workOrder.responsible_agent} /> : null}
           {workOrder.deadline_at ? (
-            <Badge tone="outline">Due {formatDateTime(workOrder.deadline_at)}</Badge>
+            workOrder.deadline_overdue ? (
+              <Badge tone="danger" title="The deadline has passed and the Work Order is not accepted, delivered, rejected or cancelled.">
+                Overdue since {formatDateTime(workOrder.deadline_at)}
+              </Badge>
+            ) : (
+              <Badge tone="outline">Due {formatDateTime(workOrder.deadline_at)}</Badge>
+            )
           ) : null}
         </div>
       </PageHeader>

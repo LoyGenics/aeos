@@ -417,6 +417,14 @@ function WorkOrderRow({ workOrder }: { workOrder: WorkOrderSummary }) {
       </td>
       <td data-label="State" className={tableStyles.nowrap}>
         <Badge tone={workOrderStateTone(workOrder.state)}>{workOrderStateLabel[workOrder.state]}</Badge>
+        {workOrder.deadline_overdue ? (
+          <>
+            {' '}
+            <Badge tone="danger" size="sm" title={workOrder.deadline_at ? `Deadline ${formatDateTime(workOrder.deadline_at)}` : undefined}>
+              Overdue
+            </Badge>
+          </>
+        ) : null}
       </td>
       <td data-label="Retries / Rework" className={tableStyles.numeric}>
         {workOrder.retries_used} / {workOrder.rework_cycles_used}

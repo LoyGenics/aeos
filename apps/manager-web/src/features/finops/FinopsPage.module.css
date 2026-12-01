@@ -190,3 +190,54 @@
   font-size: var(--text-xs);
   color: var(--color-text-muted);
 }
+
+/* Company budgets and budget alerts (ADR-0037) */
+.budgetForm {
+  display: grid;
+  gap: var(--space-3);
+  padding: var(--space-4) var(--space-5);
+  border-top: 1px solid var(--color-border-subtle);
+}
+
+.budgetFields {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+  gap: var(--space-3);
+  border: 0;
+  padding: 0;
+  margin: 0;
+}
+
+.budgetFields legend {
+  grid-column: 1 / -1;
+  margin-bottom: var(--space-2);
+}
+
+.formAlert {
+  padding: var(--space-2) var(--space-3);
+  border-radius: var(--radius-md);
+  border: 1px solid var(--color-danger);
+  color: var(--color-danger);
+  font-size: var(--text-sm);
+}
+
+.formStatus {
+  font-size: var(--text-sm);
+  color: var(--color-text-secondary);
+}
+
+.alertRow {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: var(--space-3);
+  padding: var(--space-2) var(--space-3);
+  border-radius: var(--radius-md);
+  border: 1px solid var(--color-border-subtle);
+  background: var(--color-surface-sunken);
+}
+
+.alertMessage {
+  font-size: var(--text-sm);
+  color: var(--color-text);
+}

@@ -66,6 +66,7 @@ function workOrder(key: string, title: string, state: WorkOrderState, overrides:
     rework_cycles_used: 0,
     delegation_depth: 1,
     deadline_at: null,
+    deadline_overdue: false,
     created_at: T0,
     updated_at: T0,
     ...overrides,

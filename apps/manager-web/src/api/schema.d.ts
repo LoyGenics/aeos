@@ -1891,7 +1891,14 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Ask for an approved Work Order to be executed by AI agents (people only; ADR-0017) */
+        /**
+         * Ask for an approved Work Order to be executed by AI agents (people only; ADR-0017)
+         * @description Accepting the request reserves the Work Order's USD budget limit against its company's monthly
+         *     budget (ADR-0037). It is refused with 422 `urn:aeos:problem:company-budget-exceeded` when the
+         *     company's month-to-date recorded cost (UTC month; unmeasured costs charged at their Work Order's
+         *     limit) plus the limits of executions in flight plus this Work Order's limit would exceed the budget,
+         *     when the Work Order has no USD limit while a budget applies, or when the month's spending cannot be bounded.
+         */
         post: {
             parameters: {
                 query?: never;
@@ -4896,6 +4903,174 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/finops/company_budgets": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Monthly budgets and month-to-date position of the visible companies (ADR-0037) */
+        get: {
+            parameters: {
+                query?: {
+                    company?: string;
+                };
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Company budget statuses */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            data: components["schemas"]["CompanyBudgetStatus"][];
+                        };
+                    };
+                };
+                401: components["responses"]["Unauthorized"];
+                403: components["responses"]["Forbidden"];
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/finops/company_budgets/{company_key}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                company_key: string;
+            };
+            cookie?: never;
+        };
+        /** A visible company's budget, month-to-date position and budget history */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    company_key: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Company budget detail */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            data: components["schemas"]["CompanyBudgetDetail"];
+                        };
+                    };
+                };
+                401: components["responses"]["Unauthorized"];
+                404: components["responses"]["NotFound"];
+            };
+        };
+        put?: never;
+        /**
+         * Set a new version of a company's monthly budget (human enterprise admins only)
+         * @description Appends a budget version; earlier versions are kept. Agents, services and company managers are
+         *     refused with 403. A company the principal cannot see is 404.
+         */
+        post: {
+            parameters: {
+                query?: never;
+                header?: {
+                    /** @description Required for cookie-authenticated, state-changing requests. */
+                    "X-CSRF-Token"?: components["parameters"]["CsrfHeader"];
+                };
+                path: {
+                    company_key: string;
+                };
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["CompanyBudgetSetRequest"];
+                };
+            };
+            responses: {
+                /** @description Budget version recorded */
+                201: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            data: components["schemas"]["CompanyBudgetDetail"];
+                        };
+                    };
+                };
+                401: components["responses"]["Unauthorized"];
+                403: components["responses"]["Forbidden"];
+                404: components["responses"]["NotFound"];
+                422: components["responses"]["UnprocessableContent"];
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/finops/budget_alerts": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Budget alerts of the visible companies, newest first (ADR-0037) */
+        get: {
+            parameters: {
+                query?: {
+                    company?: string;
+                    kind?: "company_budget_threshold" | "run_budget_exceeded" | "schedule_budget_exceeded" | "schedule_budget_exhausted";
+                };
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Budget alerts (at most 200) */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            data: components["schemas"]["BudgetAlert"][];
+                        };
+                    };
+                };
+                401: components["responses"]["Unauthorized"];
+                403: components["responses"]["Forbidden"];
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/experience/episodes": {
         parameters: {
             query?: never;
@@ -6923,6 +7098,13 @@ export interface components {
             approval_id?: string | null;
             /** Format: uuid */
             blocking_approval_id?: string | null;
+            /**
+             * @description Optional (ADR-0037). The first successful request with a key stores it on its transition; a replay
+             *     by the same principal with the same body returns that transition (the work_order block shows the
+             *     Work Order as it is now) and changes nothing. Reusing the key on this Work Order with a different
+             *     body or by another principal is refused with 422 `urn:aeos:problem:idempotency-key-conflict`.
+             */
+            idempotency_key?: string | null;
         };
         WorkOrderSummary: {
             /** Format: uuid */
@@ -6946,6 +7128,8 @@ export interface components {
             delegation_depth: number;
             /** Format: date-time */
             deadline_at: string | null;
+            /** @description The deadline has passed and the Work Order is not accepted, delivered, rejected or cancelled (ADR-0037). */
+            deadline_overdue: boolean;
             /** Format: date-time */
             created_at: string;
             /** Format: date-time */
@@ -8143,20 +8327,116 @@ export interface components {
             event_count: number;
             total: string | null;
         };
+        FinopsMeasurementBuckets: {
+            actual: components["schemas"]["FinopsBucket"][];
+            estimated: components["schemas"]["FinopsBucket"][];
+            allocated_subscription: components["schemas"]["FinopsBucket"][];
+            unknown: components["schemas"]["FinopsBucket"][];
+        };
+        /**
+         * @description attributed: the department or agent is visible to the principal; not_visible: cost recorded in a
+         *     visible company by a department or agent the principal may not see (grouped, never named);
+         *     unattributed: the usage event names no department or agent.
+         * @enum {string}
+         */
+        FinopsAttribution: "attributed" | "not_visible" | "unattributed";
+        FinopsOrgUnitBreakdown: {
+            attribution: components["schemas"]["FinopsAttribution"];
+            org_unit: components["schemas"]["OrgUnitRef"] | null;
+            company: components["schemas"]["CompanyRef"] | null;
+            event_count: number;
+            by_measurement: components["schemas"]["FinopsMeasurementBuckets"];
+        };
+        FinopsAgentBreakdown: {
+            attribution: components["schemas"]["FinopsAttribution"];
+            agent: components["schemas"]["AgentRef"] | null;
+            event_count: number;
+            by_measurement: components["schemas"]["FinopsMeasurementBuckets"];
+        };
         FinopsSummary: {
             event_count: number;
             internal_chargeback_excluded_count: number;
-            by_measurement: {
-                actual: components["schemas"]["FinopsBucket"][];
-                estimated: components["schemas"]["FinopsBucket"][];
-                allocated_subscription: components["schemas"]["FinopsBucket"][];
-                unknown: components["schemas"]["FinopsBucket"][];
-            };
+            by_measurement: components["schemas"]["FinopsMeasurementBuckets"];
             by_phase: {
                 [key: string]: {
                     [key: string]: components["schemas"]["FinopsBucket"][];
                 };
             };
+            /** @description Cost by department (the org unit recorded on each usage event, C-20.3-02). */
+            by_org_unit: components["schemas"]["FinopsOrgUnitBreakdown"][];
+            /** @description Cost by agent (C-20.3-02). */
+            by_agent: components["schemas"]["FinopsAgentBreakdown"][];
+        };
+        /** @description Decimal amount in USD. */
+        UsdAmount: string;
+        CompanyBudgetVersion: {
+            /** Format: uuid */
+            id: string;
+            /** @description Null clears the budget from this version on. */
+            monthly_limit_usd: components["schemas"]["UsdAmount"] | null;
+            reason: string;
+            /** Format: uuid */
+            set_by_principal_id: string;
+            set_by_display_name: string;
+            /** Format: date-time */
+            created_at: string;
+        };
+        /**
+         * @description A company's monthly budget and month-to-date position (ADR-0037). Months are UTC calendar months.
+         *     recorded_usd = recorded_known_usd (USD cost events: actual, estimated, allocated_subscription) +
+         *     unknown_cost_charge_usd (each run whose cost was not measured is charged its Work Order's USD limit).
+         *     exposure_usd = recorded_usd + committed_usd (USD limits of execution requests in flight). Amounts
+         *     that cannot be bounded are null and unbounded_reason says why; percent_used is recorded_usd / limit.
+         */
+        CompanyBudgetStatus: {
+            company: components["schemas"]["CompanyRef"];
+            budget: components["schemas"]["CompanyBudgetVersion"] | null;
+            /** Format: date-time */
+            month_start: string;
+            monthly_limit_usd: components["schemas"]["UsdAmount"] | null;
+            recorded_known_usd: components["schemas"]["UsdAmount"];
+            unknown_cost_run_count: number;
+            unknown_cost_charge_usd: components["schemas"]["UsdAmount"] | null;
+            recorded_usd: components["schemas"]["UsdAmount"] | null;
+            committed_usd: components["schemas"]["UsdAmount"] | null;
+            open_request_count: number;
+            exposure_usd: components["schemas"]["UsdAmount"] | null;
+            available_usd: components["schemas"]["UsdAmount"] | null;
+            percent_used: components["schemas"]["UsdAmount"] | null;
+            unbounded_reason: string | null;
+        };
+        CompanyBudgetDetail: components["schemas"]["CompanyBudgetStatus"] & {
+            /** @description Budget versions, newest first (append-only). */
+            history: components["schemas"]["CompanyBudgetVersion"][];
+        };
+        CompanyBudgetSetRequest: {
+            /** @description Monthly limit in USD with at most two decimals; null clears the budget. */
+            monthly_limit_usd: string | null;
+            reason: string;
+        };
+        BudgetAlert: {
+            /** Format: uuid */
+            id: string;
+            /** @enum {string} */
+            kind: "company_budget_threshold" | "run_budget_exceeded" | "schedule_budget_exceeded" | "schedule_budget_exhausted";
+            company: components["schemas"]["CompanyRef"];
+            /** @enum {integer|null} */
+            threshold_percent: 80 | 100 | null;
+            /** Format: date-time */
+            period_start: string | null;
+            limit_usd: components["schemas"]["UsdAmount"];
+            observed_usd: components["schemas"]["UsdAmount"];
+            work_order_key: string | null;
+            /** Format: uuid */
+            agent_run_id: string | null;
+            schedule: {
+                /** Format: uuid */
+                id: string;
+                name: string;
+            } | null;
+            message: string;
+            /** Format: date-time */
+            raised_at: string;
         };
         ExperienceEpisodeRecord: {
             /** Format: uuid */
