@@ -1,25 +1,27 @@
 # Gap register
 
-Baseline: re-classified on 2026-11-29 against `main` at `a04906a`; the first version described `320dfcb`. Every requirement in [TRACEABILITY.md](TRACEABILITY.md) that is not `INTEGRATED`, `END_TO_END_VERIFIED` or `LIVE_VERIFIED` appears below (75 rows, down from 142). Rows that moved up are listed in "Closed since 320dfcb". Statuses and the terms used for strength (designed, implemented, integrated, tested, independently verified, live verified, scientifically validated) are defined in TRACEABILITY.md and IMPLEMENTATION_STATUS.md.
+Baseline: re-classified on 2026-11-29 against `main` at `a04906a`; the first version described `320dfcb`. Every requirement in [TRACEABILITY.md](TRACEABILITY.md) that is not `INTEGRATED`, `END_TO_END_VERIFIED` or `LIVE_VERIFIED` appears below (67 rows on `codex/aeos-v5`, 75 at `a04906a`, 142 at `320dfcb`). Rows that moved up are listed in "Closed since 320dfcb". Statuses and the terms used for strength (designed, implemented, integrated, tested, independently verified, live verified, scientifically validated) are defined in TRACEABILITY.md and IMPLEMENTATION_STATUS.md.
 
 "Why" uses four causes: **Missing code**, **Disconnected** (code exists but nothing in the operational path uses it, or the path bypasses it), **Blocked externally**, **Deferred by Constitution**. "Smallest next step" is the least change that moves the row to `INTEGRATED` or reveals that it should not.
 
-By status: `BLOCKED_EXTERNAL` 3, `CONTRACT_ONLY` 8, `DEFERRED_BY_CONSTITUTION` 8, `IMPLEMENTED` 18, `NOT_STARTED` 38.
+By status: `BLOCKED_EXTERNAL` 3, `CONTRACT_ONLY` 7, `DEFERRED_BY_CONSTITUTION` 8, `IMPLEMENTED` 14, `NOT_STARTED` 35.
 
 ## Ten most important gaps
 
+Re-ranked on 2026-12-01 for the v5 integration (local branch `codex/aeos-v5`).
+
 | # | Rows | Gap |
 |---|---|---|
-| 1 | C-12.3-02 (human step), C-12.6-01 (production path) | The learning loop has not run live end to end through the worker. Candidates are created by code, but no lesson has been verified by an independent person with held-out evidence (ADR-0020), so the worker has never retrieved a core-api lesson in a real run. Retrieval was observed live only in the CEB pilot with an authored research-tenant corpus. |
-| 2 | C-6.1-04, C-6.1-02, C-6.1-03 | One live provider. Codex (broken install), Gemini (not signed in) and every API provider (no keys) are BLOCKED_EXTERNAL; their adapters are tested against fakes only. |
-| 3 | C-6.3-01 (terms), C-22.2-01 | Claude Code's unattended-use terms are unverified, so every run is supervised; a pinned model is unavailable, so the Model Capability track cannot run. An Anthropic API key would address both (decision for the owner). |
-| 4 | A-12-01, C-21-01, C-22.9-01 | Research cannot yet support a claim: the pilot is n = 2 paired units and inconclusive, the model is not pinned, the protocol is a draft, there is no literature review, and the one dataset is authored, not curated. |
-| 5 | C-7.3-01, C-7.3-02, C-7.3-03 | No customer principals or portal and no BA clarification loop; customer requests are entered and decided by operators. |
-| 6 | C-7.5-02, C-5.2-10, C-20.2-02 | Cross-company work has never run live; no chargeback producer; no Artifact entity (revisions are git refs merged by hand). |
-| 7 | C-17.5-02, C-17.1-02, C-17.3-01, C-18.3-02 | Nothing produces agent interactions; the Living World's department level is never requested and has no animation; the inspector omits backend, model, usage and learning. |
-| 8 | C-5.2-11, C-20.4-02, engineering gap E1 | No OpenTelemetry, metrics or run-budget alerts; CI does not run `@aeos/research` and no GitHub CI run is recorded since `320dfcb`. |
-| 9 | C-8.5-02, C-8.8-03, C-9.3-01 | Standards are delivered as prompt text, not compiled into worktrees; skill evaluators never run on live outputs; retrieved code slices are not delivered to agents. |
-| 10 | C-4.1-02, C-2.1-01, C-4.2-01 | No per-agent skills or career records and no training workflow; the AI Academy (ADR-0028) produces briefs and study queues only, so agents do not develop capabilities beyond their initial stack. |
+| 1 | C-12.3-02 (human step), C-12.6-01 (production path) | The learning loop has not run live end to end. Candidates, review dates, revocation before every disclosing call and attributed outcomes are built and tested, but no lesson has been verified by an independent person, so a real Work Order has never retrieved one. WO-0003 still awaits approval. |
+| 2 | C-2.1-01, C-4.1-02, M-8.3-01 (live use) | Agent skills, held-out assessment and capability transfer are integrated but have never run with a real practice Work Order or a person's assessment, and the worker does not yet route work by verified skill. |
+| 3 | C-6.1-04, C-6.1-03 | One live provider. Codex is not installed officially, Gemini is not signed in, no API keys are set and Antigravity has no documented CLI. |
+| 4 | C-6.3-01 (terms), C-22.2-01 | Claude Code's unattended-use terms are unverified and no pinned model is available, so every run is supervised and the Model Capability track cannot run. |
+| 5 | A-12-01, C-22.9-01, C-22.10-01 | Research cannot yet support a claim: the pilot is n = 2 and inconclusive, one repository is one cluster, the protocol lacks controls the literature review calls for, and there is no curation pipeline. |
+| 6 | C-7.3-01, C-7.3-02, C-7.3-03 | No customer principals, portal or BA clarification loop; operators enter and decide customer requests. |
+| 7 | C-7.5-02, C-5.2-10, C-20.2-02 | Cross-company work has never run live; no chargeback producer; no Artifact entity. |
+| 8 | C-5.2-11 | No OpenTelemetry or metrics. Worker requests now carry the workflow id as a correlation id, so one workflow's core-api events can be grouped. |
+| 9 | C-9.3-01, C-9.5-01 | Retrieved code slices still do not reach agents; checkpoint compaction is not integrated. |
+| 10 | C-17.1-02, C-17.3-01, C-18.3-02 | The Living World's department level is never requested and has no animation; the inspector omits backend, model and usage. Interactions are recorded only after the slice, so none is shown as active. |
 
 Known limits of rows already at `LIVE_VERIFIED` (not gaps in the table, but not closed either): containers share the host kernel and the engineer session runs on the host inside Claude Code's sandbox (no microVM); `--restricted` file-tool confinement, the `Edit(.git)` deny rules, Linux bubblewrap and a real `--max-budget-usd` stop were not exercised with a real session; Codex runs only with the operator's unconfined-reads opt-in.
 
@@ -27,11 +29,10 @@ Known limits of rows already at `LIVE_VERIFIED` (not gaps in the table, but not 
 
 | ID | Status | Gap | Why | Smallest next step | Dependency |
 |---|---|---|---|---|---|
-| C-2.1-01 | `NOT_STARTED` | No per-agent capability development workflow or evidence store | Missing code | Add an agent_capability_evidence table fed by verified episodes (read-only first); no promotion automation | Verified lessons exist (human step, C-12.3-02) |
 | C-3.2-02 | `BLOCKED_EXTERNAL` | Canonical blueprint v0.3 JSON not supplied | Blocked externally (owner must supply the file) | When supplied, run the importer against it and diff against the derived YAML | Project owner |
 | C-3.3-02 | `NOT_STARTED` | Project assignments, partnerships, resource ownership and approval-authority relations are not modelled (temporary teams are: C-3.3-04) | Missing code | Model each only with the first feature that needs it | None |
-| C-4.1-02 | `NOT_STARTED` | Agents carry no skills, verified-experience or career records (verified performance is derived on request: C-4.3-01) | Missing code | Add an agent_capability_evidence table fed by verified episodes (read-only first); no promotion automation | C-2.1-01 |
-| C-4.2-01 | `NOT_STARTED` | No professional-development workflow (study queues from ADR-0028 only list what a role should study) | Missing code | Build on the performance report (C-4.3-01) and the study queues; promotions must cite verified metrics | None |
+| C-4.1-04 | `NOT_STARTED` | No career history on agent identity | Missing code | Derive from position assignments and skill events when a consumer needs it | None |
+| C-4.2-02 | `NOT_STARTED` | No mentorship, specialization or performance-based retirement | Missing code | Build on verified skills and the performance report; retirement must cite measured evidence | C-2.1-01 |
 | C-5.2-04 | `NOT_STARTED` | Sprite/Rive evaluation never done | Missing code | Time-boxed spike recorded as an ADR before any animation asset work | C-17.3-01 |
 | C-5.2-06 | `DEFERRED_BY_CONSTITUTION` | pgvector when justified | Deferred by Constitution | None until the gating evidence exists | Roadmap gate |
 | C-5.2-09 | `NOT_STARTED` | No Python or Rust workload exists | Missing code (no workload justifies it yet) | Wait for the first measured workload (e.g. benchmark statistics); do not scaffold | A measured Python workload (the AEOS-CEB analysis is TypeScript) |
@@ -39,9 +40,8 @@ Known limits of rows already at `LIVE_VERIFIED` (not gaps in the table, but not 
 | C-5.2-11 | `NOT_STARTED` | No traces or metrics | Missing code | Add OTel to core-api request handling and the worker's activities | None |
 | C-5.3-04 | `NOT_STARTED` | Knowledge Registry and Federation contexts absent | Missing code (Federation also deferred) | Add Knowledge only with its first source-grounded document; Federation after measurements (C-7.7-01) | None |
 | C-5.6-01 | `IMPLEMENTED` | Python/Rust standards are only `proposed`; no golden paths | Missing code | Promote STD-PY-001/RUST-001 only when a real workload exists; otherwise leave proposed | C-5.2-09 |
-| C-6.1-02 | `IMPLEMENTED` | HTTP model adapters are implemented but unused by the worker and never run with a real key | Blocked externally (no API key on this host) and disconnected (the worker drives only the three CLI backends) | Provide a key, run one supervised, budgeted call through AnthropicMessagesAdapter with a pinned model, then route structured_text through it | Operator provides an API key |
 | C-6.1-03 | `IMPLEMENTED` | Direct-model adapters (Anthropic, OpenAI-compatible, Gemini, speech, image) exist against fake servers only; no local-inference adapter | Blocked externally (no keys; spending not authorized) | Provide keys for the providers wanted; add a local-model adapter only when a local model is installed | API keys or a local model |
-| C-6.1-04 | `BLOCKED_EXTERNAL` | Codex and Gemini adapters are implemented and routed but cannot run here; Antigravity and an AEOS-native runtime have no adapter | Blocked externally (Codex install broken: missing platform binary; Gemini CLI exit 41, not signed in) | Reinstall Codex and run `codex login`; sign in to Gemini CLI or set GEMINI_API_KEY; then `cli smoke-backend --backend <key> --supervised` and `probe-backends --verified-run` | Operator environment |
+| C-6.1-04 | `BLOCKED_EXTERNAL` | Codex and Gemini adapters are implemented and routed but cannot run here; Antigravity ships no documented headless agent CLI; no AEOS-native runtime | Blocked externally (`codex` not on PATH; Gemini CLI not signed in; no official Antigravity CLI) | Install Codex officially and provide an environment whose reads are confined (ADR-0021); sign in to Gemini CLI or set GEMINI_API_KEY; then `cli smoke-backend --backend <key> --supervised` and `probe-backends --verified-run` | Operator environment |
 | C-6.5-02 | `CONTRACT_ONLY` | Handoff never exercised | Missing code | Exercise after a second backend exists (C-6.1-04) | C-6.1-04 |
 | C-7.1-02 | `CONTRACT_ONLY` | Deadline and deliverables are inert columns (dependencies are enforced since ADR-0025) | Missing code | Add a deadline-overdue flag to the serializer; link deliverables to Artifact once it exists | C-5.2-10 |
 | C-7.2-03 | `IMPLEMENTED` | Transition requests are not idempotent | Missing code | Accept an optional idempotency key on POST transitions and return the stored result | None |
@@ -52,43 +52,38 @@ Known limits of rows already at `LIVE_VERIFIED` (not gaps in the table, but not 
 | C-7.5-02 | `CONTRACT_ONLY` | Chargebacks are never produced and there is no artifact handoff between companies | Missing code | Run one real cross-company Work Order (a person approves and runs it) and record the chargeback rows | A person running a cross-company Work Order |
 | C-7.7-01 | `DEFERRED_BY_CONSTITUTION` | Federation not needed before measured evidence | Deferred by Constitution | None | M12 |
 | C-8.2-02 | `NOT_STARTED` | No Knowledge category | Missing code | Add only when the first source-grounded document is needed by an agent | None |
-| C-8.5-02 | `IMPLEMENTED` | No lock or AGENTS.md is compiled into agent worktrees (policy, rule and skill text does reach agents through the supplied context) | Disconnected | Pass pinStandards: {registryRoot, role, riskLevel} from executeVerticalSlice and assert AGENTS.md exists in the worktree in an activities test | None |
 | C-8.6-02 | `CONTRACT_ONLY` | Three technology areas have only proposed/documented standards | Missing code | Verify against official docs and enforce one gate each when a workload exists | C-5.2-09 |
 | C-8.7-01 | `DEFERRED_BY_CONSTITUTION` | No non-software standards | Deferred by Constitution | None until a non-software subsidiary does real work | M12 |
 | C-8.8-01 | `IMPLEMENTED` | The registry change after a lesson promotion is still manual git editing (version bump, snapshot) | Missing code | Keep manual; show the registry diff a promotion needs on the lesson page | None |
-| C-8.8-03 | `IMPLEMENTED` | Skill evaluators run only on fixtures | Disconnected | Run evaluateOutput on BA and QA outputs inside the pipeline and store the result in the episode | None |
 | C-9.3-01 | `IMPLEMENTED` | Code slices retrieved into the packet are not rendered into agent prompts | Disconnected | Render selected code items as data_only in the supplied block, with a budget and tests | None |
 | C-9.3-02 | `DEFERRED_BY_CONSTITUTION` | Semantic retrieval and reranking only when measured benefit justifies | Deferred by Constitution | None until the gating evidence exists | Roadmap gate |
-| C-9.4-01 | `IMPLEMENTED` | Context window and output reserve are constants (200k / 16k), not per-model | Disconnected | Derive them from the routed backend descriptor | None |
 | C-9.5-02 | `IMPLEMENTED` | Cache hint is computed but unused | Disconnected | Only worthwhile once a ModelExecutionAdapter with explicit prompt caching exists | C-6.1-02 |
 | C-9.6-01 | `IMPLEMENTED` | Compaction never used | Disconnected | Use when the first multi-checkpoint (rework) run exists | Rework loop |
 | C-10.2-02 | `DEFERRED_BY_CONSTITUTION` | Out of scope before system-level evidence | Deferred by Constitution | None | M12 |
-| C-11.4-02 | `NOT_STARTED` | No causal isolation beyond before/after | Missing code | Patch-reversal rerun of failing tests at the base plus reverted patch | None |
+| C-11.4-03 | `NOT_STARTED` | No reproduction, controlled replay or counterfactual experiments beyond patch reversal | Missing code | Replay a recorded episode at its base revision with the same commands in the sandbox | None |
 | C-11.6-02 | `NOT_STARTED` | No relational graph structures | Missing code | Defer; ADR-0026 projects the graph from jsonb and foreign keys. Add edge tables only when query needs are measured | None |
 | C-11.8-01 | `NOT_STARTED` | No counterfactual comparison | Missing code | Defer; needs C-11.4-02 first | C-11.4-02 |
 | C-12.2-02 | `NOT_STARTED` | No L3 conversion (L3 only requires a registry skill or golden path version) | Missing code | Defer until a verified L2 procedure exists | A verified L2 procedure |
 | C-12.2-03 | `DEFERRED_BY_CONSTITUTION` | L4 model adaptation | Deferred by Constitution | None until the gating evidence exists | Roadmap gate |
-| C-12.5-01 | `NOT_STARTED` | No transfer mechanism | Missing code | Defer until verified lessons exist | Verified lessons (C-12.3-02) |
+| C-12.5-01 | `NOT_STARTED` | Agent-to-agent transfer exists (ADR-0029); nothing generalizes a principle across technologies | Missing code | Measure transfer first (H4); add cross-technology generalization only if recipients fail on technology differences | A recognized transfer (human step) |
 | C-13.3-01 | `IMPLEMENTED` | Learning ROI over future performance is not computed from recorded data (learning cost is recorded per evaluation) | Disconnected | Compute ROI from evaluation cost and later outcomes once a lesson is verified | Verified lessons (C-12.3-02) |
 | C-14.5-01 | `IMPLEMENTED` | Sprawl report never produced | Disconnected | Expose detectSprawl results from a read endpoint over org tables | None |
 | C-14.6-03 | `NOT_STARTED` | No delegated-budget model for organization changes | Missing code | Decide in an ADR whether delegated budgets are needed before more low-impact intervention kinds are used | None |
 | C-17.1-02 | `CONTRACT_ONLY` | Department level exists in the API only | Disconnected | Add a department drill-down using the existing scene level | None |
 | C-17.3-01 | `NOT_STARTED` | No sprites or animation | Missing code | Defer until C-5.2-04 evaluation | C-5.2-04 |
 | C-17.4-01 | `IMPLEMENTED` | Environment assets are two static images | Missing code | Add template pieces only when a department scene is built | C-17.1-02 |
-| C-17.5-02 | `CONTRACT_ONLY` | No producer of agent interactions; the Interaction graph shows run order and verifications only | Missing code | Record a handoff interaction when the pipeline passes BA output to the Architect and Architect to Engineer | None |
 | C-17.10-02 | `NOT_STARTED` | Measurement not reproducible | Missing code | Commit the profiling script with the ADR numbers | None |
 | C-18.3-02 | `NOT_STARTED` | Inspector omits execution and learning detail | Missing code | Show the latest run's backend, model, tools, usage and cost from agent_runs (data already stored) | None |
 | C-18.4-03 | `NOT_STARTED` | No Settings page | Missing code (correctly not created empty) | Create it only with its first real setting | None |
 | C-19.1-01 | `CONTRACT_ONLY` | AI and external-partner principals unused or absent | Missing code | Create ai principals for agents only when agents call the API themselves; external kind with C-7.3-01 | C-7.3-01 |
 | C-19.1-03 | `NOT_STARTED` | Fine-grained authorization absent | Missing code | Add a data_classification field to Work Orders and use it in routing and episode policy | None |
-| C-19.5-03 | `NOT_STARTED` | No sub-agent, learning or organization-change budgets; no cancel of a running workflow from core-api or the UI | Missing code | Add a cancel action that signals the workflow; add a budget on learning evaluation runs | None |
+| C-19.5-04 | `NOT_STARTED` | No learning-assignment or organization-change budgets (practice uses its Work Order budget) | Missing code | Add a budget to organization change proposals when an applied change can spend money | None |
 | C-19.6-02 | `NOT_STARTED` | No retention enforcement or consent workflow | Missing code | Add retention expiry check and a consent flag before any retrieval or benchmark export | Before any benchmark export or retrieval of real customer data |
-| C-20.1-02 | `NOT_STARTED` | Six listed events have no schema or producer | Missing code | Add each with its producer (interaction events with C-17.5-02) | C-17.5-02 |
+| C-20.1-03 | `NOT_STARTED` | No tool.invoked or experience.observed/verified events | Missing code | Add each event with its first consumer | None |
 | C-20.2-02 | `NOT_STARTED` | Not queryable as entities | Missing code | Artifact table first (C-5.2-10) | C-5.2-10 |
 | C-20.3-02 | `CONTRACT_ONLY` | No department/agent breakdowns; missing cost kinds have no producers | Missing code | Group by org_unit_id and agent_id (columns exist) | None |
 | C-20.3-03 | `IMPLEMENTED` | Exclusion untested against real cross-company work | Disconnected | See C-7.5-02 | C-7.5-02 |
 | C-20.4-02 | `NOT_STARTED` | No metrics/alerts | Missing code | As C-5.2-11, plus alerts on run and schedule budgets | C-5.2-11 |
-| C-21-01 | `NOT_STARTED` | No literature review | Missing code (documentation) | Write the review before any publication claim | None |
 | C-21.4-01 | `DEFERRED_BY_CONSTITUTION` | Direction D: model adaptation research | Deferred by Constitution | None until the gating evidence exists | Roadmap gate |
 | C-22.2-01 | `BLOCKED_EXTERNAL` | The Model Capability track cannot run: its manifest requires a pinned model and none is available | Blocked externally (subscription CLI alias is not pinned; no API key) | Provide an API key or a dated model id that can be pinned, then lock a Model Capability manifest | Operator provides a pinnable model |
 | C-22.4-01 | `IMPLEMENTED` | No runnable organizational condition (the runner's arms are memory arms only) | Missing code | Define C-STATIC / C-DYNAMIC / C-EVIDENCE as arms over ADR-0024 interventions once the protocol is locked | Protocol lock (A-12-01) |
@@ -97,13 +92,15 @@ Known limits of rows already at `LIVE_VERIFIED` (not gaps in the table, but not 
 | C-23.4-01 | `NOT_STARTED` | No ablations | Missing code | After C-23.3-01 | A powered study design (C-23.3-01 arms exist) |
 | C-24-02 | `NOT_STARTED` | Observatory is read-only: no creating experiments, choosing datasets or baselines, or export | Missing code | Add an export endpoint for the sealed bundle and a manifest draft form | None |
 | C-27.12-01 | `DEFERRED_BY_CONSTITUTION` | Phase 12: scaling decisions backed by measurements | Deferred by Constitution | None until the gating evidence exists | Roadmap gate |
-| A-12-01 | `IMPLEMENTED` | Protocol drafted, not locked; arms for A and B exist and ran in a pilot, C needs the end-to-end mode | Missing code | Size a main experiment from pilot variance (at least 6 paired units per comparison), lock the protocol, run Experiment A | Budget and a pinned model (C-22.2-01) |
+| A-12-01 | `IMPLEMENTED` | Protocol drafted, not locked; arms for A and B exist and ran in a pilot; C needs the end-to-end mode; the literature review adds controls the protocol lacks | Missing code | Add a raw-trajectory arm and a dependency-analysis baseline, author tasks across several repositories (one repository is one cluster), size the study with `cli power`, then lock the protocol | Budget and a pinned model (C-22.2-01) |
 | M-8.2-01 | `NOT_STARTED` | No agent/project/department memory scopes or memory types | Missing code | Decide in an ADR whether episodes plus lessons are the whole memory model | None |
-| M-8.3-01 | `NOT_STARTED` | No agent learning pipeline | Missing code | As C-2.1-01 | C-2.1-01 |
 | M-10.4-01 | `NOT_STARTED` | No agent or company budgets | Missing code | Add a company monthly budget and block execution requests over it | None |
-| M-12.1-01 | `NOT_STARTED` | Five listed entities have no table (AgentVersion, AgentSkill, Task, Runner, Artifact); TaskDependency, Evaluation and LearningExperiment have substitutes | Missing code (the master prompt says not every entity needs CRUD immediately) | Add each with its first consumer | Respective features |
+| M-12.1-01 | `NOT_STARTED` | Three listed entities have no table (Task, Runner, Artifact); AgentSkill and AgentVersion now exist as agent skills and capability profile versions (ADR-0029); TaskDependency, Evaluation and LearningExperiment have substitutes | Missing code (the master prompt says not every entity needs CRUD immediately) | Add each with its first consumer | Respective features |
+Total gap rows: 67 (75 at `a04906a`).
 
-Total gap rows: 75.
+## Closed in the v5 integration (2026-12-01, `codex/aeos-v5`)
+
+13 rows moved to `INTEGRATED` (evidence in TRACEABILITY.md): C-2.1-01, C-4.1-02 (skills and profile, split), C-4.2-01 (training and promotion, split), C-6.1-02, C-8.5-02, C-8.8-03, C-9.4-01, C-11.4-02 (patch reversal, split), C-17.5-02, C-19.5-03 (sub-agent budgets and cancellation, split), C-20.1-02 (interaction and skill events, split), C-21-01, M-8.3-01. Five rows were split off and remain open: C-4.1-04, C-4.2-02, C-11.4-03, C-19.5-04, C-20.1-03. None of the closed rows is live verified.
 
 ## Closed since 320dfcb
 
@@ -140,9 +137,9 @@ Checked against the code at `320dfcb`; the last column records the state at `a04
 
 | ID | Gap | Evidence | Smallest next step |
 |---|---|---|---|
-| E1 | `.github/workflows/ci.yml` does not run `@aeos/research` lint, typecheck or tests (`bin/check` does), and the last recorded green GitHub run is PR #1 on 2026-11-28, before the v4.0 work | `.github/workflows/ci.yml`, `bin/check` | Add a research step to ci.yml and push the branch so CI runs on the current tree |
+| E1 | Closed at `0cb729b`: CI runs `@aeos/research` and the baseline GitHub run passed all four jobs. The v5 branch is local and has no CI run | `.github/workflows/ci.yml`, `bin/check` | Add a research step to ci.yml and push the branch so CI runs on the current tree |
 | E2 | The workflow worker, scheduler and dispatcher are not started by `bin/dev`; they run as a separate process (`pnpm --filter @aeos/workflow-worker worker`) | `bin/dev`, docs/runbooks/LOCAL_DEVELOPMENT.md | Document only (done in README); add to `bin/dev` if wanted |
 | E3 | The CEB pilot bundle is committed under `packages/research/experiments/ceb-pilot-001/`; I could not verify that it was imported into a core-api database (`aeos:research:import[bundle]`), so the Observatory may not show it | `packages/research/experiments/ceb-pilot-001/results` | Run the import against the development database if the Observatory should show it |
 | E4 | ADR-0023, ADR-0024, ADR-0028 and ADR-0010 are still `Proposed` although their decisions are built and tested | docs/DECISIONS.md | Integration lead decides whether to accept them |
 | E5 | `@aeos/intelligence` `cee.ts`, `ved.ts` and `orgEvolution.ts` have no importer in core-api, the worker or the UI, and core-api and the worker re-implement their rules; only the lesson gates are held to shared vectors | packages/intelligence, packages/contracts/test-vectors | Decide per module: delete, or add shared vectors like `lesson-gates.json` |
-| E6 | The worker's planning and prediction calls have no filesystem sandbox and no cost cap (turn-capped only) | docs/adr/0021 Consequences | Cap cost with `--max-budget-usd` on those calls; sandbox their reads |
+| E6 | Partly closed in v5: planning and prediction calls now receive `--max-budget-usd` from the workflow ledger (ADR-0030), and Claude planning runs with `--restricted` in an empty scratch directory (`4611db0`). Prediction still runs inside the engineer worktree without a separate read sandbox | docs/adr/0030-workflow-budgets-standards-pinning-and-context-limits.md, docs/adr/0021-execution-isolation-and-enforced-budgets.md | Confine prediction reads to the worktree with the Claude sandbox read rules |
