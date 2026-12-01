@@ -5,6 +5,7 @@ import Ajv2020 from "ajv/dist/2020.js";
 import addFormats from "ajv-formats";
 import { parse as parseYaml } from "yaml";
 import { describe, expect, it } from "vitest";
+import { digestOf, scanSecrets } from "../src/index.ts";
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
 const repoRoot = join(root, "..", "..");
@@ -190,6 +191,52 @@ describe("customer request lifecycle (ADR-0025)", () => {
       expect(t.requires_reason, JSON.stringify(t)).toBe(true);
       expect(t.human_only, JSON.stringify(t)).toBe(true);
     }
+  });
+});
+
+describe("capability packages and profiles (ADR-0029)", () => {
+  const packageDir = join(root, "examples/capability-package.v1");
+  const packages: Array<[string, Record<string, any>]> = readdirSync(packageDir).map((f) => [f, readJson(join(packageDir, f))]);
+  const withoutDigest = (doc: Record<string, unknown>) => Object.fromEntries(Object.entries(doc).filter(([key]) => key !== "digest"));
+
+  it.each(packages)("%s carries the canonical digest of its content and of each lesson", (_file, doc) => {
+    expect(digestOf(withoutDigest(doc))).toBe(doc.digest);
+    for (const lesson of doc.lessons) expect(digestOf(lesson.content)).toBe(lesson.content_digest);
+  });
+
+  it("any change to a package breaks its digest (tampering is detectable)", () => {
+    const [, doc] = packages[0];
+    const tampered = structuredClone(doc);
+    tampered.scope = "enterprise";
+    expect(digestOf(withoutDigest(tampered))).not.toBe(doc.digest);
+  });
+
+  it("valid packages carry no credential-looking text; a schema-valid package with a secret is caught by scanSecrets", () => {
+    for (const [file, doc] of packages) expect(scanSecrets(doc, file), file).toEqual([]);
+    const leaked = structuredClone(packages.find(([file]) => file === "portable-registry-skill.json")![1]);
+    leaked.lessons[0].content.mechanism = `Export ANTHROPIC_API_KEY=${"sk-ant-"}${"x".repeat(24)} before running.`;
+    const validate = compiler().compile(schemaFor("capability-package.v1"));
+    expect(validate(leaked)).toBe(true);
+    expect(scanSecrets(leaked, "package").map((p) => p.code)).toContain("secret.detected");
+  });
+
+  it("profile and package describe the environment fingerprint with the same fields", () => {
+    const strip = (def: { required: string[]; properties: Record<string, Record<string, unknown>> }) => ({
+      required: def.required,
+      properties: Object.fromEntries(Object.entries(def.properties).map(([k, v]) => [k, { ...v, description: undefined }])),
+    });
+    expect(strip(schemaFor("agent-capability-profile.v1").$defs.environmentFingerprint)).toEqual(
+      strip(schemaFor("capability-package.v1").$defs.environmentFingerprint),
+    );
+  });
+
+  it("skill and transfer events use the statuses of the profile and of transfers", () => {
+    const skillEvent = schemaFor("agent_skill.status_changed.v1");
+    const profileStatuses: string[] = schemaFor("agent-capability-profile.v1").properties.skills.items.properties.status.enum;
+    expect([...skillEvent.properties.to_status.enum].sort()).toEqual([...profileStatuses, "revoked"].sort());
+    expect(skillEvent.properties.from_status.enum).toEqual([...skillEvent.properties.to_status.enum, null]);
+    const transferEvent = schemaFor("capability_transfer.state_changed.v1");
+    expect(transferEvent.properties.from_status.enum).toEqual([...transferEvent.properties.to_status.enum, null]);
   });
 });
 

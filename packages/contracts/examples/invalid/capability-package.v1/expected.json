@@ -1,0 +1,9 @@
+{
+  "instruction-authority.json": "/authority",
+  "hidden-oracle.json": "/evaluation_suite/cases/0",
+  "raw-transcript.json": "/lessons/0",
+  "candidate-lesson.json": "/lessons/0/status_at_export",
+  "registry-skill-without-digest.json": "/skill/registry_digest",
+  "unknown-scope.json": "/scope",
+  "no-verified-environment.json": "/compatibility/environments"
+}

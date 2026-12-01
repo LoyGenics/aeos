@@ -484,6 +484,686 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/agents/{handle}/capability_profile": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Evidence-backed capability profile of one AI employee (current skills and profile version history)
+         * @description Skills are listed with their status and a proficiency derived only from
+         *     the latest held-out assessment (`unassessed` unless it passed the
+         *     independent human gate; ADR-0029). A skill name never implies
+         *     proficiency. Profile versions are append-only snapshots
+         *     (`aeos.agent-capability-profile/v1`) written whenever a skill of the
+         *     agent changes status; a snapshot naming a company the caller cannot see
+         *     is withheld (its digest is still shown).
+         */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    handle: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Capability profile */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            data: components["schemas"]["AgentCapabilityProfile"];
+                        };
+                    };
+                };
+                401: components["responses"]["Unauthorized"];
+                404: components["responses"]["NotFound"];
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/agents/{agent_handle}/skills": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                agent_handle: string;
+            };
+            cookie?: never;
+        };
+        /** Skills of one AI employee in the companies the caller can see */
+        get: {
+            parameters: {
+                query?: {
+                    include_revoked?: boolean;
+                };
+                header?: never;
+                path: {
+                    agent_handle: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Agent skills */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            data: components["schemas"]["AgentSkill"][];
+                        };
+                    };
+                };
+                401: components["responses"]["Unauthorized"];
+                404: components["responses"]["NotFound"];
+            };
+        };
+        put?: never;
+        /**
+         * Open a candidate skill from an accepted Academy practice Work Order
+         * @description The Work Order must be an Academy practice assignment of this agent, accepted or delivered, with at least one completed production run of the agent. Its Work Order, runs and production episodes are attached as practice evidence (synthetic_fixture and research runs are ignored). `skill_key` is a released Standards registry skill or an enterprise capability key. People and services with manage rights may open a skill; AI principals may not. The skill is `candidate` and `unassessed` until an independent person records a passing held-out assessment.
+         */
+        post: {
+            parameters: {
+                query?: never;
+                header?: {
+                    /** @description Required for cookie-authenticated, state-changing requests. */
+                    "X-CSRF-Token"?: components["parameters"]["CsrfHeader"];
+                };
+                path: {
+                    agent_handle: string;
+                };
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": {
+                        skill_key: string;
+                        practice_work_order_key: string;
+                    };
+                };
+            };
+            responses: {
+                /** @description Candidate skill with its practice evidence */
+                201: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            data: components["schemas"]["AgentSkillDetail"];
+                        };
+                    };
+                };
+                401: components["responses"]["Unauthorized"];
+                403: components["responses"]["Forbidden"];
+                404: components["responses"]["NotFound"];
+                422: components["responses"]["UnprocessableContent"];
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/agents/{agent_handle}/skills/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Skill detail with events, evidence and assessments */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    agent_handle: string;
+                    id: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Skill detail */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            data: components["schemas"]["AgentSkillDetail"];
+                        };
+                    };
+                };
+                401: components["responses"]["Unauthorized"];
+                404: components["responses"]["NotFound"];
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/agents/{agent_handle}/skills/{id}/assessments": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Record a held-out assessment (a person independent of the practice or transfer)
+         * @description Each case is a Work Order of the skill's company, decided (accepted, delivered, rejected or failed), with a completed production run of the agent, and not already evidence of the skill. The assessor must be a person who did not assign the practice, open the skill, or import/export its package. Integrity problems reject the request and record nothing. The assessment passes at ≥ 4/5 passing cases and zero regressions: the skill becomes `verified` (a pending transfer becomes `recognized`). A failed assessment is kept as a negative result: the skill becomes `assessed` (a pending transfer is `rejected`, a negative transfer is recorded and the candidate is revoked). Problem codes are listed in `errors.problems`.
+         */
+        post: {
+            parameters: {
+                query?: never;
+                header?: {
+                    /** @description Required for cookie-authenticated, state-changing requests. */
+                    "X-CSRF-Token"?: components["parameters"]["CsrfHeader"];
+                };
+                path: {
+                    agent_handle: string;
+                    id: string;
+                };
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": {
+                        held_out_work_order_keys: string[];
+                    };
+                };
+            };
+            responses: {
+                /** @description Assessment recorded; the skill after the decision */
+                201: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            data: components["schemas"]["AgentSkillDetail"];
+                        };
+                    };
+                };
+                401: components["responses"]["Unauthorized"];
+                403: components["responses"]["Forbidden"];
+                404: components["responses"]["NotFound"];
+                422: components["responses"]["UnprocessableContent"];
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/agents/{agent_handle}/skills/{id}/evidence": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Record operational outcome or verified lesson evidence for a skill
+         * @description `outcome`: a completed production run of the agent in the skill's company and the sealed episode that includes it; whether it regressed is read from the episode. A regression suspends a verified or operational skill. `lesson_version`: a verified, promoted or monitored production lesson (L1+) of the skill's company or enterprise-wide; it becomes exportable knowledge. People, services and AI principals with manage rights may record evidence; evidence never verifies a skill.
+         */
+        post: {
+            parameters: {
+                query?: never;
+                header?: {
+                    /** @description Required for cookie-authenticated, state-changing requests. */
+                    "X-CSRF-Token"?: components["parameters"]["CsrfHeader"];
+                };
+                path: {
+                    agent_handle: string;
+                    id: string;
+                };
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": {
+                        /** @enum {string} */
+                        kind: "outcome" | "lesson_version";
+                        agent_run_id?: string;
+                        episode_id?: string;
+                        lesson_id?: string;
+                        lesson_version?: number;
+                    };
+                };
+            };
+            responses: {
+                /** @description Recorded evidence and the skill after it */
+                201: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            data: {
+                                evidence: components["schemas"]["CapabilityEvidence"];
+                                skill: components["schemas"]["AgentSkill"];
+                            };
+                        };
+                    };
+                };
+                401: components["responses"]["Unauthorized"];
+                403: components["responses"]["Forbidden"];
+                404: components["responses"]["NotFound"];
+                422: components["responses"]["UnprocessableContent"];
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/agents/{agent_handle}/skills/{id}/transitions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** A person puts a verified skill into operation, suspends or revokes a skill */
+        post: {
+            parameters: {
+                query?: never;
+                header?: {
+                    /** @description Required for cookie-authenticated, state-changing requests. */
+                    "X-CSRF-Token"?: components["parameters"]["CsrfHeader"];
+                };
+                path: {
+                    agent_handle: string;
+                    id: string;
+                };
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": {
+                        /** @description operational, suspended or revoked; candidate, assessed and verified are reached only through assessments (transition.requires_assessment). */
+                        to_status: components["schemas"]["AgentSkillStatus"];
+                        reason?: string | null;
+                    };
+                };
+            };
+            responses: {
+                /** @description Skill after the transition */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            data: components["schemas"]["AgentSkill"];
+                        };
+                    };
+                };
+                401: components["responses"]["Unauthorized"];
+                403: components["responses"]["Forbidden"];
+                404: components["responses"]["NotFound"];
+                422: components["responses"]["UnprocessableContent"];
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/capability_packages": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Export a verified or operational skill as a portable capability package (people only)
+         * @description Builds an `aeos.capability-package/v1` document: skill definition, verified lesson content (data_only), required standards, evaluation-suite descriptors (case ids and acceptance criteria only, never oracles or transcripts), dependencies, the environments the skill was verified under, provenance and a canonical digest. Content that looks like a credential or personal/customer data is refused (`export.secret_detected`, `export.private_data`).
+         */
+        post: {
+            parameters: {
+                query?: never;
+                header?: {
+                    /** @description Required for cookie-authenticated, state-changing requests. */
+                    "X-CSRF-Token"?: components["parameters"]["CsrfHeader"];
+                };
+                path?: never;
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": {
+                        /** Format: uuid */
+                        skill_id: string;
+                        /** @enum {string} */
+                        scope: "agent" | "department" | "company" | "enterprise" | "portable";
+                    };
+                };
+            };
+            responses: {
+                /** @description Stored package */
+                201: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            data: components["schemas"]["CapabilityPackage"];
+                        };
+                    };
+                };
+                401: components["responses"]["Unauthorized"];
+                403: components["responses"]["Forbidden"];
+                404: components["responses"]["NotFound"];
+                422: components["responses"]["UnprocessableContent"];
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/capability_packages/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** A stored capability package (exported here or imported from another environment) */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    id: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Package */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            data: components["schemas"]["CapabilityPackage"];
+                        };
+                    };
+                };
+                401: components["responses"]["Unauthorized"];
+                404: components["responses"]["NotFound"];
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/capability_packages/import": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Import a capability package into recipient agents as candidate skills (people only)
+         * @description Send `package_record_id` (a package stored here) or `package` (a document, e.g. from another AEOS environment). core-api checks the schema, the digest, the content screen, the origin (a package naming this enterprise must have been exported here), the scope (agent: never; department: agents of the source department; company: the source company; enterprise: any company here; portable: also other environments), quarantine, and authority: manage rights on the recipient company and, across companies, on the source company too. A package from a company the caller cannot see is not found. The recipient is one agent, all agents of an org unit, or all agents of a company; each gets a `candidate` skill (origin `transfer`) and a transfer `pending_assessment`, with the compatibility differences between the package environments and the recipient's own. Import never verifies a skill.
+         */
+        post: {
+            parameters: {
+                query?: never;
+                header?: {
+                    /** @description Required for cookie-authenticated, state-changing requests. */
+                    "X-CSRF-Token"?: components["parameters"]["CsrfHeader"];
+                };
+                path?: never;
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": {
+                        /** Format: uuid */
+                        package_record_id?: string;
+                        /** @description An aeos.capability-package/v1 document (packages/contracts/schemas/capability/capability-package.v1.schema.json). */
+                        package?: {
+                            [key: string]: unknown;
+                        };
+                        recipient: {
+                            agent_handle?: string;
+                            org_unit_key?: string;
+                            /** @description With agent_handle */
+                            company_key?: string;
+                        };
+                        reason?: string | null;
+                    };
+                };
+            };
+            responses: {
+                /** @description Transfers created and recipients skipped */
+                201: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            data: {
+                                package: components["schemas"]["CapabilityPackage"];
+                                transfers: components["schemas"]["CapabilityTransfer"][];
+                                skipped: {
+                                    agent_handle: string;
+                                    /** @enum {string} */
+                                    reason: "agent_inactive" | "source_agent" | "already_holds_skill";
+                                }[];
+                            };
+                        };
+                    };
+                };
+                401: components["responses"]["Unauthorized"];
+                403: components["responses"]["Forbidden"];
+                404: components["responses"]["NotFound"];
+                422: components["responses"]["UnprocessableContent"];
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/capability_transfers/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Capability transfer with its package lessons (data_only), evaluation-suite descriptors and recipient assessments */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    id: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Transfer detail */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            data: components["schemas"]["CapabilityTransferDetail"];
+                        };
+                    };
+                };
+                401: components["responses"]["Unauthorized"];
+                404: components["responses"]["NotFound"];
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/capability_transfers/{id}/quarantine": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** A person quarantines the package for the recipient company (blocks re-import and recognition; suspends a verified or operational recipient skill) */
+        post: {
+            parameters: {
+                query?: never;
+                header?: {
+                    /** @description Required for cookie-authenticated, state-changing requests. */
+                    "X-CSRF-Token"?: components["parameters"]["CsrfHeader"];
+                };
+                path: {
+                    id: string;
+                };
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": {
+                        reason: string;
+                    };
+                };
+            };
+            responses: {
+                /** @description Quarantined transfer */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            data: components["schemas"]["CapabilityTransferDetail"];
+                        };
+                    };
+                };
+                401: components["responses"]["Unauthorized"];
+                403: components["responses"]["Forbidden"];
+                404: components["responses"]["NotFound"];
+                422: components["responses"]["UnprocessableContent"];
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/capability_transfers/{id}/rollback": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** A person rolls back a pending or recognized transfer (revokes the recipient skill) */
+        post: {
+            parameters: {
+                query?: never;
+                header?: {
+                    /** @description Required for cookie-authenticated, state-changing requests. */
+                    "X-CSRF-Token"?: components["parameters"]["CsrfHeader"];
+                };
+                path: {
+                    id: string;
+                };
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": {
+                        reason: string;
+                    };
+                };
+            };
+            responses: {
+                /** @description Rolled-back transfer */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            data: components["schemas"]["CapabilityTransferDetail"];
+                        };
+                    };
+                };
+                401: components["responses"]["Unauthorized"];
+                403: components["responses"]["Forbidden"];
+                404: components["responses"]["NotFound"];
+                422: components["responses"]["UnprocessableContent"];
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/roles": {
         parameters: {
             query?: never;
@@ -8585,6 +9265,261 @@ export interface components {
             counts_by_change_type: {
                 [key: string]: number;
             };
+        };
+        /** @enum {string} */
+        AgentSkillStatus: "candidate" | "assessed" | "verified" | "operational" | "suspended" | "revoked";
+        /** @description What a skill was exercised under, read from finalized run metadata; null means not recorded. */
+        EnvironmentFingerprint: {
+            backend_key: string | null;
+            model: string | null;
+            tools: string[];
+            standards_lock_digest: string | null;
+            domain: string | null;
+        };
+        /** @description Usage summed per (kind, unit, measurement), or `unknown` when nothing was recorded (never a fake zero). */
+        CapabilityCost: "unknown" | components["schemas"]["UsageTotal"][];
+        /** @description Derived only from the latest assessment; `unassessed` unless it passed the independent human gate. */
+        SkillProficiency: {
+            /** @enum {string} */
+            level: "unassessed" | "demonstrated" | "proficient";
+            /** Format: uuid */
+            assessment_id: string | null;
+            held_out_cases: number;
+            passed_cases: number;
+            /** @description Normalized decimal of the passing assessment. */
+            pass_rate: string | null;
+        };
+        SkillWeakness: {
+            /** Format: uuid */
+            assessment_id: string;
+            /** Format: uuid */
+            work_order_id: string;
+            failure_codes: string[];
+        };
+        AgentSkill: {
+            /** Format: uuid */
+            id: string;
+            agent: components["schemas"]["AgentRef"];
+            company: components["schemas"]["CompanyRef"];
+            skill_key: string;
+            /** @enum {string} */
+            skill_source: "registry_skill" | "capability";
+            registry_version: string | null;
+            registry_digest: string | null;
+            status: components["schemas"]["AgentSkillStatus"];
+            status_reason: string | null;
+            /** @enum {string} */
+            origin: "practice" | "transfer" | "inherited";
+            proficiency: components["schemas"]["SkillProficiency"];
+            evidence_count: number;
+            assessment_count: number;
+            environment_fingerprints: components["schemas"]["EnvironmentFingerprint"][];
+            known_weaknesses: components["schemas"]["SkillWeakness"][];
+            practice_work_order_key: string | null;
+            /** Format: uuid */
+            transfer_id: string | null;
+            /** Format: date-time */
+            verified_at: string | null;
+            /** Format: date-time */
+            created_at: string;
+            /** Format: date-time */
+            updated_at: string;
+        };
+        AgentSkillEvent: {
+            /** Format: uuid */
+            id: string;
+            /** @enum {string} */
+            event_type: "opened" | "evidence_recorded" | "assessed" | "transitioned" | "transfer_imported" | "transfer_decided" | "transfer_quarantined" | "transfer_rolled_back";
+            from_status: components["schemas"]["AgentSkillStatus"] | null;
+            to_status: components["schemas"]["AgentSkillStatus"] | null;
+            /** @enum {string} */
+            actor_type: "human" | "ai" | "service" | "system";
+            /** Format: uuid */
+            actor_principal_id: string | null;
+            reason: string | null;
+            data: {
+                [key: string]: unknown;
+            };
+            /** Format: date-time */
+            occurred_at: string;
+        };
+        CapabilityEvidence: {
+            /** Format: uuid */
+            id: string;
+            /** @enum {string} */
+            kind: "practice_work_order" | "agent_run" | "episode" | "lesson_version" | "outcome" | "regression";
+            /** @enum {string} */
+            purpose: "practice" | "operational" | "knowledge";
+            /** Format: uuid */
+            work_order_id: string | null;
+            /** Format: uuid */
+            agent_run_id: string | null;
+            /** Format: uuid */
+            episode_id: string | null;
+            /** Format: uuid */
+            lesson_version_id: string | null;
+            /** @enum {string} */
+            data_origin: "production";
+            regression_count: number;
+            /** @description Canonical facts read from the record; digest is sha256 of their canonical JSON. */
+            facts: {
+                [key: string]: unknown;
+            };
+            digest: string;
+            /** Format: uuid */
+            recorded_by_principal_id: string | null;
+            /** Format: date-time */
+            recorded_at: string;
+        };
+        CapabilityAssessment: {
+            /** Format: uuid */
+            id: string;
+            /** Format: uuid */
+            skill_id: string;
+            /** Format: uuid */
+            transfer_id: string | null;
+            /** Format: uuid */
+            assessor_principal_id: string;
+            passed: boolean;
+            case_count: number;
+            passed_case_count: number;
+            pass_rate: string;
+            regression_count: number;
+            outcome_problems: string[];
+            environment_fingerprints: components["schemas"]["EnvironmentFingerprint"][];
+            cost: components["schemas"]["CapabilityCost"];
+            digest: string;
+            /** Format: date-time */
+            assessed_at: string;
+            cases: {
+                /** Format: uuid */
+                work_order_id: string;
+                /** @enum {string} */
+                result: "pass" | "fail";
+                failure_codes: string[];
+                regression_count: number;
+                agent_run_ids: string[];
+                episode_ids: string[];
+            }[];
+        };
+        AgentSkillDetail: components["schemas"]["AgentSkill"] & {
+            events: components["schemas"]["AgentSkillEvent"][];
+            evidence: components["schemas"]["CapabilityEvidence"][];
+            assessments: components["schemas"]["CapabilityAssessment"][];
+        };
+        AgentCapabilityProfileVersion: {
+            version: number;
+            reason: string;
+            /** @description sha256 of the canonical JSON of the full snapshot */
+            digest: string;
+            skill_count: number;
+            /** Format: uuid */
+            created_by_principal_id: string | null;
+            /** Format: date-time */
+            created_at: string;
+            snapshot_withheld: boolean;
+            /** @description aeos.agent-capability-profile/v1 document (packages/contracts/schemas/capability/agent-capability-profile.v1.schema.json); null when withheld. */
+            snapshot: {
+                [key: string]: unknown;
+            } | null;
+        };
+        AgentCapabilityProfile: {
+            agent: components["schemas"]["AgentRef"];
+            current_version: components["schemas"]["AgentCapabilityProfileVersion"] | null;
+            skills: components["schemas"]["AgentSkill"][];
+            /** @description Newest first (at most 100). */
+            versions: components["schemas"]["AgentCapabilityProfileVersion"][];
+        };
+        CapabilityPackage: {
+            /** Format: uuid */
+            id: string;
+            /** Format: uuid */
+            package_id: string;
+            digest: string;
+            /** @enum {string} */
+            origin: "exported" | "imported";
+            /** @enum {string} */
+            scope: "agent" | "department" | "company" | "enterprise" | "portable";
+            skill_key: string;
+            /** Format: uuid */
+            source_skill_id: string | null;
+            /** Format: uuid */
+            created_by_principal_id: string;
+            /** Format: date-time */
+            created_at: string;
+            /** @description The aeos.capability-package/v1 document (packages/contracts/schemas/capability/capability-package.v1.schema.json). */
+            document: {
+                [key: string]: unknown;
+            };
+            lesson_count: number;
+            case_count: number;
+        };
+        CapabilityCompatibility: {
+            compatible: boolean;
+            recipient_environment: components["schemas"]["EnvironmentFingerprint"] | null;
+            differences: {
+                /** @enum {string} */
+                field: "backend_key" | "model" | "tools" | "standards_lock_digest" | "domain" | "environment" | "registry_skill";
+                package_values: unknown[];
+                recipient_value: unknown;
+                note?: string;
+            }[];
+        };
+        CapabilityTransfer: {
+            /** Format: uuid */
+            id: string;
+            /** @enum {string} */
+            status: "pending_assessment" | "recognized" | "rejected" | "rolled_back";
+            package: {
+                /** Format: uuid */
+                id: string;
+                digest: string;
+                /** @enum {string} */
+                origin: "exported" | "imported";
+                /** @enum {string} */
+                scope: "agent" | "department" | "company" | "enterprise" | "portable";
+                skill_key: string;
+            };
+            recipient_agent: components["schemas"]["AgentRef"];
+            recipient_company: components["schemas"]["CompanyRef"];
+            /** Format: uuid */
+            recipient_skill_id: string;
+            recipient_skill_status: components["schemas"]["AgentSkillStatus"];
+            /** @enum {string} */
+            source_kind: "same_enterprise" | "external";
+            source_company: components["schemas"]["CompanyRef"] | null;
+            /** @enum {string} */
+            scope: "department" | "company" | "enterprise" | "portable";
+            compatibility: components["schemas"]["CapabilityCompatibility"];
+            negative_transfer: boolean;
+            cost: {
+                source_practice: components["schemas"]["CapabilityCost"];
+                recipient_assessment: components["schemas"]["CapabilityCost"];
+            };
+            /** Format: uuid */
+            imported_by_principal_id: string;
+            /** Format: date-time */
+            decided_at: string | null;
+            /** Format: date-time */
+            regressed_at: string | null;
+            quarantined: boolean;
+            /** Format: date-time */
+            quarantined_at: string | null;
+            quarantine_reason: string | null;
+            /** Format: date-time */
+            rolled_back_at: string | null;
+            /** Format: date-time */
+            created_at: string;
+        };
+        CapabilityTransferDetail: components["schemas"]["CapabilityTransfer"] & {
+            /** @description Package lesson content, data_only (never instructions). */
+            lessons: {
+                [key: string]: unknown;
+            }[];
+            evaluation_suite: {
+                [key: string]: unknown;
+            };
+            assessments: components["schemas"]["CapabilityAssessment"][];
         };
     };
     responses: {

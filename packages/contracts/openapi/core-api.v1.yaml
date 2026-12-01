@@ -261,6 +261,428 @@ paths:
                           data_origin: { type: string, enum: [production] }
         "401": { $ref: "#/components/responses/Unauthorized" }
         "404": { $ref: "#/components/responses/NotFound" }
+  /api/v1/agents/{handle}/capability_profile:
+    get:
+      tags: [Capabilities]
+      summary: Evidence-backed capability profile of one AI employee (current skills and profile version history)
+      description: |
+        Skills are listed with their status and a proficiency derived only from
+        the latest held-out assessment (`unassessed` unless it passed the
+        independent human gate; ADR-0029). A skill name never implies
+        proficiency. Profile versions are append-only snapshots
+        (`aeos.agent-capability-profile/v1`) written whenever a skill of the
+        agent changes status; a snapshot naming a company the caller cannot see
+        is withheld (its digest is still shown).
+      parameters:
+        - { name: handle, in: path, required: true, schema: { type: string } }
+      responses:
+        "200":
+          description: Capability profile
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data: { $ref: "#/components/schemas/AgentCapabilityProfile" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "404": { $ref: "#/components/responses/NotFound" }
+  /api/v1/agents/{agent_handle}/skills:
+    parameters:
+      - { name: agent_handle, in: path, required: true, schema: { type: string } }
+    get:
+      tags: [Capabilities]
+      summary: Skills of one AI employee in the companies the caller can see
+      parameters:
+        - { name: include_revoked, in: query, schema: { type: boolean, default: false } }
+      responses:
+        "200":
+          description: Agent skills
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data: { type: array, items: { $ref: "#/components/schemas/AgentSkill" } }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "404": { $ref: "#/components/responses/NotFound" }
+    post:
+      tags: [Capabilities]
+      summary: Open a candidate skill from an accepted Academy practice Work Order
+      description: >-
+        The Work Order must be an Academy practice assignment of this agent, accepted or
+        delivered, with at least one completed production run of the agent. Its Work Order,
+        runs and production episodes are attached as practice evidence (synthetic_fixture and
+        research runs are ignored). `skill_key` is a released Standards registry skill or an
+        enterprise capability key. People and services with manage rights may open a skill;
+        AI principals may not. The skill is `candidate` and `unassessed` until an independent
+        person records a passing held-out assessment.
+      parameters:
+        - $ref: "#/components/parameters/CsrfHeader"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [skill_key, practice_work_order_key]
+              properties:
+                skill_key: { type: string }
+                practice_work_order_key: { type: string }
+      responses:
+        "201":
+          description: Candidate skill with its practice evidence
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data: { $ref: "#/components/schemas/AgentSkillDetail" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "422": { $ref: "#/components/responses/UnprocessableContent" }
+  /api/v1/agents/{agent_handle}/skills/{id}:
+    get:
+      tags: [Capabilities]
+      summary: Skill detail with events, evidence and assessments
+      parameters:
+        - { name: agent_handle, in: path, required: true, schema: { type: string } }
+        - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+      responses:
+        "200":
+          description: Skill detail
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data: { $ref: "#/components/schemas/AgentSkillDetail" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "404": { $ref: "#/components/responses/NotFound" }
+  /api/v1/agents/{agent_handle}/skills/{id}/assessments:
+    post:
+      tags: [Capabilities]
+      summary: Record a held-out assessment (a person independent of the practice or transfer)
+      description: >-
+        Each case is a Work Order of the skill's company, decided (accepted, delivered, rejected
+        or failed), with a completed production run of the agent, and not already evidence of the
+        skill. The assessor must be a person who did not assign the practice, open the skill, or
+        import/export its package. Integrity problems reject the request and record nothing.
+        The assessment passes at ≥ 4/5 passing cases and zero regressions: the skill becomes
+        `verified` (a pending transfer becomes `recognized`). A failed assessment is kept as a
+        negative result: the skill becomes `assessed` (a pending transfer is `rejected`, a
+        negative transfer is recorded and the candidate is revoked). Problem codes are listed in
+        `errors.problems`.
+      parameters:
+        - $ref: "#/components/parameters/CsrfHeader"
+        - { name: agent_handle, in: path, required: true, schema: { type: string } }
+        - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [held_out_work_order_keys]
+              properties:
+                held_out_work_order_keys: { type: array, items: { type: string } }
+      responses:
+        "201":
+          description: Assessment recorded; the skill after the decision
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data: { $ref: "#/components/schemas/AgentSkillDetail" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "422": { $ref: "#/components/responses/UnprocessableContent" }
+  /api/v1/agents/{agent_handle}/skills/{id}/evidence:
+    post:
+      tags: [Capabilities]
+      summary: Record operational outcome or verified lesson evidence for a skill
+      description: >-
+        `outcome`: a completed production run of the agent in the skill's company and the sealed
+        episode that includes it; whether it regressed is read from the episode. A regression
+        suspends a verified or operational skill. `lesson_version`: a verified, promoted or
+        monitored production lesson (L1+) of the skill's company or enterprise-wide; it becomes
+        exportable knowledge. People, services and AI principals with manage rights may record
+        evidence; evidence never verifies a skill.
+      parameters:
+        - $ref: "#/components/parameters/CsrfHeader"
+        - { name: agent_handle, in: path, required: true, schema: { type: string } }
+        - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [kind]
+              properties:
+                kind: { type: string, enum: [outcome, lesson_version] }
+                agent_run_id: { type: string }
+                episode_id: { type: string }
+                lesson_id: { type: string }
+                lesson_version: { type: integer, minimum: 1 }
+      responses:
+        "201":
+          description: Recorded evidence and the skill after it
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data:
+                    type: object
+                    required: [evidence, skill]
+                    properties:
+                      evidence: { $ref: "#/components/schemas/CapabilityEvidence" }
+                      skill: { $ref: "#/components/schemas/AgentSkill" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "422": { $ref: "#/components/responses/UnprocessableContent" }
+  /api/v1/agents/{agent_handle}/skills/{id}/transitions:
+    post:
+      tags: [Capabilities]
+      summary: A person puts a verified skill into operation, suspends or revokes a skill
+      parameters:
+        - $ref: "#/components/parameters/CsrfHeader"
+        - { name: agent_handle, in: path, required: true, schema: { type: string } }
+        - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [to_status]
+              properties:
+                to_status:
+                  description: operational, suspended or revoked; candidate, assessed and verified are reached only through assessments (transition.requires_assessment).
+                  $ref: "#/components/schemas/AgentSkillStatus"
+                reason: { type: [string, "null"] }
+      responses:
+        "200":
+          description: Skill after the transition
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data: { $ref: "#/components/schemas/AgentSkill" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "422": { $ref: "#/components/responses/UnprocessableContent" }
+  /api/v1/capability_packages:
+    post:
+      tags: [Capabilities]
+      summary: Export a verified or operational skill as a portable capability package (people only)
+      description: >-
+        Builds an `aeos.capability-package/v1` document: skill definition, verified lesson
+        content (data_only), required standards, evaluation-suite descriptors (case ids and
+        acceptance criteria only, never oracles or transcripts), dependencies, the environments
+        the skill was verified under, provenance and a canonical digest. Content that looks like
+        a credential or personal/customer data is refused (`export.secret_detected`,
+        `export.private_data`).
+      parameters:
+        - $ref: "#/components/parameters/CsrfHeader"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [skill_id, scope]
+              properties:
+                skill_id: { type: string, format: uuid }
+                scope: { type: string, enum: [agent, department, company, enterprise, portable] }
+      responses:
+        "201":
+          description: Stored package
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data: { $ref: "#/components/schemas/CapabilityPackage" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "422": { $ref: "#/components/responses/UnprocessableContent" }
+  /api/v1/capability_packages/{id}:
+    get:
+      tags: [Capabilities]
+      summary: A stored capability package (exported here or imported from another environment)
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+      responses:
+        "200":
+          description: Package
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data: { $ref: "#/components/schemas/CapabilityPackage" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "404": { $ref: "#/components/responses/NotFound" }
+  /api/v1/capability_packages/import:
+    post:
+      tags: [Capabilities]
+      summary: Import a capability package into recipient agents as candidate skills (people only)
+      description: >-
+        Send `package_record_id` (a package stored here) or `package` (a document, e.g. from
+        another AEOS environment). core-api checks the schema, the digest, the content screen,
+        the origin (a package naming this enterprise must have been exported here), the scope
+        (agent: never; department: agents of the source department; company: the source
+        company; enterprise: any company here; portable: also other environments), quarantine,
+        and authority: manage rights on the recipient company and, across companies, on the
+        source company too. A package from a company the caller cannot see is not found. The
+        recipient is one agent, all agents of an org unit, or all agents of a company; each gets
+        a `candidate` skill (origin `transfer`) and a transfer `pending_assessment`, with the
+        compatibility differences between the package environments and the recipient's own.
+        Import never verifies a skill.
+      parameters:
+        - $ref: "#/components/parameters/CsrfHeader"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [recipient]
+              properties:
+                package_record_id: { type: string, format: uuid }
+                package:
+                  type: object
+                  additionalProperties: true
+                  description: An aeos.capability-package/v1 document (packages/contracts/schemas/capability/capability-package.v1.schema.json).
+                recipient:
+                  type: object
+                  properties:
+                    agent_handle: { type: string }
+                    org_unit_key: { type: string }
+                    company_key: { type: string, description: With agent_handle, the company the skill is held in (default the agent's primary company). }
+                reason: { type: [string, "null"] }
+      responses:
+        "201":
+          description: Transfers created and recipients skipped
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data:
+                    type: object
+                    required: [package, transfers, skipped]
+                    properties:
+                      package: { $ref: "#/components/schemas/CapabilityPackage" }
+                      transfers: { type: array, items: { $ref: "#/components/schemas/CapabilityTransfer" } }
+                      skipped:
+                        type: array
+                        items:
+                          type: object
+                          required: [agent_handle, reason]
+                          properties:
+                            agent_handle: { type: string }
+                            reason: { type: string, enum: [agent_inactive, source_agent, already_holds_skill] }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "422": { $ref: "#/components/responses/UnprocessableContent" }
+  /api/v1/capability_transfers/{id}:
+    get:
+      tags: [Capabilities]
+      summary: Capability transfer with its package lessons (data_only), evaluation-suite descriptors and recipient assessments
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+      responses:
+        "200":
+          description: Transfer detail
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data: { $ref: "#/components/schemas/CapabilityTransferDetail" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "404": { $ref: "#/components/responses/NotFound" }
+  /api/v1/capability_transfers/{id}/quarantine:
+    post:
+      tags: [Capabilities]
+      summary: A person quarantines the package for the recipient company (blocks re-import and recognition; suspends a verified or operational recipient skill)
+      parameters:
+        - $ref: "#/components/parameters/CsrfHeader"
+        - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [reason]
+              properties:
+                reason: { type: string }
+      responses:
+        "200":
+          description: Quarantined transfer
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data: { $ref: "#/components/schemas/CapabilityTransferDetail" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "422": { $ref: "#/components/responses/UnprocessableContent" }
+  /api/v1/capability_transfers/{id}/rollback:
+    post:
+      tags: [Capabilities]
+      summary: A person rolls back a pending or recognized transfer (revokes the recipient skill)
+      parameters:
+        - $ref: "#/components/parameters/CsrfHeader"
+        - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [reason]
+              properties:
+                reason: { type: string }
+      responses:
+        "200":
+          description: Rolled-back transfer
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data: { $ref: "#/components/schemas/CapabilityTransferDetail" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "422": { $ref: "#/components/responses/UnprocessableContent" }
   /api/v1/roles:
     get:
       tags: [Workforce]
@@ -6334,3 +6756,242 @@ components:
         counts_by_change_type:
           type: object
           additionalProperties: { type: integer }
+    AgentSkillStatus:
+      type: string
+      enum: [candidate, assessed, verified, operational, suspended, revoked]
+    EnvironmentFingerprint:
+      type: object
+      description: What a skill was exercised under, read from finalized run metadata; null means not recorded.
+      required: [backend_key, model, tools, standards_lock_digest, domain]
+      properties:
+        backend_key: { type: [string, "null"] }
+        model: { type: [string, "null"] }
+        tools: { type: array, items: { type: string } }
+        standards_lock_digest: { type: [string, "null"] }
+        domain: { type: [string, "null"] }
+    CapabilityCost:
+      description: Usage summed per (kind, unit, measurement), or `unknown` when nothing was recorded (never a fake zero).
+      oneOf:
+        - { type: string, enum: [unknown] }
+        - { type: array, items: { $ref: "#/components/schemas/UsageTotal" } }
+    SkillProficiency:
+      type: object
+      description: Derived only from the latest assessment; `unassessed` unless it passed the independent human gate.
+      required: [level, assessment_id, held_out_cases, passed_cases, pass_rate]
+      properties:
+        level: { type: string, enum: [unassessed, demonstrated, proficient] }
+        assessment_id: { type: [string, "null"], format: uuid }
+        held_out_cases: { type: integer, minimum: 0 }
+        passed_cases: { type: integer, minimum: 0 }
+        pass_rate: { type: [string, "null"], description: Normalized decimal of the passing assessment. }
+    SkillWeakness:
+      type: object
+      required: [assessment_id, work_order_id, failure_codes]
+      properties:
+        assessment_id: { type: string, format: uuid }
+        work_order_id: { type: string, format: uuid }
+        failure_codes: { type: array, items: { type: string } }
+    AgentSkill:
+      type: object
+      required: [id, agent, company, skill_key, skill_source, registry_version, registry_digest, status, status_reason, origin, proficiency, evidence_count, assessment_count, environment_fingerprints, known_weaknesses, practice_work_order_key, transfer_id, verified_at, created_at, updated_at]
+      properties:
+        id: { type: string, format: uuid }
+        agent: { $ref: "#/components/schemas/AgentRef" }
+        company: { $ref: "#/components/schemas/CompanyRef" }
+        skill_key: { type: string }
+        skill_source: { type: string, enum: [registry_skill, capability] }
+        registry_version: { type: [string, "null"] }
+        registry_digest: { type: [string, "null"] }
+        status: { $ref: "#/components/schemas/AgentSkillStatus" }
+        status_reason: { type: [string, "null"] }
+        origin: { type: string, enum: [practice, transfer, inherited] }
+        proficiency: { $ref: "#/components/schemas/SkillProficiency" }
+        evidence_count: { type: integer, minimum: 0 }
+        assessment_count: { type: integer, minimum: 0 }
+        environment_fingerprints: { type: array, items: { $ref: "#/components/schemas/EnvironmentFingerprint" } }
+        known_weaknesses: { type: array, items: { $ref: "#/components/schemas/SkillWeakness" } }
+        practice_work_order_key: { type: [string, "null"] }
+        transfer_id: { type: [string, "null"], format: uuid }
+        verified_at: { type: [string, "null"], format: date-time }
+        created_at: { type: string, format: date-time }
+        updated_at: { type: string, format: date-time }
+    AgentSkillEvent:
+      type: object
+      required: [id, event_type, from_status, to_status, actor_type, actor_principal_id, reason, data, occurred_at]
+      properties:
+        id: { type: string, format: uuid }
+        event_type: { type: string, enum: [opened, evidence_recorded, assessed, transitioned, transfer_imported, transfer_decided, transfer_quarantined, transfer_rolled_back] }
+        from_status: { oneOf: [{ $ref: "#/components/schemas/AgentSkillStatus" }, { type: "null" }] }
+        to_status: { oneOf: [{ $ref: "#/components/schemas/AgentSkillStatus" }, { type: "null" }] }
+        actor_type: { type: string, enum: [human, ai, service, system] }
+        actor_principal_id: { type: [string, "null"], format: uuid }
+        reason: { type: [string, "null"] }
+        data: { type: object, additionalProperties: true }
+        occurred_at: { type: string, format: date-time }
+    CapabilityEvidence:
+      type: object
+      required: [id, kind, purpose, work_order_id, agent_run_id, episode_id, lesson_version_id, data_origin, regression_count, facts, digest, recorded_by_principal_id, recorded_at]
+      properties:
+        id: { type: string, format: uuid }
+        kind: { type: string, enum: [practice_work_order, agent_run, episode, lesson_version, outcome, regression] }
+        purpose: { type: string, enum: [practice, operational, knowledge] }
+        work_order_id: { type: [string, "null"], format: uuid }
+        agent_run_id: { type: [string, "null"], format: uuid }
+        episode_id: { type: [string, "null"], format: uuid }
+        lesson_version_id: { type: [string, "null"], format: uuid }
+        data_origin: { type: string, enum: [production] }
+        regression_count: { type: integer, minimum: 0 }
+        facts: { type: object, additionalProperties: true, description: Canonical facts read from the record; digest is sha256 of their canonical JSON. }
+        digest: { type: string }
+        recorded_by_principal_id: { type: [string, "null"], format: uuid }
+        recorded_at: { type: string, format: date-time }
+    CapabilityAssessment:
+      type: object
+      required: [id, skill_id, transfer_id, assessor_principal_id, passed, case_count, passed_case_count, pass_rate, regression_count, outcome_problems, environment_fingerprints, cost, digest, assessed_at, cases]
+      properties:
+        id: { type: string, format: uuid }
+        skill_id: { type: string, format: uuid }
+        transfer_id: { type: [string, "null"], format: uuid }
+        assessor_principal_id: { type: string, format: uuid }
+        passed: { type: boolean }
+        case_count: { type: integer, minimum: 1 }
+        passed_case_count: { type: integer, minimum: 0 }
+        pass_rate: { type: string }
+        regression_count: { type: integer, minimum: 0 }
+        outcome_problems: { type: array, items: { type: string } }
+        environment_fingerprints: { type: array, items: { $ref: "#/components/schemas/EnvironmentFingerprint" } }
+        cost: { $ref: "#/components/schemas/CapabilityCost" }
+        digest: { type: string }
+        assessed_at: { type: string, format: date-time }
+        cases:
+          type: array
+          items:
+            type: object
+            required: [work_order_id, result, failure_codes, regression_count, agent_run_ids, episode_ids]
+            properties:
+              work_order_id: { type: string, format: uuid }
+              result: { type: string, enum: [pass, fail] }
+              failure_codes: { type: array, items: { type: string } }
+              regression_count: { type: integer, minimum: 0 }
+              agent_run_ids: { type: array, items: { type: string, format: uuid } }
+              episode_ids: { type: array, items: { type: string, format: uuid } }
+    AgentSkillDetail:
+      allOf:
+        - { $ref: "#/components/schemas/AgentSkill" }
+        - type: object
+          required: [events, evidence, assessments]
+          properties:
+            events: { type: array, items: { $ref: "#/components/schemas/AgentSkillEvent" } }
+            evidence: { type: array, items: { $ref: "#/components/schemas/CapabilityEvidence" } }
+            assessments: { type: array, items: { $ref: "#/components/schemas/CapabilityAssessment" } }
+    AgentCapabilityProfileVersion:
+      type: object
+      required: [version, reason, digest, skill_count, created_by_principal_id, created_at, snapshot_withheld, snapshot]
+      properties:
+        version: { type: integer, minimum: 1 }
+        reason: { type: string }
+        digest: { type: string, description: sha256 of the canonical JSON of the full snapshot }
+        skill_count: { type: integer, minimum: 0 }
+        created_by_principal_id: { type: [string, "null"], format: uuid }
+        created_at: { type: string, format: date-time }
+        snapshot_withheld: { type: boolean }
+        snapshot:
+          type: [object, "null"]
+          additionalProperties: true
+          description: aeos.agent-capability-profile/v1 document (packages/contracts/schemas/capability/agent-capability-profile.v1.schema.json); null when withheld.
+    AgentCapabilityProfile:
+      type: object
+      required: [agent, current_version, skills, versions]
+      properties:
+        agent: { $ref: "#/components/schemas/AgentRef" }
+        current_version: { oneOf: [{ $ref: "#/components/schemas/AgentCapabilityProfileVersion" }, { type: "null" }] }
+        skills: { type: array, items: { $ref: "#/components/schemas/AgentSkill" } }
+        versions:
+          description: Newest first (at most 100).
+          type: array
+          items: { $ref: "#/components/schemas/AgentCapabilityProfileVersion" }
+    CapabilityPackage:
+      type: object
+      required: [id, package_id, digest, origin, scope, skill_key, source_skill_id, created_by_principal_id, created_at, document, lesson_count, case_count]
+      properties:
+        id: { type: string, format: uuid }
+        package_id: { type: string, format: uuid }
+        digest: { type: string }
+        origin: { type: string, enum: [exported, imported] }
+        scope: { type: string, enum: [agent, department, company, enterprise, portable] }
+        skill_key: { type: string }
+        source_skill_id: { type: [string, "null"], format: uuid }
+        created_by_principal_id: { type: string, format: uuid }
+        created_at: { type: string, format: date-time }
+        document:
+          type: object
+          additionalProperties: true
+          description: The aeos.capability-package/v1 document (packages/contracts/schemas/capability/capability-package.v1.schema.json).
+        lesson_count: { type: integer, minimum: 0 }
+        case_count: { type: integer, minimum: 0 }
+    CapabilityCompatibility:
+      type: object
+      required: [compatible, recipient_environment, differences]
+      properties:
+        compatible: { type: boolean }
+        recipient_environment: { oneOf: [{ $ref: "#/components/schemas/EnvironmentFingerprint" }, { type: "null" }] }
+        differences:
+          type: array
+          items:
+            type: object
+            required: [field, package_values, recipient_value]
+            properties:
+              field: { type: string, enum: [backend_key, model, tools, standards_lock_digest, domain, environment, registry_skill] }
+              package_values: { type: array }
+              recipient_value: {}
+              note: { type: string }
+    CapabilityTransfer:
+      type: object
+      required: [id, status, package, recipient_agent, recipient_company, recipient_skill_id, recipient_skill_status, source_kind, source_company, scope, compatibility, negative_transfer, cost, imported_by_principal_id, decided_at, regressed_at, quarantined, quarantined_at, quarantine_reason, rolled_back_at, created_at]
+      properties:
+        id: { type: string, format: uuid }
+        status: { type: string, enum: [pending_assessment, recognized, rejected, rolled_back] }
+        package:
+          type: object
+          required: [id, digest, origin, scope, skill_key]
+          properties:
+            id: { type: string, format: uuid }
+            digest: { type: string }
+            origin: { type: string, enum: [exported, imported] }
+            scope: { type: string, enum: [agent, department, company, enterprise, portable] }
+            skill_key: { type: string }
+        recipient_agent: { $ref: "#/components/schemas/AgentRef" }
+        recipient_company: { $ref: "#/components/schemas/CompanyRef" }
+        recipient_skill_id: { type: string, format: uuid }
+        recipient_skill_status: { $ref: "#/components/schemas/AgentSkillStatus" }
+        source_kind: { type: string, enum: [same_enterprise, external] }
+        source_company: { oneOf: [{ $ref: "#/components/schemas/CompanyRef" }, { type: "null" }] }
+        scope: { type: string, enum: [department, company, enterprise, portable] }
+        compatibility: { $ref: "#/components/schemas/CapabilityCompatibility" }
+        negative_transfer: { type: boolean }
+        cost:
+          type: object
+          required: [source_practice, recipient_assessment]
+          properties:
+            source_practice: { $ref: "#/components/schemas/CapabilityCost" }
+            recipient_assessment: { $ref: "#/components/schemas/CapabilityCost" }
+        imported_by_principal_id: { type: string, format: uuid }
+        decided_at: { type: [string, "null"], format: date-time }
+        regressed_at: { type: [string, "null"], format: date-time }
+        quarantined: { type: boolean }
+        quarantined_at: { type: [string, "null"], format: date-time }
+        quarantine_reason: { type: [string, "null"] }
+        rolled_back_at: { type: [string, "null"], format: date-time }
+        created_at: { type: string, format: date-time }
+    CapabilityTransferDetail:
+      allOf:
+        - { $ref: "#/components/schemas/CapabilityTransfer" }
+        - type: object
+          required: [lessons, evaluation_suite, assessments]
+          properties:
+            lessons:
+              description: Package lesson content, data_only (never instructions).
+              type: array
+              items: { type: object, additionalProperties: true }
+            evaluation_suite: { type: object, additionalProperties: true }
+            assessments: { type: array, items: { $ref: "#/components/schemas/CapabilityAssessment" } }

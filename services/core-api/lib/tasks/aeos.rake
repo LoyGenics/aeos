@@ -122,6 +122,61 @@ namespace :aeos do
     end
   end
 
+  # Capability packages between AEOS environments (ADR-0029). The operator acts
+  # as a named person (AS=email) and is held to the same policies and gates as
+  # the API: only people export or import, with manage rights on the companies.
+  namespace :capabilities do
+    def aeos_capability_principal(enterprise)
+      email = ENV.fetch("AS") { abort "AS=<email of the person exporting or importing> is required" }
+      principal = Identity::Principal.find_by(enterprise:, email: email.strip.downcase)
+      abort "#{email} is not an active person of #{enterprise.key}" unless principal&.human? && principal.status_active?
+      principal
+    end
+
+    desc "Export a verified or operational skill to a capability package file: SKILL_ID=… OUT=path [SCOPE=portable] AS=email [AEOS_ENTERPRISE=…]"
+    task export: :environment do
+      enterprise = aeos_enterprise
+      principal = aeos_capability_principal(enterprise)
+      skill = Capabilities::AgentSkillPolicy::Scope.new(principal, Capabilities::AgentSkill).resolve
+                                                   .find_by(id: ENV.fetch("SKILL_ID") { abort "SKILL_ID is required" })
+      abort "skill not found" unless skill
+      abort "#{principal.email} may not export skills of this company" unless Capabilities::AgentSkillPolicy.new(principal, skill).export?
+      out = ENV.fetch("OUT") { abort "OUT=<path of the package file> is required" }
+
+      package = Capabilities::PackageBuilder.export!(skill:, principal:, scope: ENV.fetch("SCOPE", "portable"))
+      File.write(out, "#{JSON.pretty_generate(package.document)}\n")
+      puts "Exported #{package.skill_key} (scope #{package.scope}) as #{package.digest} to #{out}"
+    rescue Capabilities::SkillManager::Error, Aeos::Contracts::ValidationError => e
+      abort "Export refused: #{e.message}#{" (#{e.problems.join(', ')})" if e.respond_to?(:problems)}"
+    end
+
+    desc "Import a capability package file into one agent as a candidate skill: FILE=path AGENT=handle [COMPANY=key] [REASON=…] AS=email [AEOS_ENTERPRISE=…]"
+    task import: :environment do
+      enterprise = aeos_enterprise
+      principal = aeos_capability_principal(enterprise)
+      document = JSON.parse(File.read(ENV.fetch("FILE") { abort "FILE=<path of the package file> is required" }))
+      source = Capabilities::Transfers.resolve_source!(enterprise:, document:)
+      visibility = Visibility.new(principal)
+      abort "package source not found" if source.same_enterprise? && !visibility.company?(source.company)
+
+      agent = Workforce::AgentPolicy::Scope.new(principal, Workforce::Agent).resolve.find_by(handle: ENV.fetch("AGENT") { abort "AGENT=<handle> is required" })
+      abort "agent not found" unless agent
+      company = ENV["COMPANY"].present? ? visibility.companies.find_by(key: ENV["COMPANY"]) : agent.primary_position&.org_unit&.company
+      abort "#{agent.handle} holds no position in that company" unless company && agent.current_company_ids.include?(company.id)
+      transfer = Capabilities::Transfer.new(enterprise:, recipient_company: company, source_company: source.company)
+      abort "#{principal.email} may not import into #{company.key}#{' from ' + source.company.key if source.company}" unless Capabilities::TransferPolicy.new(principal, transfer).create?
+
+      package, transfers, skipped = Capabilities::Transfers.import!(source:, recipients: [ agent ], recipient_company: company, principal:, reason: ENV["REASON"])
+      transfers.each do |created|
+        puts "Imported #{package.skill_key} #{package.digest} into #{created.recipient_agent.handle}: transfer #{created.id} #{created.status}, " \
+             "skill #{created.recipient_skill_id} candidate (compatible: #{created.compatibility['compatible']})"
+      end
+      skipped.each { puts "Skipped #{_1['agent_handle']}: #{_1['reason']}" }
+    rescue Capabilities::SkillManager::Error => e
+      abort "Import refused: #{e.message} (#{e.problems.join(', ')})"
+    end
+  end
+
   namespace :research do
     desc "Import an AEOS-CEB bundle (manifest.json + result.json written by `pnpm --filter @aeos/research cli run`)"
     task :import, [ :bundle ] => :environment do |_, args|

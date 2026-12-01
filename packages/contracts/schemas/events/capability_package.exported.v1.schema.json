@@ -1,0 +1,17 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:aeos:schema:events:capability_package.exported:v1",
+  "title": "capability_package.exported v1 — data payload",
+  "description": "A person exported an aeos.capability-package/v1 document from a verified or operational skill (ADR-0029). The package content itself is never part of the event.",
+  "type": "object",
+  "required": ["package_record_id", "package_id", "digest", "skill_id", "skill_key", "scope"],
+  "additionalProperties": false,
+  "properties": {
+    "package_record_id": { "type": "string", "format": "uuid" },
+    "package_id": { "type": "string", "format": "uuid" },
+    "digest": { "type": "string", "pattern": "^sha256:[0-9a-f]{64}$" },
+    "skill_id": { "type": "string", "format": "uuid" },
+    "skill_key": { "type": "string", "minLength": 1, "maxLength": 200 },
+    "scope": { "enum": ["agent", "department", "company", "enterprise", "portable"] }
+  }
+}

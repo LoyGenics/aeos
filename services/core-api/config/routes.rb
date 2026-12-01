@@ -12,6 +12,24 @@ Rails.application.routes.draw do
       resources :org_units, only: :show, param: :key, format: false, constraints: { key: %r{[^/]+} }
       resources :agents, only: %i[index show], param: :handle, format: false, constraints: { handle: %r{[^/]+} } do
         get :performance, on: :member
+        # Evidence-backed agent capability profiles and skills (ADR-0029)
+        get :capability_profile, on: :member, to: "agent_skills#profile"
+        resources :skills, only: %i[index show create], controller: "agent_skills", format: false, constraints: { agent_handle: %r{[^/]+} } do
+          member do
+            post :assessments
+            post :evidence
+            post :transitions
+          end
+        end
+      end
+      resources :capability_packages, only: %i[show create] do
+        post :import, on: :collection
+      end
+      resources :capability_transfers, only: :show do
+        member do
+          post :quarantine
+          post :rollback
+        end
       end
       resources :roles, only: :index
       resources :capabilities, only: :index do
