@@ -45,6 +45,23 @@ module Experience
     def retrievable? = Aeos::LessonGates::RETRIEVABLE_STATUSES.include?(status)
     def inactive? = INACTIVE_STATUSES.include?(status)
 
+    # Evaluation at read (ADR-0031): stale once the review date has passed, even
+    # before the review sweep records the `stale` status.
+    def review_decision(now: Time.current)
+      Aeos::LessonGates.review_decision(
+        "status" => status, "registry_ref" => registry_item_version_id.present?, "review_by" => review_by&.utc, "now" => now.utc
+      )
+    end
+
+    def stale?(now: Time.current) = review_decision(now:)["stale"]
+
+    # Lessons whose review date has passed (or is missing) but whose status still says
+    # they reach agents: what the review sweep marks stale.
+    scope :review_due, lambda { |now|
+      where(status: Aeos::LessonGates::REVIEWED_STATUSES, registry_item_version_id: nil)
+        .where(arel_table[:review_by].eq(nil).or(arel_table[:review_by].lteq(now)))
+    }
+
     # Contradictions this lesson takes part in, on either side.
     def contradictions
       LessonContradiction.where(enterprise_id:).where("lesson_id = :id OR conflicting_lesson_id = :id", id:)

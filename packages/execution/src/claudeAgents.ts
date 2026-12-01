@@ -23,7 +23,7 @@ import {
   type UsageItem,
 } from './types.ts';
 import { usageFromResult } from './claudeCode.ts';
-import { assertModelContextIntegrity, harnessContextFields, quoteRequestText, type SuppliedModelContext } from './modelContext.ts';
+import { assertModelContextIntegrity, harnessContextFields, quoteRequestText, type DisclosureCheck, type SuppliedModelContext } from './modelContext.ts';
 
 /**
  * Read-only Claude Code agents for the Business Analyst and Solution Architect
@@ -294,6 +294,11 @@ export interface PlanningAgentOptions {
   modelContext?: SuppliedModelContext;
   /** Routed backend for the structured call (ADR-0022); Claude Code when omitted. */
   caller?: StructuredCaller;
+  /**
+   * Runs immediately before each model call (e.g. re-checks that every lesson pinned in
+   * `modelContext` may still be disclosed, ADR-0031); a rejection stops the call.
+   */
+  beforeModelCall?: DisclosureCheck;
 }
 
 function contextSection(modelContext: SuppliedModelContext | undefined): string {
@@ -325,6 +330,7 @@ export class ClaudeBusinessAnalyst implements BusinessAnalystAgent {
   private readonly workOrder: WorkOrderBrief;
   private readonly callOptions: ClaudeStructuredCallOptions;
   private readonly caller: StructuredCaller | undefined;
+  private readonly beforeModelCall: DisclosureCheck | undefined;
 
   constructor(identity: AgentIdentity, workOrder: WorkOrderBrief, callOptions: ClaudeStructuredCallOptions, options: PlanningAgentOptions = {}) {
     if (options.modelContext) assertModelContextIntegrity(options.modelContext);
@@ -333,6 +339,7 @@ export class ClaudeBusinessAnalyst implements BusinessAnalystAgent {
     this.callOptions = callOptions;
     this.modelContext = options.modelContext;
     this.caller = options.caller;
+    this.beforeModelCall = options.beforeModelCall;
   }
 
   async analyze(input: BusinessAnalystInput): Promise<RequirementsAnalysis> {
@@ -361,6 +368,7 @@ export class ClaudeBusinessAnalyst implements BusinessAnalystAgent {
     ]
       .filter((line) => line.length > 0)
       .join('\n');
+    await this.beforeModelCall?.('business_analyst');
     const result = await structuredCall<RequirementsAnalysis>(this.caller, prompt, loadContractSchema('requirementsAnalysis'), this.callOptions, input.workspaceDir);
     this.calls.push(result);
     return result.output;
@@ -461,6 +469,7 @@ export class ClaudeSolutionArchitect implements SolutionArchitectAgent {
   private readonly approvedCommands: ReadonlyArray<ReadonlyArray<string>>;
   private readonly callOptions: ClaudeStructuredCallOptions;
   private readonly caller: StructuredCaller | undefined;
+  private readonly beforeModelCall: DisclosureCheck | undefined;
 
   constructor(
     identity: AgentIdentity,
@@ -475,6 +484,7 @@ export class ClaudeSolutionArchitect implements SolutionArchitectAgent {
     this.callOptions = callOptions;
     this.modelContext = options.modelContext;
     this.caller = options.caller;
+    this.beforeModelCall = options.beforeModelCall;
   }
 
   async design(input: SolutionArchitectInput): Promise<ArchitecturalPlan> {
@@ -491,6 +501,7 @@ export class ClaudeSolutionArchitect implements SolutionArchitectAgent {
     ]
       .filter((line) => line.length > 0)
       .join('\n');
+    await this.beforeModelCall?.('solution_architect');
     const result = await structuredCall<ArchitectModelOutput>(this.caller, prompt, ARCHITECT_SCHEMA, this.callOptions, input.workspaceDir);
     this.calls.push(result);
     return planFromArchitectOutput(

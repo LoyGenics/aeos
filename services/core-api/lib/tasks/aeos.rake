@@ -50,6 +50,14 @@ namespace :aeos do
     end
   end
 
+  namespace :experience do
+    desc "Mark lessons stale whose review date has passed (ADR-0031); safe to run repeatedly"
+    task mark_stale_lessons: :environment do
+      count = Experience::LessonReviewSweeper.call(enterprise: aeos_enterprise, actor: aeos_actor("lesson-review-sweep"))
+      puts "Lessons marked stale: #{count}"
+    end
+  end
+
   namespace :principals do
     desc "Create a human enterprise admin: EMAIL=… NAME=… (password read from AEOS_ADMIN_PASSWORD or prompted)"
     task create_admin: :environment do

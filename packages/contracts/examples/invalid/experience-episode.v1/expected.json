@@ -17,5 +17,7 @@
   "indefinite-retention-without-hold.json": "/retention",
   "execution-usage-restated.json": "/usage/0/phase",
   "unpinned-execution-metadata.json": "/executions/1/metadata_digest",
-  "non-utc-timestamp.json": "/timeline/0/at"
+  "non-utc-timestamp.json": "/timeline/0/at",
+  "chain-link-unknown-status.json": "/consequence_chains/0/links/2/epistemic_status",
+  "chain-claim-free-form-field.json": "/candidate_lessons/0/consequence_chain"
 }

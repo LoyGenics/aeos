@@ -71,7 +71,8 @@ module Api
             target_level: body["target_level"],
             reason: body["reason"],
             evaluation_evidence: body["evaluation_evidence"],
-            promoted_registry_item_key: body["promoted_registry_item_key"]
+            promoted_registry_item_key: body["promoted_registry_item_key"],
+            review_after_days: body["review_after_days"]
           )
           render json: { data: serialize(updated) }
         end

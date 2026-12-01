@@ -95,5 +95,27 @@
   ],
   "edited-without-reseal.json": [
     "episode.seal_mismatch"
+  ],
+  "chain-experimental-without-reversal.json": [
+    "chain.experimental_without_reversal"
+  ],
+  "chain-correlated-without-paired-evidence.json": [
+    "chain.claim_overstated",
+    "chain.correlation_without_paired_evidence"
+  ],
+  "chain-mechanism-overstated.json": [
+    "chain.status_not_allowed"
+  ],
+  "chain-dependency-observed-without-analysis.json": [
+    "chain.status_without_tool_evidence"
+  ],
+  "chain-inference-without-alternatives.json": [
+    "chain.alternatives_missing"
+  ],
+  "chain-indirect-without-path.json": [
+    "chain.path_invalid"
+  ],
+  "chain-unknown-action-step.json": [
+    "chain.unknown_reference"
   ]
 }

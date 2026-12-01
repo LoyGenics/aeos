@@ -20,8 +20,8 @@
 | [0016](adr/0016-workflow-worker-bridge-and-claude-code-runner.md) | Workflow worker bridge and the Claude Code BYOR runner | Accepted (amended: run heartbeats, W12) |
 | [0017](adr/0017-execution-requests-from-the-manager-ui.md) | Execution requests from the manager UI | Accepted |
 | [0018](adr/0018-standing-approval-policies.md) | Standing approval policies (bounded pre-authorization of low-risk approvals) | Accepted (amended: person's approval advances the Work Order; only people approve and accept, QA1) |
-| [0019](adr/0019-operational-learning-loop.md) | Operational learning loop in the software workflow (memory policy, verified context supply, candidate lessons) | Accepted (amended: served pins, outcomes, abandoned episodes, `skip_experience`; W1b) |
-| [0020](adr/0020-evidence-gated-lesson-lifecycle.md) | Evidence-gated lesson lifecycle (held-out evaluation, independent person, versions, contradictions) | Accepted (amended: QA1 independence, W12 lesson UI) |
+| [0019](adr/0019-operational-learning-loop.md) | Operational learning loop in the software workflow (memory policy, verified context supply, candidate lessons) | Accepted (amended: served pins, outcomes, abandoned episodes, `skip_experience`; W1b; recheck before every disclosing call, ADR-0031) |
+| [0020](adr/0020-evidence-gated-lesson-lifecycle.md) | Evidence-gated lesson lifecycle (held-out evaluation, independent person, versions, contradictions) | Accepted (amended: QA1 independence, W12 lesson UI; review dates, `stale`, attributed outcomes, ADR-0031) |
 | [0021](adr/0021-execution-isolation-and-enforced-budgets.md) | Execution isolation (Docker commands, Claude native sandbox) and enforced budgets | Accepted (amendment 1: host git, worktree pointer, quoted requester text, redaction, Codex reads; amendment 2: workflow-wide budgets, ADR-0030) |
 | [0022](adr/0022-universal-ai-integration-gateway.md) | Universal AI integration gateway: capability router, provider adapters, AI connections | Accepted |
 | [0023](adr/0023-scheduled-operations-and-technology-radar.md) | Scheduled operations and the Technology Radar | Accepted (built and tested; amended: QA1, W12 core-api operations) |
@@ -32,5 +32,6 @@
 | [0028](adr/0028-security-advisories-relevance-and-ai-academy.md) | Security advisories, relevance assessment and the AI Academy | Accepted (built and tested; not yet independently reviewed) |
 | [0029](adr/0029-agent-capability-profiles-and-transfer.md) | Evidence-backed agent capability profiles, capability packages and transfer | Proposed (built and tested; not live verified, not independently reviewed) |
 | [0030](adr/0030-workflow-budgets-standards-pinning-and-context-limits.md) | Workflow budgets, standards pinning, skill evidence and context limits at runtime | Proposed (built and tested; not live verified) |
+| [0031](adr/0031-consequence-chains-and-lesson-expiry.md) | Consequence chains, lesson review dates, continuous revocation and attributed outcomes | Proposed (built and tested with fake CLIs, Docker and Temporal tests; not live verified) |
 
 New decisions: copy [adr/0000-template.md](adr/0000-template.md).

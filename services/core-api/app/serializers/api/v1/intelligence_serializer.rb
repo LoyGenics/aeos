@@ -56,6 +56,9 @@ module Api
           author_principal_id: lesson.author_principal_id,
           verified_by_principal_id: lesson.verified_by_principal_id,
           verified_at: lesson.verified_at&.utc&.iso8601,
+          review_by: lesson.review_by&.utc&.iso8601,
+          # Evaluation at read (ADR-0031): stale lessons are never supplied to agents.
+          stale: lesson.stale?,
           open_contradiction_count:,
           created_at: lesson.created_at.utc.iso8601,
           updated_at: lesson.updated_at.utc.iso8601
@@ -139,6 +142,8 @@ module Api
         {
           id: outcome.id,
           pinned_version: outcome.pinned_version,
+          pinned_digest: outcome.pinned_digest,
+          attribution: outcome.attribution,
           agent_run_id: outcome.agent_run_id,
           episode_id: outcome.episode_id,
           regressed: outcome.regressed,

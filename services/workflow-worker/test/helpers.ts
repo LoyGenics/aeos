@@ -3,7 +3,17 @@ import { randomUUID } from 'node:crypto';
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
-import { checkEpisode, checkPrediction, digestOf } from '@aeos/contracts';
+import {
+  checkConsequenceChains,
+  checkEpisode,
+  checkPrediction,
+  digestOf,
+  evaluateConsequenceApplicability,
+  LESSON_REVIEW_DEFAULT_DAYS,
+  lessonReviewDecision,
+  outcomeAssociation,
+  type ConsequenceClaim,
+} from '@aeos/contracts';
 import {
   DETERMINISTIC_LOCAL_RUNNER_DESCRIPTOR,
   probeInstalledCliBackends,
@@ -138,12 +148,13 @@ export interface CapturedInvocation {
 
 export type FakeClaudeMode = 'success' | 'crash' | 'no_usage' | 'slow_session' | 'slow_architect' | 'vague';
 
-export function fakeClaude(mode: FakeClaudeMode = 'success') {
+/** A fake `claude` CLI process; `source` replaces the default script (scenario tests script their own sessions). */
+export function fakeClaude(mode: FakeClaudeMode = 'success', source: string = FAKE_CLAUDE) {
   const dir = mkdtempSync(join(tmpdir(), 'aeos-worker-claude-'));
   const captureDir = join(dir, 'captured');
   mkdirSync(captureDir);
   const script = join(dir, 'claude.cjs');
-  writeFileSync(script, FAKE_CLAUDE);
+  writeFileSync(script, source);
   const spawnFn = (_command: string, args: ReadonlyArray<string>, options: SpawnOptions) =>
     spawn(process.execPath, [script, ...args], { ...options, env: { ...(options.env as Record<string, string>), FAKE_SESSION: mode, FAKE_CAPTURE_DIR: captureDir } });
   /** Invocations recorded by the fake CLI process itself (argv and stdin), oldest first; clears them. */
@@ -314,7 +325,7 @@ export function fakeCoreApi(
       distillation_level: 'L1', status: 'candidate', evidence_level: 'hypothesis', data_origin: 'production', title: 'Untitled lesson',
       mechanism: 'Unknown mechanism.', applicability: normalizedApplicability({}), limitations: [], recommendation: null, evaluation_evidence: {}, evaluation: null,
       promoted_registry_item_key: null, registry_ref: null, author_principal_id: randomUUID(), verified_by_principal_id: null, verified_at: null,
-      open_contradiction_count: 0, created_at: now(), updated_at: now(), ...overrides,
+      review_by: null, stale: false, open_contradiction_count: 0, created_at: now(), updated_at: now(), ...overrides,
     };
     lessons.push(lesson);
     lessonHistory.set(lesson.id, { sourceEpisodeIds, versions: [], outcomes: [] });
@@ -331,6 +342,8 @@ export function fakeCoreApi(
     lesson.status = 'verified';
     lesson.verified_by_principal_id = randomUUID();
     lesson.verified_at = now();
+    // Like LessonManager.verify!: a bounded review date (ADR-0031).
+    lesson.review_by = new Date(Date.now() + LESSON_REVIEW_DEFAULT_DAYS * 86_400_000).toISOString().replace(/\.\d+Z$/, 'Z');
     lesson.evaluation = {
       id: randomUUID(), lesson_version: lesson.version, lesson_digest: lesson.digest, evaluator_principal_id: randomUUID(), passed: true,
       case_count: 1, passed_case_count: 1, regression_count: 0, applied_case_count: 0, outcome_problems: [], learning_cost: [],
@@ -344,7 +357,7 @@ export function fakeCoreApi(
     const lesson = lessons.find((l) => l.id === id);
     if (!lesson) throw new Error(`no lesson ${id}`);
     const previous = lesson.version;
-    Object.assign(lesson, content, { version: previous + 1, status: 'candidate', verified_by_principal_id: null, verified_at: null, updated_at: now() });
+    Object.assign(lesson, content, { version: previous + 1, status: 'candidate', verified_by_principal_id: null, verified_at: null, review_by: null, updated_at: now() });
     appendVersion(lesson, 'revised', { kind: 'revised', supersedes_version: previous, rolled_back_to_version: null });
     return lesson;
   };
@@ -497,8 +510,13 @@ export function fakeCoreApi(
         ...(codes.length > 0 ? { errors: { problems: codes } } : {}),
       });
     };
+    // Like IntelligenceSerializer.lesson: `stale` is evaluated at read (ADR-0031).
+    const served = (lesson: LessonRecord): LessonRecord => ({
+      ...lesson,
+      stale: lessonReviewDecision({ status: lesson.status, registry_ref: Boolean(lesson.registry_ref), review_by: lesson.review_by, now: now() }).stale,
+    });
     if (pathname === '/api/v1/experience/lessons') {
-      if (method === 'GET') return json(200, { data: lessons });
+      if (method === 'GET') return json(200, { data: lessons.map(served) });
       // Mirrors Experience::LessonManager.create!: always a candidate at version 1, built only from recorded episodes.
       const allowed = ['company_key', 'source_episode_id', 'source_episode_ids', 'key', 'version', 'distillation_level', 'evidence_level', 'data_origin', 'title', 'mechanism', 'applicability', 'limitations', 'recommendation', 'evaluation_evidence'];
       const unknown = Object.keys(body).filter((k) => !allowed.includes(k));
@@ -528,6 +546,18 @@ export function fakeCoreApi(
       if (body.data_origin !== undefined && body.data_origin !== dataOrigin) return lessonError(`data_origin must match the source episodes (${dataOrigin})`);
       if (!['production', 'research'].includes(dataOrigin)) return lessonError('data_origin must be production or research');
       if (lessons.some((l) => l.key === body.key && l.status !== 'retired')) return lessonError(`lesson ${body.key} already exists; new content is appended with revise`);
+      // Like LessonManager.check_consequence_claim!: the claim names a chain of a source episode and never exceeds its weakest link.
+      const claim = (body.applicability as Record<string, unknown> | undefined)?.['consequence_chain'] as ConsequenceClaim | undefined;
+      if (claim) {
+        const [recordId, chainId] = String(claim.chain_ref).split('#');
+        const source = sources.find((e) => e.id === recordId);
+        if (!source || !chainId) return lessonError('consequence claim does not name a chain of a source episode', ['chain.unknown_reference']);
+        const claimProblems = checkConsequenceChains({
+          chains: (source.payload.consequence_chains ?? []).filter((chain) => chain.id === chainId), evidence: source.payload.evidence, steps: source.payload.timeline,
+          candidateLessons: [{ id: 'lesson', consequence_chain: { ...claim, chain_ref: chainId } }],
+        });
+        if (claimProblems.length > 0) return lessonError('consequence claim rejected', [...new Set(claimProblems.map((p) => p.code))]);
+      }
       const content: Partial<LessonRecord> = {
         key: body.key, distillation_level: body.distillation_level, evidence_level: body.evidence_level, data_origin: dataOrigin, title: body.title,
         mechanism: body.mechanism, applicability: normalizedApplicability(body.applicability), limitations: Array.isArray(body.limitations) ? body.limitations : [],
@@ -549,12 +579,12 @@ export function fakeCoreApi(
       const lesson = lessons.find((l) => l.id === lessonMatch[1]);
       if (!lesson) return problem(404, 'not-found');
       const history = lessonHistory.get(lesson.id) as NonNullable<ReturnType<typeof lessonHistory.get>>;
-      if (method === 'GET' && !lessonMatch[2]) return json(200, { data: serializeLessonDetail(lesson) });
+      if (method === 'GET' && !lessonMatch[2]) return json(200, { data: { ...serializeLessonDetail(lesson), stale: served(lesson).stale } });
       if (method === 'POST' && lessonMatch[2] === 'outcomes') {
         // Mirrors Aeos::LessonGates.check_outcome_observation over the stored run and episode.
         if (typeof body.agent_run_id !== 'string' || typeof body.episode_id !== 'string') return lessonError('agent_run_id and episode_id are required');
         const codes: string[] = [];
-        if (!['verified', 'promoted', 'monitored', 'deprecated'].includes(lesson.status)) codes.push('outcome.lesson_not_monitorable');
+        if (!['verified', 'promoted', 'monitored', 'stale', 'deprecated'].includes(lesson.status)) codes.push('outcome.lesson_not_monitorable');
         if (history.outcomes.some((o) => o.agent_run_id === body.agent_run_id)) codes.push('outcome.duplicate');
         const run = runs.get(body.agent_run_id);
         if (!run) codes.push('outcome.run_not_found');
@@ -569,6 +599,13 @@ export function fakeCoreApi(
         if (!episode) codes.push('outcome.episode_not_found');
         else {
           if (run && !episode.payload.executions.some((e) => e.execution_id === run.id)) codes.push('outcome.episode_run_mismatch');
+          else if (run && !codes.includes('outcome.pin_mismatch') && !codes.includes('outcome.lesson_not_applied')) {
+            // The episode's applied_experience must record the pinned version for the run (ADR-0031).
+            const metadata = (run.completions.at(-1) as { execution_metadata?: ExecutionMetadata } | undefined)?.execution_metadata;
+            const pins = (metadata?.harness.experience_refs ?? []).filter((ref) => ref.kind === 'lesson' && ref.id === lesson.id);
+            const applied = (episode.payload.applied_experience ?? []).filter((a) => a.execution_id === run.id).flatMap((a) => a.refs);
+            if (!pins.some((pin) => applied.some((ref) => ref.id === pin.id && ref.version === pin.version && ref.digest === pin.digest))) codes.push('outcome.applied_experience_mismatch');
+          }
           if (episode.data_origin !== lesson.data_origin) codes.push('outcome.data_origin_mixed');
         }
         if (codes.length > 0) return lessonError(`outcome rejected: ${codes.join(', ')}`, [...new Set(codes)]);
@@ -580,10 +617,21 @@ export function fakeCoreApi(
         );
         const regressionCount = episodeRecord.payload.regressions.length;
         const decision = monitorDecision([...history.outcomes.map((o) => o.regressed), regressionCount > 0]);
-        const deprecate = decision.flagged && ['verified', 'promoted', 'monitored'].includes(lesson.status);
+        const deprecate = decision.flagged && ['verified', 'promoted', 'monitored', 'stale'].includes(lesson.status);
+        // Like LessonManager.outcome_attribution: from records only, never causal (ADR-0031).
+        const pinnedVersion = history.versions.find((v) => v.version === pin?.version);
+        const claimed = (pinnedVersion?.document['applicability'] as Record<string, unknown> | undefined)?.['consequence_chain'] as ConsequenceClaim | undefined;
+        const applicability = evaluateConsequenceApplicability(claimed ?? null, episodeRecord.payload);
+        const supply = (runRecord.completions.at(-1) as { execution_metadata: ExecutionMetadata }).execution_metadata.harness.context_supply;
         const outcome: LessonOutcomeRecord = {
-          id: randomUUID(), pinned_version: pin?.version ?? lesson.version, agent_run_id: runRecord.id, episode_id: episodeRecord.id, regressed: regressionCount > 0,
-          regression_count: regressionCount, action: deprecate ? 'deprecated' : 'none', recorded_by_principal_id: workerPrincipalId, observed_at: now(),
+          id: randomUUID(), pinned_version: pin?.version ?? lesson.version, pinned_digest: pin?.digest ?? null, agent_run_id: runRecord.id, episode_id: episodeRecord.id,
+          regressed: regressionCount > 0, regression_count: regressionCount, action: deprecate ? 'deprecated' : 'none', recorded_by_principal_id: workerPrincipalId, observed_at: now(),
+          attribution: {
+            lesson_version: pinnedVersion?.version ?? lesson.version, lesson_digest: pinnedVersion?.digest ?? lesson.digest, disclosure_level: pin?.disclosure_level ?? null,
+            context_packet: supply?.context_packet ?? null, supplied_digest: supply?.supplied_digest ?? null, episode_digest: episodeRecord.digest,
+            outcome_status: episodeRecord.payload.outcome.status, consequence: applicability,
+            ...outcomeAssociation({ regression_count: regressionCount, outcome_status: episodeRecord.payload.outcome.status, applicability }),
+          },
         };
         history.outcomes.push(outcome);
         if (deprecate) lesson.status = 'deprecated';

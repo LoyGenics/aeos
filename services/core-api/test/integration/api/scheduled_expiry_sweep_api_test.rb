@@ -97,6 +97,7 @@ module Api
 
     test "the leasing worker runs the sweep through its occurrence; it is idempotent and audited" do
       temporary_team!(expires_in_days: 3)
+      lesson = overdue_lesson!(review_in_days: 2)
       schedule = create_schedule(sweep_body)
       run_now(schedule)
       occurrence = claim.sole
@@ -119,7 +120,7 @@ module Api
       assert_response :ok
       assert_equal "succeeded", json.dig("data", "status")
       assert_equal({ "operation" => "evolution_expire_temporary", "assignments_ended" => 0, "positions_retired" => 0, "units_retired" => 0,
-                     "agents_retired" => 0 }, json.dig("data", "result"))
+                     "agents_retired" => 0, "lessons_marked_stale" => 0 }, json.dig("data", "result"))
       assert Organizations::OrgUnit.find_by!(enterprise: @enterprise, key: "software.temp-burst").lifecycle_active?
 
       travel 4.days do
@@ -130,6 +131,10 @@ module Api
         assert_response :ok
         result = json.dig("data", "result")
         assert_equal [ 1, 1, 1, 1 ], result.values_at("units_retired", "positions_retired", "agents_retired", "assignments_ended")
+        # The same sweep records the lesson whose review date passed (ADR-0031).
+        assert_equal 1, result["lessons_marked_stale"]
+        assert_equal "stale", lesson.reload.status
+        assert_equal expired["id"], lesson.events.find_by!(to_status: "stale").data["occurrence_id"]
         assert Organizations::OrgUnit.find_by!(enterprise: @enterprise, key: "software.temp-burst").lifecycle_retired?
         assert Workforce::Agent.find_by!(enterprise: @enterprise, handle: "software.temp-burst.lead").status_retired?
 
@@ -154,6 +159,14 @@ module Api
         post "/api/v1/schedule_occurrences/#{expired['id']}/work_order", params: { attempt: expired["attempts"] }, headers: @worker_headers, as: :json
         assert_response :unprocessable_content
       end
+    end
+
+    # A verified lesson (test setup only: written directly, not through the lifecycle) whose review date passes later.
+    def overdue_lesson!(review_in_days:)
+      Experience::Lesson.create!(enterprise: @enterprise, company: @software, key: "review-due-lesson", version: 1, status: "verified",
+                                 distillation_level: "L1", evidence_level: "hypothesis", data_origin: "production", title: "Review due",
+                                 mechanism: "Fixture lesson for the review sweep.", digest: AeosContractFixtures::SAMPLE_LOCK_DIGEST,
+                                 review_by: review_in_days.days.from_now)
     end
 
     test "work order templates are refused by the operation endpoint" do

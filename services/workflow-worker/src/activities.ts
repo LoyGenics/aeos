@@ -31,6 +31,7 @@ import {
   runSoftwareCompanyVerticalSlice,
   runtimeLimit,
   standardsRegistryDigest,
+  withDisclosureCheck,
   WorkflowBudgetLedger,
   type ClaudeStructuredCallOptions,
   type CommandSandbox,
@@ -64,7 +65,8 @@ import {
   type WorkOrderDetail,
 } from './coreApi.ts';
 import { candidateLessonBodies, recordCandidateLessons, reportLessonOutcomes, type CandidateRecordResult } from './lessonRecorder.ts';
-import { decideMemory, lessonAvailabilityProblem, screenLessons, type MemoryPolicyInput } from './memoryPolicy.ts';
+import { createLessonDisclosureCheck } from './lessonDisclosure.ts';
+import { decideMemory, screenLessons, type MemoryPolicyInput } from './memoryPolicy.ts';
 import { startRunHeartbeat } from './runHeartbeat.ts';
 import { DeterministicPlanArchitect, ORCHESTRATION_STRATEGIES, selectOrchestrationStrategy, type OrchestrationDecision } from './orchestration.ts';
 import type {
@@ -659,6 +661,8 @@ export function createActivities(deps: ActivityDeps) {
       let suppliedContext: SuppliedModelContext;
       let descriptor: ExecutionBackend | undefined;
       let registeredLockDigest: string;
+      // Lesson eligibility is rechecked at slice start and again before every model call (ADR-0031).
+      let disclosureCheck: ReturnType<typeof createLessonDisclosureCheck>;
       try {
         suppliedContext = suppliedContextFor(prepared);
         const backends = await coreApi.listExecutionBackends().catch(rethrowCoreApi);
@@ -675,17 +679,12 @@ export function createActivities(deps: ActivityDeps) {
             'StandardsLockMismatch',
           );
         }
-        const pins = suppliedContext.experience_refs.filter((ref) => ref.kind === 'lesson');
-        if (pins.length > 0) {
-          const lessons = new Map((await coreApi.listLessons().catch(rethrowCoreApi)).map((lesson) => [lesson.id, lesson]));
-          for (const pin of pins) {
-            const lesson = lessons.get(pin.id);
-            const problem = lesson && lessonAvailabilityProblem(lesson, { companyId: prepared.company.id, dataOrigin: prepared.dataOrigin });
-            if (!lesson || problem || pin.version !== lesson.version || pin.digest !== lesson.digest) {
-              throw permanent(`Prepared lesson ${pin.id}@${pin.version} is no longer eligible for disclosure. Start a fresh run to rebuild context.`, 'LessonPinUnavailable');
-            }
-          }
-        }
+        disclosureCheck = createLessonDisclosureCheck({
+          coreApi,
+          pins: suppliedContext.experience_refs,
+          scope: { companyId: prepared.company.id, dataOrigin: prepared.dataOrigin },
+        });
+        await disclosureCheck('slice_start');
       } catch (error) {
         stopTimers();
         throw error;
@@ -746,11 +745,15 @@ export function createActivities(deps: ActivityDeps) {
       const baMeter = meterPlanning('business_analyst', prepared.businessAnalystRunId);
       const architectMeter = meterPlanning('solution_architect', prepared.architectRunId);
       const brief = prepared.workOrder;
-      const ba = new ClaudeBusinessAnalyst(prepared.agents.businessAnalyst, brief, callOptions, { modelContext: suppliedContext, caller: baMeter.caller });
+      const ba = new ClaudeBusinessAnalyst(prepared.agents.businessAnalyst, brief, callOptions, {
+        modelContext: suppliedContext, caller: baMeter.caller, beforeModelCall: disclosureCheck,
+      });
       // ADR-0030: the compact strategy replaces only the architect call; every gate runs as in full.
       const architect = prepared.orchestration?.ran === 'compact'
         ? new DeterministicPlanArchitect(prepared.agents.architect, input.verificationCommands)
-        : new ClaudeSolutionArchitect(prepared.agents.architect, input.verificationCommands, callOptions, { modelContext: suppliedContext, caller: architectMeter.caller });
+        : new ClaudeSolutionArchitect(prepared.agents.architect, input.verificationCommands, callOptions, {
+          modelContext: suppliedContext, caller: architectMeter.caller, beforeModelCall: disclosureCheck,
+        });
       const architectCalls = () => (architect instanceof ClaudeSolutionArchitect ? architect.calls : []);
       const isolationConfig = deps.isolation ?? DEFAULT_COMMAND_ISOLATION;
       let commandSandbox: CommandSandbox;
@@ -784,14 +787,15 @@ export function createActivities(deps: ActivityDeps) {
           return predictionMeter.caller;
         },
       });
-      const engineerAdapter = new MeteredSessionAdapter(routedAdapter, {
+      // The lesson recheck (ADR-0031) runs outside the budget meter, so a refused disclosure reserves nothing.
+      const engineerAdapter = withDisclosureCheck(new MeteredSessionAdapter(routedAdapter, {
         ledger,
         executionId: prepared.engineerRunId,
         cost: engineerCost,
         inputTokens: estimateTokenCount(suppliedContext.text) + 2_000,
         outputReserveTokens: ROLE_CONTEXT_BUDGETS.engineer_session.outputReserveTokens,
         predictionUsage: () => (predictionMeter as ReturnType<typeof meterStructuredCaller> | null)?.lastUsage() ?? null,
-      });
+      }), disclosureCheck);
       // Skill evaluators on the real outputs (ADR-0030): advisory evidence recorded with each run.
       const evaluateSkills = loadSkillOutputEvaluator(deps.registryRoot);
       // Each BA output is evaluated once (heartbeats rebuild the call records every interval).

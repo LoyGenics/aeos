@@ -1,4 +1,11 @@
-import { digestOf } from '@aeos/contracts';
+import {
+  consequenceClaimsConflict,
+  digestOf,
+  LESSON_REVIEW_DEFAULT_DAYS,
+  LESSON_REVIEW_MAX_DAYS,
+  lessonReviewDecision,
+  type ConsequenceClaim,
+} from '@aeos/contracts';
 import type { DataOrigin } from './cee.ts';
 
 // ---------------------------------------------------------------------------
@@ -74,6 +81,7 @@ export const LESSON_STATUSES = [
   'verified',
   'promoted',
   'monitored',
+  'stale',
   'deprecated',
   'retired',
   'rejected',
@@ -85,9 +93,11 @@ export type LessonStatus = (typeof LESSON_STATUSES)[number];
 export const ALLOWED_LESSON_TRANSITIONS: Readonly<Record<LessonStatus, readonly LessonStatus[]>> = {
   candidate: ['evaluated', 'rejected', 'deprecated', 'retired'],
   evaluated: ['evaluated', 'verified', 'rejected', 'deprecated', 'retired'],
-  verified: ['promoted', 'monitored', 'deprecated', 'retired'],
+  verified: ['promoted', 'monitored', 'stale', 'deprecated', 'retired'],
   promoted: ['promoted', 'monitored', 'deprecated', 'retired'],
-  monitored: ['promoted', 'deprecated', 'retired'],
+  monitored: ['promoted', 'stale', 'deprecated', 'retired'],
+  // Past its review date (ADR-0031): re-verified through a fresh held-out evaluation, or retired.
+  stale: ['evaluated', 'deprecated', 'retired'],
   deprecated: ['retired'],
   rejected: ['retired'],
   retired: [],
@@ -95,7 +105,8 @@ export const ALLOWED_LESSON_TRANSITIONS: Readonly<Record<LessonStatus, readonly 
 
 export const RETRIEVABLE_LESSON_STATUSES: readonly LessonStatus[] = ['verified', 'promoted', 'monitored'];
 const PROMOTABLE_STATUSES: readonly string[] = ['verified', 'promoted', 'monitored'];
-const MONITORABLE_STATUSES: readonly string[] = ['verified', 'promoted', 'monitored', 'deprecated'];
+// A stale lesson still records outcomes of runs that pinned it before it went stale.
+const MONITORABLE_STATUSES: readonly string[] = ['verified', 'promoted', 'monitored', 'stale', 'deprecated'];
 const INACTIVE_STATUSES: readonly string[] = ['deprecated', 'retired', 'rejected'];
 
 export const RECOMMENDATION_ACTIONS = ['prefer', 'require', 'avoid', 'forbid'] as const;
@@ -115,7 +126,12 @@ export const LESSON_GATE_CONSTANTS = {
   monitorMinObservations: 3,
   registryTypesByLevel: { L2: ['standard', 'skill'], L3: ['skill', 'golden_path'] } as Readonly<Record<string, readonly string[]>>,
   retrievableStatuses: RETRIEVABLE_LESSON_STATUSES,
+  reviewDefaultDays: LESSON_REVIEW_DEFAULT_DAYS,
+  reviewMaxDays: LESSON_REVIEW_MAX_DAYS,
 } as const;
+
+/** Same rule as Aeos::LessonGates.review_decision (shared vector `review`, ADR-0031). */
+export { lessonReviewDecision };
 
 const DIGEST_FORMAT = /^sha256:[0-9a-f]{64}$/;
 const CONFLICTING_ACTIONS = new Set(['avoid|prefer', 'forbid|prefer', 'avoid|require', 'forbid|require']);
@@ -507,6 +523,8 @@ export interface ContradictionLessonFacts {
   readonly data_origin: string;
   readonly technologies?: readonly (string | { readonly name: string; readonly range?: string })[];
   readonly recommendation?: { readonly action?: string; readonly subject?: string } | null;
+  /** `applicability.consequence_chain` (ADR-0031). */
+  readonly consequence_chain?: ConsequenceClaim | null;
 }
 
 export interface ContradictionFacts {
@@ -544,11 +562,16 @@ function technologiesOverlap(left: ContradictionLessonFacts['technologies'], rig
   return false;
 }
 
-/** Ids (sorted) of active lessons whose applicability overlaps and whose recommendation conflicts. */
+/**
+ * Ids (sorted) of active lessons whose applicability overlaps and whose recommendation
+ * conflicts, or whose consequence claim conflicts (same component and check, conflicting
+ * observed effects; ADR-0031).
+ */
 export function detectLessonContradictions(facts: ContradictionFacts): string[] {
   const { lesson } = facts;
   const mine = normalizedRecommendation(lesson.recommendation);
-  if (mine === null) return [];
+  const myClaim = lesson.consequence_chain ?? null;
+  if (mine === null && myClaim === null) return [];
   const ids: string[] = [];
   for (const other of facts.others ?? []) {
     if (other.id === lesson.id) continue;
@@ -559,8 +582,9 @@ export function detectLessonContradictions(facts: ContradictionFacts): string[] 
     if (lessonCompany !== null && otherCompany !== null && lessonCompany !== otherCompany) continue;
     if (!technologiesOverlap(lesson.technologies, other.technologies)) continue;
     const theirs = normalizedRecommendation(other.recommendation);
-    if (theirs === null || theirs.subject !== mine.subject) continue;
-    if (!CONFLICTING_ACTIONS.has([mine.action, theirs.action].sort().join('|'))) continue;
+    const recommendationConflict =
+      mine !== null && theirs !== null && theirs.subject === mine.subject && CONFLICTING_ACTIONS.has([mine.action, theirs.action].sort().join('|'));
+    if (!recommendationConflict && !consequenceClaimsConflict(myClaim, other.consequence_chain ?? null)) continue;
     ids.push(other.id);
   }
   return ids.sort();
@@ -594,6 +618,8 @@ export interface OutcomeObservationFacts {
     readonly data_origin?: string | null;
     readonly execution_ids?: readonly string[];
     readonly regression_count?: number;
+    /** Lesson refs the episode's `applied_experience` records per execution (ADR-0031). */
+    readonly applied_refs?: Readonly<Record<string, readonly ExperienceRefPin[]>>;
   } | null;
   readonly already_recorded?: boolean;
 }
@@ -622,8 +648,15 @@ export function checkOutcomeObservation(facts: OutcomeObservationFacts): LessonG
       problems.push(problem('outcome.lesson_not_applied', "the run's execution metadata does not pin this lesson"));
     } else {
       const versions = new Map(lesson.versions.map((v) => [v.version, v.digest]));
-      if (!pins.some((pin) => versions.get(pin.version) === pin.digest)) {
+      const validPins = pins.filter((pin) => versions.get(pin.version) === pin.digest);
+      if (validPins.length === 0) {
         problems.push(problem('outcome.pin_mismatch', 'the run pinned a lesson version/digest that this lesson never had'));
+      } else if (episode !== null && episode.found && (episode.execution_ids ?? []).includes(run.id)) {
+        // The episode must say this exact version was supplied to the run (attribution, ADR-0031).
+        const applied = (episode.applied_refs?.[run.id] ?? []).filter((ref) => ref.kind === 'lesson' && ref.id === lesson.id);
+        if (!validPins.some((pin) => applied.some((ref) => ref.version === pin.version && ref.digest === pin.digest))) {
+          problems.push(problem('outcome.applied_experience_mismatch', 'the episode does not record the pinned lesson version as applied to the run'));
+        }
       }
     }
   }
@@ -741,6 +774,8 @@ export interface EpisodeEvidenceRecord {
   readonly actorHandles: readonly string[];
   readonly executionIds: readonly string[];
   readonly regressionCount: number;
+  /** Lesson refs of `applied_experience` per execution id (what the episode says each run received). */
+  readonly appliedRefs?: Readonly<Record<string, readonly ExperienceRefPin[]>>;
   /** Principal that recorded the episode (core-api: the `experience.episode_recorded` audit actor). */
   readonly recordedByPrincipalId: string | null;
   /** Episode-level usage (validation, learning, storage). */
@@ -1676,7 +1711,7 @@ export class LessonLifecycleStore {
         ? { id: run.id, found: true, status: run.status, company_id: run.companyId, experience_refs: run.experienceRefs }
         : { id: input.agentRunId, found: false },
       episode: episode
-        ? { found: true, data_origin: episode.dataOrigin, execution_ids: episode.executionIds, regression_count: episode.regressionCount }
+        ? { found: true, data_origin: episode.dataOrigin, execution_ids: episode.executionIds, regression_count: episode.regressionCount, applied_refs: episode.appliedRefs ?? {} }
         : { found: false },
       already_recorded: lesson.monitorOutcomes.some((o) => o.agentRunId === input.agentRunId),
     });
@@ -1693,7 +1728,7 @@ export class LessonLifecycleStore {
     const regressed = episode.regressionCount > 0;
     const priorOutcomes = lesson.monitorOutcomes.filter((o) => o.pinnedVersion === pinnedVersion);
     const decision = monitorDecision([...priorOutcomes.map((o) => o.regressed), regressed]);
-    const deprecate = current && decision.flagged && (RETRIEVABLE_LESSON_STATUSES as readonly string[]).includes(lesson.status);
+    const deprecate = current && decision.flagged && ([...RETRIEVABLE_LESSON_STATUSES, 'stale'] as readonly string[]).includes(lesson.status);
     lesson.monitorOutcomes.push({
       agentRunId: run.id,
       episodeId: episode.id,

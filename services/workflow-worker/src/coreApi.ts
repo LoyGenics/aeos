@@ -1,3 +1,4 @@
+import type { ConsequenceApplicability } from '@aeos/contracts';
 import type { ConnectionRecord, ExecutionBackend } from '@aeos/execution';
 
 /**
@@ -136,7 +137,8 @@ export interface CompleteAgentRunBody {
   failure?: unknown;
 }
 
-export type LessonStatus = 'candidate' | 'evaluated' | 'verified' | 'promoted' | 'monitored' | 'deprecated' | 'retired' | 'rejected';
+/** `stale`: past its review date, never supplied until a person re-verifies it (ADR-0031). */
+export type LessonStatus = 'candidate' | 'evaluated' | 'verified' | 'promoted' | 'monitored' | 'stale' | 'deprecated' | 'retired' | 'rejected';
 
 /** LessonRecommendation: data, never an instruction (ADR-0020). */
 export interface LessonRecommendation {
@@ -275,6 +277,10 @@ export interface LessonRecord {
   author_principal_id: string | null;
   verified_by_principal_id: string | null;
   verified_at: string | null;
+  /** Date by which a person must re-verify the lesson (set at verification, ADR-0031). */
+  review_by: string | null;
+  /** Evaluated by core-api at read: past the review date (or status `stale`); never supplied to agents. */
+  stale: boolean;
   open_contradiction_count: number;
   created_at: string;
   updated_at: string;
@@ -307,10 +313,28 @@ export interface LessonDetailRecord extends LessonRecord {
   outcomes: LessonOutcomeRecord[];
 }
 
+/** What the run received and what was observed afterwards (ADR-0031); never a causal claim. */
+export interface LessonOutcomeAttribution {
+  lesson_version?: number;
+  lesson_digest?: string;
+  disclosure_level?: string | null;
+  context_packet?: { id: string; digest: string } | null;
+  supplied_digest?: string | null;
+  episode_digest?: string;
+  outcome_status?: string;
+  consequence?: ConsequenceApplicability | null;
+  association?: 'helped' | 'harmed' | 'no_observable_effect';
+  basis?: string[];
+  causal?: false;
+}
+
 /** LessonOutcome. */
 export interface LessonOutcomeRecord {
   id: string;
   pinned_version: number;
+  /** Digest of the pinned version (null for outcomes recorded before ADR-0031). */
+  pinned_digest: string | null;
+  attribution: LessonOutcomeAttribution;
   agent_run_id: string;
   episode_id: string;
   regressed: boolean;

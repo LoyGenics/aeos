@@ -1,7 +1,8 @@
+import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { digestOf } from '@aeos/contracts';
 import type { LessonRecord, LessonVersionDocument } from '../src/coreApi.ts';
-import { decideMemory, screenLessons, versionDocumentProblem, type MemoryPolicyInput } from '../src/memoryPolicy.ts';
+import { decideMemory, lessonAvailabilityProblem, screenLessons, versionDocumentProblem, type MemoryPolicyInput } from '../src/memoryPolicy.ts';
 
 const COMPANY = '0193f3a0-0000-7000-8000-0000000000c1';
 const ENTERPRISE = '0193f3a0-0000-7000-8000-0000000000aa';
@@ -12,7 +13,8 @@ function served(overrides: Partial<LessonRecord> = {}): { lesson: LessonRecord; 
     id: crypto.randomUUID(), company_id: COMPANY, source_episode_id: null, key: 'lesson', version: 1, digest: '', distillation_level: 'L1', status: 'verified',
     evidence_level: 'hypothesis', data_origin: 'production', title: 'Rounding discounts', mechanism: 'Truncation drops half cents.',
     applicability: { technologies: [], conditions: [], not_applicable_when: [] }, limitations: [], recommendation: null, evaluation_evidence: {}, evaluation: null,
-    promoted_registry_item_key: null, registry_ref: null, author_principal_id: null, verified_by_principal_id: null, verified_at: null, open_contradiction_count: 0,
+    promoted_registry_item_key: null, registry_ref: null, author_principal_id: null, verified_by_principal_id: null, verified_at: null,
+    review_by: '2099-01-01T00:00:00Z', stale: false, open_contradiction_count: 0,
     created_at: '2026-11-29T00:00:00Z', updated_at: '2026-11-29T00:00:00Z', ...overrides,
   };
   const document: LessonVersionDocument = {
@@ -106,6 +108,60 @@ describe('memory policy', () => {
     expect(versionDocumentProblem(missing.lesson, missing.document)).toBeNull();
     // Screening names exactly the lessons whose documents the worker fetches.
     expect(screenLessons(input({ lessons: [missing.lesson, tampered.lesson] })).eligible.map((e) => e.lesson.key).sort()).toEqual(['missing', 'tampered']);
+  });
+
+  it('never retrieves a stale lesson: status, the served flag, a passed or missing review date (evaluation at read, ADR-0031)', () => {
+    const fresh = served({ key: 'fresh', applicability: APPLICABLE });
+    const flagged = served({ key: 'flagged', stale: true, applicability: APPLICABLE });
+    const status = served({ key: 'status', status: 'stale', applicability: APPLICABLE });
+    const due = served({ key: 'due', review_by: '2026-01-01T00:00:00Z', applicability: APPLICABLE });
+    const missing = served({ key: 'missing', review_by: null, applicability: APPLICABLE });
+    const all = [fresh, flagged, status, due, missing];
+    const decision = decideMemory(input({ lessons: all.map((e) => e.lesson), documents: documentsOf(...all) }));
+    expect(decision.candidates.map((c) => c.id)).toEqual([fresh.lesson.id]);
+    expect(Object.fromEntries(decision.excluded.map((e) => [e.key, e.reason]))).toEqual({
+      flagged: 'stale: past its review date, needs re-verification by a person',
+      status: 'status stale',
+      due: 'stale (review_due): needs re-verification by a person',
+      missing: 'stale (review_date_missing): needs re-verification by a person',
+    });
+    // The worker's clock decides even when core-api has not swept yet.
+    expect(lessonAvailabilityProblem(fresh.lesson, { companyId: COMPANY, dataOrigin: 'production', now: '2099-01-01T00:00:00Z' })).toMatch(/review_due/);
+  });
+
+  it('applies the shared review-date vectors exactly like core-api and @aeos/contracts', () => {
+    const vectors = JSON.parse(readFileSync(new URL('../../../packages/contracts/test-vectors/lesson-gates.json', import.meta.url), 'utf8')) as {
+      review: Array<{ name: string; facts: { status: LessonRecord['status']; registry_ref: boolean; review_by: string | null; now: string }; expected: { stale: boolean } }>;
+    };
+    for (const vector of vectors.review) {
+      const { lesson } = served({
+        status: vector.facts.status, review_by: vector.facts.review_by,
+        ...(vector.facts.registry_ref ? { registry_ref: { registry_item_version_id: crypto.randomUUID(), item_type: 'skill', key: 'k', version: '1', digest: `sha256:${'c'.repeat(64)}` } } : {}),
+      });
+      const problem = lessonAvailabilityProblem(lesson, { companyId: COMPANY, dataOrigin: 'production', now: vector.facts.now });
+      // Retrievable statuses and registry rules are checked first; staleness must never let a lesson through.
+      if (vector.expected.stale) expect(problem, vector.name).not.toBeNull();
+      if (!vector.expected.stale && ['verified', 'monitored'].includes(vector.facts.status) && !vector.facts.registry_ref) expect(problem, vector.name).toBeNull();
+    }
+  });
+
+  it('matches a lesson about components the Work Order names, by file stem or exported identifier (ADR-0031)', () => {
+    const consequence = served({
+      key: 'consequence', title: 'Downstream report check after money formatting changes',
+      applicability: {
+        technologies: [], conditions: [], not_applicable_when: [], repository_refs: ['github.com/a/ledger'], risk_levels: ['medium'],
+        components: ['src/money.mjs', 'src/invoice.mjs', 'src/report.mjs'], symbols: ['formatAmount'], tags: ['money', 'invoice', 'report', 'formatamount'],
+      },
+    });
+    const task = (title: string) => ({ ...input().task, title, description: null, requirements: [], acceptanceCriteria: [], repositoryRef: 'github.com/a/ledger', capabilities: [] });
+    const named = decideMemory(input({ task: task('Show negative amounts in formatAmount'), lessons: [consequence.lesson], documents: documentsOf(consequence) }));
+    expect(named.candidates[0]).toMatchObject({ id: consequence.lesson.id, mechanismMatch: true, selectionReason: expect.stringContaining('component formatAmount') });
+    // The same repository and risk without naming a component: lower relevance and no mechanism match.
+    const [unnamed] = screenLessons(input({ task: task('Rename the cart helper'), lessons: [consequence.lesson] })).eligible;
+    const [match] = screenLessons(input({ task: task('Show negative amounts in formatAmount'), lessons: [consequence.lesson] })).eligible;
+    expect(unnamed?.score.mechanismMatch).toBe(false);
+    expect(unnamed?.score.reasons.join(' ')).not.toContain('component');
+    expect(match?.score.relevance).toBeGreaterThan(unnamed?.score.relevance ?? 1);
   });
 
   it('turns memory off when no verified lesson applies', () => {

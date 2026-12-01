@@ -17,7 +17,12 @@ export type {
   LimitName,
   BackendContract,
   DataOrigin,
+  ConsequenceChainRecord,
+  ConsequenceClaimRecord,
+  ConsequenceEffect,
+  ConsequenceLinkRecord,
   EpisodeEvidenceItem,
+  EpistemicStatus,
   EpisodeNode,
   EpisodePairedRun,
   EpisodePredictionAssessment,
@@ -255,9 +260,20 @@ export type {
   StructuredCallResult,
   WorkOrderBrief,
 } from './claudeAgents.ts';
-export { assertModelContextForRequest, assertModelContextIntegrity, harnessContextFields, ModelContextError, quoteRequestText } from './modelContext.ts';
-export type { SuppliedModelContext } from './modelContext.ts';
+export { assertModelContextForRequest, assertModelContextIntegrity, harnessContextFields, ModelContextError, quoteRequestText, withDisclosureCheck } from './modelContext.ts';
+export type { DisclosureCheck, ModelDisclosureStage, SuppliedModelContext } from './modelContext.ts';
 export { distillCandidateLessons, distillUnsuccessfulRunLessons } from './distill.ts';
+export {
+  analyzeStaticDependencies,
+  buildConsequenceChain,
+  checkFiles,
+  consequenceClaims,
+  DEPENDENCY_SCAN_LIMITS,
+  dependencyPath,
+  PATCH_REVERSAL_LIMITS,
+  runPatchReversals,
+} from './consequence.ts';
+export type { ConsequenceChainInput, ConsequenceComparison, DependencyAnalysis, DependencyEdge, PatchReversalRun, RecordedReversal } from './consequence.ts';
 export type { CandidateLesson, DistillationInput, DistillComparison, UnsuccessfulRunInput } from './distill.ts';
 export type {
   AgentSessionAdapter,

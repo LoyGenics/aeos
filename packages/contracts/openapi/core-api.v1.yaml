@@ -2864,7 +2864,10 @@ paths:
         appends a version. `monitored`, `deprecated`, `retired` and `rejected` follow the
         transition table. Claimed metadata (`evaluation_evidence`) and a bare
         `promoted_registry_item_key` are refused. Rejections list problem codes in
-        `errors.problems` (ADR-0020).
+        `errors.problems` (ADR-0020). Verification sets `review_by` (default 90 days,
+        `review_after_days` 1–365); past it the lesson is `stale` and is no longer
+        supplied to agents. A stale lesson returns to `verified` only through a fresh
+        held-out evaluation (ADR-0031).
       parameters:
         - $ref: "#/components/parameters/CsrfHeader"
         - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
@@ -2883,6 +2886,7 @@ paths:
                 reason: { type: [string, "null"] }
                 evaluation_evidence: { type: [object, "null"], additionalProperties: true, deprecated: true }
                 promoted_registry_item_key: { type: [string, "null"], deprecated: true }
+                review_after_days: { type: integer, minimum: 1, maximum: 365, description: "Only with to_status verified: days until the lesson must be re-verified (default 90)." }
       responses:
         "200":
           description: Transitioned lesson
@@ -2966,7 +2970,12 @@ paths:
         The run's finalized execution metadata must pin this lesson (id, version, digest) and
         the episode must include the run. Whether the outcome regressed is read from the
         recorded episode. Two consecutive regressions, or more than 1 in 4 over at least 3
-        outcomes, deprecate a verified, promoted or monitored lesson.
+        outcomes, deprecate a verified, promoted, monitored or stale lesson. The episode's
+        `applied_experience` must record the pinned version as supplied to the run
+        (`outcome.applied_experience_mismatch` otherwise). The outcome's `attribution` names the
+        exact version, digest and supplied context, evaluates the version's consequence claim
+        against the episode and labels the association (helped, harmed, no observable effect);
+        it is never a causal claim (ADR-0031).
       parameters:
         - $ref: "#/components/parameters/CsrfHeader"
         - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
@@ -4227,7 +4236,8 @@ components:
       enum: [queued, running, completed, failed, cancelled, timed_out, blocked]
     LessonStatus:
       type: string
-      enum: [candidate, evaluated, verified, promoted, monitored, deprecated, retired, rejected]
+      description: "`stale`: past its review date, never supplied to agents until re-verified (stale → evaluated → verified) or retired (ADR-0031)."
+      enum: [candidate, evaluated, verified, promoted, monitored, stale, deprecated, retired, rejected]
     DistillationLevel:
       type: string
       description: L0 raw episode pointer, L1 verified insight, L2 procedure, L3 executable capability (L2/L3 carried by a released registry version).
@@ -5620,7 +5630,7 @@ components:
         evaluated_at: { type: string, format: date-time }
     ExperienceLesson:
       type: object
-      required: [id, company_id, source_episode_id, key, version, digest, distillation_level, status, evidence_level, data_origin, title, mechanism, applicability, limitations, recommendation, evaluation_evidence, evaluation, promoted_registry_item_key, registry_ref, author_principal_id, verified_by_principal_id, verified_at, open_contradiction_count, created_at, updated_at]
+      required: [id, company_id, source_episode_id, key, version, digest, distillation_level, status, evidence_level, data_origin, title, mechanism, applicability, limitations, recommendation, evaluation_evidence, evaluation, promoted_registry_item_key, registry_ref, author_principal_id, verified_by_principal_id, verified_at, review_by, stale, open_contradiction_count, created_at, updated_at]
       properties:
         id: { type: string, format: uuid }
         company_id: { type: [string, "null"], format: uuid }
@@ -5650,6 +5660,8 @@ components:
         author_principal_id: { type: [string, "null"], format: uuid }
         verified_by_principal_id: { type: [string, "null"], format: uuid }
         verified_at: { type: [string, "null"], format: date-time }
+        review_by: { type: [string, "null"], format: date-time, description: "Set at verification; past it the lesson is stale (ADR-0031)." }
+        stale: { type: boolean, description: "Evaluated at read: status stale, or a verified/monitored lesson not carried by the registry whose review date passed or is missing. Stale lessons are never supplied to agents." }
         open_contradiction_count: { type: integer }
         created_at: { type: string, format: date-time }
         updated_at: { type: string, format: date-time }
@@ -5735,10 +5747,12 @@ components:
         resolved_at: { type: [string, "null"], format: date-time }
     LessonOutcome:
       type: object
-      required: [id, pinned_version, agent_run_id, episode_id, regressed, regression_count, action, recorded_by_principal_id, observed_at]
+      required: [id, pinned_version, pinned_digest, attribution, agent_run_id, episode_id, regressed, regression_count, action, recorded_by_principal_id, observed_at]
       properties:
         id: { type: string, format: uuid }
         pinned_version: { type: integer }
+        pinned_digest: { type: [string, "null"], description: "Digest of the pinned version the run received (null for outcomes recorded before ADR-0031)." }
+        attribution: { $ref: "#/components/schemas/LessonOutcomeAttribution" }
         agent_run_id: { type: string, format: uuid }
         episode_id: { type: string, format: uuid }
         regressed: { type: boolean }
@@ -5746,6 +5760,43 @@ components:
         action: { type: string, enum: [none, deprecated] }
         recorded_by_principal_id: { type: [string, "null"], format: uuid }
         observed_at: { type: string, format: date-time }
+    LessonOutcomeAttribution:
+      type: object
+      description: >-
+        What the run received and what was observed afterwards, built from records (ADR-0031):
+        the pinned version and digest, the supplied context recorded in the run's metadata, the
+        applicability evaluation of the version's consequence claim against the episode and an
+        association label. `causal` is always false: there is no counterfactual run. Empty for
+        outcomes recorded before ADR-0031.
+      properties:
+        lesson_version: { type: integer }
+        lesson_digest: { type: string }
+        disclosure_level: { type: [string, "null"] }
+        context_packet:
+          type: [object, "null"]
+          properties:
+            id: { type: string }
+            digest: { type: string }
+        supplied_digest: { type: [string, "null"] }
+        episode_digest: { type: string }
+        outcome_status: { type: string }
+        consequence:
+          type: [object, "null"]
+          properties:
+            touched_action_components: { type: array, items: { type: string } }
+            touched_downstream_components: { type: array, items: { type: string } }
+            same_dependency_touched: { type: boolean }
+            downstream_checks:
+              type: array
+              items:
+                type: object
+                properties:
+                  check: { type: string }
+                  observed: { type: string, enum: [regressed, recovered, unaffected, persistent_failure, not_run] }
+            downstream_failure_avoided: { type: [boolean, "null"] }
+        association: { type: string, enum: [helped, harmed, no_observable_effect] }
+        basis: { type: array, items: { type: string } }
+        causal: { type: boolean, enum: [false] }
     OrganizationChangeProposalRecord:
       type: object
       required: [id, company_id, key, version, proposal_type, state, title, capability_gap, human_authorization_required, approval_id, approval_status, proposed_by_principal_id, payload, recorded_reviews, application, created_at, updated_at]

@@ -28,6 +28,8 @@ describe.skipIf(!enabled)('softwareWorkOrderWorkflow on Temporal', () => {
   // A second worker whose fake engineer session runs long enough to be cancelled (ADR-0030).
   const slowTaskQueue = `aeos-e2e-slow-${randomUUID()}`;
   const slowClaude = fakeClaude('slow_session');
+  // ADR-0031: retired while the business analyst call runs (the next disclosure check must stop the slice).
+  const midSliceWorkOrderKey = 'WO-MID-SLICE';
   let nativeConnection: NativeConnection;
   let connection: Connection;
   let worker: Worker;
@@ -44,7 +46,13 @@ describe.skipIf(!enabled)('softwareWorkOrderWorkflow on Temporal', () => {
       registryRoot: fileURLToPath(new URL('../../..', import.meta.url)),
       // Fixture commands use the host node binary: supervised host execution, recorded as such (ADR-0021).
       isolation: { ...DEFAULT_COMMAND_ISOLATION, dockerBinary: '/nonexistent/aeos-docker', allowSupervisedHost: true },
-      spawnFn: claude.spawnFn,
+      spawnFn: (command, args, options) => {
+        const prompt = args[args.indexOf('-p') + 1] ?? '';
+        if (prompt.includes('Business Analyst') && prompt.includes(`work order ${midSliceWorkOrderKey}`)) {
+          for (const lesson of api.lessons) if (lesson.key === 'mid-slice-lesson') lesson.status = 'retired';
+        }
+        return claude.spawnFn(command, args, options);
+      },
     });
     worker = await Worker.create({
       connection: nativeConnection,
@@ -207,4 +215,30 @@ describe.skipIf(!enabled)('softwareWorkOrderWorkflow on Temporal', () => {
     const scheduled = (history.events ?? []).map((event) => event.activityTaskScheduledEventAttributes?.activityType?.name).filter((name): name is string => Boolean(name));
     expect(scheduled).toEqual(['prepareSoftwareWorkOrder', 'executeVerticalSlice', 'recordSliceOutcome']);
   }, 180_000);
+
+  it('abandons the slice when a lesson is retired between model calls (continuous revocation, ADR-0031)', async () => {
+    const client = new Client({ connection, namespace: 'default' });
+    const workOrder = api.addWorkOrder({ key: midSliceWorkOrderKey, risk_classification: 'medium' });
+    const input = startInput(repo.dir, { workOrderKey: workOrder.key });
+    const lesson = api.addLesson({
+      key: 'mid-slice-lesson', title: 'add() in the math module must sum its arguments',
+      applicability: { repository_refs: [input.repositoryRef], tags: ['add', 'math', 'sum'] },
+    });
+    api.fixtureVerifyLesson(lesson.id);
+    claude.takeInvocations();
+    const existingEpisodes = api.episodes.length;
+    const handle = await client.workflow.start(SOFTWARE_WORK_ORDER_WORKFLOW, { taskQueue, workflowId: workflowIdFor(input.engineerRunId), args: [input] });
+
+    await expect(handle.result()).rejects.toMatchObject({ cause: { cause: { type: 'LessonPinUnavailable', nonRetryable: true } } });
+    expect(workOrder.state).toBe('failed');
+    const ids = [input.businessAnalystRunId, input.architectRunId, input.engineerRunId, input.qaRunId];
+    // The business analyst's call finished before the retirement: it is recorded with its real usage (ADR-0030).
+    // Every later run is cancelled before any model receives the lesson again (ADR-0031).
+    expect(ids.map((id) => api.runs.get(id)?.status)).toEqual(['completed', 'cancelled', 'cancelled', 'cancelled']);
+    const baMetadata = (api.runs.get(input.businessAnalystRunId)?.completions[0] as { execution_metadata: ExecutionMetadata }).execution_metadata;
+    expect(baMetadata.harness.experience_refs.map((ref) => ref.id)).toContain(lesson.id);
+    expect(api.episodes).toHaveLength(existingEpisodes);
+    // The business analyst received the lesson before it was retired; no later call did.
+    expect(claude.takeInvocations().map((invocation) => invocation.kind)).toEqual(['business_analyst']);
+  }, 120_000);
 });

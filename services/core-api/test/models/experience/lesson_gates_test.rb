@@ -19,7 +19,15 @@ module Experience
       assert_equal constants["monitor_min_observations"], GATES::MONITOR_MIN_OBSERVATIONS
       assert_equal constants["registry_types_by_level"], GATES::REGISTRY_TYPES_BY_LEVEL
       assert_equal constants["retrievable_statuses"], GATES::RETRIEVABLE_STATUSES
+      assert_equal constants["review_default_days"], GATES::REVIEW_DEFAULT_DAYS
+      assert_equal constants["review_max_days"], GATES::REVIEW_MAX_DAYS
       assert_equal VECTORS["allowed_transitions"], GATES::ALLOWED_TRANSITIONS
+    end
+
+    VECTORS.fetch("review").each do |vector|
+      test "review date: #{vector['name']}" do
+        assert_equal vector["expected"], GATES.review_decision(vector["facts"])
+      end
     end
 
     VECTORS.fetch("held_out_evaluation").each do |vector|

@@ -35,6 +35,9 @@ const REV_PATCH1 = 'a1b2c3d';
 const REV_PATCH2 = 'c4d5e6f';
 const REV_FINAL = '9b3e7d1';
 const tool = (execution: string, name: string) => ({ type: 'tool', execution_id: execution, tool: name });
+const QUERY_FILE = 'app/queries/monthly_activity_query.rb';
+const WIDGET_FILE = 'app/widgets/dashboard_totals_widget.rb';
+const DASHBOARD_CHECK = 'bin/rails test test/integration/dashboard_totals_test.rb';
 
 // ------------------------------------------------------------------ prediction
 const prediction = seal({
@@ -177,6 +180,44 @@ const episodeBase: Json = {
         not_applicable_when: ['The scope has a single consumer', 'Boundaries already come from one shared, tested helper'],
       },
       limitations: ['Observed in one repository; transfer to other projects not yet evaluated.', 'Whether two independent boundary implementations are the root cause (R-6) remains a hypothesis.'],
+      consequence_chain: {
+        chain_ref: 'CC-1', repository_ref: REPO, action_components: [QUERY_FILE], affected_components: [WIDGET_FILE], via_components: [],
+        checks: [DASHBOARD_CHECK], effect: 'regressed', epistemic_status: 'experimentally_supported', link_refs: ['CL-3'],
+      },
+    },
+  ],
+  // ADR-0031: patch 1 (A: the shared query) → dashboard totals (B) regressed; experimentally supported by the patch reversal EV-3.
+  consequence_chains: [
+    {
+      id: 'CC-1',
+      initial_conditions: { repository_ref: REPO, base_revision: REV_BASE, checks: [{ check: DASHBOARD_CHECK, result: 'pass', evidence_refs: ['EV-3'] }] },
+      action: { step_ref: 'S-1', components: [QUERY_FILE], symbols: ['MonthlyActivityQuery'], head_revision: REV_PATCH1, evidence_refs: ['EV-1'] },
+      links: [
+        {
+          id: 'CL-1', kind: 'dependency', from: WIDGET_FILE, to: QUERY_FILE, epistemic_status: 'inferred_mechanism', evidence_refs: [],
+          alternative_explanations: ['The widget may reach the data through another query object.'],
+          uncertainty: "Stated from the prediction's caller search; no dependency analysis tool ran.", asserted_by: { type: 'agent', id: ENG },
+        },
+        {
+          id: 'CL-2', kind: 'observation', from: DASHBOARD_CHECK, to: DASHBOARD_CHECK, check: DASHBOARD_CHECK, before: 'pass', after: 'fail', effect: 'regressed',
+          epistemic_status: 'observed', evidence_refs: ['EV-3'], alternative_explanations: [], uncertainty: 'One run per revision; flakiness is not ruled out.',
+          asserted_by: { type: 'tool', id: 'aeos-runner patch-reversal' },
+        },
+        {
+          id: 'CL-3', kind: 'effect', from: 'action', to: WIDGET_FILE, check: DASHBOARD_CHECK, effect: 'regressed', consequence: 'direct', via: ['CL-1'],
+          epistemic_status: 'experimentally_supported', evidence_refs: ['EV-3'],
+          alternative_explanations: ['Another part of patch 1 than the scope change may be responsible.'],
+          uncertainty: 'The reversal isolates patch 1 as a whole on this revision, not which line of it.', asserted_by: { type: 'agent', id: ENG },
+        },
+        {
+          id: 'CL-4', kind: 'mechanism', from: 'action', to: WIDGET_FILE, consequence: 'direct', via: ['CL-1'], epistemic_status: 'inferred_mechanism', evidence_refs: ['EV-3'],
+          alternative_explanations: ['Time-zone handling inside the widget rather than the shared scope.'],
+          uncertainty: 'Propagation through the shared scope is inferred, not tested.', asserted_by: { type: 'agent', id: ENG },
+        },
+      ],
+      predicted_effects: [{ ref: `${PRED}#PE-2`, target: 'DashboardTotalsWidget', assessment: 'materialized' }],
+      corrective_action: { step_ref: 'S-6', summary: 'One shared month-range helper for dashboard and export, with a totals-equivalence test.', evidence_refs: ['EV-6', 'EV-8'] },
+      environmental_assumptions: ['Accounts in UTC and UTC+7 time zones', 'Rails 8.1 on Ruby 3.4'],
     },
   ],
   known_limitations: ['R-6 (independent boundary implementations as root cause) remains a hypothesis.'],
@@ -255,6 +296,8 @@ invalid('experience-episode.v1', {
   'execution-usage-restated': [mutate(episode, (d) => { d.usage[0].phase = 'rework'; }), '/usage/0/phase'],
   'unpinned-execution-metadata': [mutate(episode, (d) => { d.executions[1].metadata_digest = null; }), '/executions/1/metadata_digest'],
   'non-utc-timestamp': [mutate(episode, (d) => { d.timeline[0].at = '2026-11-22T16:05:00+07:00'; }), '/timeline/0/at'],
+  'chain-link-unknown-status': [mutate(episode, (d) => { d.consequence_chains[0].links[2].epistemic_status = 'proven'; }), '/consequence_chains/0/links/2/epistemic_status'],
+  'chain-claim-free-form-field': [mutate(episode, (d) => { d.candidate_lessons[0].consequence_chain.instruction = 'always run every test'; }), '/candidate_lessons/0/consequence_chain'],
 });
 
 // ---------------------------------------------------------- invariant cases
@@ -326,6 +369,16 @@ episodeCase('timeline-out-of-order', ['timeline.out_of_order'], (c) => { c.episo
 episodeCase('unknown-predicted-effect', ['reference.unknown_prediction_node'], (c) => { c.episode.prediction_assessments[0].ref = `${PRED}#PE-9`; });
 episodeCase('secret-in-evidence-command', ['secret.detected'], (c) => { c.episode.evidence[1].command = 'DATABASE_URL=postgres://app:hunter2@db/prod bin/rails test'; });
 episodeCase('edited-without-reseal', ['episode.seal_mismatch'], (c) => { c.episode = seal(c.episode); c.episode.timeline[0].summary = 'Changed MonthlyActivityQuery (summary edited after sealing).'; });
+// Consequence chains (ADR-0031): a status is never claimed without the evidence it needs.
+episodeCase('chain-experimental-without-reversal', ['chain.experimental_without_reversal'], (c) => { c.episode.consequence_chains[0].links[2].evidence_refs = ['EV-2']; });
+episodeCase('chain-correlated-without-paired-evidence', ['chain.claim_overstated', 'chain.correlation_without_paired_evidence'], (c) => {
+  Object.assign(c.episode.consequence_chains[0].links[2], { epistemic_status: 'correlated', evidence_refs: ['EV-2'] });
+});
+episodeCase('chain-mechanism-overstated', ['chain.status_not_allowed'], (c) => { c.episode.consequence_chains[0].links[3].epistemic_status = 'experimentally_supported'; });
+episodeCase('chain-dependency-observed-without-analysis', ['chain.status_without_tool_evidence'], (c) => { c.episode.consequence_chains[0].links[0].epistemic_status = 'observed'; });
+episodeCase('chain-inference-without-alternatives', ['chain.alternatives_missing'], (c) => { c.episode.consequence_chains[0].links[3].alternative_explanations = []; });
+episodeCase('chain-indirect-without-path', ['chain.path_invalid'], (c) => { c.episode.consequence_chains[0].links[2].consequence = 'indirect'; });
+episodeCase('chain-unknown-action-step', ['chain.unknown_reference'], (c) => { c.episode.consequence_chains[0].action.step_ref = 'S-9'; });
 
 violations['impact-prediction.v1']['seal-mismatch'] = [{ prediction: { ...clone(prediction), uncertainty: 'Edited after sealing: nothing was uncertain.' } }, ['prediction.seal_mismatch']];
 violations['impact-prediction.v1']['dangling-test-reference'] = [{ prediction: seal({ ...clone(prediction), existing_tests: [{ ref: 'test/integration/monthly_report_export_test.rb', covers: ['PE-9'] }] }) }, ['prediction.dangling_reference']];

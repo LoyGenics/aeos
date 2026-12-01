@@ -92,7 +92,7 @@ function principalLabel(id: string | null, viewer: Viewer): string {
 
 function LessonDetailView({ lesson, viewer }: { lesson: ExperienceLessonDetail; viewer: Viewer }) {
   const level = distillationMeta[lesson.distillation_level];
-  const status = lessonStatusMeta[lesson.status];
+  const status = lessonStatusMeta[lesson.stale ? 'stale' : lesson.status];
 
   return (
     <>
@@ -253,6 +253,13 @@ function FactsPanel({ lesson, viewer }: { lesson: ExperienceLessonDetail; viewer
           {lesson.verified_by_principal_id
             ? `${principalLabel(lesson.verified_by_principal_id, viewer)} · ${formatDateTime(lesson.verified_at)}`
             : 'Not verified'}
+        </Fact>
+        <Fact label="Review by">
+          {lesson.review_by
+            ? `${formatDateTime(lesson.review_by)}${lesson.stale ? ' · stale: not supplied to agents until re-verified' : ''}`
+            : lesson.stale
+              ? 'No review date · stale: not supplied to agents until re-verified'
+              : 'Not set'}
         </Fact>
         <Fact label="Standards Registry version">
           {lesson.registry_ref ? (

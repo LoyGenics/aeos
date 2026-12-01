@@ -636,6 +636,159 @@
         "limitations": [
           "Observed in one repository; transfer to other projects not yet evaluated.",
           "Whether two independent boundary implementations are the root cause (R-6) remains a hypothesis."
+        ],
+        "consequence_chain": {
+          "chain_ref": "CC-1",
+          "repository_ref": "github.com/example/member-reports",
+          "action_components": [
+            "app/queries/monthly_activity_query.rb"
+          ],
+          "affected_components": [
+            "app/widgets/dashboard_totals_widget.rb"
+          ],
+          "via_components": [],
+          "checks": [
+            "bin/rails test test/integration/dashboard_totals_test.rb"
+          ],
+          "effect": "regressed",
+          "epistemic_status": "experimentally_supported",
+          "link_refs": [
+            "CL-3"
+          ]
+        }
+      }
+    ],
+    "consequence_chains": [
+      {
+        "id": "CC-1",
+        "initial_conditions": {
+          "repository_ref": "github.com/example/member-reports",
+          "base_revision": "4f9a1c2",
+          "checks": [
+            {
+              "check": "bin/rails test test/integration/dashboard_totals_test.rb",
+              "result": "pass",
+              "evidence_refs": [
+                "EV-3"
+              ]
+            }
+          ]
+        },
+        "action": {
+          "step_ref": "S-1",
+          "components": [
+            "app/queries/monthly_activity_query.rb"
+          ],
+          "symbols": [
+            "MonthlyActivityQuery"
+          ],
+          "head_revision": "a1b2c3d",
+          "evidence_refs": [
+            "EV-1"
+          ]
+        },
+        "links": [
+          {
+            "id": "CL-1",
+            "kind": "dependency",
+            "from": "app/widgets/dashboard_totals_widget.rb",
+            "to": "app/queries/monthly_activity_query.rb",
+            "epistemic_status": "inferred_mechanism",
+            "evidence_refs": [],
+            "alternative_explanations": [
+              "The widget may reach the data through another query object."
+            ],
+            "uncertainty": "Stated from the prediction's caller search; no dependency analysis tool ran.",
+            "asserted_by": {
+              "type": "agent",
+              "id": "software.backend-api-engineering.backend-engineer"
+            }
+          },
+          {
+            "id": "CL-2",
+            "kind": "observation",
+            "from": "bin/rails test test/integration/dashboard_totals_test.rb",
+            "to": "bin/rails test test/integration/dashboard_totals_test.rb",
+            "check": "bin/rails test test/integration/dashboard_totals_test.rb",
+            "before": "pass",
+            "after": "fail",
+            "effect": "regressed",
+            "epistemic_status": "observed",
+            "evidence_refs": [
+              "EV-3"
+            ],
+            "alternative_explanations": [],
+            "uncertainty": "One run per revision; flakiness is not ruled out.",
+            "asserted_by": {
+              "type": "tool",
+              "id": "aeos-runner patch-reversal"
+            }
+          },
+          {
+            "id": "CL-3",
+            "kind": "effect",
+            "from": "action",
+            "to": "app/widgets/dashboard_totals_widget.rb",
+            "check": "bin/rails test test/integration/dashboard_totals_test.rb",
+            "effect": "regressed",
+            "consequence": "direct",
+            "via": [
+              "CL-1"
+            ],
+            "epistemic_status": "experimentally_supported",
+            "evidence_refs": [
+              "EV-3"
+            ],
+            "alternative_explanations": [
+              "Another part of patch 1 than the scope change may be responsible."
+            ],
+            "uncertainty": "The reversal isolates patch 1 as a whole on this revision, not which line of it.",
+            "asserted_by": {
+              "type": "agent",
+              "id": "software.backend-api-engineering.backend-engineer"
+            }
+          },
+          {
+            "id": "CL-4",
+            "kind": "mechanism",
+            "from": "action",
+            "to": "app/widgets/dashboard_totals_widget.rb",
+            "consequence": "direct",
+            "via": [
+              "CL-1"
+            ],
+            "epistemic_status": "inferred_mechanism",
+            "evidence_refs": [
+              "EV-3"
+            ],
+            "alternative_explanations": [
+              "Time-zone handling inside the widget rather than the shared scope."
+            ],
+            "uncertainty": "Propagation through the shared scope is inferred, not tested.",
+            "asserted_by": {
+              "type": "agent",
+              "id": "software.backend-api-engineering.backend-engineer"
+            }
+          }
+        ],
+        "predicted_effects": [
+          {
+            "ref": "0193f3a0-0000-7000-8000-0000000000b1#PE-2",
+            "target": "DashboardTotalsWidget",
+            "assessment": "materialized"
+          }
+        ],
+        "corrective_action": {
+          "step_ref": "S-6",
+          "summary": "One shared month-range helper for dashboard and export, with a totals-equivalence test.",
+          "evidence_refs": [
+            "EV-6",
+            "EV-8"
+          ]
+        },
+        "environmental_assumptions": [
+          "Accounts in UTC and UTC+7 time zones",
+          "Rails 8.1 on Ruby 3.4"
         ]
       }
     ],
@@ -700,7 +853,7 @@
     ],
     "seal": {
       "algorithm": "sha256-canonical-json",
-      "digest": "sha256:bd51fa650d7c4803fe3bd1853f98f7dc8d1b788453a33476ef43a3562ed526f8"
+      "digest": "sha256:025e2d9d4deb7276fb6554c8bd37f165caf0c43c1ccb9dae4aa9d469bd4965c2"
     }
   },
   "predictions": [

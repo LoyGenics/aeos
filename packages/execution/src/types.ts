@@ -606,6 +606,50 @@ export interface EpisodePairedRun {
   output_digest: string;
 }
 
+export type EpistemicStatus = 'observed' | 'correlated' | 'inferred_mechanism' | 'experimentally_supported';
+export type ConsequenceEffect = 'regressed' | 'recovered' | 'unaffected' | 'persistent_failure';
+
+/** One link of a consequence chain (experience-episode.v1 `$defs/consequenceLink`). */
+export interface ConsequenceLinkRecord {
+  id: string;
+  kind: 'dependency' | 'observation' | 'effect' | 'mechanism';
+  from: string;
+  to: string;
+  check?: string | null;
+  before?: 'pass' | 'fail' | null;
+  after?: 'pass' | 'fail' | null;
+  effect?: ConsequenceEffect | null;
+  consequence?: 'direct' | 'indirect' | 'unknown' | null;
+  via?: string[];
+  epistemic_status: EpistemicStatus;
+  evidence_refs: string[];
+  alternative_explanations: string[];
+  uncertainty: string;
+  asserted_by: { type: 'agent' | 'human' | 'tool' | 'system'; id: string };
+}
+
+export interface ConsequenceChainRecord {
+  id: string;
+  initial_conditions: { repository_ref: string; base_revision: string; checks: Array<{ check: string; result: 'pass' | 'fail'; evidence_refs: string[] }> };
+  action: { step_ref: string; components: string[]; symbols: string[]; head_revision: string; evidence_refs: string[] };
+  links: ConsequenceLinkRecord[];
+  predicted_effects: Array<{ ref: string; target: string; assessment: 'materialized' | 'partially_materialized' | 'not_materialized' | 'not_assessed' }>;
+  corrective_action: { step_ref: string | null; summary: string; evidence_refs: string[] } | null;
+  environmental_assumptions: string[];
+}
+
+export interface ConsequenceClaimRecord {
+  chain_ref: string;
+  repository_ref: string;
+  action_components: string[];
+  affected_components: string[];
+  via_components: string[];
+  checks: string[];
+  effect: 'regressed' | 'recovered' | 'unaffected';
+  epistemic_status: EpistemicStatus;
+  link_refs: string[];
+}
+
 export interface EpisodeEvidenceItem {
   id: string;
   kind:
@@ -777,7 +821,11 @@ export interface ExperienceEpisode {
     evidence_refs?: string[];
     /** What the candidate would recommend, as data at its evidence level (never an instruction). */
     recommendation?: LessonRecommendation;
+    /** Consequence claim distilled from a chain of this episode (ADR-0031). */
+    consequence_chain?: ConsequenceClaimRecord;
   }>;
+  /** Multi-step consequence chains of the episode's changes (ADR-0031). */
+  consequence_chains?: ConsequenceChainRecord[];
   /** Experience supplied to each execution's model input (usefulness record, ADR-0019). */
   applied_experience?: Array<{
     execution_id: string;

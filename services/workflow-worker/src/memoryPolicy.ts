@@ -1,5 +1,5 @@
 import type { ExperienceCandidate, MemoryMode, RiskLevel } from '@aeos/context-intelligence';
-import { digestOf } from '@aeos/contracts';
+import { digestOf, lessonReviewDecision } from '@aeos/contracts';
 import type { LessonRecord, LessonVersionDocument } from './coreApi.ts';
 
 /**
@@ -20,6 +20,14 @@ import type { LessonRecord, LessonVersionDocument } from './coreApi.ts';
  * retrieved; lessons promoted into the registry (`registry_ref`) reach agents as
  * standards or skills, not as experience. Lessons of another data origin
  * (production vs research) or marked `synthetic_fixture` are excluded.
+ *
+ * Review dates (ADR-0031): a lesson past its review date (or without one) is stale and
+ * is never retrieved or disclosed, whether core-api says so (`stale`, status `stale`) or
+ * the worker's own clock does (evaluation at read, `lessonReviewDecision`).
+ *
+ * Components (ADR-0031): a lesson distilled from a consequence chain names the files it
+ * is about (`applicability.components`) and their exported identifiers
+ * (`applicability.symbols`); a Work Order that mentions one of them matches on that axis.
  *
  * Pins (integration amendment to ADR-0019): a lesson is pinned by the `version`
  * and `digest` core-api serves, never by a digest computed here. The content
@@ -51,6 +59,8 @@ export interface MemoryPolicyInput {
   lessons: ReadonlyArray<LessonRecord> | null;
   /** Served version documents of the screened lessons, by lesson id (`screenLessons` says which to fetch). */
   documents?: ReadonlyMap<string, LessonVersionDocument> | null;
+  /** When review dates are evaluated (ISO 8601); the worker clock by default. Research passes its own reference time (ADR-0031). */
+  now?: string;
 }
 
 export interface LessonContent {
@@ -73,9 +83,20 @@ export interface MemoryDecision {
 export const EXPERIENCE_STATUSES: ReadonlyArray<LessonRecord['status']> = ['verified', 'monitored'];
 const SERVED_DIGEST = /^sha256:[0-9a-f]{64}$/;
 
-/** Eligibility that can change between packet preparation and disclosure. */
-export function lessonAvailabilityProblem(lesson: LessonRecord, scope: Pick<MemoryPolicyInput, 'companyId' | 'dataOrigin'>): string | null {
+/** Eligibility that can change between packet preparation and disclosure; `now` defaults to the worker clock. */
+export function lessonAvailabilityProblem(
+  lesson: LessonRecord,
+  scope: Pick<MemoryPolicyInput, 'companyId' | 'dataOrigin'> & { now?: string },
+): string | null {
   if (!EXPERIENCE_STATUSES.includes(lesson.status)) return `status ${lesson.status}`;
+  if (lesson.stale === true) return 'stale: past its review date, needs re-verification by a person';
+  const review = lessonReviewDecision({
+    status: lesson.status,
+    registry_ref: Boolean(lesson.registry_ref),
+    review_by: typeof lesson.review_by === 'string' ? lesson.review_by : null,
+    now: scope.now ?? new Date().toISOString(),
+  });
+  if (review.stale) return `stale (${String(review.reason)}): needs re-verification by a person`;
   if (lesson.registry_ref) return 'carried by the standards registry (reaches agents as a standard or skill)';
   if (lesson.distillation_level !== 'L1') return `distillation level ${lesson.distillation_level}`;
   if (lesson.company_id !== scope.companyId) return 'another company';
@@ -93,7 +114,7 @@ const STOPWORDS = new Set([
   'not', 'its', 'their', 'has', 'have', 'all', 'any', 'each', 'per', 'via', 'use', 'used', 'work', 'order', 'returns', 'return',
 ]);
 const FULL_TAG_MATCH = 3;
-const WEIGHTS = { repository: 0.35, capabilities: 0.2, risk: 0.1, tags: 0.35 } as const;
+const WEIGHTS = { repository: 0.35, capabilities: 0.2, risk: 0.1, tags: 0.35, components: 0.35 } as const;
 
 /** Lower-case significant tokens (letters/digits, ≥ 3 chars, no stopwords). */
 export function significantTokens(...texts: ReadonlyArray<string | null | undefined>): string[] {
@@ -149,6 +170,17 @@ function scoreLesson(lesson: LessonRecord, task: MemoryPolicyInput['task'], task
     axes.push({ weight: WEIGHTS.risk, score: riskMatch ? 1 : 0 });
     if (riskMatch) reasons.push(`risk ${task.risk}`);
   }
+  // Components (ADR-0031): the Work Order names a file the lesson is about, or one of its exported identifiers.
+  const components = strings(applicability['components']);
+  const symbols = strings(applicability['symbols']);
+  let componentMatch = false;
+  if (components.length > 0 || symbols.length > 0) {
+    const stem = (path: string) => (path.split('/').pop() ?? path).replace(/\.[^.]+$/, '').toLowerCase();
+    const named = [...components.filter((c) => taskTokens.has(stem(c))), ...symbols.filter((sym) => taskTokens.has(sym.toLowerCase()))];
+    componentMatch = named.length > 0;
+    axes.push({ weight: WEIGHTS.components, score: componentMatch ? 1 : 0 });
+    if (componentMatch) reasons.push(`component ${[...new Set(named)].slice(0, 3).join(', ')}`);
+  }
   const tags = strings(applicability['tags']).map((t) => t.toLowerCase());
   const lessonTags = tags.length > 0 ? tags : significantTokens(lesson.title);
   const shared = lessonTags.filter((tag) => taskTokens.has(tag));
@@ -165,7 +197,7 @@ function scoreLesson(lesson: LessonRecord, task: MemoryPolicyInput['task'], task
   // Only applicable lessons get a score: evidence strength ranks, it never makes an unrelated lesson relevant.
   const relevance = applicabilityScore === 0 ? 0 : Math.round((0.85 * applicabilityScore + 0.15 * strength) * 10_000) / 10_000;
   reasons.push(`evidence ${lesson.evidence_level}${heldOut > 0 ? `, ${heldOut} passed held-out case(s)` : ''}`);
-  return { relevance, mechanismMatch: (repositoryMatch || capabilityScore > 0) && shared.length > 0, reasons };
+  return { relevance, mechanismMatch: (repositoryMatch || capabilityScore > 0 || componentMatch) && shared.length > 0, reasons };
 }
 
 export interface ScreenedLesson {
