@@ -116,3 +116,13 @@ Context engineering optimizes **total cost per independently accepted deliverabl
 - Measured ablation studies on real repositories show deterministic retrieval misses cross-module concepts that `pgvector` or reranking recovers at lower total cost per accepted deliverable.
 - Context assembly latency or indexing throughput in the runner/control plane justifies extracting a dedicated worker.
 - Provider caching APIs change prefix semantics or official CLI clients begin exposing verified structured cache telemetry.
+
+## Amendment (2026-12-01): budgets from the routed model and role ([ADR-0030](0030-workflow-budgets-standards-pinning-and-context-limits.md))
+
+The worker no longer assumes a 200,000-token window. The packet budget comes from the routed
+backend and model (`modelContextLimits`: a cited Claude table, Claude Code capped at 200,000,
+unknown models at a deliberately small 32,000 marked `unknown_model`) and from role budgets (BA,
+architect, prediction, engineer session; independent QA has none), taking the tightest role
+because one verified block reaches every model input (ADR-0019). §4 invariant 1 is now applied
+in the worker: mandatory layers that do not fit fail the run explicitly
+(`onProtectedOverflow: 'fail'`, `ContextBudgetExceeded`) before any run is registered.
