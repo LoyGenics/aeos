@@ -259,3 +259,91 @@ ledger beyond those already parsed; cancellation latency with production heartbe
 - A skill becomes `verified` (decide whether its evaluator may gate).
 - Verified context limits exist for Codex or Gemini models (extend the table).
 - Live runs show the reservation estimates or role shares are wrong.
+
+## Amendment (2026-12-01, QA2 review)
+
+An independent review (QA2, against `133dc5f`) proved six defects with failing tests. The fixes
+below were made at `5bfcd4e` (after ADR-0031 merged); each QA2 test now passes with its
+assertions unchanged except where noted.
+
+1. **Pinned standards in the committed history (QA2-R1, R1b, R1c, R1d; High).** The pin checked
+   only working-tree bytes and hid unmodified pinned paths from `changed_files` and the patch.
+   An agent with git could commit an edited `AGENTS.md` or lock and put the compiled bytes back
+   (R1, R1b), and a plain `git add -A && git commit` put the lock, `AGENTS.md`, `CLAUDE.md` and
+   the pinned skills into the revision under review while the reported files and patch did not
+   show them (R1c, R1d through the worker). Decision (`workspace.ts`, `runner.ts`):
+   - `WorktreeLease.committedStandardsPinProblem()` compares every commit reachable from HEAD
+     and not from the base (and HEAD itself) and the index with the base revision
+     (`git diff-tree -t`/`diff-index --cached`, raw, no rename pairing). A pinned path is
+     allowed only at its base entry (or absent when absent at base) or as a regular file with
+     exactly the compiled bytes (blob ids hashed with `--no-filters` when the files are
+     written). Anything else fails the run `standards.pin_tampered` before anything is committed
+     or captured: other content, a symlink, a directory, a removal, a case variant of a pinned
+     path (the same file on a case-insensitive file system), a non-directory in place of a
+     parent directory, or anything inside a pinned path. The runner checks after the
+     prediction and after the session, after the `.git` pointer check.
+   - `WorktreeLease.excludeStandardsFromRevision()` then rebuilds, in topological order, every
+     commit since the base that carries a compiled file: the pinned paths get their
+     base-revision entry (or are removed), built in a private index (`read-tree`,
+     `update-index`, `write-tree`) and committed with `commit-tree` keeping the agent's other
+     changes, author name, email and date and message; the runner is the committer.
+     Descendants are rebuilt onto the new commits; a commit that only added pinned files is
+     dropped. HEAD moves to the rebuilt revision (`update-ref --no-deref`, pinned under
+     `refs/aeos/runs/<executionId>`), the index entries of pinned paths are reset to HEAD, and
+     the working tree is not touched. `commitChanges` resets those index entries too, so neither
+     agent staging nor the runner's own commit can carry them, and `captureOutcome` refuses a
+     HEAD that still differs from the base at a pinned path. `changed_files`, the patch and
+     `head_revision` therefore describe base + the agent's change, and the regression check,
+     independent QA and consequence tracing check out that final revision.
+   - A commit made while predicting is a mutation before the receipt: the run is blocked
+     (`prediction.required_before_mutation`) even when the working tree is clean.
+   - Tests: `qa2_standards_pin.test.ts` (R1, R1b, R1c and the block "pinned standards in the
+     committed history": multi-commit rebuild keeping author, dates and messages; a commit
+     holding only pinned files dropped; staged-only pinned files; edited file committed then
+     restored by a later commit; edited file staged then restored; symlink committed then
+     restored; symlink in place of `.claude/skills`; delete and recreate with the compiled
+     bytes accepted; committed deletion refused; case-only rename `AGENTS.md`→`agents.md`
+     and back; staged and committed `claude.md` case variant at lease level; tampering during
+     the prediction; a prediction that commits) and `qa2_runtime_governance.test.ts` (R1d,
+     now also asserting QA ran on the final revision and the agent's commit author and message
+     were kept).
+   - Limitations: a repository whose attributes change how `git add` stores these files
+     (Git LFS or `working-tree-encoding` on `*.md`/`*.json`) fails `standards.pin_tampered`
+     even for an untouched file (fail closed; the host never runs filter programs). History
+     rewriting drops commit signatures and extra headers of the rebuilt commits.
+
+2. **Aborted impact prediction charged (QA2-R6; Medium).** `MeteredSessionAdapter.preparePrediction`
+   now charges every in-flight `impact_prediction` reservation of its execution
+   (`WorkflowBudgetLedger.chargeInFlight`, conservative: what the call could have spent) in an
+   abort listener, as `execute` does for the session, and does not start a prediction once
+   the signal is aborted. `meterStructuredCaller` charges its own reservation on abort and starts
+   no call after one. Abort listeners run synchronously before the runner's abort race
+   resolves, so the metadata the runner builds afterwards (`enforcement.workflow_budget`)
+   carries the reconciled entry, not `reserved`. Tests: `qa2_budget_ledger.test.ts` (R6; a
+   predictor that never sees the signal; a planning call charged at the abort).
+
+3. **Unicode-safe finding truncation (QA2-R3; Low).** `skillEvidence.ts` truncates findings to
+   300 Unicode code points (the unit of JSON Schema `maxLength`), never inside a surrogate
+   pair, and replaces lone surrogates already in model output with U+FFFD. The R3 test now
+   counts the 300 characters in code points (`Array.from(finding).length`) and additionally
+   asserts the astral character is kept whole: no correct fix can give a UTF-16 `.length` of
+   300 for its input (the cut falls inside the pair, so a whole-character cut yields 299 or
+   301 code units). Tests: `qa2_skill_evidence.test.ts`.
+
+4. **Inherited property names are unknown models (QA2-R2; Low).** The Claude model table in
+   `modelLimits.ts` is a `Map`, so `constructor`, `__proto__`, `toString` and every other
+   `Object.prototype` member resolve to `unknown_model` with the 32,000-token window.
+   Tests: `qa2_model_limits.test.ts`.
+
+5. **Non-finite reservations (QA2-R4; Low, hardening).** `reserve` rejects a non-finite or
+   negative `inputTokens`/`maxOutputTokens` with a `RangeError` before anything is recorded;
+   `open` rejects a token limit that is not a non-negative integer; `remainingTokens()` returns
+   0, never NaN, if a restored state is corrupt. Tests: `qa2_budget_ledger.test.ts`.
+
+6. **Non-canonical reported costs (QA2-R5; Low, hardening).** `reconcile` no longer throws on a
+   cost such as `9e-1`. `normalizeDecimalString` turns a finite, non-negative numeric string
+   into an exact decimal (no floating point). A cost that is not a contract decimal is not
+   trusted as the measurement: it is charged as unknown under the rule of §1 (what the call
+   could have spent), never less than its normalized value, and recorded at that value without
+   a cost limit; an unparsable cost (`abc`, `-1`, `NaN`, an exponent beyond ±400) is unknown.
+   Tests: `qa2_budget_ledger.test.ts`.
