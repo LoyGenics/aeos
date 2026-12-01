@@ -115,6 +115,33 @@ module Api
                      "#{@work_order.approvals.status_approved.count} approved approval(s); execution request accepted: #{request_accepted}"
     end
 
+    # ADR-0032 §2: "An approved before_execution approval resolved before the
+    # latest clarification answer no longer counts". ADR-0032 §1 sends a person
+    # who changes requirements of running work through "a block first"; but an
+    # answer recorded during an ordinary block does not stop unblock → queued,
+    # so the run continues under an approval given before the requirements changed.
+    test "QA4-CP-1d an answer recorded while blocked invalidates the approval before the Work Order is queued again" do
+      drive_to_running(@work_order, author: @manager, reviewer: @reviewer)
+      approval = @work_order.approvals.status_approved.sole
+      doc = analysis([ { "question" => "Is a CSV export also expected?", "blocking" => false } ])
+      post_questions(analyst_run(doc), doc)
+      assert_response :created
+
+      transition("block", reason: "Requester wants to change scope.")
+      assert_response :ok
+      post "/api/v1/work_orders/#{@work_order.key}/clarifications/#{json_question_id}/answer",
+           params: { answer: "Yes, and also a PDF export for every invoice." }, headers: @manager_headers, as: :json
+      assert_response :created
+      assert_operator WorkManagement::Clarifications.latest_answer_at(@work_order), :>, approval.reload.resolved_at,
+                      "precondition: the answer post-dates the only approval"
+
+      transition("unblock", to_state: "queued")
+      refute_equal "queued", @work_order.reload.state,
+                   "queued again under approval #{approval.id}, resolved before the latest clarification answer"
+    end
+
+    def json_question_id = WorkManagement::Clarifications.current(@work_order).open.order(:sequence).first!.id
+
     # The same route needs no person at all: the workflow worker (a service
     # principal, which "never approves") drives clarifying → blocked → queued.
     test "QA4-CP-1c a service principal cannot move a never-approved Work Order with an open blocking question to queued" do
