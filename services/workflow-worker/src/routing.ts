@@ -25,6 +25,7 @@ import {
 } from '@aeos/execution';
 import type { ClaudeRunnerConfig, CliRunnerConfig } from './config.ts';
 import type { ExecutionBackendSummary } from './coreApi.ts';
+import { ANTHROPIC_PLANNING_BACKEND, routeAnthropicPlanning } from './httpPlanning.ts';
 import type { RoutedBackend } from './types.ts';
 
 /**
@@ -43,6 +44,7 @@ export interface RouteWorkOrderInput {
   risk: 'low' | 'medium' | 'high' | 'critical';
   supervised: boolean;
   preferredBackendKey?: string | null;
+  anthropicPlanningKeyConfigured?: boolean;
 }
 
 function refusal(capability: TaskCapability, decision: Extract<RoutingDecision, { kind: 'refused' }>): ApplicationFailure {
@@ -102,6 +104,12 @@ export function assertRoutedBackendIsolation(routing: { engineer: RoutedBackend;
 
 /** Routes the engineer session (`coding_agent_session`) and planning calls (`structured_text`). */
 export function routeWorkOrderBackends(input: RouteWorkOrderInput): { engineer: RoutedBackend; planning: RoutedBackend } {
+  if (input.preferredBackendKey === ANTHROPIC_PLANNING_BACKEND) {
+    if (!input.supervised || !input.anthropicPlanningKeyConfigured) {
+      throw ApplicationFailure.nonRetryable('Anthropic HTTP planning requires a supervised Work Order and a dedicated runner-local planning key.', 'PlanningBackendUnavailable');
+    }
+    return { engineer: routeOne(input, 'coding_agent_session'), planning: routeAnthropicPlanning(input).backend };
+  }
   return { engineer: routeOne(input, 'coding_agent_session'), planning: routeOne(input, 'structured_text') };
 }
 
@@ -156,6 +164,7 @@ export function structuredCallerFor(key: string, deps: RunnerDeps, limits: CallL
 export function harnessNameFor(key: string): string | undefined {
   if (key === CODEX_CLI_BACKEND_KEY) return '@aeos/execution-codex-structured';
   if (key === GEMINI_CLI_BACKEND_KEY) return '@aeos/execution-gemini-structured';
+  if (key === ANTHROPIC_PLANNING_BACKEND) return '@aeos/execution-anthropic-http-structured';
   return undefined;
 }
 

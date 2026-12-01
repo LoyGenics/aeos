@@ -19,12 +19,14 @@ import {
   ClaudeBusinessAnalyst,
   ClaudeSolutionArchitect,
   DETERMINISTIC_LOCAL_RUNNER_DESCRIPTOR,
+  ModelCallError,
   PipelineStageError,
   runSoftwareCompanyVerticalSlice,
   type ClaudeStructuredCallOptions,
   type CommandSandbox,
   type ExecutionBackend,
   type ExperienceEpisode,
+  type FetchLike,
   type SuppliedModelContext,
 } from '@aeos/execution';
 import { DEFAULT_COMMAND_ISOLATION, type ClaudeRunnerConfig, type CliRunnerConfig, type CommandIsolationConfig } from './config.ts';
@@ -35,6 +37,7 @@ import {
   runBudgetsFromWorkOrder,
 } from './executionPolicy.ts';
 import { assertRoutedBackendIsolation, engineerAdapterFor, harnessNameFor, routeWorkOrderBackends, structuredCallerFor } from './routing.ts';
+import { ANTHROPIC_PLANNING_BACKEND, createAnthropicPlanningCaller, routeAnthropicPlanning } from './httpPlanning.ts';
 import { CoreApiReceiptStore } from './receiptStore.ts';
 import {
   CoreApiError,
@@ -68,6 +71,9 @@ export interface ActivityDeps {
   claude: ClaudeRunnerConfig;
   codex?: CliRunnerConfig;
   gemini?: CliRunnerConfig;
+  anthropicPlanningKey?: string;
+  /** Test seam for the structured HTTP request; production always uses the fixed provider origin. */
+  planningFetchFn?: FetchLike;
   registryRoot: string;
   worktreeParentDir?: string;
   /** Where agent-written commands run (ADR-0021); defaults to Docker required, no host fallback. */
@@ -252,6 +258,7 @@ export function createActivities(deps: ActivityDeps) {
       const connections = await coreApi.listAiConnections().catch(rethrowCoreApi);
       const routing = routeWorkOrderBackends({
         backends, connections, risk: governingRisk, supervised: input.supervised, preferredBackendKey: input.preferredBackendKey ?? null,
+        anthropicPlanningKeyConfigured: Boolean(deps.anthropicPlanningKey?.trim()),
       });
       assertRoutedBackendIsolation(routing, deps);
       // Before any run is registered or the Work Order moves.
@@ -474,9 +481,32 @@ export function createActivities(deps: ActivityDeps) {
       const model = modelFor(planningKey, prepared.planningBackend?.model);
       const engineerModel = modelFor(engineerKey, prepared.engineerBackend.model);
       const runnerDeps = { claude: deps.claude, ...(deps.codex ? { codex: deps.codex } : {}), ...(deps.gemini ? { gemini: deps.gemini } : {}), ...(deps.spawnFn ? { spawnFn: deps.spawnFn } : {}) };
-      const planningCaller = planningKey === CLAUDE_CODE_BACKEND_KEY
-        ? undefined
-        : structuredCallerFor(planningKey, runnerDeps, { ...(model ? { model } : {}), maxTurns: PLANNING_MAX_TURNS, timeoutMs: PLANNING_TIMEOUT_MS, signal: context.cancellationSignal });
+      const planningCaller = planningKey === ANTHROPIC_PLANNING_BACKEND
+        ? createAnthropicPlanningCaller({
+            apiKey: deps.anthropicPlanningKey,
+            timeoutMs: PLANNING_TIMEOUT_MS,
+            authorize: async () => {
+              const planned = prepared.planningBackend;
+              if (!input.supervised || input.preferredBackendKey !== ANTHROPIC_PLANNING_BACKEND || !planned?.connectionKey) {
+                throw permanent('HTTP planning was not explicitly routed and supervised.', 'PlanningBackendUnavailable');
+              }
+              const [workOrder, backends, connections] = await Promise.all([
+                coreApi.getWorkOrder(prepared.workOrder.key),
+                coreApi.listExecutionBackends(),
+                coreApi.listAiConnections(),
+              ]).catch(rethrowCoreApi);
+              if (workOrder.id !== prepared.workOrder.id || workOrder.state !== 'running' || workOrder.risk_classification !== prepared.governingRisk) {
+                throw permanent('The Work Order is no longer authorized for the prepared HTTP planning route.', 'PlanningBackendUnavailable');
+              }
+              const routed = routeAnthropicPlanning({ backends, connections, risk: prepared.governingRisk }, planned.connectionKey);
+              if (routed.model !== planned.model) throw permanent('The HTTP planning connection model changed after preparation.', 'PlanningBackendUnavailable');
+              return routed;
+            },
+            ...(deps.planningFetchFn ? { fetchFn: deps.planningFetchFn } : {}),
+          })
+        : planningKey !== CLAUDE_CODE_BACKEND_KEY
+          ? structuredCallerFor(planningKey, runnerDeps, { ...(model ? { model } : {}), maxTurns: PLANNING_MAX_TURNS, timeoutMs: PLANNING_TIMEOUT_MS, signal: context.cancellationSignal })
+          : undefined;
       const callOptions: ClaudeStructuredCallOptions = {
         cwd: input.repoDir,
         binary: deps.claude.binary,
@@ -589,9 +619,10 @@ export function createActivities(deps: ActivityDeps) {
             episodeProblems: recorded ? recorded.problems : ['The pipeline sealed no episode for this run.'],
           };
         }
-        if (context.cancellationSignal.aborted) throw error;
+        if (context.cancellationSignal.aborted || error instanceof ApplicationFailure) throw error;
         const message = error instanceof Error ? error.message : String(error);
-        throw permanent(message, error instanceof Error ? error.name : 'VerticalSliceError');
+        const type = error instanceof ModelCallError ? error.code : error instanceof Error ? error.name : 'VerticalSliceError';
+        throw permanent(message, type);
       } finally {
         clearInterval(heartbeat);
         runHeartbeat.stop();

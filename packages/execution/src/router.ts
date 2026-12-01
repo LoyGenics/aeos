@@ -387,6 +387,7 @@ export interface ConnectionRecord {
   provider: string;
   status: 'active' | 'retired';
   auth_method: ConnectionAuthMethod;
+  credential_ref?: string | null;
   execution_backend_key: string | null;
   capabilities: string[];
   health_status: ConnectionHealth;

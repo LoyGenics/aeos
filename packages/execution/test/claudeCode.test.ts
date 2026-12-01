@@ -348,6 +348,7 @@ describe('Claude read-only structured agents', () => {
     const argv = cli.argv();
     expect(argv).toContain('--restricted');
     expect(argv).toContain('--strict-mcp-config');
+    expect(argv).toContain('--safe-mode');
     expect(argv).toContain('--no-chrome');
     expect(argv).not.toContain('--setting-sources');
     expect(argv[argv.indexOf('--tools') + 1]).toBe('Read,Glob,Grep');

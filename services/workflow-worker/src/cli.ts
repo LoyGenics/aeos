@@ -15,6 +15,7 @@ import {
 } from '@aeos/execution';
 import { loadConfig } from './config.ts';
 import { CoreApiClient } from './coreApi.ts';
+import { ANTHROPIC_PLANNING_KEY_ENV, anthropicPlanningDescriptor } from './httpPlanning.ts';
 import { structuredCallerFor } from './routing.ts';
 import type { SoftwareWorkOrderInput, SoftwareWorkOrderResult } from './types.ts';
 import { SOFTWARE_WORK_ORDER_WORKFLOW, workflowIdFor } from './names.ts';
@@ -22,9 +23,10 @@ import { createRadarScanner, resolveRepositoryDir, runRadarScan, summarizeScan }
 import { createScheduler } from './scheduler.ts';
 
 const USAGE = `Usage:
-  cli probe-backends [--out FILE] [--verified-run RUN_ID]
+  cli probe-backends [--out FILE] [--verified-run RUN_ID] [--http-planning]
       Honest local probe of the Claude Code / Codex / Gemini CLIs (execution-backend.v1 JSON);
       login state only from official status commands (printed to stderr, never account ids).
+      --http-planning emits only the Anthropic Messages planning descriptor; makes no provider call.
       --verified-run marks that run's CLI backend "available" only when core-api shows the run
       completed on it; unattended-use terms always stay "unverified".
   cli smoke-backend --backend codex-cli|gemini-cli|claude-code-cli --supervised [--model NAME]
@@ -106,11 +108,16 @@ const VERIFIED_TELEMETRY: Readonly<Record<string, ExecutionBackend['usage_teleme
 };
 
 async function probeBackends(values: Record<string, string | boolean | string[] | undefined>): Promise<void> {
-  const probes = probeCliBackends();
+  const httpPlanning = values['http-planning'] === true;
+  if (httpPlanning && typeof values['verified-run'] === 'string') {
+    throw new Error('--verified-run is available for CLI probes only.');
+  }
+  const probes = httpPlanning ? [] : probeCliBackends();
   for (const probe of probes) {
     console.error(`${probe.descriptor.key}: ${probe.descriptor.availability.status}; login ${probe.auth.status}${probe.auth.method ? ` (${probe.auth.method})` : ''} — ${probe.auth.evidence}`);
   }
   const descriptors: ExecutionBackend[] = probes.map((p) => p.descriptor);
+  if (httpPlanning) descriptors.push(anthropicPlanningDescriptor(Boolean(process.env[ANTHROPIC_PLANNING_KEY_ENV]?.trim())));
   const runId = values['verified-run'];
   if (typeof runId === 'string') {
     const config = loadConfig();
@@ -262,6 +269,7 @@ export async function main(argv: string[]): Promise<void> {
     options: {
       out: { type: 'string' },
       'verified-run': { type: 'string' },
+      'http-planning': { type: 'boolean' },
       'work-order': { type: 'string' },
       repo: { type: 'string' },
       'repository-ref': { type: 'string' },

@@ -81,6 +81,7 @@ export async function runWorker(): Promise<void> {
         claude: config.claude,
         ...(config.codex ? { codex: config.codex } : {}),
         ...(config.gemini ? { gemini: config.gemini } : {}),
+        ...(config.anthropicPlanningKey ? { anthropicPlanningKey: config.anthropicPlanningKey } : {}),
         registryRoot: config.registryRoot,
         isolation: config.isolation,
         ...(config.worktreeParentDir ? { worktreeParentDir: config.worktreeParentDir } : {}),

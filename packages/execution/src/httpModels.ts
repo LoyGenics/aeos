@@ -73,46 +73,43 @@ abstract class HttpModelAdapter implements ModelExecutionAdapter {
   protected async postJson(url: string, headers: Record<string, string>, body: unknown, signal: AbortSignal | undefined): Promise<Record<string, unknown>> {
     const fetchFn = this.options.fetchFn ?? ((input, init) => fetch(input, init));
     const timeout = AbortSignal.timeout(this.options.timeoutMs ?? 300_000);
-    let response: Response;
+    let parsed: unknown;
+    let status: number;
     try {
-      response = await fetchFn(url, {
+      const response = await fetchFn(url, {
         method: 'POST',
         headers: { 'content-type': 'application/json', accept: 'application/json', ...headers },
         body: JSON.stringify(body),
+        // A redirect could forward provider-specific auth headers to another origin.
+        redirect: 'manual',
         signal: signal ? AbortSignal.any([signal, timeout]) : timeout,
       });
+      status = response.status;
+      if (!response.ok) {
+        void response.body?.cancel().catch(() => undefined);
+        const retryable = status === 408 || status === 429 || status >= 500;
+        if (status >= 300 && status < 400) {
+          throw new ModelCallError('provider.redirect_refused', 'Provider returned a redirect; the request was not forwarded', { status });
+        }
+        const code = status === 401 || status === 403 ? 'provider.auth_failed' : status === 429 ? 'provider.rate_limited' : 'provider.http_error';
+        // Provider error bodies may contain the prompt or an echoed credential.
+        throw new ModelCallError(code, `Provider returned HTTP ${status}`, { status, retryable });
+      }
+      parsed = await response.json();
     } catch (error) {
-      if (signal?.aborted) throw new ModelCallError('execution.cancelled', 'Model call cancelled', { retryable: false });
-      throw new ModelCallError('provider.unreachable', `Provider request failed: ${error instanceof Error ? error.message : String(error)}`, { retryable: true });
-    }
-    const text = await response.text();
-    let parsed: unknown;
-    try {
-      parsed = text.length > 0 ? JSON.parse(text) : null;
-    } catch {
-      parsed = null;
-    }
-    if (!response.ok) {
-      const detail = providerErrorMessage(parsed) ?? text.slice(0, 200);
-      const retryable = response.status === 408 || response.status === 429 || response.status >= 500;
-      const code = response.status === 401 || response.status === 403 ? 'provider.auth_failed' : response.status === 429 ? 'provider.rate_limited' : 'provider.http_error';
-      throw new ModelCallError(code, `Provider returned HTTP ${response.status}: ${detail}`, { status: response.status, retryable });
+      if (signal?.aborted) throw new ModelCallError('execution.cancelled', 'Model call cancelled');
+      if (timeout.aborted) throw new ModelCallError('execution.timed_out', 'Model call timed out', { retryable: true });
+      if (error instanceof ModelCallError) throw error;
+      if (error instanceof SyntaxError) throw new ModelCallError('provider.invalid_response', 'Provider returned invalid JSON', { retryable: true });
+      throw new ModelCallError('provider.unreachable', 'Provider request failed', { retryable: true });
     }
     if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
-      throw new ModelCallError('provider.invalid_response', 'Provider returned a non-object JSON body', { status: response.status, retryable: true });
+      throw new ModelCallError('provider.invalid_response', 'Provider returned a non-object JSON body', { status, retryable: true });
     }
     return parsed as Record<string, unknown>;
   }
 
   abstract invoke(request: ModelExecutionRequest): Promise<ModelExecutionResponse>;
-}
-
-function providerErrorMessage(body: unknown): string | null {
-  if (!body || typeof body !== 'object') return null;
-  const error = (body as { error?: unknown }).error;
-  if (error && typeof error === 'object' && typeof (error as { message?: unknown }).message === 'string') return (error as { message: string }).message.slice(0, 300);
-  if (typeof error === 'string') return error.slice(0, 300);
-  return null;
 }
 
 function num(value: unknown): number | null {

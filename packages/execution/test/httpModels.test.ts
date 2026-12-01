@@ -220,11 +220,33 @@ describe('HTTP model adapters (local fake servers)', () => {
     const adapter = new AnthropicMessagesAdapter({ descriptor, apiKeyEnv: 'AEOS_TEST_PROVIDER_KEY', env, baseUrl });
     const error = await adapter.invoke({ executionId: 'e', model: 'm', messages: [{ role: 'user', content: 'x' }] }).catch((e: unknown) => e);
     expect(error).toBeInstanceOf(ModelCallError);
-    expect(error).toMatchObject({ code: 'provider.rate_limited', status: 429, retryable: true });
+    expect(error).toMatchObject({ code: 'provider.rate_limited', status: 429, retryable: true, message: 'Provider returned HTTP 429' });
     routes.set('/v1/messages', json(401, { error: { message: 'invalid x-api-key' } }));
     await expect(adapter.invoke({ executionId: 'e', model: 'm', messages: [{ role: 'user', content: 'x' }] })).rejects.toMatchObject({ code: 'provider.auth_failed', retryable: false });
     expect(() => new AnthropicMessagesAdapter({ descriptor: { ...descriptor, contract: 'agent_session' }, apiKeyEnv: 'AEOS_TEST_PROVIDER_KEY' })).toThrow(/model_execution/);
   });
+
+  it('refuses redirects before forwarding the request or custom auth header', async () => {
+    routes.set('/v1/messages', (_req, res) => res.writeHead(307, { location: `${baseUrl}/redirect-target` }).end());
+    routes.set('/redirect-target', json(200, {}));
+    const adapter = new AnthropicMessagesAdapter({ descriptor: modelDescriptor('anthropic-api', 'anthropic'), apiKeyEnv: 'AEOS_TEST_PROVIDER_KEY', env, baseUrl });
+    await expect(adapter.invoke({ executionId: 'e', model: 'm', messages: [{ role: 'user', content: 'x' }] })).rejects.toMatchObject({
+      code: 'provider.redirect_refused', status: 307, retryable: false,
+    });
+    expect(requests.map((request) => request.url)).not.toContain('/redirect-target');
+  });
+
+  it('classifies a timeout while reading the response body', async () => {
+    routes.set('/v1/messages', (_req, res) => {
+      res.writeHead(200, { 'content-type': 'application/json' });
+      res.write('{"partial":');
+    });
+    const adapter = new AnthropicMessagesAdapter({ descriptor: modelDescriptor('anthropic-api', 'anthropic'), apiKeyEnv: 'AEOS_TEST_PROVIDER_KEY', env, baseUrl, timeoutMs: 200 });
+    await expect(adapter.invoke({ executionId: 'e', model: 'm', messages: [{ role: 'user', content: 'x' }] })).rejects.toMatchObject({
+      code: 'execution.timed_out', retryable: true,
+    });
+  });
+
 });
 
 describe('media adapters (local fake servers)', () => {

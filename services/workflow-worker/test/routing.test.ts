@@ -7,7 +7,13 @@ import { MockActivityEnvironment } from '@temporalio/testing';
 import { probeCliBackends, type ConnectionRecord, type ExecutionBackend } from '@aeos/execution';
 import { createActivities } from '../src/activities.ts';
 import { smokeBackend } from '../src/cli.ts';
+import { DEFAULT_COMMAND_ISOLATION } from '../src/config.ts';
 import { CoreApiClient } from '../src/coreApi.ts';
+import {
+  ANTHROPIC_PLANNING_BACKEND,
+  ANTHROPIC_PLANNING_KEY_ENV,
+  anthropicPlanningDescriptor,
+} from '../src/httpPlanning.ts';
 import { createRepo, fakeClaude, fakeCoreApi, startInput } from './helpers.ts';
 
 function geminiDescriptor(status: 'unverified' | 'unavailable' = 'unverified'): ExecutionBackend {
@@ -117,6 +123,145 @@ describe('capability routing in the workflow worker (ADR-0022)', () => {
       type: 'NoQualifiedBackend',
       message: expect.stringContaining('exceeds the connection'),
     });
+  });
+});
+
+describe('supervised Anthropic Messages planning', () => {
+  const cleanups: Array<() => void> = [];
+  afterEach(() => {
+    while (cleanups.length > 0) cleanups.pop()?.();
+  });
+
+  function setup(options: { keyConfigured?: boolean; connectionRef?: string } = {}) {
+    const repo = createRepo();
+    const claude = fakeClaude();
+    cleanups.push(repo.cleanup, claude.cleanup);
+    const connection: ConnectionRecord = {
+      ...geminiConnection,
+      key: 'anthropic-planning',
+      provider: 'anthropic',
+      auth_method: 'api_key_env',
+      credential_ref: options.connectionRef ?? `env:${ANTHROPIC_PLANNING_KEY_ENV}`,
+      execution_backend_key: ANTHROPIC_PLANNING_BACKEND,
+      capabilities: ['structured_text'],
+      model_defaults: { structured_text: 'claude-test-model' },
+    };
+    const api = fakeCoreApi({ extraBackends: [anthropicPlanningDescriptor(true)], connections: [connection] });
+    const requests: Array<{ url: string; init: RequestInit; body: Record<string, unknown> }> = [];
+    let providerError = false;
+    const activities = createActivities({
+      coreApi: new CoreApiClient({ baseUrl: 'http://core-api.test', token: 'aeos_test', fetchFn: api.fetchFn }),
+      claude: { binary: 'claude', env: {}, bare: false },
+      registryRoot: new URL('../../..', import.meta.url).pathname,
+      spawnFn: claude.spawnFn,
+      isolation: { ...DEFAULT_COMMAND_ISOLATION, dockerBinary: '/nonexistent/aeos-docker', allowSupervisedHost: true },
+      ...(options.keyConfigured === false ? {} : { anthropicPlanningKey: 'test-only-planning-credential' }),
+      planningFetchFn: async (url, init) => {
+        const body = JSON.parse(init.body as string) as Record<string, unknown>;
+        requests.push({ url, init, body });
+        if (providerError) return Response.json({ error: { message: 'Echoed test-only-planning-credential' } }, { status: 429 });
+        const isBusinessAnalyst = (body['messages'] as { content: string }[])[0]?.content.includes('Business Analyst');
+        const output = isBusinessAnalyst
+          ? {
+              schema: 'aeos.requirements-analysis/v1',
+              request_summary: 'Restore addition.',
+              scope: 'src/math.mjs',
+              requirements: [{ id: 'REQ-1', statement: 'Add the arguments.', priority: 'must', source: 'requester' }],
+              acceptance_criteria: [{ id: 'AC-1', statement: '2 plus 3 equals 5.', requirement_ids: ['REQ-1'], verification: { method: 'automated_test', evidence: 'Run math tests.' } }],
+              assumptions: [], constraints: [], out_of_scope: [], open_questions: [],
+            }
+          : { summary: 'Restore addition.', targets: [], constraints: [], invariants_at_risk: [], qa_checks: [{ ac_ids: ['AC-1'], command_index: 0, description: 'Run math tests.' }] };
+        return Response.json({
+          model: 'claude-test-model-resolved',
+          stop_reason: 'end_turn',
+          content: [{ type: 'text', text: JSON.stringify(output) }],
+          usage: { input_tokens: 75, cache_read_input_tokens: 10, output_tokens: 16 },
+        });
+      },
+    });
+    const input = startInput(repo.dir, { preferredBackendKey: ANTHROPIC_PLANNING_BACKEND });
+    return { api, activities, claude, connection, input, requests, failProvider: () => { providerError = true; }, env: new MockActivityEnvironment() };
+  }
+
+  it('executes the two planning calls over HTTP and records their backend and usage', async () => {
+    const { api, activities, claude, input, requests, env } = setup();
+    const prepared = await env.run(activities.prepareSoftwareWorkOrder, input);
+    expect(prepared.planningBackend).toMatchObject({ key: ANTHROPIC_PLANNING_BACKEND, connectionKey: 'anthropic-planning', model: 'claude-test-model' });
+    expect(api.runs.get(input.businessAnalystRunId)?.backend_key).toBe(ANTHROPIC_PLANNING_BACKEND);
+    expect(prepared.engineerBackend.key).toBe('claude-code-cli');
+    expect(JSON.stringify(prepared)).not.toContain('test-only-planning-credential');
+
+    const outcome = await env.run(activities.executeVerticalSlice, input, prepared);
+    expect(outcome.kind).toBe('completed');
+    await env.run(activities.recordSliceOutcome, prepared, outcome);
+    expect(api.problems).toEqual([]);
+    expect(claude.takeInvocations().map((invocation) => invocation.kind)).toEqual(['impact_prediction', 'engineer_session']);
+    expect(requests).toHaveLength(2);
+    for (const { url, init, body } of requests) {
+      expect(url).toBe('https://api.anthropic.com/v1/messages');
+      expect(init).toMatchObject({ method: 'POST', redirect: 'manual', headers: { 'x-api-key': 'test-only-planning-credential' } });
+      expect(body).toMatchObject({
+        model: 'claude-test-model', max_tokens: 4096, system: expect.stringContaining('No repository tools'),
+        output_config: { format: { type: 'json_schema' } },
+      });
+      expect(body['tools']).toBeUndefined();
+      expect(init.body).not.toContain('test-only-planning-credential');
+    }
+    for (const id of [input.businessAnalystRunId, input.architectRunId]) {
+      expect(api.runs.get(id)?.completions).toEqual([expect.objectContaining({
+        status: 'completed',
+        execution_metadata: expect.objectContaining({
+          backend: { key: ANTHROPIC_PLANNING_BACKEND, contract: 'model_execution', client_version: null },
+          harness: expect.objectContaining({ name: '@aeos/execution-anthropic-http-structured', tools: [] }),
+          usage: expect.arrayContaining([expect.objectContaining({ kind: 'input_tokens', amount: '75', measurement: 'actual' })]),
+        }),
+      })]);
+    }
+  });
+
+  it.each([
+    { keyConfigured: false, supervised: true },
+    { keyConfigured: true, supervised: false },
+    { keyConfigured: true, supervised: true, connectionRef: 'env:AEOS_API_TOKEN' },
+  ])('does not register runs or call HTTP with an ineligible configuration %j', async ({ supervised, ...options }) => {
+    const { api, activities, input, requests, env } = setup(options);
+    await expect(env.run(activities.prepareSoftwareWorkOrder, { ...input, supervised })).rejects.toMatchObject({
+      type: 'PlanningBackendUnavailable', nonRetryable: true,
+    });
+    expect(api.runs.size).toBe(0);
+    expect(requests).toEqual([]);
+  });
+
+  it('rechecks the bound connection before sending model context', async () => {
+    const { activities, claude, connection, input, requests, env } = setup();
+    const prepared = await env.run(activities.prepareSoftwareWorkOrder, input);
+    connection.status = 'retired';
+    await expect(env.run(activities.executeVerticalSlice, input, prepared)).rejects.toMatchObject({
+      type: 'PlanningBackendUnavailable', nonRetryable: true,
+    });
+    expect(requests).toEqual([]);
+    expect(claude.takeInvocations()).toEqual([]);
+  });
+
+  it('does not send model context for a Work Order that stopped running after preparation', async () => {
+    const { api, activities, input, requests, env } = setup();
+    const prepared = await env.run(activities.prepareSoftwareWorkOrder, input);
+    api.workOrder.state = 'cancelled';
+    await expect(env.run(activities.executeVerticalSlice, input, prepared)).rejects.toMatchObject({
+      type: 'PlanningBackendUnavailable', nonRetryable: true,
+    });
+    expect(requests).toEqual([]);
+  });
+
+  it('reports a provider failure without retrying, falling back or recording echoed content', async () => {
+    const { activities, claude, input, requests, failProvider, env } = setup();
+    const prepared = await env.run(activities.prepareSoftwareWorkOrder, input);
+    failProvider();
+    await expect(env.run(activities.executeVerticalSlice, input, prepared)).rejects.toMatchObject({
+      type: 'provider.rate_limited', message: 'Provider returned HTTP 429', nonRetryable: true,
+    });
+    expect(requests).toHaveLength(1);
+    expect(claude.takeInvocations()).toEqual([]);
   });
 });
 

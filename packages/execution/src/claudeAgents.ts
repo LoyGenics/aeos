@@ -120,6 +120,7 @@ export async function runClaudeStructured<T>(
     'none',
     // Restricted mode loads no repository settings and confines built-in file tools to the working directories.
     '--restricted',
+    '--safe-mode',
     '--tools',
     READ_ONLY_TOOLS.join(','),
     '--allowedTools',
@@ -232,13 +233,13 @@ export function buildStructuredCallMetadata(input: StructuredCallMetadataInput):
       provider: input.descriptor.provider,
       requested: call.requestedModel,
       resolved: call.resolvedModel,
-      pinned: /^claude-[a-z0-9-]+-\d{8}$/.test(call.requestedModel),
+      pinned: input.descriptor.contract === 'agent_session' && /^claude-[a-z0-9-]+-\d{8}$/.test(call.requestedModel),
     },
     harness: {
       name: input.harnessName ?? '@aeos/execution-claude-structured',
       version: '0.1.0',
       prompt_template_digest: input.promptDigest ?? null,
-      tools: ['file_read'],
+      tools: input.descriptor.contract === 'model_execution' ? [] : ['file_read'],
       ...harnessContextFields(input.suppliedContext),
       standards_lock_digest: input.standardsLockDigest,
     },
@@ -249,7 +250,7 @@ export function buildStructuredCallMetadata(input: StructuredCallMetadataInput):
       runtimes: [{ name: 'node', version: process.versions.node }],
       container_image_digest: null,
     },
-    budgets: { token_limit: null, cost_limit: '5', currency: 'USD', max_wall_clock_minutes: 15, max_retries: 0 },
+    budgets: { token_limit: null, cost_limit: input.descriptor.contract === 'model_execution' ? null : '5', currency: 'USD', max_wall_clock_minutes: 15, max_retries: 0 },
     usage,
     research: { data_origin: input.dataOrigin, experiment_id: null, condition: null, track: null, seed: null },
   };
