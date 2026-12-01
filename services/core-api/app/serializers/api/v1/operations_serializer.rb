@@ -141,6 +141,22 @@ module Api
         }
       end
 
+      def agent_interaction(interaction)
+        {
+          id: interaction.id,
+          kind: interaction.kind,
+          work_order_id: interaction.work_order_id,
+          source_agent_id: interaction.source_agent_id,
+          target_agent_id: interaction.target_agent_id,
+          source_agent_run_id: interaction.source_agent_run_id,
+          target_agent_run_id: interaction.target_agent_run_id,
+          artifact_digests: interaction.artifact_digests,
+          started_event_id: interaction.started_event_id,
+          started_at: interaction.started_at.utc.iso8601,
+          ended_at: interaction.ended_at&.utc&.iso8601
+        }
+      end
+
       def agent_run_summary(run)
         {
           id: run.id,

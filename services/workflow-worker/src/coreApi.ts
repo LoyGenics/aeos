@@ -81,6 +81,13 @@ export interface AgentRunSummary {
   governing_risk: 'low' | 'medium' | 'high' | 'critical';
   standards_lock_digest: string;
   context_packet_digest: string | null;
+  execution_metadata_digest?: string | null;
+}
+
+export interface AgentInteractionBody {
+  source_agent_run_id: string;
+  kind: 'handoff' | 'review';
+  artifact_digests: string[];
 }
 
 export interface ImpactPredictionRecord {
@@ -445,6 +452,11 @@ export class CoreApiClient {
 
   cancelAgentRun(id: string, reason: string): Promise<AgentRunSummary> {
     return this.request('POST', `/api/v1/agent_runs/${encodeURIComponent(id)}/cancel`, { reason });
+  }
+
+  /** Reports that a completed run's output was passed to this run (ADR-0026 amendment); replays return 200. */
+  recordAgentInteraction(targetRunId: string, body: AgentInteractionBody): Promise<{ id: string; kind: string }> {
+    return this.request('POST', `/api/v1/agent_runs/${encodeURIComponent(targetRunId)}/interactions`, body);
   }
 
   /** Liveness of an active run this worker executes; core-api refuses terminal runs with 422. */

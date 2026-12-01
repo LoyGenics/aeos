@@ -77,6 +77,7 @@ Rails.application.routes.draw do
           post :complete
           post :cancel
           post :heartbeat
+          post :interactions
         end
       end
 

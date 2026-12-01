@@ -172,6 +172,7 @@ interface StoredRun {
   standards_lock_digest: string;
   context_packet: unknown;
   context_packet_digest: string | null;
+  execution_metadata_digest?: string | null;
   completions: unknown[];
   cancel_reason?: string;
   impact_predictions: Array<{ prediction_id: string; digest: string; risk_level: string; recorded_at: string; received_at: string; payload: unknown }>;
@@ -231,6 +232,8 @@ export function fakeCoreApi(
   }));
   const registryDigest = `sha256:${'a'.repeat(64)}`;
   const runs = new Map<string, StoredRun>();
+  /** Recorded like Execution::InteractionRecorder (ADR-0026 amendment). */
+  const interactions: Array<{ id: string; kind: string; source_agent_run_id: string; target_agent_run_id: string; artifact_digests: string[] }> = [];
   /** Mirrors IntelligenceSerializer.episode (id is the core-api record id; episode_id the document id). */
   type StoredEpisode = { id: string; episode_id: string; version: number; company_id: string | null; data_origin: string; digest: string; payload: ExperienceEpisode };
   const episodes: StoredEpisode[] = [];
@@ -392,11 +395,27 @@ export function fakeCoreApi(
       runs.set(run.id, run);
       return json(201, { data: run });
     }
-    const runMatch = pathname.match(/^\/api\/v1\/agent_runs\/([^/]+)(?:\/(complete|cancel|impact_predictions|heartbeat))?$/);
+    const runMatch = pathname.match(/^\/api\/v1\/agent_runs\/([^/]+)(?:\/(complete|cancel|impact_predictions|heartbeat|interactions))?$/);
     if (runMatch) {
       const run = runs.get(runMatch[1] as string);
       if (!run) return problem(404, 'not-found');
       if (method === 'GET' && !runMatch[2]) return json(200, { data: run });
+      if (runMatch[2] === 'interactions') {
+        const source = runs.get(body.source_agent_run_id);
+        if (!source) return problem(422, 'invalid-parameters');
+        const digests: string[] = body.artifact_digests;
+        const existing = interactions.find((i) => i.target_agent_run_id === run.id && i.source_agent_run_id === source.id && i.kind === body.kind);
+        if (existing) {
+          return [...existing.artifact_digests].sort().join() === [...digests].sort().join() ? json(200, { data: existing }) : problem(422, 'interaction-conflict');
+        }
+        const refused = !['handoff', 'review'].includes(body.kind) || source.id === run.id || source.work_order_key !== run.work_order_key ||
+          source.agent_handle === run.agent_handle || source.status !== 'completed' || ['queued', 'cancelled'].includes(run.status) ||
+          !source.execution_metadata_digest || !digests.includes(source.execution_metadata_digest);
+        if (refused) return problem(422, 'interaction-rejected');
+        const record = { id: randomUUID(), kind: body.kind, source_agent_run_id: source.id, target_agent_run_id: run.id, artifact_digests: digests };
+        interactions.push(record);
+        return json(201, { data: record });
+      }
       if (['completed', 'failed', 'cancelled', 'blocked', 'timed_out'].includes(run.status)) return problem(422, 'agent-run-error');
       if (runMatch[2] === 'heartbeat') {
         run.heartbeats = (run.heartbeats ?? 0) + 1;
@@ -422,6 +441,7 @@ export function fakeCoreApi(
         }
         if (body.result_payload && validateAgentRunResult(body.result_payload).length > 0) return problem(422, 'agent-run-error');
         run.status = body.status;
+        run.execution_metadata_digest = digestOf(body.execution_metadata);
         run.completions.push(body);
         return json(200, { data: run });
       }
@@ -558,7 +578,7 @@ export function fakeCoreApi(
   };
 
   return {
-    fetchFn, runs, episodes, problems, transitions, workOrder, workOrders, addWorkOrder, lessons, lessonHistory, addLesson, fixtureVerifyLesson, fixtureReviseLesson,
+    fetchFn, runs, interactions, episodes, problems, transitions, workOrder, workOrders, addWorkOrder, lessons, lessonHistory, addLesson, fixtureVerifyLesson, fixtureReviseLesson,
     requests, enterpriseId, company,
   };
 }

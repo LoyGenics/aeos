@@ -10,7 +10,7 @@
 #
 # It's strongly recommended that you check this file into your version control system.
 
-ActiveRecord::Schema[8.1].define(version: 2026_12_01_000102) do
+ActiveRecord::Schema[8.1].define(version: 2026_12_01_300001) do
   # These are extensions that must be enabled in order to support this database
   enable_extension "pg_catalog.plpgsql"
 
@@ -88,10 +88,18 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_01_000102) do
     t.datetime "ended_at"
     t.datetime "created_at", null: false
     t.datetime "updated_at", null: false
+    t.uuid "source_agent_run_id"
+    t.uuid "target_agent_run_id"
+    t.jsonb "artifact_digests", default: [], null: false
     t.index ["enterprise_id", "ended_at"], name: "index_agent_interactions_on_enterprise_id_and_ended_at"
     t.index ["enterprise_id", "work_order_id"], name: "index_agent_interactions_on_enterprise_id_and_work_order_id"
+    t.index ["source_agent_run_id"], name: "index_agent_interactions_on_source_agent_run_id"
+    t.index ["target_agent_run_id", "source_agent_run_id", "kind"], name: "index_agent_interactions_on_runs_and_kind", unique: true, where: "((source_agent_run_id IS NOT NULL) AND (target_agent_run_id IS NOT NULL))"
+    t.check_constraint "(source_agent_run_id IS NULL) = (target_agent_run_id IS NULL)", name: "agent_interactions_runs_paired"
+    t.check_constraint "jsonb_typeof(artifact_digests) = 'array'::text", name: "agent_interactions_artifact_digests_array"
     t.check_constraint "kind::text = ANY (ARRAY['handoff'::character varying, 'review'::character varying, 'consultation'::character varying, 'escalation'::character varying]::text[])", name: "agent_interactions_kind_check"
     t.check_constraint "source_agent_id <> target_agent_id", name: "agent_interactions_distinct_agents"
+    t.check_constraint "source_agent_run_id IS NULL OR source_agent_run_id <> target_agent_run_id", name: "agent_interactions_distinct_runs"
   end
 
   create_table "agent_runs", id: :uuid, default: -> { "uuidv7()" }, force: :cascade do |t|
@@ -1330,6 +1338,8 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_01_000102) do
   add_foreign_key "academy_practice_assignments", "work_orders", column: ["work_order_id", "enterprise_id"], primary_key: ["id", "enterprise_id"]
   add_foreign_key "access_grants", "companies", column: ["company_id", "enterprise_id"], primary_key: ["id", "enterprise_id"]
   add_foreign_key "access_grants", "principals", column: ["principal_id", "enterprise_id"], primary_key: ["id", "enterprise_id"]
+  add_foreign_key "agent_interactions", "agent_runs", column: ["source_agent_run_id", "enterprise_id"], primary_key: ["id", "enterprise_id"]
+  add_foreign_key "agent_interactions", "agent_runs", column: ["target_agent_run_id", "enterprise_id"], primary_key: ["id", "enterprise_id"]
   add_foreign_key "agent_interactions", "agents", column: ["source_agent_id", "enterprise_id"], primary_key: ["id", "enterprise_id"]
   add_foreign_key "agent_interactions", "agents", column: ["target_agent_id", "enterprise_id"], primary_key: ["id", "enterprise_id"]
   add_foreign_key "agent_interactions", "enterprises"

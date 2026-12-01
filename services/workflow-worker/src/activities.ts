@@ -38,6 +38,7 @@ import {
 } from './executionPolicy.ts';
 import { assertRoutedBackendIsolation, engineerAdapterFor, harnessNameFor, routeWorkOrderBackends, structuredCallerFor } from './routing.ts';
 import { ANTHROPIC_PLANNING_BACKEND, assertAnthropicPlanningBudget, createAnthropicPlanningCaller, routeAnthropicPlanning } from './httpPlanning.ts';
+import { reportSliceInteractions } from './interactions.ts';
 import { CoreApiReceiptStore } from './receiptStore.ts';
 import {
   CoreApiError,
@@ -748,6 +749,11 @@ export function createActivities(deps: ActivityDeps) {
         const lessonOutcomes = await reportLessonOutcomes(coreApi, pins, prepared.engineerRunId, episodeRecordId);
         for (const report of lessonOutcomes.filter((r) => r.status === 'refused' || r.status === 'error')) {
           warn('Lesson outcome not recorded', { lessonId: report.lessonId, agentRunId: report.agentRunId, status: report.status, problems: report.problems });
+        }
+
+        // Real handoffs and the QA review, bound to each source run's recorded metadata digest.
+        for (const report of await reportSliceInteractions(coreApi, prepared)) {
+          if (report.status === 'refused') warn('Agent interaction not recorded', { ...report });
         }
 
         const recordedEpisode = episode as SoftwareWorkOrderResult['episode'];

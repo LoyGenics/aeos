@@ -262,6 +262,7 @@ module Execution
           heartbeat_at: ended_at,
           last_evidence_event_id: outbox_event.id
         )
+        InteractionRecorder.close_for!(agent_run)
 
         Governance::AuditEvent.record!(
           enterprise: agent_run.enterprise,
@@ -310,6 +311,7 @@ module Execution
           heartbeat_at: now,
           result_payload: updated_result
         )
+        InteractionRecorder.close_for!(agent_run)
 
         Governance::AuditEvent.record!(
           enterprise: agent_run.enterprise,

@@ -2887,6 +2887,77 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/agent_runs/{id}/interactions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Record that a completed run's output was passed to this run (workflow worker service principals only)
+         * @description The run in the path is the consumer. `source_agent_run_id` must be a completed run of a different agent in the same Work Order, and `artifact_digests` must include that run's recorded `execution_metadata_digest`, so every interaction is bound to evidence (ADR-0026 amendment). Only `handoff` and `review` are produced. A cancelled or queued consumer is refused because it never used the output. Replaying the same report returns 200 with the recorded interaction. A different report for the same runs and kind is refused (422, problem type `interaction-conflict`). Writes an `agent_interaction.recorded` outbox event and an audit event.
+         */
+        post: {
+            parameters: {
+                query?: never;
+                header?: {
+                    /** @description Required for cookie-authenticated, state-changing requests. */
+                    "X-CSRF-Token"?: components["parameters"]["CsrfHeader"];
+                };
+                path: {
+                    id: string;
+                };
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": {
+                        /** Format: uuid */
+                        source_agent_run_id: string;
+                        /** @enum {string} */
+                        kind: "handoff" | "review";
+                        artifact_digests: string[];
+                    };
+                };
+            };
+            responses: {
+                /** @description The interaction was already recorded with the same evidence */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            data: components["schemas"]["AgentInteraction"];
+                        };
+                    };
+                };
+                /** @description Interaction recorded */
+                201: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            data: components["schemas"]["AgentInteraction"];
+                        };
+                    };
+                };
+                401: components["responses"]["Unauthorized"];
+                403: components["responses"]["Forbidden"];
+                404: components["responses"]["NotFound"];
+                422: components["responses"]["UnprocessableContent"];
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/schedules": {
         parameters: {
             query?: never;
@@ -6693,6 +6764,30 @@ export interface components {
             request_payload?: {
                 [key: string]: unknown;
             };
+        };
+        /** @description A recorded inter-agent interaction bound to the two runs and the artifact digests passed between them. */
+        AgentInteraction: {
+            /** Format: uuid */
+            id: string;
+            /** @enum {string} */
+            kind: "handoff" | "review" | "consultation" | "escalation";
+            /** Format: uuid */
+            work_order_id: string;
+            /** Format: uuid */
+            source_agent_id: string;
+            /** Format: uuid */
+            target_agent_id: string;
+            /** Format: uuid */
+            source_agent_run_id: string | null;
+            /** Format: uuid */
+            target_agent_run_id: string | null;
+            artifact_digests: string[];
+            /** Format: uuid */
+            started_event_id: string;
+            /** Format: date-time */
+            started_at: string;
+            /** Format: date-time */
+            ended_at: string | null;
         };
         AgentRunSummary: {
             /** Format: uuid */

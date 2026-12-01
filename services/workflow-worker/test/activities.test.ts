@@ -6,6 +6,7 @@ import { buildStartInput, splitCommand } from '../src/cli.ts';
 import { DEFAULT_COMMAND_ISOLATION, type CommandIsolationConfig } from '../src/config.ts';
 import { CoreApiClient } from '../src/coreApi.ts';
 import { runBudgetsFromWorkOrder } from '../src/executionPolicy.ts';
+import { reportSliceInteractions } from '../src/interactions.ts';
 import { createRepo, fakeClaude, fakeCoreApi, HANDLES, startInput } from './helpers.ts';
 
 /**
@@ -102,6 +103,21 @@ describe('workflow-worker activities', () => {
 
     await env.run(activities.recordSliceOutcome, prepared, outcome);
     expect(api.problems).toEqual([]);
+    // Real handoffs and the QA review, each bound to the source run's recorded metadata digest.
+    const edges = api.interactions.map((i) => [i.kind, i.source_agent_run_id, i.target_agent_run_id]);
+    expect(edges).toEqual([
+      ['handoff', prepared.businessAnalystRunId, prepared.architectRunId],
+      ['handoff', prepared.businessAnalystRunId, prepared.engineerRunId],
+      ['handoff', prepared.architectRunId, prepared.engineerRunId],
+      ['review', prepared.engineerRunId, prepared.qaRunId],
+    ]);
+    for (const interaction of api.interactions) {
+      expect(interaction.artifact_digests).toEqual([api.runs.get(interaction.source_agent_run_id)?.execution_metadata_digest]);
+    }
+    // A retried activity replays the same reports without new records.
+    await expect(reportSliceInteractions(new CoreApiClient({ baseUrl: 'http://core-api.test', token: 'aeos_test', fetchFn: api.fetchFn }), prepared))
+      .resolves.toSatisfy((reports: Array<{ status: string }>) => reports.every((r) => r.status === 'recorded'));
+    expect(api.interactions).toHaveLength(4);
   });
 
   it('maps Work Order budgets to run budgets and ignores invalid fields', () => {
@@ -229,6 +245,9 @@ describe('workflow-worker activities', () => {
     expect(result.failure?.code).toBe('backend.process_failed');
     expect(api.runs.get(input.qaRunId)?.cancel_reason).toMatch(/not executed/);
     expect(api.workOrder.state).toBe('failed');
+    // The failed engineer still consumed the planning handoffs; no review is claimed for the cancelled QA run.
+    expect(api.interactions.map((i) => i.kind)).toEqual(['handoff', 'handoff', 'handoff']);
+    expect(api.interactions.some((i) => i.target_agent_run_id === input.qaRunId)).toBe(false);
 
     // The episode records only what exists: the failed engineer execution and the runner's result; no QA, no verifier.
     expect(api.episodes).toHaveLength(1);
