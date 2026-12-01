@@ -122,12 +122,26 @@ module WorkManagement
       end
     end
 
-    def transition!(work_order:, event:, actor:, to_state: nil, reason: nil, approval_id: nil, blocking_approval_id: nil, reviewer_principal: nil)
+    # `idempotency_key` (optional, ADR-0037): the first successful request with a
+    # key stores it on its transition; a replay by the same principal with the
+    # same request returns that transition without changing anything, and any
+    # other use of the key on this Work Order raises IdempotencyConflict. The
+    # lookup happens under the Work Order row lock, so concurrent replays wait.
+    def transition!(work_order:, event:, actor:, to_state: nil, reason: nil, approval_id: nil, blocking_approval_id: nil, reviewer_principal: nil,
+                    idempotency_key: nil)
       event_name = event.to_s
       now = Time.current
+      request_digest = idempotency_key && transition_request_digest(event_name, to_state, reason, approval_id, blocking_approval_id)
 
       WorkOrder.transaction do
         work_order.lock!
+        if idempotency_key && (stored = work_order.transitions.find_by(idempotency_key:))
+          unless stored.request_digest == request_digest && stored.actor_principal_id.present? && stored.actor_principal_id == actor.principal_id
+            raise IdempotencyConflict, "idempotency_key was already used on #{work_order.key} for a different transition request"
+          end
+
+          next [ work_order, stored ]
+        end
         from_state = work_order.state
 
         spec = resolve_transition_spec(from_state, event_name, to_state)
@@ -151,7 +165,9 @@ module WorkManagement
           actor_principal_id: actor.principal_id,
           actor_display: actor.display_name,
           correlation_id: Current.correlation_id,
-          occurred_at: now
+          occurred_at: now,
+          idempotency_key:,
+          request_digest:
         )
 
         Governance::AuditEvent.record!(
@@ -228,6 +244,14 @@ module WorkManagement
       transition!(work_order:, event: "approve", approval_id: approval.id, actor:,
                   reason: "Approval #{approval.id} approved by #{actor.display_name}")
     end
+
+    def transition_request_digest(event_name, to_state, reason, approval_id, blocking_approval_id)
+      Digest::SHA256.hexdigest(Aeos::CanonicalJson.generate(
+        "event" => event_name, "to_state" => to_state.to_s.presence, "reason" => reason.to_s.presence,
+        "approval_id" => approval_id.to_s.presence, "blocking_approval_id" => blocking_approval_id.to_s.presence
+      ))
+    end
+    private_class_method :transition_request_digest
 
     def resolve_transition_spec(from_state, event_name, to_state)
       candidates = definition.fetch("transitions").select { |t| t["from"] == from_state && t["event"] == event_name }

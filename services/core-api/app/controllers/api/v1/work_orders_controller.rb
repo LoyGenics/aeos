@@ -127,6 +127,10 @@ module Api
         if event.blank?
           return render_problem(:unprocessable_content, "invalid-parameters", "event is required")
         end
+        idempotency_key = body["idempotency_key"]
+        unless idempotency_key.nil? || (idempotency_key.is_a?(String) && idempotency_key.match?(/\A[\x21-\x7e]{1,128}\z/))
+          return render_problem(:unprocessable_content, "invalid-parameters", "idempotency_key must be 1 to 128 printable ASCII characters without spaces")
+        end
 
         updated_wo, transition = WorkManagement::Lifecycle.transition!(
           work_order: wo,
@@ -136,7 +140,8 @@ module Api
           reason: body["reason"],
           approval_id: body["approval_id"],
           blocking_approval_id: body["blocking_approval_id"],
-          reviewer_principal: current_principal
+          reviewer_principal: current_principal,
+          idempotency_key:
         )
 
         render json: {
