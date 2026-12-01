@@ -121,6 +121,9 @@ module Api
         @practice.work_order.key => "assessment.case_is_practice_evidence",
         "WO-9999" => "assessment.case_not_found",
         held_out_work!(agent: other_agent, company: @software, manager: @manager, reviewer: @admin).key => "assessment.case_not_agent_work",
+        # The learner only reviewed another agent's work as QA: a completed run, but not the episode's author.
+        held_out_work!(agent: other_agent, company: @software, manager: @manager, reviewer: @admin, qa_handle: @learner.handle).key =>
+          "assessment.case_not_authored",
         held_out(outcome: :running).key => "assessment.case_not_decided",
         held_out(data_origin: "synthetic_fixture").key => "assessment.case_synthetic_fixture",
         held_out_work!(agent: @learner, company: @media, manager: create_human(@enterprise, email: "media-mgr@example.test", grants: [ [ :company_manager, "media" ] ]),

@@ -50,6 +50,7 @@ module Aeos
     #   "cases"    => [{ "ref", "found", "work_order_id", "company_id", "state",
     #                    "agent_runs" => [{ "id", "status", "data_origin" }],
     #                    "episodes" => [{ "id", "data_origin", "outcome_status", "verification_results", "regression_count" }] }]
+    #                    (only episodes whose executions include one of the agent's completed runs)
     #
     # Integrity problems reject the request (nothing is recorded); a real
     # negative result is returned as a failed assessment with outcome problems.
@@ -123,6 +124,8 @@ module Aeos
       completed = runs.select { _1["status"] == "completed" }
       if completed.empty?
         problems << problem("assessment.case_not_agent_work", "the agent has no completed run on held-out Work Order #{ref}")
+      elsif Array(kase["episodes"]).empty?
+        problems << problem("assessment.case_not_authored", "no recorded episode of held-out Work Order #{ref} names the agent's run as an execution; reviewing or analysing other work does not assess this skill")
       end
       origins = completed.map { _1["data_origin"] } + Array(kase["episodes"]).map { _1["data_origin"] }
       if origins.include?("synthetic_fixture")

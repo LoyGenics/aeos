@@ -53,17 +53,21 @@ module CapabilityHelpers
   end
 
   # A decided Work Order that `agent` worked on, distinct from any practice.
-  # outcome: :accepted, :rejected or :running (undecided). With regression: true
-  # the agent's run is recorded in a sealed episode that lists a regression.
+  # outcome: :accepted, :rejected or :running (undecided). The agent's run is
+  # recorded as the execution of a sealed episode; with regression: true the
+  # episode lists a regression.
   def held_out_work!(agent:, company:, manager:, reviewer:, outcome: :accepted, data_origin: "production", regression: false, qa_handle: "software.qa.qa-engineer")
     attributes = { title: "Held-out #{SecureRandom.hex(3)}", acceptance_criteria: [ { "id" => "AC-1", "statement" => "Totals are rounded to the nearest cent." } ] }
     attributes[:risk] = { "classification" => "medium", "domains" => [] } if regression
     work_order, = WorkManagement::Lifecycle.create!(enterprise: company.enterprise, company:, requester_principal: manager, attributes:, actor: actor_for(manager))
     drive_to_running!(work_order, author: manager, approver: reviewer)
-    if regression
-      record_lesson_evidence(enterprise: company.enterprise, company:, principal: manager, author_handle: agent.handle, qa_handle:, work_order:, regression: true)
-    else
+    if data_origin == "synthetic_fixture"
+      # Operational storage refuses synthetic episodes, so only the run exists.
       completed_run!(work_order, agent, principal: manager, data_origin:)
+    else
+      # The agent authors the work: its run is the episode's execution, reviewed by a distinct QA agent.
+      record_lesson_evidence(enterprise: company.enterprise, company:, principal: manager, author_handle: agent.handle, qa_handle:, work_order:,
+                             regression:, data_origin:)
     end
     unless outcome == :running
       WorkManagement::Lifecycle.transition!(work_order:, event: "submit_for_review", actor: actor_for(manager))

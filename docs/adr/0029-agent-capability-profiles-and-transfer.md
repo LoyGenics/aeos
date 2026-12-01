@@ -65,14 +65,18 @@ only move *procedural knowledge and its provenance*, so the recipient has to pro
    over `Capabilities::SkillFacts`). Each case is a Work Order key of the skill's company
    (keys of other companies resolve like unknown ones: `assessment.case_not_found`),
    decided (`accepted`, `delivered`, `rejected`, `failed`), with a completed run of the
-   agent, only production data (`assessment.case_synthetic_fixture`,
+   agent that **authored** a recorded episode of it. The run must be one of the episode's
+   executions, and the episode must list the agent as `author` or `repairer`.
+   `assessment.case_not_authored` refuses work the agent only reviewed or analysed; the QA
+   run is also an execution of the episode. This rule came from the integration review.
+   Only production data counts (`assessment.case_synthetic_fixture`,
    `assessment.case_not_production`), and not already evidence of the skill
    (`assessment.case_is_practice_evidence`). The assessor must be a **person**
    (`assessment.assessor_not_human`) who did not assign the practice, open the skill,
    import it or export its package (`assessment.assessor_not_independent`). Integrity
    problems reject the request and record nothing. A case passes when its Work Order was
-   accepted/delivered, no episode of it recorded a regression, and every episode is
-   accepted with all criteria passing. The assessment passes at ≥ 4/5 passing cases
+   accepted/delivered, no episode the agent authored recorded a regression, and every such
+   episode is accepted with all criteria passing. The assessment passes at ≥ 4/5 passing cases
    (integer arithmetic) with zero regressions — also a CHECK on the table. A pass verifies
    the skill (`verified_by`, `verified_at`); a failure is kept as a negative result and the
    skill is `assessed` (still `unassessed`). The assessment stores the environment

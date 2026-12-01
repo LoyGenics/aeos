@@ -10,7 +10,10 @@ module Capabilities
         "excluded_principal_ids" => [ "requester", "opener" ], "transfer" => nil }.merge(overrides.transform_keys(&:to_s))
     end
 
-    def kase(ref, state: "accepted", origin: "production", run_status: "completed", company: "c1", episodes: [], id: "wo-#{ref}")
+    AUTHORED = [ { "id" => "e-authored", "data_origin" => "production", "outcome_status" => "accepted",
+                   "verification_results" => [ "pass" ], "regression_count" => 0 } ].freeze
+
+    def kase(ref, state: "accepted", origin: "production", run_status: "completed", company: "c1", episodes: AUTHORED, id: "wo-#{ref}")
       { "ref" => ref, "found" => true, "work_order_id" => id, "company_id" => company, "state" => state,
         "agent_runs" => [ { "id" => "run-#{ref}", "status" => run_status, "data_origin" => origin } ], "episodes" => episodes }
     end
@@ -57,6 +60,8 @@ module Capabilities
       assert_equal [ "assessment.case_other_company" ], codes(check([ kase("a", company: "c2") ]))
       assert_equal [ "assessment.case_not_decided" ], codes(check([ kase("a", state: "review") ]))
       assert_equal [ "assessment.case_not_agent_work" ], codes(check([ kase("a", run_status: "failed") ]))
+      assert_equal [ "assessment.case_not_authored" ], codes(check([ kase("a", episodes: []) ])),
+                   "a completed run that authored no recorded episode (e.g. a QA review of someone else's work) does not assess the skill"
       assert_equal [ "assessment.case_synthetic_fixture" ], codes(check([ kase("a", origin: "synthetic_fixture") ]))
       assert_equal [ "assessment.case_not_production" ], codes(check([ kase("a", origin: "research") ]))
     end

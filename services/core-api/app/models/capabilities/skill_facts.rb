@@ -64,12 +64,26 @@ module Capabilities
         order = orders[ref]
         next { "ref" => ref, "found" => false } unless order
 
+        # Only episodes the agent authored count: one of its completed runs is among the episode's
+        # executions and the episode lists the agent as author or repairer. Reviewing or analysing
+        # someone else's work never assesses the agent's skill.
+        completed_ids = Array(runs[order.id]).select { _1.status == "completed" }.map(&:id)
+        authored = Array(episodes[order.id]).select { |episode| authored_by?(episode, skill.agent, completed_ids) }
         {
           "ref" => ref, "found" => true, "work_order_id" => order.id, "company_id" => order.company_id, "state" => order.state,
           "agent_runs" => Array(runs[order.id]).map { { "id" => _1.id, "status" => _1.status, "data_origin" => data_origin(_1) } },
-          "episodes" => Array(episodes[order.id]).map { episode_facts(_1) }
+          "episodes" => authored.map { episode_facts(_1) }
         }
       end
+    end
+
+    AUTHOR_PARTICIPATION = %w[author repairer].freeze
+
+    def authored_by?(episode, agent, run_ids)
+      Array(episode.payload["executions"]).any? { run_ids.include?(_1["execution_id"]) } &&
+        Array(episode.payload["agents"]).any? do |entry|
+          (entry["agent_id"] == agent.id || entry["handle"] == agent.handle) && AUTHOR_PARTICIPATION.include?(entry["participation"])
+        end
     end
 
     def episode_facts(episode)
