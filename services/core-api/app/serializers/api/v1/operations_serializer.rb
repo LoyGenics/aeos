@@ -30,7 +30,7 @@ module Api
       end
 
       def work_order_detail(wo, transitions:, approvals:, agent_runs:)
-        work_order_summary(wo).merge(
+        detail = work_order_summary(wo).merge(
           requirements: wo.requirements,
           acceptance_criteria: wo.acceptance_criteria,
           deliverables: wo.deliverables,
@@ -42,6 +42,14 @@ module Api
           approvals: approvals.map { approval(_1) },
           agent_runs: agent_runs.map { agent_run_summary(_1) }
         )
+        if (practice = ::Academy::PracticeAssignment.for_work_order(wo))
+          detail[:academy_practice] = {
+            assignment_id: practice.id,
+            learner: OrganizationSerializer.agent_ref(practice.learner),
+            learner_eligible: practice.learner_eligible?
+          }
+        end
+        detail
       end
 
       def work_order_transition(t)

@@ -18,9 +18,8 @@ module Execution
       unknown = handles.values.compact - known
       raise Error, "unknown agent handle(s): #{unknown.join(', ')}" if unknown.any?
 
-      practice = Academy::PracticeAssignment.find_by(enterprise_id: work_order.enterprise_id, work_order_id: work_order.id)
-      if practice && (practice.learner.handle != handles["engineer"] || !practice.learner.status_active? ||
-          !practice.learner.current_company_ids.include?(work_order.company_id))
+      practice = Academy::PracticeAssignment.for_work_order(work_order)
+      if practice && (practice.learner.handle != handles["engineer"] || !practice.learner_eligible?)
         raise Error, "an Academy practice Work Order must use its active, same-company learner as engineer"
       end
 

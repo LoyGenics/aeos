@@ -14,6 +14,14 @@ module Academy
     validates :idempotency_key, presence: true, length: { maximum: 128 }
     validates :request_digest, format: { with: /\A[a-f0-9]{64}\z/ }
 
+    def self.for_work_order(work_order)
+      find_by(enterprise_id: work_order.enterprise_id, work_order_id: work_order.id)
+    end
+
+    def learner_eligible?
+      learner.status_active? && learner.current_company_ids.include?(work_order.company_id)
+    end
+
     def readonly? = persisted?
 
     private

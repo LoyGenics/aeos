@@ -54,6 +54,12 @@ export interface WorkOrderDetail {
   required_capabilities?: string[];
   requirements: Array<{ id: string; statement?: string; text?: string }>;
   acceptance_criteria: Array<{ id: string; statement?: string; text?: string }>;
+  /** Authoritative assignment binding for practice Work Orders. */
+  academy_practice?: {
+    assignment_id: string;
+    learner: { id: string; handle: string };
+    learner_eligible: boolean;
+  };
   /** work-order.v1 budget (currency, limit, max_wall_clock_minutes, ...). */
   budget?: Record<string, unknown>;
 }

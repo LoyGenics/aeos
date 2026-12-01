@@ -18,7 +18,7 @@ import {
   type ExperienceEpisode,
 } from '@aeos/execution';
 import { DEFAULT_COMMAND_ISOLATION, type CommandIsolationConfig } from '../src/config.ts';
-import type { FetchFn, LessonDetailRecord, LessonOutcomeRecord, LessonOutcomeResponse, LessonRecord, LessonVersionDocument } from '../src/coreApi.ts';
+import type { FetchFn, LessonDetailRecord, LessonOutcomeRecord, LessonOutcomeResponse, LessonRecord, LessonVersionDocument, WorkOrderDetail } from '../src/coreApi.ts';
 import type { SoftwareWorkOrderInput } from '../src/types.ts';
 
 /**
@@ -199,6 +199,7 @@ export function fakeCoreApi(
     risk_classification: 'low' | 'medium' | 'high' | 'critical'; required_capabilities: string[];
     requirements: Array<{ id: string; statement: string }>; acceptance_criteria: Array<{ id: string; statement: string }>;
     budget: Record<string, unknown>;
+    academy_practice?: WorkOrderDetail['academy_practice'];
   };
   const workOrder: FakeWorkOrder = {
     id: randomUUID(), key: 'WO-1', title: 'Fix add()', description: 'add() subtracts instead of adding.', state: options.state ?? 'queued', company: companyRef,

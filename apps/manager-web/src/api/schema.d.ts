@@ -6781,6 +6781,14 @@ export interface components {
             approval_policy: {
                 [key: string]: unknown;
             };
+            /** @description Present on Work Orders created by an Academy practice assignment */
+            academy_practice?: {
+                /** Format: uuid */
+                assignment_id: string;
+                learner: components["schemas"]["AgentRef"];
+                /** @description The learner is active and holds a position in the Work Order company */
+                learner_eligible: boolean;
+            };
             transitions: components["schemas"]["WorkOrderTransition"][];
             approvals: components["schemas"]["Approval"][];
             agent_runs: components["schemas"]["AgentRunSummary"][];

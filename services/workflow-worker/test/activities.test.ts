@@ -121,6 +121,29 @@ describe('workflow-worker activities', () => {
     expect(api.runs.size).toBe(0);
   });
 
+  it('binds direct practice workflow starts to the recorded active Academy learner', async () => {
+    const { repo, api, activities, env } = setup();
+    const coreApi = new CoreApiClient({ baseUrl: 'http://core-api.test', token: 'aeos_test', fetchFn: api.fetchFn });
+    const learner = await coreApi.getAgent(HANDLES.engineer);
+    const assignment = { assignment_id: 'test-assignment', learner, learner_eligible: true };
+    api.workOrder.academy_practice = assignment;
+    const wrongEngineer = startInput(repo.dir, { engineerHandle: HANDLES.ba, businessAnalystHandle: HANDLES.engineer });
+
+    await expect(env.run(activities.prepareSoftwareWorkOrder, wrongEngineer))
+      .rejects.toMatchObject({ type: 'AcademyLearnerMismatch', nonRetryable: true });
+    api.workOrder.academy_practice = { ...assignment, learner_eligible: false };
+    const eligibleInput = startInput(repo.dir);
+    await expect(env.run(activities.prepareSoftwareWorkOrder, eligibleInput))
+      .rejects.toMatchObject({ type: 'AcademyLearnerMismatch', nonRetryable: true });
+    expect(api.runs.size).toBe(0);
+    expect(api.transitions).toEqual([]);
+
+    api.workOrder.academy_practice = assignment;
+    await expect(env.run(activities.prepareSoftwareWorkOrder, eligibleInput)).resolves.toMatchObject({
+      agents: { engineer: { agentId: learner.id } },
+    });
+  });
+
   it('refuses critical-risk work orders', async () => {
     const { repo, api, activities, env } = setup({ risk: 'critical' });
     await expect(env.run(activities.prepareSoftwareWorkOrder, startInput(repo.dir))).rejects.toMatchObject({ type: 'RiskNotSupported' });

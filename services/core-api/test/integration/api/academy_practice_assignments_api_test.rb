@@ -69,6 +69,19 @@ module Api
       refute_includes work_order.attributes.to_json, @brief.body_markdown
       assert_equal @brief.digest, Governance::AuditEvent.find_by!(action: "academy.practice_assigned", subject_id: ref["id"]).data["brief_digest"]
 
+      get "/api/v1/work_orders/#{work_order.key}", headers: @headers[:viewer]
+      assert_response :ok
+      binding = json.dig("data", "academy_practice")
+      assert_equal ref["id"], binding["assignment_id"]
+      assert_equal @learner.id, binding.dig("learner", "id")
+      assert_equal true, binding["learner_eligible"]
+
+      @learner.update!(status: "suspended")
+      get "/api/v1/work_orders/#{work_order.key}", headers: @headers[:viewer]
+      assert_response :ok
+      assert_equal false, json.dig("data", "academy_practice", "learner_eligible")
+      @learner.update!(status: "active")
+
       launch = "/api/v1/work_orders/#{work_order.key}/execution_requests"
       agents = %w[engineer architect business_analyst qa].zip(@staff.map(&:handle)).to_h
       post launch, params: { repository_key: "practice-csv", agents: }, headers: @headers[:manager], as: :json

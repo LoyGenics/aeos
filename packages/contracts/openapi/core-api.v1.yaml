@@ -4420,6 +4420,14 @@ components:
             budget: { type: object, additionalProperties: true }
             risk: { type: object, additionalProperties: true }
             approval_policy: { type: object, additionalProperties: true }
+            academy_practice:
+              description: Present on Work Orders created by an Academy practice assignment
+              type: object
+              required: [assignment_id, learner, learner_eligible]
+              properties:
+                assignment_id: { type: string, format: uuid }
+                learner: { $ref: "#/components/schemas/AgentRef" }
+                learner_eligible: { type: boolean, description: The learner is active and holds a position in the Work Order company }
             transitions:
               type: array
               items: { $ref: "#/components/schemas/WorkOrderTransition" }

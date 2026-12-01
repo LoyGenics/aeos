@@ -229,6 +229,14 @@ export function createActivities(deps: ActivityDeps) {
         );
       }
 
+      const practice = workOrder.academy_practice;
+      if (practice && (!practice.learner_eligible || engineer.id !== practice.learner.id || engineer.status !== 'active')) {
+        throw permanent(
+          `Academy practice Work Order ${workOrder.key} must use its active, same-company learner as engineer.`,
+          'AcademyLearnerMismatch',
+        );
+      }
+
       const governingRisk = workOrder.risk_classification;
       if (governingRisk === 'critical') {
         throw permanent(
