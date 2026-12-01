@@ -8,6 +8,7 @@ import { DEFAULT_COMMAND_ISOLATION } from '../src/config.ts';
 import { CoreApiClient } from '../src/coreApi.ts';
 import { SOFTWARE_WORK_ORDER_WORKFLOW, workflowIdFor } from '../src/names.ts';
 import type { SoftwareWorkOrderResult } from '../src/types.ts';
+import type { ExecutionMetadata } from '@aeos/execution';
 import { createRepo, fakeClaude, fakeCoreApi, startInput } from './helpers.ts';
 
 /**
@@ -24,10 +25,15 @@ describe.skipIf(!enabled)('softwareWorkOrderWorkflow on Temporal', () => {
   const claude = fakeClaude('success');
   const api = fakeCoreApi();
   const revokedWorkOrderKey = 'WO-REVOKED';
+  // A second worker whose fake engineer session runs long enough to be cancelled (ADR-0030).
+  const slowTaskQueue = `aeos-e2e-slow-${randomUUID()}`;
+  const slowClaude = fakeClaude('slow_session');
   let nativeConnection: NativeConnection;
   let connection: Connection;
   let worker: Worker;
+  let slowWorker: Worker;
   let running: Promise<void>;
+  let slowRunning: Promise<void>;
 
   beforeAll(async () => {
     nativeConnection = await NativeConnection.connect({ address });
@@ -59,11 +65,32 @@ describe.skipIf(!enabled)('softwareWorkOrderWorkflow on Temporal', () => {
       },
     });
     running = worker.run();
+    slowWorker = await Worker.create({
+      connection: nativeConnection,
+      namespace: 'default',
+      taskQueue: slowTaskQueue,
+      // Cancellation reaches an activity through heartbeat responses: heartbeat often in this test.
+      maxHeartbeatThrottleInterval: '500 milliseconds',
+      defaultHeartbeatThrottleInterval: '500 milliseconds',
+      workflowsPath: fileURLToPath(new URL('../src/workflows.ts', import.meta.url)),
+      activities: createActivities({
+        coreApi: new CoreApiClient({ baseUrl: 'http://core-api.test', token: 'aeos_test', fetchFn: api.fetchFn }),
+        claude: { binary: 'claude', env: {}, bare: false },
+        registryRoot: fileURLToPath(new URL('../../..', import.meta.url)),
+        isolation: { ...DEFAULT_COMMAND_ISOLATION, dockerBinary: '/nonexistent/aeos-docker', allowSupervisedHost: true },
+        spawnFn: slowClaude.spawnFn,
+        activityHeartbeatMs: 500,
+      }),
+    });
+    slowRunning = slowWorker.run();
   }, 120_000);
 
   afterAll(async () => {
     worker?.shutdown();
+    slowWorker?.shutdown();
     await running;
+    await slowRunning;
+    slowClaude.cleanup();
     await connection?.close();
     await nativeConnection?.close();
     repo.cleanup();
@@ -129,4 +156,55 @@ describe.skipIf(!enabled)('softwareWorkOrderWorkflow on Temporal', () => {
     expect(api.episodes).toHaveLength(existingEpisodes);
     expect(claude.takeInvocations()).toEqual([]);
   }, 120_000);
+
+  it('stops before the next provider call when the Work Order budget is exhausted after the architect (ADR-0030)', async () => {
+    const client = new Client({ connection, namespace: 'default' });
+    // The fake CLI reports 0.001 USD per planning call: after the BA and the architect nothing remains.
+    const workOrder = api.addWorkOrder({ key: 'WO-BUDGET', budget: { ...api.workOrder.budget, limit: '0.002' } });
+    const input = startInput(repo.dir, { workOrderKey: workOrder.key });
+    claude.takeInvocations();
+    const handle = await client.workflow.start(SOFTWARE_WORK_ORDER_WORKFLOW, { taskQueue, workflowId: workflowIdFor(input.engineerRunId), args: [input] });
+
+    await expect(handle.result()).rejects.toMatchObject({ cause: { cause: { type: 'BudgetExhausted', nonRetryable: true } } });
+    expect(claude.takeInvocations().map((i) => i.kind)).toEqual(['business_analyst', 'solution_architect']);
+    expect(api.problems).toEqual([]);
+    const statuses = [input.businessAnalystRunId, input.architectRunId, input.engineerRunId, input.qaRunId].map((id) => api.runs.get(id)?.status);
+    expect(statuses).toEqual(['completed', 'completed', 'cancelled', 'cancelled']);
+    const ledger = (api.runs.get(input.architectRunId)?.completions[0] as { execution_metadata: ExecutionMetadata }).execution_metadata.enforcement?.workflow_budget;
+    expect(ledger).toMatchObject({ state: 'exhausted', totals: { charged_cost: '0.002' } });
+    expect(ledger?.entries.map((e) => [e.stage, e.status])).toEqual([['business_analyst', 'reconciled'], ['solution_architect', 'reconciled'], ['impact_prediction', 'refused']]);
+    expect(workOrder.state).toBe('failed');
+
+    const history = await handle.fetchHistory();
+    const scheduled = (history.events ?? []).map((event) => event.activityTaskScheduledEventAttributes?.activityType?.name).filter((name): name is string => Boolean(name));
+    expect(scheduled).toEqual(['prepareSoftwareWorkOrder', 'executeVerticalSlice', 'abandonRuns']);
+  }, 180_000);
+
+  it('records the real outcome when an operator cancels during the engineer session (ADR-0030)', async () => {
+    const client = new Client({ connection, namespace: 'default' });
+    const workOrder = api.addWorkOrder({ key: 'WO-CANCEL' });
+    const input = startInput(repo.dir, { workOrderKey: workOrder.key });
+    const handle = await client.workflow.start(SOFTWARE_WORK_ORDER_WORKFLOW, { taskQueue: slowTaskQueue, workflowId: workflowIdFor(input.engineerRunId), args: [input] });
+    const deadline = Date.now() + 60_000;
+    while (!slowClaude.sessionStarted() && Date.now() < deadline) await new Promise((resolve) => setTimeout(resolve, 100));
+    expect(slowClaude.sessionStarted()).toBe(true);
+    await handle.cancel();
+
+    await expect(handle.result()).rejects.toBeInstanceOf(WorkflowFailedError);
+    const description = await handle.describe();
+    expect(description.status.name).toBe('CANCELLED');
+    expect(api.problems).toEqual([]);
+    // Planning calls completed with their real usage; the engineer run is cancelled with its metadata, never left running.
+    expect([input.businessAnalystRunId, input.architectRunId].map((id) => api.runs.get(id)?.status)).toEqual(['completed', 'completed']);
+    const engineer = api.runs.get(input.engineerRunId);
+    expect(engineer?.status).toBe('cancelled');
+    expect(engineer?.completions).toHaveLength(1);
+    const engineerLedger = (engineer?.completions[0] as { execution_metadata: ExecutionMetadata }).execution_metadata.enforcement?.workflow_budget;
+    expect(engineerLedger?.entries.find((e) => e.stage === 'engineer_session')).toMatchObject({ status: 'reconciled', cost_measurement: 'unknown' });
+    expect(api.runs.get(input.qaRunId)?.status).toBe('cancelled');
+    expect(workOrder.state).toBe('failed');
+    const history = await handle.fetchHistory();
+    const scheduled = (history.events ?? []).map((event) => event.activityTaskScheduledEventAttributes?.activityType?.name).filter((name): name is string => Boolean(name));
+    expect(scheduled).toEqual(['prepareSoftwareWorkOrder', 'executeVerticalSlice', 'recordSliceOutcome']);
+  }, 180_000);
 });

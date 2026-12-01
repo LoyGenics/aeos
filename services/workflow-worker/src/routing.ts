@@ -9,7 +9,6 @@ import {
   GEMINI_CLI_BACKEND_KEY,
   GeminiCliSessionAdapter,
   predictImpact,
-  predictImpactWithClaude,
   routeTask,
   runClaudeStructured,
   runCodexStructured,
@@ -88,6 +87,8 @@ function routeOne(input: RouteWorkOrderInput, capability: TaskCapability): Route
     unattendedUse: candidate.unattendedUse,
     rationale,
     fallbacks: decision.fallbacks.map((f) => f.candidate.backendKey),
+    billing: candidate.billing,
+    price: candidate.price,
   };
 }
 
@@ -155,6 +156,8 @@ export function structuredCallerFor(key: string, deps: RunnerDeps, limits: CallL
       runClaudeStructured(prompt, schema, {
         cwd: o.cwd, binary: deps.claude.binary, env: deps.claude.env, bare: deps.claude.bare, maxTurns: limits.maxTurns, timeoutMs: limits.timeoutMs,
         ...signalOf(o.signal), ...model, ...spawn,
+        // The workflow budget that remains (ADR-0030), enforced by the CLI.
+        ...(o.maxBudgetUsd !== undefined ? { maxBudgetUsd: o.maxBudgetUsd } : {}),
       });
   }
   throw ApplicationFailure.nonRetryable(`This worker has no structured-call adapter for "${key}"`, 'BackendNotSupported');
@@ -177,8 +180,17 @@ export function engineerAdapterFor(
   key: string,
   descriptor: ExecutionBackend,
   deps: RunnerDeps,
-  options: { model?: string; maxTurns: number; prediction: Omit<CallLimits, 'signal'>; onPredicting: () => void; modelContext?: SuppliedModelContext },
+  options: {
+    model?: string;
+    maxTurns: number;
+    prediction: Omit<CallLimits, 'signal'>;
+    onPredicting: () => void;
+    modelContext?: SuppliedModelContext;
+    /** Wraps the prediction's structured caller (the workflow budget ledger meters it, ADR-0030). */
+    wrapPredictionCaller?: (caller: StructuredCaller) => StructuredCaller;
+  },
 ): AgentSessionAdapter {
+  const wrap = options.wrapPredictionCaller ?? ((caller: StructuredCaller) => caller);
   const spawn = deps.spawnFn ? { spawnFn: deps.spawnFn } : {};
   const model = options.model ? { model: options.model } : {};
   // Every backend receives the same verified context block (ADR-0019) in its session and prediction prompts.
@@ -191,17 +203,14 @@ export function engineerAdapterFor(
       ...(deps.claude.sandboxDenyReadPaths ? { sandboxDenyReadPaths: deps.claude.sandboxDenyReadPaths } : {}),
       predictor: async (input) => {
         options.onPredicting();
-        const { prediction, call } = await predictImpactWithClaude(input, {
-          binary: deps.claude.binary, env: deps.claude.env, bare: deps.claude.bare, maxTurns: options.prediction.maxTurns, timeoutMs: options.prediction.timeoutMs,
-          ...(options.prediction.model ? { model: options.prediction.model } : {}), ...spawn,
-        });
+        const { prediction, call } = await predictImpact(input, wrap(structuredCallerFor(CLAUDE_CODE_BACKEND_KEY, deps, options.prediction)));
         return { prediction, usage: call.usage };
       },
     });
   }
   const predictor = async (input: Parameters<typeof predictImpact>[0]) => {
     options.onPredicting();
-    const { prediction, call } = await predictImpact(input, structuredCallerFor(key, deps, options.prediction));
+    const { prediction, call } = await predictImpact(input, wrap(structuredCallerFor(key, deps, options.prediction)));
     return { prediction, usage: call.usage };
   };
   if (key === CODEX_CLI_BACKEND_KEY) {

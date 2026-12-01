@@ -267,7 +267,7 @@ export class WorkflowBudgetLedger {
     this.state.state = 'exhausted';
     this.state.refusal ??= message.slice(0, 500);
     this.recompute();
-    throw new BudgetExhaustedError(this.state.refusal ?? message);
+    throw new BudgetExhaustedError(message);
   }
 
   /**
@@ -277,7 +277,7 @@ export class WorkflowBudgetLedger {
   reserve(request: BudgetReservationRequest): WorkflowBudgetEntry {
     const existing = this.state.entries.find((e) => e.key === request.key);
     if (existing) {
-      if (existing.status === 'refused') throw new BudgetExhaustedError(this.state.refusal ?? 'Work Order budget exhausted');
+      if (existing.status === 'refused') throw new BudgetExhaustedError(`Work Order budget exhausted before ${existing.stage}: ${this.state.refusal ?? 'refused'}`);
       return { ...existing };
     }
     const tokenCap = this.remainingTokens();
@@ -446,7 +446,7 @@ export class WorkflowBudgetLedger {
     if (reasons.length > 0) {
       const unknown = this.state.totals.unknown_cost_calls + this.state.totals.unknown_token_calls;
       this.state.state = 'exhausted';
-      this.state.refusal = `Work Order budget exhausted after ${stage}: ${reasons.join(' and ')}${unknown > 0 ? ` (calls without reported usage are charged what they could have spent)` : ''}.`.slice(0, 500);
+      this.state.refusal = `Work Order budget reached after ${stage}: ${reasons.join(' and ')}${unknown > 0 ? ` (calls without reported usage are charged what they could have spent)` : ''}.`.slice(0, 500);
     }
   }
 
@@ -600,7 +600,7 @@ export class MeteredSessionAdapter implements AgentSessionAdapter {
     if (!this.inner.preparePrediction) return null;
     const prediction = await this.inner.preparePrediction(input);
     if (prediction === null && this.options.ledger.exhausted) {
-      throw new BudgetExhaustedError(this.options.ledger.refusal ?? 'Work Order budget exhausted before the impact prediction');
+      throw new BudgetExhaustedError(`Work Order budget exhausted before impact_prediction: ${this.options.ledger.refusal ?? 'refused'}`);
     }
     return prediction;
   }
@@ -622,12 +622,19 @@ export class MeteredSessionAdapter implements AgentSessionAdapter {
       bounded: false,
       cost: this.options.cost,
     });
+    // An aborted session (cancellation or wall clock) is charged at once: the runner records the run without
+    // waiting for the CLI, and a killed CLI reports no usage. A later reconcile with real usage is then a no-op.
+    const onAbort = () => this.options.ledger.reconcile(this.key, []);
+    if (context.signal.aborted) onAbort();
+    else context.signal.addEventListener('abort', onAbort, { once: true });
     let outcome: AgentSessionOutcome;
     try {
       outcome = await this.inner.execute(this.capped(context, entry));
     } catch (error) {
       this.options.ledger.reconcile(this.key, []);
       throw error;
+    } finally {
+      context.signal.removeEventListener('abort', onAbort);
     }
     this.options.ledger.reconcile(this.key, sessionUsageOf(outcome.usage ?? [], this.options.predictionUsage()));
     return outcome;

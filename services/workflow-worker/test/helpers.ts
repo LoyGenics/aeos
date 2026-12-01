@@ -1,12 +1,13 @@
 import { execFileSync, spawn, type SpawnOptions } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
-import { mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { checkEpisode, checkPrediction, digestOf } from '@aeos/contracts';
 import {
   DETERMINISTIC_LOCAL_RUNNER_DESCRIPTOR,
   probeInstalledCliBackends,
+  standardsRegistryDigest,
   validateAgentRunResult,
   validateExecutionMetadata,
   validateExperienceEpisode,
@@ -31,6 +32,9 @@ export const SUPERVISED_HOST_ISOLATION: CommandIsolationConfig = {
   dockerBinary: '/nonexistent/aeos-docker',
   allowSupervisedHost: true,
 };
+
+/** Digest of this repository's standards registry (what core-api imports from the committed snapshot). */
+export const REGISTRY_DIGEST = standardsRegistryDigest(new URL('../../..', import.meta.url).pathname);
 
 export const HANDLES = {
   ba: 'software.product.business-analyst',
@@ -71,8 +75,13 @@ if (process.env.FAKE_CAPTURE_DIR) {
   writeFileSync(join(process.env.FAKE_CAPTURE_DIR, name), JSON.stringify({ argv, stdin, cwd: process.cwd() }));
 }
 const prompt = argv[argv.indexOf('-p') + 1] || '';
-const usage = { input_tokens: 100, cache_creation_input_tokens: 10, cache_read_input_tokens: 50, output_tokens: 20 };
+const mode = process.env.FAKE_SESSION || 'success';
+const noUsage = mode === 'no_usage';
+const usage = noUsage ? undefined : { input_tokens: 100, cache_creation_input_tokens: 10, cache_read_input_tokens: 50, output_tokens: 20 };
+const cost = (amount) => (noUsage ? {} : { total_cost_usd: amount });
+const sleep = (ms) => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
 if (argv.includes('--json-schema')) {
+  if (mode === 'slow_architect' && prompt.includes('Solution Architect')) sleep(4000);
   let structured;
   if (prompt.includes('predict the impact')) {
     structured = {
@@ -91,7 +100,7 @@ if (argv.includes('--json-schema')) {
       request_summary: 'Make add() return the arithmetic sum of its arguments.',
       scope: 'Change src/math.mjs only; keep the export name.',
       requirements: [{ id: 'REQ-1', statement: 'add(a, b) returns a + b.', priority: 'must', source: 'requester' }],
-      acceptance_criteria: [{ id: 'AC-1', statement: 'add(2, 3) equals 5.', requirement_ids: ['REQ-1'],
+      acceptance_criteria: [{ id: 'AC-1', statement: mode === 'vague' ? 'add() is fast and returns 5 for add(2, 3).' : 'add(2, 3) equals 5.', requirement_ids: ['REQ-1'],
         verification: { method: 'automated_test', evidence: 'node --test test/math.test.mjs exits 0' } }],
       assumptions: [], constraints: [], out_of_scope: [], open_questions: [],
     };
@@ -105,16 +114,17 @@ if (argv.includes('--json-schema')) {
     };
   }
   process.stdout.write(JSON.stringify({ type: 'result', subtype: 'success', is_error: false, structured_output: structured,
-    session_id: 'plan', modelUsage: { 'claude-test-model': {} }, total_cost_usd: 0.001, usage }));
+    session_id: 'plan', modelUsage: { 'claude-test-model': {} }, ...cost(0.001), ...(usage ? { usage } : {}) }));
   process.exit(0);
 }
-if (process.env.FAKE_SESSION === 'crash') { process.stderr.write('not logged in\n'); process.exit(2); }
+if (mode === 'crash') { process.stderr.write('not logged in\n'); process.exit(2); }
 const out = (e) => process.stdout.write(JSON.stringify(e) + '\n');
 out({ type: 'system', subtype: 'init', session_id: 'sess', model: 'claude-test-model' });
 const target = join(process.cwd(), 'src/math.mjs');
 out({ type: 'assistant', message: { model: 'claude-test-model', content: [{ type: 'tool_use', id: 't1', name: 'Edit', input: { file_path: target } }] } });
 writeFileSync(target, 'export const add = (a, b) => a + b;\n');
-out({ type: 'result', subtype: 'success', is_error: false, num_turns: 2, session_id: 'sess', result: 'Fixed add.', total_cost_usd: 0.002, usage });
+if (mode === 'slow_session') { if (process.env.FAKE_CAPTURE_DIR) writeFileSync(join(process.env.FAKE_CAPTURE_DIR, '..', 'session-started'), ''); sleep(30000); }
+out({ type: 'result', subtype: 'success', is_error: false, num_turns: 2, session_id: 'sess', result: 'Fixed add.', ...cost(0.002), ...(usage ? { usage } : {}) });
 `;
 
 export interface CapturedInvocation {
@@ -126,7 +136,9 @@ export interface CapturedInvocation {
   kind: 'business_analyst' | 'solution_architect' | 'impact_prediction' | 'engineer_session';
 }
 
-export function fakeClaude(mode: 'success' | 'crash' = 'success') {
+export type FakeClaudeMode = 'success' | 'crash' | 'no_usage' | 'slow_session' | 'slow_architect' | 'vague';
+
+export function fakeClaude(mode: FakeClaudeMode = 'success') {
   const dir = mkdtempSync(join(tmpdir(), 'aeos-worker-claude-'));
   const captureDir = join(dir, 'captured');
   mkdirSync(captureDir);
@@ -152,7 +164,9 @@ export function fakeClaude(mode: 'success' | 'crash' = 'success') {
     for (const file of files) rmSync(join(captureDir, file));
     return invocations;
   };
-  return { spawnFn, takeInvocations, cleanup: () => rmSync(dir, { recursive: true, force: true }) };
+  /** True once a `slow_session` engineer session is running. */
+  const sessionStarted = () => existsSync(join(dir, 'session-started'));
+  return { spawnFn, takeInvocations, sessionStarted, cleanup: () => rmSync(dir, { recursive: true, force: true }) };
 }
 
 export function claudeDescriptor(): ExecutionBackend {
@@ -188,6 +202,8 @@ export function fakeCoreApi(
     extraBackends?: ExecutionBackend[];
     /** Active AI connections served by GET /api/v1/ai_connections; undefined mimics a control plane without the endpoint. */
     connections?: ConnectionRecord[];
+    /** Registry digest core-api serves and records on runs (default: this repository's registry). */
+    registryDigest?: string;
   } = {},
 ) {
   const enterpriseId = randomUUID();
@@ -229,7 +245,8 @@ export function fakeCoreApi(
   const backends = registered.map((d) => ({
     key: d.key, availability_status: d.availability.status, unattended_use: d.terms.unattended_use, descriptor: d,
   }));
-  const registryDigest = `sha256:${'a'.repeat(64)}`;
+  // Like core-api after bin/rails aeos:standards:import of this repository's committed snapshot.
+  const registryDigest = options.registryDigest ?? REGISTRY_DIGEST;
   const runs = new Map<string, StoredRun>();
   /** Mirrors IntelligenceSerializer.episode (id is the core-api record id; episode_id the document id). */
   type StoredEpisode = { id: string; episode_id: string; version: number; company_id: string | null; data_origin: string; digest: string; payload: ExperienceEpisode };
