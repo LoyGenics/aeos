@@ -43,10 +43,6 @@ module Capabilities
 
     def rolled_back? = status_rolled_back?
 
-    # The class the recipient's assessment is held to: a transfer imported
-    # before ADR-0034 (no class) is treated as cross-technology (fail closed).
-    def effective_compatibility_class = compatibility_class || "cross_technology"
-
     # The negative-transfer monitor found regressions after recognition, and no
     # person has quarantined, rolled back or re-verified the skill since.
     def quarantine_recommended?
