@@ -173,6 +173,7 @@ export interface HeldOutEvaluationFacts {
     readonly company_id?: string | null;
     readonly data_origin: string;
     readonly author_principal_id?: string | null;
+    readonly content_author_principal_ids?: readonly string[];
     readonly source_episode_ids?: readonly string[];
     readonly source_work_order_ids?: readonly string[];
     readonly source_agent_handles?: readonly string[];
@@ -323,6 +324,13 @@ function independentlyVerified(kase: HeldOutCaseFacts, runs: readonly HeldOutRun
   return runs.some((run) => run.found && run.agent_handle === verifier && run.status === 'completed');
 }
 
+function lessonContentAuthor(
+  lesson: { readonly author_principal_id?: string | null; readonly content_author_principal_ids?: readonly string[] },
+  principalId: string | null | undefined,
+): boolean {
+  return typeof principalId === 'string' && (principalId === lesson.author_principal_id || lesson.content_author_principal_ids?.includes(principalId) === true);
+}
+
 function checkEvaluator(
   lesson: HeldOutEvaluationFacts['lesson'],
   evaluator: PrincipalFacts,
@@ -331,7 +339,7 @@ function checkEvaluator(
   const problems: LessonGateProblem[] = [];
   if (lesson.author_principal_id == null) {
     problems.push(problem('evaluator.author_unknown', 'the lesson has no recorded author, so independence cannot be shown'));
-  } else if (evaluator.principal_id === lesson.author_principal_id) {
+  } else if (lessonContentAuthor(lesson, evaluator.principal_id)) {
     problems.push(problem('evaluator.is_author', 'the lesson author cannot evaluate their own lesson'));
   }
   const handle = evaluator.agent_handle ?? null;
@@ -358,6 +366,7 @@ export interface VerificationFacts {
     readonly distillation_level: string;
     readonly version: number;
     readonly author_principal_id?: string | null;
+    readonly content_author_principal_ids?: readonly string[];
     readonly has_recommendation: boolean;
     readonly open_contradiction_count: number;
   };
@@ -391,7 +400,7 @@ export function checkLessonVerification(facts: VerificationFacts): LessonGatePro
   }
   if (lesson.author_principal_id == null) {
     problems.push(problem('verifier.author_unknown', 'the lesson has no recorded author, so independence cannot be shown'));
-  } else if (verifier.principal_id === lesson.author_principal_id) {
+  } else if (lessonContentAuthor(lesson, verifier.principal_id)) {
     problems.push(problem('verifier.is_author', 'the lesson author cannot verify their own lesson'));
   }
   return problems;
@@ -409,6 +418,7 @@ export interface RegistryPromotionFacts {
     readonly status: string;
     readonly distillation_level: string;
     readonly author_principal_id?: string | null;
+    readonly content_author_principal_ids?: readonly string[];
     readonly open_contradiction_count: number;
     readonly registry_item_version_id?: string | null;
   };
@@ -483,7 +493,7 @@ export function checkRegistryPromotion(facts: RegistryPromotionFacts): LessonGat
   if (promoter.kind !== 'human') {
     problems.push(problem('promoter.not_human', 'only a person can promote a lesson into the registry path'));
   }
-  if (promoter.principal_id === (lesson.author_principal_id ?? undefined)) {
+  if (lessonContentAuthor(lesson, promoter.principal_id)) {
     problems.push(problem('promoter.is_author', 'the lesson author cannot promote their own lesson'));
   }
   return problems;
@@ -1329,6 +1339,7 @@ export class LessonLifecycleStore {
         company_id: lesson.companyId,
         data_origin: lesson.dataOrigin,
         author_principal_id: lesson.author.principalId,
+        content_author_principal_ids: this.contentAuthorIds(lesson),
         source_episode_ids: lesson.sourceEpisodeIds,
         source_work_order_ids: lesson.sourceWorkOrderIds,
         source_agent_handles: lesson.sourceAgentHandles,
@@ -1426,6 +1437,7 @@ export class LessonLifecycleStore {
         distillation_level: lesson.level,
         version: lesson.version,
         author_principal_id: lesson.author.principalId,
+        content_author_principal_ids: this.contentAuthorIds(lesson),
         has_recommendation: normalizedRecommendation(lesson.recommendation) !== null,
         open_contradiction_count: this.openContradictionCount(lesson),
       },
@@ -1557,6 +1569,7 @@ export class LessonLifecycleStore {
         status: lesson.status,
         distillation_level: lesson.level,
         author_principal_id: lesson.author.principalId,
+        content_author_principal_ids: this.contentAuthorIds(lesson),
         open_contradiction_count: this.openContradictionCount(lesson),
         registry_item_version_id: lesson.registryVersion?.id ?? null,
       },
@@ -1597,7 +1610,7 @@ export class LessonLifecycleStore {
     if (input.actor.kind !== 'human') {
       throw new LessonLifecycleError('human_required', `Only a person can roll back lesson ${lessonId}`);
     }
-    if (input.actor.principalId === lesson.author.principalId) {
+    if ([...this.contentAuthorIds(lesson), ...this.contentAuthorIds(lesson, input.toVersion)].includes(input.actor.principalId)) {
       throw new LessonLifecycleError(
         'self_verification_forbidden',
         `The author of lesson ${lessonId} cannot roll it back; an independent person must`,
@@ -1669,23 +1682,28 @@ export class LessonLifecycleStore {
     });
     if (problems.length > 0 || !run || !episode) rejectWith(problems, `Outcome for lesson ${lessonId} rejected`);
 
-    if (lesson.status === 'verified' || lesson.status === 'promoted') {
+    const pin = run.experienceRefs.find((ref) => ref.kind === 'lesson' && ref.id === lesson.id && lesson.versions.some((v) => v.version === ref.version && v.digest === ref.digest));
+    if (!pin) throw new Error('Outcome passed its observation gate without a matching lesson pin');
+    // Historical outcomes are retained without changing the current version's state.
+    const pinnedVersion = pin.version;
+    const current = pinnedVersion === lesson.version;
+    if (current && (lesson.status === 'verified' || lesson.status === 'promoted')) {
       this.commitTransition(lesson, 'monitored', input.recordedBy, input.observedAt, 'auto_enter_monitoring');
     }
-    const pin = run.experienceRefs.find((ref) => ref.kind === 'lesson' && ref.id === lesson.id && lesson.versions.some((v) => v.version === ref.version && v.digest === ref.digest));
     const regressed = episode.regressionCount > 0;
-    const decision = monitorDecision([...lesson.monitorOutcomes.map((o) => o.regressed), regressed]);
-    const deprecate = decision.flagged && (RETRIEVABLE_LESSON_STATUSES as readonly string[]).includes(lesson.status);
+    const priorOutcomes = lesson.monitorOutcomes.filter((o) => o.pinnedVersion === pinnedVersion);
+    const decision = monitorDecision([...priorOutcomes.map((o) => o.regressed), regressed]);
+    const deprecate = current && decision.flagged && (RETRIEVABLE_LESSON_STATUSES as readonly string[]).includes(lesson.status);
     lesson.monitorOutcomes.push({
       agentRunId: run.id,
       episodeId: episode.id,
-      pinnedVersion: pin?.version ?? lesson.version,
+      pinnedVersion,
       regressed,
       regressionCount: episode.regressionCount,
       observedAt: input.observedAt,
       action: deprecate ? 'deprecated' : 'none',
     });
-    if (decision.flagged) {
+    if (current && decision.flagged) {
       lesson.degradationFlagged = true;
       lesson.degradationReason = decision.reason;
     }
@@ -1745,7 +1763,7 @@ export class LessonLifecycleStore {
     );
     const open = this.contradictions[idx];
     if (!open) throw new LessonLifecycleError('not_found', `No open contradiction between ${lessonId} and ${conflictingLessonId}`);
-    const authors = [open.lessonId, open.conflictingLessonId].map((id) => this.lessons.get(id)?.author.principalId);
+    const authors = [open.lessonId, open.conflictingLessonId].flatMap((id) => this.contentAuthorIds(this.mustGet(id)));
     if (authors.includes(input.actor.principalId)) {
       throw new LessonLifecycleError(
         'self_verification_forbidden',
@@ -1927,6 +1945,17 @@ export class LessonLifecycleStore {
     if (!lessonTransitionAllowed(lesson.status, next)) {
       throw new LessonLifecycleError('invalid_transition', `Invalid lesson transition for ${lesson.id}: "${lesson.status}" -> "${next}"`);
     }
+  }
+
+  private contentAuthorIds(lesson: MutableLesson, version = lesson.version): string[] {
+    const authors = new Set([lesson.author.principalId]);
+    let entry = lesson.versions[version - 1];
+    while (entry) {
+      if (entry.changeKind === 'revised') authors.add(entry.actorId);
+      const parent = entry.rolledBackToVersion ?? entry.supersedesVersion;
+      entry = parent === null ? undefined : lesson.versions[parent - 1];
+    }
+    return [...authors];
   }
 
   private appendVersion(

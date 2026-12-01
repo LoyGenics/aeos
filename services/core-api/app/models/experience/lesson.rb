@@ -84,6 +84,19 @@ module Experience
       versions.find_by(version:)
     end
 
+    # Revisions can inherit content. A rollback resumes the restored version's lineage.
+    def content_author_principal_ids(at_version: version)
+      history = versions.pluck(:version, :change_kind, :created_by_principal_id, :rolled_back_to_version)
+                        .index_by(&:first)
+      authors = [ author_principal_id ]
+      while (entry = history[at_version])
+        _, kind, principal_id, restored_version = entry
+        authors << principal_id if kind == "revised"
+        at_version = restored_version || at_version - 1
+      end
+      authors.compact.uniq
+    end
+
     def latest_evaluation
       evaluations.reorder(evaluated_at: :desc, created_at: :desc).first
     end

@@ -4087,6 +4087,31 @@
       }
     },
     {
+      "name": "a revision author cannot verify inherited content",
+      "facts": {
+        "lesson": {
+          "status": "evaluated",
+          "distillation_level": "L1",
+          "version": 3,
+          "author_principal_id": "P-author",
+          "content_author_principal_ids": ["P-author", "P-reviser"],
+          "has_recommendation": true,
+          "open_contradiction_count": 0
+        },
+        "verifier": {
+          "principal_id": "P-reviser",
+          "kind": "human"
+        },
+        "evaluation": {
+          "lesson_version": 3,
+          "passed": true
+        }
+      },
+      "expected": {
+        "problems": ["verifier.is_author"]
+      }
+    },
+    {
       "name": "lesson without a recorded author",
       "facts": {
         "lesson": {

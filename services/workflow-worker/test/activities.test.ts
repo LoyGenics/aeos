@@ -218,6 +218,32 @@ describe('workflow-worker activities', () => {
     expect(api.lessons).toHaveLength(1);
   });
 
+  it.each(['retired', 'revised', 'contradicted', 'hidden'] as const)('refuses a prepared lesson made %s before any model receives it', async (change) => {
+    const { repo, api, activities, claude, env } = setup({ risk: 'medium' });
+    const lesson = api.addLesson({
+      key: 'math-add-lesson', title: 'add() in the math module must sum its arguments',
+      applicability: { technologies: [], conditions: [], not_applicable_when: [], repository_refs: ['github.com/aeos-test/math'], tags: ['add', 'math', 'sum'] },
+    });
+    api.fixtureVerifyLesson(lesson.id);
+    const input = startInput(repo.dir);
+    const prepared = await env.run(activities.prepareSoftwareWorkOrder, input);
+    expect(prepared.contextSupply.packet.experience_decision.selected_refs).toEqual([
+      expect.objectContaining({ id: lesson.id, version: lesson.version, digest: lesson.digest }),
+    ]);
+
+    const stored = api.lessons.find((record) => record.id === lesson.id);
+    if (!stored) throw new Error(`Missing lesson ${lesson.id}`);
+    if (change === 'retired') stored.status = 'retired';
+    if (change === 'revised') stored.version += 1;
+    if (change === 'contradicted') stored.open_contradiction_count = 1;
+    if (change === 'hidden') api.lessons.splice(api.lessons.indexOf(stored), 1);
+
+    await expect(env.run(activities.executeVerticalSlice, input, prepared)).rejects.toMatchObject({
+      type: 'LessonPinUnavailable', nonRetryable: true,
+    });
+    expect(claude.takeInvocations()).toEqual([]);
+  });
+
   it('reports a refused lesson outcome as evidence and never fails the workflow', async () => {
     const { repo, api, activities, env } = setup({ risk: 'medium' }, 'crash');
     // A verified lesson the engineer run will pin (as a person would have verified it).

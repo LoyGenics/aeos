@@ -73,6 +73,21 @@ export interface MemoryDecision {
 export const EXPERIENCE_STATUSES: ReadonlyArray<LessonRecord['status']> = ['verified', 'monitored'];
 const SERVED_DIGEST = /^sha256:[0-9a-f]{64}$/;
 
+/** Eligibility that can change between packet preparation and disclosure. */
+export function lessonAvailabilityProblem(lesson: LessonRecord, scope: Pick<MemoryPolicyInput, 'companyId' | 'dataOrigin'>): string | null {
+  if (!EXPERIENCE_STATUSES.includes(lesson.status)) return `status ${lesson.status}`;
+  if (lesson.registry_ref) return 'carried by the standards registry (reaches agents as a standard or skill)';
+  if (lesson.distillation_level !== 'L1') return `distillation level ${lesson.distillation_level}`;
+  if (lesson.company_id !== scope.companyId) return 'another company';
+  if (isSynthetic(lesson)) return 'synthetic_fixture';
+  if (lesson.data_origin !== scope.dataOrigin) return `${String(lesson.data_origin)} lesson for a ${scope.dataOrigin} run`;
+  if (lesson.open_contradiction_count !== 0) return 'unresolved or unknown contradictions';
+  if (typeof lesson.digest !== 'string' || !SERVED_DIGEST.test(lesson.digest) || !Number.isSafeInteger(lesson.version) || lesson.version < 1) {
+    return 'served digest or version missing or malformed';
+  }
+  return null;
+}
+
 const STOPWORDS = new Set([
   'the', 'and', 'for', 'with', 'from', 'that', 'this', 'into', 'must', 'should', 'when', 'then', 'than', 'are', 'was', 'were',
   'not', 'its', 'their', 'has', 'have', 'all', 'any', 'each', 'per', 'via', 'use', 'used', 'work', 'order', 'returns', 'return',
@@ -170,15 +185,9 @@ export function screenLessons(input: MemoryPolicyInput): { eligible: ScreenedLes
   );
   for (const lesson of input.lessons ?? []) {
     const reject = (reason: string) => excluded.push({ id: lesson.id, key: lesson.key, reason });
-    if (!EXPERIENCE_STATUSES.includes(lesson.status)) reject(`status ${lesson.status}`);
-    else if (lesson.registry_ref) reject('carried by the standards registry (reaches agents as a standard or skill)');
-    else if (lesson.distillation_level !== 'L1') reject(`distillation level ${lesson.distillation_level}`);
-    else if (lesson.company_id !== input.companyId) reject('another company');
-    else if (isSynthetic(lesson)) reject('synthetic_fixture');
-    else if (lesson.data_origin !== input.dataOrigin) reject(`${String(lesson.data_origin)} lesson for a ${input.dataOrigin} run`);
-    else if (typeof lesson.digest !== 'string' || !SERVED_DIGEST.test(lesson.digest) || !Number.isSafeInteger(lesson.version) || lesson.version < 1) {
-      reject('served digest or version missing or malformed');
-    } else {
+    const problem = lessonAvailabilityProblem(lesson, input);
+    if (problem) reject(problem);
+    else {
       const score = scoreLesson(lesson, input.task, taskTokens);
       if (score.relevance === 0) reject('not applicable to this task');
       else eligible.push({ lesson, score });

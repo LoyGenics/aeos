@@ -46,7 +46,7 @@ import {
   type WorkOrderDetail,
 } from './coreApi.ts';
 import { candidateLessonBodies, recordCandidateLessons, reportLessonOutcomes, type CandidateRecordResult } from './lessonRecorder.ts';
-import { decideMemory, screenLessons, type MemoryPolicyInput } from './memoryPolicy.ts';
+import { decideMemory, lessonAvailabilityProblem, screenLessons, type MemoryPolicyInput } from './memoryPolicy.ts';
 import { startRunHeartbeat } from './runHeartbeat.ts';
 import type {
   AgentIdentityRef,
@@ -443,6 +443,17 @@ export function createActivities(deps: ActivityDeps) {
         const backends = await coreApi.listExecutionBackends().catch(rethrowCoreApi);
         descriptor = backends.find((b) => b.key === engineerKey)?.descriptor as ExecutionBackend | undefined;
         if (!descriptor) throw permanent(`Execution backend "${engineerKey}" disappeared`, 'BackendNotRegistered');
+        const pins = suppliedContext.experience_refs.filter((ref) => ref.kind === 'lesson');
+        if (pins.length > 0) {
+          const lessons = new Map((await coreApi.listLessons().catch(rethrowCoreApi)).map((lesson) => [lesson.id, lesson]));
+          for (const pin of pins) {
+            const lesson = lessons.get(pin.id);
+            const problem = lesson && lessonAvailabilityProblem(lesson, { companyId: prepared.company.id, dataOrigin: prepared.dataOrigin });
+            if (!lesson || problem || pin.version !== lesson.version || pin.digest !== lesson.digest) {
+              throw permanent(`Prepared lesson ${pin.id}@${pin.version} is no longer eligible for disclosure. Start a fresh run to rebuild context.`, 'LessonPinUnavailable');
+            }
+          }
+        }
       } catch (error) {
         clearInterval(heartbeat);
         runHeartbeat.stop();

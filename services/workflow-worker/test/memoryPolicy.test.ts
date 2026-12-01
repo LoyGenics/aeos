@@ -59,6 +59,7 @@ describe('memory policy', () => {
       rejected: served({ key: 'rejected', status: 'rejected', applicability: APPLICABLE }),
       deprecated: served({ key: 'deprecated', status: 'deprecated', applicability: APPLICABLE }),
       retired: served({ key: 'retired', status: 'retired', applicability: APPLICABLE }),
+      contradicted: served({ key: 'contradicted', open_contradiction_count: 1, applicability: APPLICABLE }),
       promoted: served({ key: 'promoted', status: 'promoted', distillation_level: 'L2', applicability: APPLICABLE }),
       registry: served({
         key: 'registry', status: 'monitored', distillation_level: 'L2', applicability: APPLICABLE,
@@ -83,7 +84,7 @@ describe('memory policy', () => {
       candidate: 'status candidate', rejected: 'status rejected', deprecated: 'status deprecated', retired: 'status retired', promoted: 'status promoted',
       registry: 'carried by the standards registry (reaches agents as a standard or skill)', foreign: 'another company',
       research: 'research lesson for a production run', synthetic: 'synthetic_fixture', undigested: 'served digest or version missing or malformed',
-      unrelated: 'not applicable to this task',
+      unrelated: 'not applicable to this task', contradicted: 'unresolved or unknown contradictions',
     });
   });
 

@@ -175,12 +175,16 @@ module Aeos
     # The evaluator must be independent of the lesson and of the evidence: not
     # its author, not an agent that produced a source episode, not a participant
     # of a held-out case, and not a service judging episodes it recorded itself.
+    def lesson_content_author?(lesson, principal_id)
+      principal_id.present? && (principal_id == lesson["author_principal_id"] || Array(lesson["content_author_principal_ids"]).include?(principal_id))
+    end
+
     def check_evaluator(lesson, evaluator, found_cases)
       problems = []
       principal_id = evaluator["principal_id"]
       if lesson["author_principal_id"].nil?
         problems << problem("evaluator.author_unknown", "the lesson has no recorded author, so independence cannot be shown")
-      elsif principal_id == lesson["author_principal_id"]
+      elsif lesson_content_author?(lesson, principal_id)
         problems << problem("evaluator.is_author", "the lesson author cannot evaluate their own lesson")
       end
 
@@ -232,7 +236,7 @@ module Aeos
       problems << problem("verifier.not_human", "only a person can verify a lesson (agents and services never approve)") unless verifier["kind"] == "human"
       if lesson["author_principal_id"].nil?
         problems << problem("verifier.author_unknown", "the lesson has no recorded author, so independence cannot be shown")
-      elsif verifier["principal_id"] == lesson["author_principal_id"]
+      elsif lesson_content_author?(lesson, verifier["principal_id"])
         problems << problem("verifier.is_author", "the lesson author cannot verify their own lesson")
       end
       problems
@@ -280,7 +284,7 @@ module Aeos
         problems << problem("promotion.contradiction_open", "the lesson contradicts an active lesson; resolve the contradiction first")
       end
       problems << problem("promoter.not_human", "only a person can promote a lesson into the registry path") unless promoter["kind"] == "human"
-      if promoter["principal_id"] == lesson["author_principal_id"]
+      if lesson_content_author?(lesson, promoter["principal_id"])
         problems << problem("promoter.is_author", "the lesson author cannot promote their own lesson")
       end
       problems

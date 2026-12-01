@@ -22,6 +22,7 @@ module Experience
         "company_id" => lesson.company_id,
         "data_origin" => lesson.data_origin,
         "author_principal_id" => lesson.author_principal_id,
+        "content_author_principal_ids" => lesson.content_author_principal_ids,
         "source_episode_ids" => sources.map(&:id),
         "source_work_order_ids" => sources.filter_map(&:work_order_id).uniq,
         "source_agent_handles" => sources.flat_map { participant_handles(_1) }.uniq,

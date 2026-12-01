@@ -443,6 +443,12 @@ describe('VED L0-L3 & LessonLifecycleStore (M9, ADR-0020)', () => {
     expect(promoted.status).toBe('promoted');
     expect(promoted.version).toBe(2);
 
+    const oldPin: ExperienceRefPin = { kind: 'lesson', id: 'LES-PROMO', version: verified.version, digest: verified.digest, disclosure_level: 'insight' };
+    const late = recordEpisode(evidence, 'EP-PROD-LATE', { pins: [oldPin], regressionCount: 1 });
+    const historic = store.recordMonitorOutcome('LES-PROMO', { agentRunId: `${late}-eng`, episodeId: late, observedAt: '2026-11-25T07:00:00Z', recordedBy: 'P-worker' });
+    expect(historic.lesson.status).toBe('promoted');
+    expect(historic.lesson.monitorOutcomes).toMatchObject([{ pinnedVersion: 1, regressed: true, action: 'none' }]);
+
     // Longitudinal monitoring from recorded runs that pinned this version.
     const pin: ExperienceRefPin = { kind: 'lesson', id: 'LES-PROMO', version: promoted.version, digest: promoted.digest, disclosure_level: 'insight' };
     const prod1 = recordEpisode(evidence, 'EP-PROD-1', { pins: [pin] });
@@ -452,6 +458,7 @@ describe('VED L0-L3 & LessonLifecycleStore (M9, ADR-0020)', () => {
     const m1 = store.recordMonitorOutcome('LES-PROMO', { agentRunId: `${prod1}-eng`, episodeId: prod1, observedAt: '2026-11-25T08:00:00Z', recordedBy: 'P-worker' });
     expect(m1.lesson.status).toBe('monitored');
     expect(m1.autoDeprecated).toBe(false);
+    expect(m1.totalApplications).toBe(1);
 
     const m2 = store.recordMonitorOutcome('LES-PROMO', { agentRunId: `${prod2}-eng`, episodeId: prod2, observedAt: '2026-11-25T09:00:00Z', recordedBy: 'P-worker' });
     expect(m2.autoDeprecated).toBe(false);
@@ -462,7 +469,7 @@ describe('VED L0-L3 & LessonLifecycleStore (M9, ADR-0020)', () => {
     expect(m3.autoDeprecated).toBe(true);
     expect(m3.lesson.status).toBe('deprecated');
     expect(m3.lesson.degradationFlagged).toBe(true);
-    expect(m3.lesson.monitorOutcomes.map((o) => o.regressed)).toEqual([false, true, true]);
+    expect(m3.lesson.monitorOutcomes.map((o) => [o.pinnedVersion, o.regressed])).toEqual([[1, true], [2, false], [2, true], [2, true]]);
 
     // Retire cleanly, preserving full immutable history
     const retired = store.retireLesson('LES-PROMO', {

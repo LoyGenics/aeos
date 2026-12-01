@@ -167,6 +167,7 @@ module Experience
         "lesson" => {
           "status" => lesson.status, "distillation_level" => lesson.distillation_level, "version" => lesson.version,
           "author_principal_id" => lesson.author_principal_id,
+          "content_author_principal_ids" => lesson.content_author_principal_ids,
           "has_recommendation" => Aeos::LessonGates.normalized_recommendation(lesson.recommendation).present?,
           "open_contradiction_count" => lesson.open_contradiction_count
         },
@@ -186,6 +187,7 @@ module Experience
       problems = Aeos::LessonGates.check_registry_promotion(
         "lesson" => {
           "status" => lesson.status, "distillation_level" => lesson.distillation_level, "author_principal_id" => lesson.author_principal_id,
+          "content_author_principal_ids" => lesson.content_author_principal_ids,
           "open_contradiction_count" => lesson.open_contradiction_count, "registry_item_version_id" => lesson.registry_item_version_id
         },
         "promoter" => LessonEvidence.principal_facts(principal),
@@ -239,15 +241,15 @@ module Experience
     # lesson's author, ADR-0020 §3) may roll back.
     def rollback!(lesson:, to_version:, principal:, reason:)
       raise Error.new("only a person can roll back a lesson", problems: [ "rollback.not_human" ]) unless principal.human?
-      if lesson.author_principal_id == principal.id
-        raise Error.new("the author of lesson #{lesson.key} cannot roll it back; an independent person must", problems: [ "rollback.is_author" ])
-      end
       raise Error, "a rollback needs a reason" if reason.blank?
 
       actor = Governance::Actor.for_principal(principal)
       now = Time.current.utc.change(usec: 0)
       Lesson.transaction do
         lesson.lock!
+        if lesson.content_author_principal_ids.include?(principal.id) || lesson.content_author_principal_ids(at_version: to_version.to_i).include?(principal.id)
+          raise Error.new("a content author of lesson #{lesson.key} cannot roll it back; an independent person must", problems: [ "rollback.is_author" ])
+        end
         raise Error, "a retired lesson cannot be rolled back" if lesson.status_retired?
 
         target = lesson.versions.find_by(version: to_version.to_i)
@@ -273,7 +275,8 @@ module Experience
 
     # Records the outcome of a completed run that pinned this lesson; whether it
     # regressed is read from the recorded episode. Two consecutive regressions,
-    # or a rate above 1/4 over at least 3 outcomes, deprecate the lesson.
+    # or a rate above 1/4 over at least 3 outcomes of the current version,
+    # deprecate the lesson. Late outcomes stay with the version they pinned.
     def record_outcome!(lesson:, agent_run_id:, episode_id:, principal:)
       actor = Governance::Actor.for_principal(principal)
       now = Time.current.utc.change(usec: 0)
@@ -283,19 +286,22 @@ module Experience
         problems = Aeos::LessonGates.check_outcome_observation(facts)
         raise gate_error("outcome rejected", problems) if problems.any?
 
-        change_status!(lesson, "monitored", actor, now, reason: "auto_enter_monitoring") if %w[verified promoted].include?(lesson.status)
         versions = lesson.versions.to_h { [ _1.version, _1.digest ] }
         pin = LessonEvidence.experience_refs(run).find { _1["kind"] == "lesson" && _1["id"] == lesson.id && versions[_1["version"]] == _1["digest"] }
+        pinned_version = pin.fetch("version")
+        current = pinned_version == lesson.version
+        change_status!(lesson, "monitored", actor, now, reason: "auto_enter_monitoring") if current && %w[verified promoted].include?(lesson.status)
         regression_count = Array(episode.payload["regressions"]).size
-        decision = Aeos::LessonGates.monitor_decision(lesson.outcomes.pluck(:regressed) + [ regression_count.positive? ])
-        deprecate = decision["flagged"] && lesson.retrievable?
+        prior_regressions = lesson.outcomes.where(pinned_version:).order(:id).pluck(:regressed)
+        decision = Aeos::LessonGates.monitor_decision(prior_regressions + [ regression_count.positive? ])
+        deprecate = current && decision["flagged"] && lesson.retrievable?
         outcome = LessonOutcome.create!(
-          enterprise_id: lesson.enterprise_id, lesson:, pinned_version: pin["version"], agent_run: run, episode:,
+          enterprise_id: lesson.enterprise_id, lesson:, pinned_version:, agent_run: run, episode:,
           regressed: regression_count.positive?, regression_count:, action: deprecate ? "deprecated" : "none",
           recorded_by_principal: principal, observed_at: now, created_at: now
         )
         LessonEvent.record!(lesson:, event_type: "outcome_recorded", actor:, occurred_at: now,
-                            data: { "outcome_id" => outcome.id, "agent_run_id" => run.id, "episode_id" => episode.id,
+                            data: { "outcome_id" => outcome.id, "agent_run_id" => run.id, "episode_id" => episode.id, "pinned_version" => pinned_version,
                                     "regressed" => outcome.regressed, "decision" => decision })
         change_status!(lesson, "deprecated", actor, now, reason: decision["reason"], data: { "outcome_id" => outcome.id }) if deprecate
         audit!(lesson, "experience.lesson_outcome_recorded", actor, now, outcome_id: outcome.id, regressed: outcome.regressed, action: outcome.action)
@@ -306,21 +312,20 @@ module Experience
     # ---------------------------------------------------------- contradictions
 
     def resolve_contradiction!(contradiction:, principal:, note:)
-      problems = []
-      problems << "contradiction.not_human" unless principal.human?
-      # ADR-0020 §3: an independent person — not the author of either lesson.
-      authors = [ contradiction.lesson, contradiction.conflicting_lesson ].compact.map(&:author_principal_id)
-      problems << "contradiction.is_author" if authors.include?(principal.id)
-      problems << "contradiction.note_required" if note.to_s.strip.empty?
-      problems << "contradiction.not_open" unless contradiction.status_open?
-      raise Error.new("contradiction resolution rejected: #{problems.join(', ')}", problems:) if problems.any?
-
       actor = Governance::Actor.for_principal(principal)
       now = Time.current.utc.change(usec: 0)
       LessonContradiction.transaction do
+        lessons = Lesson.where(enterprise_id: contradiction.enterprise_id, id: [ contradiction.lesson_id, contradiction.conflicting_lesson_id ]).order(:id).lock.to_a
         contradiction.lock!
+        problems = []
+        problems << "contradiction.not_human" unless principal.human?
+        problems << "contradiction.is_author" if lessons.any? { _1.content_author_principal_ids.include?(principal.id) }
+        problems << "contradiction.note_required" if note.to_s.strip.empty?
+        problems << "contradiction.not_open" unless contradiction.status_open?
+        raise Error.new("contradiction resolution rejected: #{problems.join(', ')}", problems:) if problems.any?
+
         contradiction.resolve!(resolution: "not_conflicting", at: now, principal_id: principal.id, note: note.to_s.strip)
-        [ contradiction.lesson, contradiction.conflicting_lesson ].each do |lesson|
+        lessons.each do |lesson|
           LessonEvent.record!(lesson:, event_type: "contradiction_resolved", actor:, occurred_at: now, reason: contradiction.note,
                               data: { "contradiction_id" => contradiction.id, "resolution" => "not_conflicting" })
         end
