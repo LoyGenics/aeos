@@ -30,7 +30,8 @@ module Capabilities
         raise SkillManager.gate_error("export rejected", problems) if problems.any?
 
         withheld = []
-        document = build(skill, passed, principal:, scope: scope.to_s, now:, withheld:)
+        withheld_cases = []
+        document = build(skill, passed, principal:, scope: scope.to_s, now:, withheld:, withheld_cases:)
         screened = ContentScreen.problems(document, "package")
         if screened.any?
           codes = screened.map { |code, _| code == "secret.detected" ? "export.secret_detected" : "export.private_data" }.uniq
@@ -48,12 +49,12 @@ module Capabilities
         )
         # Lessons left out for data rights (ADR-0040) are recorded with the export.
         SkillManager.audit!(skill, "capabilities.package_exported", actor, now, package_record_id: package.id, digest: package.digest, scope: package.scope,
-                                                                                 withheld_lessons: withheld)
+                                                                                 withheld_lessons: withheld, withheld_cases:)
         package
       end
     end
 
-    def build(skill, passed, principal:, scope:, now:, withheld: [])
+    def build(skill, passed, principal:, scope:, now:, withheld: [], withheld_cases: [])
       assessments = skill.assessments.select(&:passed)
       case_runs = Execution::AgentRun.where(enterprise_id: skill.enterprise_id, id: passed.cases.flat_map(&:agent_run_ids)).to_a
       lesson_entries = lessons(skill, today: Experience::Episode.today(now), withheld:)
@@ -72,7 +73,15 @@ module Capabilities
         "evaluation_suite" => {
           "acceptance" => passed.acceptance_rule == "cross_technology" ? CROSS_TECHNOLOGY_ACCEPTANCE : ACCEPTANCE,
           "cases" => passed.cases.includes(:work_order).map do |kase|
-            { "case_id" => kase.id, "acceptance_criteria" => SkillFacts.acceptance_criteria(kase.work_order) }
+            # Requirement text of a confidential or restricted Work Order never leaves in a
+            # package (ADR-0040, QA4-CP-3): the case keeps its id, its criteria are withheld.
+            classification = kase.work_order.data_classification
+            if classification == "internal"
+              { "case_id" => kase.id, "acceptance_criteria" => SkillFacts.acceptance_criteria(kase.work_order) }
+            else
+              withheld_cases << { "case_id" => kase.id, "reason" => "data_classification:#{classification}" }
+              { "case_id" => kase.id, "acceptance_criteria" => [] }
+            end
           end
         },
         "dependencies" => {

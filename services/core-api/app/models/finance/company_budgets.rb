@@ -54,8 +54,13 @@ module Finance
         (recorded_usd * 100 / monthly_limit_usd).round(2)
       end
 
+      # An unbounded month (a cost that was not measured and has no Work Order limit
+      # to charge) may already be past any threshold: it alerts rather than stays
+      # silent (QA4-CP-2).
       def threshold_reached?(percent)
-        return false unless enforced? && recorded_usd&.positive?
+        return false unless enforced?
+        return true if recorded_usd.nil?
+        return false unless recorded_usd.positive?
 
         recorded_usd * 100 >= monthly_limit_usd * percent
       end

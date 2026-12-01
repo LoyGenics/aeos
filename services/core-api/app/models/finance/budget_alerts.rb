@@ -31,12 +31,20 @@ module Finance
         next unless status.threshold_reached?(percent)
 
         unknown = status.unknown_cost_run_count.positive? ? " (#{usd(status.unknown_cost_charge_usd)} of it charged conservatively for #{status.unknown_cost_run_count} run(s) whose cost was not measured)" : ""
+        message =
+          if status.recorded_usd.nil?
+            "#{company.name} recorded #{usd(status.recorded_known_usd)} of measured cost since #{status.month_start.to_date.iso8601}, plus cost " \
+              "that could not be measured or bounded (#{status.unbounded_reason}); the #{percent}% threshold of its " \
+              "#{usd(budget.monthly_limit_usd)} monthly budget may have been passed."
+          else
+            "#{company.name} recorded #{usd(status.recorded_usd)} since #{status.month_start.to_date.iso8601}#{unknown}: " \
+              "#{CompanyBudgets.decimal(status.percent_used)}% of its #{usd(budget.monthly_limit_usd)} monthly budget (#{percent}% threshold)."
+          end
         raise_alert!(
           company:, kind: "company_budget_threshold", threshold_percent: percent, period_start: status.month_start, company_budget: budget,
-          limit_usd: budget.monthly_limit_usd, observed_usd: status.recorded_usd, actor:, now:,
+          limit_usd: budget.monthly_limit_usd, observed_usd: status.recorded_usd || status.recorded_known_usd, actor:, now:,
           dedupe_key: "company:#{company.id}:#{status.month_start.strftime('%Y-%m')}:budget:#{budget.id}:#{percent}",
-          message: "#{company.name} recorded #{usd(status.recorded_usd)} since #{status.month_start.to_date.iso8601}#{unknown}: " \
-                   "#{CompanyBudgets.decimal(status.percent_used)}% of its #{usd(budget.monthly_limit_usd)} monthly budget (#{percent}% threshold)."
+          message:
         )
       end
     end

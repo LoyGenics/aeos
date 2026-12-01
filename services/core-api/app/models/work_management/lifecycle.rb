@@ -163,6 +163,7 @@ module WorkManagement
         enforce_runaway_limits!(work_order, spec)
         enforce_dependencies!(work_order, event_name)
         enforce_clarifications!(work_order, from_state:, target_state:, event_name:, reason_code:)
+        enforce_unblock_to_queue!(work_order, from_state:, target_state:)
         enforce_approval_gate!(work_order, spec, approval_id:)
         enforce_independent_reviewer!(work_order, spec, actor:, reviewer_principal:)
 
@@ -347,6 +348,30 @@ module WorkManagement
       )
     end
     private_class_method :enforce_clarifications!
+
+    # `blocked → queued` resumes approved work only (QA4-CP-1): the block must have
+    # interrupted a queued or running order, an approval resolved after the latest
+    # clarification answer must exist, and no blocking question may be open.
+    # Anything else unblocks to `clarifying` or `ready` and is approved again, so a
+    # block can never be used to skip approval.
+    def enforce_unblock_to_queue!(work_order, from_state:, target_state:)
+      return unless from_state == "blocked" && target_state == "queued"
+
+      blocked_from = work_order.transitions.where(to_state: "blocked").reorder(:occurred_at, :id).last&.from_state
+      unless %w[queued running].include?(blocked_from)
+        raise TransitionError, "#{work_order.key} was blocked from '#{blocked_from || 'unknown'}', before it was queued; " \
+                               "unblock it to 'clarifying' or 'ready' and have it approved"
+      end
+      if Clarifications.open_blocking(work_order).exists?
+        raise ClarificationRequired.new("#{work_order.key} has unanswered blocking questions; it cannot be queued",
+                                        open_questions: open_question_labels(work_order))
+      end
+      return if current_approvals(work_order.approvals.where(kind: "before_execution").status_approved, work_order).exists?
+
+      raise TransitionError, "#{work_order.key} has no approval resolved after its latest clarification answer; " \
+                             "unblock it to 'clarifying' or 'ready' and have it approved again"
+    end
+    private_class_method :enforce_unblock_to_queue!
 
     def open_question_labels(work_order)
       Clarifications.current(work_order).open.map { "#{_1.label}#{_1.blocking ? ' (blocking)' : ''}: #{_1.question.truncate(200)}" }

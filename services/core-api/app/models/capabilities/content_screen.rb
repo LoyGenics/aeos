@@ -44,9 +44,22 @@ module Capabilities
     # Returns [[code, message], …] with JSON pointers, never the matched value
     # (a member name that contains an e-mail address is not echoed).
     def problems(document, label)
-      found = Aeos::ExperienceInvariants.scan_secrets(document, label).map { [ "secret.detected", _1.message ] }
+      # Credentials are matched on the raw text and on its decoded form (NFKC, invisible
+      # format characters removed, percent and HTML entities decoded), like e-mail
+      # addresses, so a zero-width or full-width character cannot hide a key (QA4-CP-5).
+      found = (Aeos::ExperienceInvariants.scan_secrets(document, label) + Aeos::ExperienceInvariants.scan_secrets(decoded(document), label))
+              .map { [ "secret.detected", _1.message ] }.uniq
       visit(document, "", label, found)
       found
+    end
+
+    def decoded(value)
+      case value
+      when String then decode(value)
+      when Array then value.map { decoded(_1) }
+      when Hash then value.to_h { |key, member| [ decode(key.to_s), decoded(member) ] }
+      else value
+      end
     end
 
     def visit(value, pointer, label, found)
