@@ -1,7 +1,7 @@
 import { execFileSync } from 'node:child_process';
-import { existsSync, lstatSync, mkdtempSync, readFileSync, realpathSync, rmSync } from 'node:fs';
+import { existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join, resolve, sep } from 'node:path';
+import { dirname, join, resolve, sep } from 'node:path';
 import { digestOf, sha256Hex } from '@aeos/contracts';
 import {
   compileStandards,
@@ -9,9 +9,8 @@ import {
   loadRegistry,
   LOCK_PATH,
   resolveStandards,
-  writeCompiled,
 } from '@aeos/standards';
-import type { RiskLevel } from './types.ts';
+import type { RiskLevel, StandardsPinRecord } from './types.ts';
 
 const ACTIVE_EXECUTION_LEASES = new Set<string>();
 const REVISION_PATTERN = /^[0-9a-f]{40}$/;
@@ -23,7 +22,30 @@ export interface PinStandardsOptions {
   taskTypes?: string[];
   /** When true (default), unmodified runner-compiled standards files are excluded from agent diffs/commits. */
   excludeFromAgentDiff?: boolean;
+  /**
+   * Registry digest the control plane registered for the run (`agent_runs.standards_lock_digest`).
+   * Compilation fails closed (`StandardsPinError`) when the local registry differs (ADR-0030).
+   */
+  expectedRegistryDigest?: string;
+  /**
+   * Standards and skills the run's context packet pinned. Compilation fails closed when the
+   * compiled lock selects anything else, so the files and the supplied context say the same.
+   */
+  expectedSelection?: { standards: ReadonlyArray<{ id: string; version: string }>; skills: ReadonlyArray<{ key: string; version: string }> };
 }
+
+/** The compiled standards do not match what the control plane registered for the run (ADR-0030). */
+export class StandardsPinError extends Error {
+  readonly code = 'standards.lock_mismatch';
+
+  constructor(message: string) {
+    super(message);
+    this.name = 'StandardsPinError';
+  }
+}
+
+const selectionKey = (items: ReadonlyArray<{ id?: string; key?: string; version: string }>): string =>
+  items.map((item) => `${item.id ?? item.key}@${item.version}`).sort().join(',');
 
 export interface CreateWorktreeOptions {
   worktreeParentDir?: string;
@@ -206,6 +228,8 @@ export class WorktreeLease {
   readonly standardsLockPath: string | null;
   /** The worktree's git dir (`<common dir>/worktrees/<id>`), pinned at creation; host git never re-reads the `.git` pointer. */
   readonly gitDir: string;
+  /** Files compiled from the registry into this worktree (null when standards were not pinned). */
+  readonly standardsPin: StandardsPinRecord | null;
 
   private readonly tempParentDir: string;
   private readonly repoGit: GitLocation;
@@ -226,6 +250,7 @@ export class WorktreeLease {
     readOnly: boolean;
     standardsLockDigest: string | null;
     standardsLockPath: string | null;
+    standardsPin?: StandardsPinRecord | null;
     pinnedStandardsSnapshots: ReadonlyMap<string, string>;
     excludePinnedStandardsFromDiff: boolean;
     repoGit: GitLocation;
@@ -240,6 +265,7 @@ export class WorktreeLease {
     this.readOnly = params.readOnly;
     this.standardsLockDigest = params.standardsLockDigest;
     this.standardsLockPath = params.standardsLockPath;
+    this.standardsPin = params.standardsPin ?? null;
     this.pinnedStandardsSnapshots = params.pinnedStandardsSnapshots;
     this.excludePinnedStandardsFromDiff = params.excludePinnedStandardsFromDiff;
     this.repoGit = params.repoGit;
@@ -278,6 +304,29 @@ export class WorktreeLease {
     } catch {
       return 'the worktree .git pointer could not be read';
     }
+  }
+
+  /**
+   * Null while every file compiled from the standards registry is exactly what the
+   * runner wrote (a regular file with the same bytes); otherwise which files changed.
+   * The pinned files are instructions generated from the registry only: an agent that
+   * rewrites, replaces or removes them is tampering with its own governance, so the
+   * runner fails the run instead of committing or trusting the outcome (ADR-0030).
+   */
+  standardsPinProblem(): string | null {
+    if (!this.standardsPin) return null;
+    const changed: string[] = [];
+    for (const [relPath, expected] of this.pinnedStandardsSnapshots) {
+      const absPath = join(this.worktreeDir, relPath);
+      try {
+        const stat = lstatSync(absPath);
+        if (!stat.isFile() || readFileSync(absPath, 'utf8') !== expected) changed.push(relPath);
+      } catch {
+        changed.push(relPath);
+      }
+    }
+    if (changed.length === 0) return null;
+    return `the standards files compiled from the registry were changed: ${changed.slice(0, 5).join(', ')}${changed.length > 5 ? ` and ${changed.length - 5} more` : ''}`;
   }
 
   /** Runs a hardened git command pinned to this worktree's git dir, after checking the pointer is intact. */
@@ -518,6 +567,7 @@ export function createIsolatedWorktree(
 
     let standardsLockDigest: string | null = null;
     let standardsLockPath: string | null = null;
+    let standardsPin: StandardsPinRecord | null = null;
     const pinnedStandardsSnapshots = new Map<string, string>();
     let excludePinnedStandardsFromDiff = true;
 
@@ -534,13 +584,40 @@ export function createIsolatedWorktree(
         role: pinOpts.role ?? null,
         riskLevel: pinOpts.riskLevel ?? 'medium',
       });
+      if (pinOpts.expectedRegistryDigest !== undefined && registry.digest !== pinOpts.expectedRegistryDigest) {
+        throw new StandardsPinError(
+          `The local standards registry (${registry.digest}) is not the one registered for the run (${pinOpts.expectedRegistryDigest}); refusing to compile instructions into the worktree.`,
+        );
+      }
       const compiled = compileStandards(registry, resolution, { targetDir: worktreeDir });
-      writeCompiled(worktreeDir, compiled);
+      if (pinOpts.expectedSelection) {
+        const lock = compiled.lock as { standards: Array<{ id: string; version: string }>; skills: Array<{ key: string; version: string }> };
+        const compiledSelection = `${selectionKey(lock.standards)}|${selectionKey(lock.skills)}`;
+        const expected = `${selectionKey(pinOpts.expectedSelection.standards)}|${selectionKey(pinOpts.expectedSelection.skills)}`;
+        if (compiledSelection !== expected) {
+          throw new StandardsPinError(
+            `The standards compiled for the worktree (${compiledSelection || 'none'}) differ from those the run's context packet pinned (${expected || 'none'}).`,
+          );
+        }
+      }
+      // Only the generated files are written: stale skill directories the compiler would remove stay
+      // untouched, so pinning never deletes repository files (which would become part of the agent's diff).
       for (const file of compiled.files) {
+        const path = join(worktreeDir, file.path);
+        mkdirSync(dirname(path), { recursive: true });
+        writeFileSync(path, file.content);
         pinnedStandardsSnapshots.set(file.path, file.content);
       }
       standardsLockPath = join(worktreeDir, LOCK_PATH);
       standardsLockDigest = digestOf(compiled.lock);
+      const outputs = (compiled.lock as { outputs: Array<{ path: string; sha256: string }> }).outputs;
+      const block = outputs.find((output) => output.path === 'AGENTS.md#aeos:standards');
+      standardsPin = {
+        registry_digest: registry.digest,
+        lock_digest: standardsLockDigest,
+        instructions_digest: `sha256:${block?.sha256 ?? sha256Hex('')}`,
+        files: compiled.files.map((file) => ({ path: file.path, sha256: sha256Hex(file.content) })).slice(0, 64),
+      };
     }
 
     return new WorktreeLease({
@@ -552,6 +629,7 @@ export function createIsolatedWorktree(
       readOnly: options.readOnly ?? false,
       standardsLockDigest,
       standardsLockPath,
+      standardsPin,
       pinnedStandardsSnapshots,
       excludePinnedStandardsFromDiff,
       repoGit,

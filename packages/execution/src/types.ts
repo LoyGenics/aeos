@@ -376,6 +376,8 @@ export interface ExecutionMetadata {
     };
     skip_experience: boolean;
     standards_lock_digest: string | null;
+    /** Standards lock and instruction files compiled into the worktree, verified before and after the session (ADR-0030). */
+    standards_pin?: StandardsPinRecord;
   };
   repository: {
     ref: string;
@@ -405,6 +407,68 @@ export interface ExecutionMetadata {
   };
   /** What the runtime actually enforced (ADR-0021); absent on records written before it. */
   enforcement?: ExecutionEnforcement;
+  /** Deterministic skill evaluations of the structured output this execution produced (ADR-0030); advisory. */
+  skill_evaluations?: SkillEvaluationRecord[];
+}
+
+/** Files compiled from the standards registry into an agent worktree (ADR-0011, ADR-0030). */
+export interface StandardsPinRecord {
+  registry_digest: string;
+  lock_digest: string;
+  instructions_digest: string;
+  files: Array<{ path: string; sha256: string }>;
+}
+
+export type SkillEvaluationSubject = 'requirements_analysis' | 'impact_prediction' | 'verification_report';
+
+/** One deterministic skill evaluator run on a real output (ADR-0030). Advisory evidence, never a gate. */
+export interface SkillEvaluationRecord {
+  skill_key: string;
+  skill_version: string;
+  skill_digest: string;
+  skill_status: 'candidate' | 'verified' | 'deprecated';
+  evaluator: string;
+  subject: SkillEvaluationSubject;
+  subject_digest: string;
+  verdict: 'pass' | 'fail';
+  findings: string[];
+  effect: 'advisory';
+}
+
+export type WorkflowBudgetStage = 'business_analyst' | 'solution_architect' | 'impact_prediction' | 'engineer_session';
+export type BudgetCostMeasurement = 'actual' | 'estimated' | 'allocated_subscription' | 'unknown';
+
+/** One reservation of the workflow budget ledger (ADR-0030). */
+export interface WorkflowBudgetEntry {
+  key: string;
+  stage: WorkflowBudgetStage;
+  execution_id: string | null;
+  status: 'reserved' | 'reconciled' | 'released' | 'refused';
+  reserved_tokens: number;
+  token_cap: number | null;
+  reserved_cost: string | null;
+  cost_cap: string | null;
+  charged_tokens: number | null;
+  charged_cost: string | null;
+  token_measurement: 'actual' | 'estimated' | 'unknown' | null;
+  cost_measurement: BudgetCostMeasurement | null;
+  basis: 'reported' | 'rate_card' | 'subscription' | 'reservation' | 'remaining_budget' | 'not_charged' | null;
+}
+
+/** Workflow-wide budget ledger as recorded in `enforcement.workflow_budget` (ADR-0030). */
+export interface WorkflowBudgetRecord {
+  workflow_ref: string;
+  limits: { token_limit: number | null; cost_limit: string | null; currency: string };
+  entries: WorkflowBudgetEntry[];
+  totals: {
+    charged_tokens: number;
+    charged_cost: string;
+    cost_by_measurement: Record<BudgetCostMeasurement, string>;
+    unknown_token_calls: number;
+    unknown_cost_calls: number;
+  };
+  state: 'open' | 'exhausted';
+  refusal: string | null;
 }
 
 // ------------------------------------------------------------------ Enforcement record (ADR-0021)
@@ -462,6 +526,8 @@ export interface ExecutionEnforcement {
   agent_session: AgentSessionEnforcement | null;
   commands: CommandsEnforcement;
   limits: LimitEnforcement[];
+  /** Workflow-wide budget ledger (ADR-0030). */
+  workflow_budget?: WorkflowBudgetRecord;
 }
 
 export interface RequirementsAnalysis {

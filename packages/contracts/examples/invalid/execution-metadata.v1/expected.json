@@ -17,5 +17,10 @@
   "container-without-image-digest.json": "/enforcement/commands/image_digest",
   "container-forwarding-host-environment.json": "/enforcement/commands/resources/host_environment_forwarded",
   "host-commands-without-reason.json": "/enforcement/commands/host_execution_reason",
-  "sandboxed-shell-without-mechanism.json": "/enforcement/agent_session/shell_sandbox"
+  "sandboxed-shell-without-mechanism.json": "/enforcement/agent_session/shell_sandbox",
+  "exhausted-budget-without-refusal.json": "/enforcement/workflow_budget/refusal",
+  "reconciled-entry-without-measurement.json": "/enforcement/workflow_budget/entries/0/token_measurement",
+  "passing-skill-evaluation-with-findings.json": "/skill_evaluations/0/findings",
+  "blocking-skill-evaluation.json": "/skill_evaluations/0/effect",
+  "standards-pin-without-lock-digest.json": "/harness/standards_pin"
 }

@@ -52,6 +52,8 @@ export interface ClaudeStructuredCallOptions {
   bare?: boolean;
   timeoutMs?: number;
   signal?: AbortSignal;
+  /** USD cap for this call (`--max-budget-usd`): the workflow budget that remains (ADR-0030). */
+  maxBudgetUsd?: string;
   spawnFn?: (command: string, args: ReadonlyArray<string>, options: SpawnOptions) => ChildProcess;
 }
 
@@ -76,7 +78,12 @@ export type StructuredCallResult<T> = ClaudeStructuredResult<T>;
  * Gemini CLI or a model API). Callers validate the output against the full
  * contract schema before use.
  */
-export type StructuredCaller = <T>(prompt: string, schema: unknown, options: { cwd: string; signal?: AbortSignal }) => Promise<StructuredCallResult<T>>;
+export type StructuredCaller = <T>(
+  prompt: string,
+  schema: unknown,
+  /** `maxBudgetUsd`: the workflow budget that remains; backends that can cap a call's cost enforce it (Claude Code), others ignore it. */
+  options: { cwd: string; signal?: AbortSignal; maxBudgetUsd?: string },
+) => Promise<StructuredCallResult<T>>;
 
 export class ClaudeStructuredCallError extends Error {
   constructor(message: string) {
@@ -134,6 +141,7 @@ export async function runClaudeStructured<T>(
     ...(options.bare ? ['--bare'] : []),
     ...(options.model ? ['--model', options.model] : []),
     ...(options.maxTurns !== undefined ? ['--max-turns', String(options.maxTurns)] : []),
+    ...(options.maxBudgetUsd !== undefined ? ['--max-budget-usd', options.maxBudgetUsd] : []),
   ];
   const startedAt = toUtcSecondTimestamp(new Date());
   const startMs = Date.now();
@@ -191,6 +199,12 @@ export interface StructuredCallMetadataInput {
   harnessName?: string;
   /** Context supplied to this call's model input (memory mode, experience refs, context digest). */
   suppliedContext?: SuppliedModelContext | null;
+  /** Budgets of the workflow this call belonged to (default: the historical fixed planning budgets). */
+  budgets?: ExecutionMetadata['budgets'];
+  /** What was enforced around this call, including the workflow budget ledger (ADR-0021, ADR-0030). */
+  enforcement?: ExecutionMetadata['enforcement'];
+  /** Deterministic skill evaluations of this call's structured output (ADR-0030). */
+  skillEvaluations?: ExecutionMetadata['skill_evaluations'];
 }
 
 /**
@@ -250,9 +264,11 @@ export function buildStructuredCallMetadata(input: StructuredCallMetadataInput):
       runtimes: [{ name: 'node', version: process.versions.node }],
       container_image_digest: null,
     },
-    budgets: { token_limit: null, cost_limit: input.descriptor.contract === 'model_execution' ? null : '5', currency: 'USD', max_wall_clock_minutes: 15, max_retries: 0 },
+    budgets: input.budgets ?? { token_limit: null, cost_limit: input.descriptor.contract === 'model_execution' ? null : '5', currency: 'USD', max_wall_clock_minutes: 15, max_retries: 0 },
     usage,
     research: { data_origin: input.dataOrigin, experiment_id: null, condition: null, track: null, seed: null },
+    ...(input.enforcement ? { enforcement: input.enforcement } : {}),
+    ...(input.skillEvaluations && input.skillEvaluations.length > 0 ? { skill_evaluations: input.skillEvaluations } : {}),
   };
   assertExecutionMetadata(metadata);
   const problems = checkExecutionMetadata(metadata);

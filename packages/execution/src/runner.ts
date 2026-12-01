@@ -36,22 +36,37 @@ import {
   type AgentRunResult,
   type ExecutionMetadata,
   type ImpactPrediction,
+  type LimitEnforcement,
   type RunArtifact,
   type RunFailure,
   type RunStatus,
   type RunTestEvidence,
+  type SkillEvaluationRecord,
+  type StandardsPinRecord,
   type UsageItem,
+  type WorkflowBudgetRecord,
 } from './types.ts';
 import {
   createIsolatedWorktree,
+  StandardsPinError,
   type CreateWorktreeOptions,
   type GitCommitAuthor,
+  type WorktreeLease,
   type WorktreeOutcome,
 } from './workspace.ts';
 
 export const PREDICTION_REQUIRED_ERROR_CODE = 'prediction.required_before_mutation';
 export const DEFAULT_HARNESS_NAME = '@aeos/execution-local-runner';
 export const DEFAULT_HARNESS_VERSION = '0.1.0';
+
+/** Failure for standards files changed during the run (ADR-0030): the instructions the agent saw are not trusted. */
+function standardsTamperedFailure(problem: string): RunFailure {
+  return {
+    code: 'standards.pin_tampered',
+    message: `${problem}; the worktree outcome is not trusted and nothing was committed or captured.`.slice(0, 500),
+    retryable: false,
+  };
+}
 
 /** Failure for a worktree whose `.git` pointer changed after creation (ADR-0021 amendment 1). */
 function workspaceTamperedFailure(problem: string): RunFailure {
@@ -240,6 +255,12 @@ export interface LocalRunOptions {
   research?: LocalRunResearchConfig;
   /** Context supplied to the agent's model input; recorded in the harness metadata (ADR-0019). */
   suppliedContext?: SuppliedModelContext | null;
+  /** Skill evaluations of the receipted impact prediction (ADR-0030), recorded in the metadata; advisory. */
+  evaluatePrediction?: (prediction: ImpactPrediction) => SkillEvaluationRecord[];
+  /** Workflow budget ledger as of the end of the run (ADR-0030), recorded in `enforcement.workflow_budget`. */
+  workflowBudget?: () => WorkflowBudgetRecord | null;
+  /** Limits enforced by the caller (e.g. the workflow), merged last into `enforcement.limits`. */
+  limitOverrides?: LimitEnforcement[];
 }
 
 export interface LocalRunOutput {
@@ -371,7 +392,7 @@ export class LocalRunner {
       worktreeOutcome: WorktreeOutcome | null;
       predictionReceipt: ImpactPredictionReceipt | null;
       actionStartedAt: string | null;
-      standardsLockDigest: string | null;
+      standardsPin: StandardsPinRecord | null;
       baseRevision: string;
       model: AgentSessionOutcome['model'];
       toolCalls: number;
@@ -429,6 +450,10 @@ export class LocalRunner {
         });
       }
 
+      const workflowBudget = options.workflowBudget?.() ?? null;
+      const skillEvaluations =
+        params.predictionReceipt && options.evaluatePrediction ? options.evaluatePrediction(params.predictionReceipt.prediction) : [];
+
       const researchConfig: LocalRunResearchConfig =
         options.research ??
         (request.data_origin === 'research'
@@ -470,7 +495,9 @@ export class LocalRunner {
           prompt_template_digest: null,
           tools: [...request.tool_policy.allowed_tools],
           ...harnessContextFields(options.suppliedContext),
-          standards_lock_digest: params.standardsLockDigest ?? request.standards_lock_digest,
+          // The registry digest the control plane registered; a pinned lock was verified against it at creation.
+          standards_lock_digest: request.standards_lock_digest,
+          ...(params.standardsPin ? { standards_pin: params.standardsPin } : {}),
         },
         repository: {
           ref: redactSecrets(request.workspace.repository_ref),
@@ -515,8 +542,11 @@ export class LocalRunner {
             ],
             params.adapterEnforcement?.limits ?? [],
             commandResults.length > 0 ? [commandTimeoutLimit(commandSandbox)] : [],
+            options.limitOverrides ?? [],
           ),
+          ...(workflowBudget ? { workflow_budget: workflowBudget } : {}),
         },
+        ...(skillEvaluations.length > 0 ? { skill_evaluations: skillEvaluations } : {}),
       };
 
       const metadata = redactSecrets(rawMetadata);
@@ -627,7 +657,7 @@ export class LocalRunner {
           worktreeOutcome: null,
           predictionReceipt: null,
           actionStartedAt: null,
-          standardsLockDigest: null,
+          standardsPin: null,
           baseRevision: request.workspace.base_revision,
           model: defaultModel,
           toolCalls: 0,
@@ -635,12 +665,35 @@ export class LocalRunner {
         });
       }
 
-      const lease = createIsolatedWorktree(
-        options.repoDir,
-        request.execution_id,
-        request.workspace.base_revision,
-        options.worktreeOptions,
-      );
+      // A pinned standards lock must match the registry digest registered for the run (ADR-0030).
+      const pin = options.worktreeOptions?.pinStandards;
+      const worktreeOptions: CreateWorktreeOptions | undefined = pin
+        ? {
+            ...options.worktreeOptions,
+            pinStandards: { ...(typeof pin === 'object' ? pin : {}), expectedRegistryDigest: (typeof pin === 'object' ? pin.expectedRegistryDigest : undefined) ?? request.standards_lock_digest },
+          }
+        : options.worktreeOptions;
+      let lease: WorktreeLease;
+      try {
+        lease = createIsolatedWorktree(options.repoDir, request.execution_id, request.workspace.base_revision, worktreeOptions);
+      } catch (error) {
+        if (!(error instanceof StandardsPinError)) throw error;
+        return finalize({
+          status: 'failed',
+          failure: { code: error.code, message: redactSecrets(error.message).slice(0, 500), retryable: false },
+          verifiedSummary: 'Execution failed before any agent action: the standards compiled for the worktree did not match the lock registered for the run.',
+          decisions: [],
+          unresolvedQuestions: [],
+          worktreeOutcome: null,
+          predictionReceipt: null,
+          actionStartedAt: null,
+          standardsPin: null,
+          baseRevision: request.workspace.base_revision,
+          model: defaultModel,
+          toolCalls: 0,
+          validationMs: 0,
+        });
+      }
 
       try {
         // ---------------------------------------------------------------- Pre-Action Prediction Gate
@@ -681,7 +734,7 @@ export class LocalRunner {
               worktreeOutcome: null,
               predictionReceipt: null,
               actionStartedAt: null,
-              standardsLockDigest: lease.standardsLockDigest,
+              standardsPin: lease.standardsPin,
               baseRevision: lease.baseRevision,
               model: defaultModel,
               toolCalls: 0,
@@ -689,6 +742,25 @@ export class LocalRunner {
             });
           }
           candidatePrediction = preparedRace.value;
+
+          const predictionPinTamper = lease.standardsPinProblem();
+          if (predictionPinTamper) {
+            return finalize({
+              status: 'failed',
+              failure: standardsTamperedFailure(predictionPinTamper),
+              verifiedSummary: `Execution failed: ${predictionPinTamper} while preparing the pre-action impact prediction.`.slice(0, 2000),
+              decisions: [],
+              unresolvedQuestions: [],
+              worktreeOutcome: null,
+              predictionReceipt: null,
+              actionStartedAt: null,
+              standardsPin: lease.standardsPin,
+              baseRevision: lease.baseRevision,
+              model: defaultModel,
+              toolCalls: 0,
+              validationMs: 0,
+            });
+          }
 
           const predictionTamper = lease.integrityProblem();
           if (predictionTamper) {
@@ -701,7 +773,7 @@ export class LocalRunner {
               worktreeOutcome: null,
               predictionReceipt: null,
               actionStartedAt: null,
-              standardsLockDigest: lease.standardsLockDigest,
+              standardsPin: lease.standardsPin,
               baseRevision: lease.baseRevision,
               model: defaultModel,
               toolCalls: 0,
@@ -727,7 +799,7 @@ export class LocalRunner {
               worktreeOutcome: null,
               predictionReceipt: null,
               actionStartedAt: null,
-              standardsLockDigest: lease.standardsLockDigest,
+              standardsPin: lease.standardsPin,
               baseRevision: lease.baseRevision,
               model: defaultModel,
               toolCalls: 0,
@@ -754,7 +826,7 @@ export class LocalRunner {
               worktreeOutcome: null,
               predictionReceipt: null,
               actionStartedAt: null,
-              standardsLockDigest: lease.standardsLockDigest,
+              standardsPin: lease.standardsPin,
               baseRevision: lease.baseRevision,
               model: defaultModel,
               toolCalls: 0,
@@ -915,7 +987,7 @@ export class LocalRunner {
                 worktreeOutcome: null,
                 predictionReceipt,
                 actionStartedAt: null,
-                standardsLockDigest: lease.standardsLockDigest,
+                standardsPin: lease.standardsPin,
                 baseRevision: lease.baseRevision,
                 model: defaultModel,
                 toolCalls: 0,
@@ -994,7 +1066,7 @@ export class LocalRunner {
             worktreeOutcome: null,
             predictionReceipt,
             actionStartedAt,
-            standardsLockDigest: lease.standardsLockDigest,
+            standardsPin: lease.standardsPin,
             baseRevision: lease.baseRevision,
             model: defaultModel,
             toolCalls: 0,
@@ -1098,7 +1170,29 @@ export class LocalRunner {
             worktreeOutcome: null,
             predictionReceipt,
             actionStartedAt,
-            standardsLockDigest: lease.standardsLockDigest,
+            standardsPin: lease.standardsPin,
+            baseRevision: lease.baseRevision,
+            model: adapterOutcome.model,
+            toolCalls: adapterOutcome.toolCalls,
+            adapterUsage: adapterOutcome.usage,
+            adapterEnforcement: adapterOutcome.enforcement ?? plannedEnforcement,
+            validationMs,
+          });
+        }
+
+        // ADR-0030: the standards files are generated from the registry only; a changed file is never committed.
+        const pinTamper = lease.standardsPinProblem();
+        if (pinTamper) {
+          return finalize({
+            status: 'failed',
+            failure: standardsTamperedFailure(pinTamper),
+            verifiedSummary: `Execution failed: ${pinTamper} during the agent session; no revision or patch was recorded. ${adapterOutcome.verifiedSummary}`.slice(0, 2000),
+            decisions: adapterOutcome.decisions,
+            unresolvedQuestions: adapterOutcome.unresolvedQuestions,
+            worktreeOutcome: null,
+            predictionReceipt,
+            actionStartedAt,
+            standardsPin: lease.standardsPin,
             baseRevision: lease.baseRevision,
             model: adapterOutcome.model,
             toolCalls: adapterOutcome.toolCalls,
@@ -1132,7 +1226,7 @@ export class LocalRunner {
           worktreeOutcome,
           predictionReceipt,
           actionStartedAt,
-          standardsLockDigest: lease.standardsLockDigest,
+          standardsPin: lease.standardsPin,
           baseRevision: lease.baseRevision,
           model: adapterOutcome.model,
           toolCalls: adapterOutcome.toolCalls,
