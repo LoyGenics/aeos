@@ -35,6 +35,7 @@ import type {
   SessionResponse,
   WorkOrderCreateRequest,
   WorkOrderSummary,
+  WorkOrderDataClassificationRequest,
   WorkOrderTransitionRequest,
 } from './types';
 
@@ -364,6 +365,18 @@ export function useTransitionWorkOrder(key: string) {
       void queryClient.invalidateQueries({ queryKey: ['work-orders'] });
       void queryClient.invalidateQueries({ queryKey: ['approvals'] });
       void queryClient.invalidateQueries({ queryKey: ['world'] });
+    },
+  });
+}
+
+/** ADR-0040: a person changes the data classification before execution is approved. */
+export function useClassifyWorkOrder(key: string) {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (body: WorkOrderDataClassificationRequest) =>
+      api.post('/api/v1/work_orders/{key}/data_classification', { path: { key }, body }).then((r) => r.data),
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: ['work-orders'] });
     },
   });
 }

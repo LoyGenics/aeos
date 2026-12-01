@@ -53,6 +53,8 @@ export type SkillStatus = RegistrySkill['status'];
 export type SkillTrust = RegistrySkill['trust'];
 
 export type RiskLevel = Schemas['RiskLevel'];
+export type DataClassification = Schemas['DataClassification'];
+export type WorkOrderDataClassificationRequest = Schemas['WorkOrderDataClassificationRequest'];
 export type WorkOrderState = Schemas['WorkOrderState'];
 export type AgentRunStatus = Schemas['AgentRunStatus'];
 export type LessonStatus = Schemas['LessonStatus'];

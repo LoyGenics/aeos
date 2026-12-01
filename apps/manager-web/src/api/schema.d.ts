@@ -1636,6 +1636,8 @@ export interface paths {
          *     `parent_work_order_id` and `responsible_agent_handle` must name records the caller can see
          *     (otherwise they are unknown, 422); the agent must hold a position in the Work Order's company.
          *     `approval_policy.independent_review_required: false` is accepted for low-risk work only.
+         *     `data_classification` (ADR-0040) defaults to the parent Work Order's classification, else
+         *     `internal`; a child is never classified below its parent (422).
          */
         post: {
             parameters: {
@@ -1723,6 +1725,67 @@ export interface paths {
         };
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/work_orders/{key}/data_classification": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Change a Work Order's data classification (people only, before execution is approved)
+         * @description ADR-0040. Every routing decision for the Work Order's model calls uses this classification
+         *     against each AI connection's `max_data_classification`, and its episodes take it. Only a
+         *     person with manage rights on the company may change it (agents and services: 403), only
+         *     while the Work Order is `draft`, `clarifying` or `ready` and no before_execution approval
+         *     was granted; afterwards the change is refused (422,
+         *     `urn:aeos:problem:work-order-classification-locked`). A child is never classified below its
+         *     parent (422). Each change is audited with its reason; an unchanged value is a no-op.
+         */
+        post: {
+            parameters: {
+                query?: never;
+                header?: {
+                    /** @description Required for cookie-authenticated, state-changing requests. */
+                    "X-CSRF-Token"?: components["parameters"]["CsrfHeader"];
+                };
+                path: {
+                    /** @example WO-0001 */
+                    key: string;
+                };
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["WorkOrderDataClassificationRequest"];
+                };
+            };
+            responses: {
+                /** @description Classification recorded */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            data: components["schemas"]["WorkOrderSummary"];
+                        };
+                    };
+                };
+                401: components["responses"]["Unauthorized"];
+                403: components["responses"]["Forbidden"];
+                404: components["responses"]["NotFound"];
+                422: components["responses"]["UnprocessableContent"];
+            };
+        };
         delete?: never;
         options?: never;
         head?: never;
@@ -4976,6 +5039,70 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/experience/episodes/{id}/reuse_consent": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Record a person's reuse-consent decision for an episode (ADR-0040)
+         * @description Consent (ownership, consent and licensing basis) is required before a production episode
+         *     feeds a capability package export or a benchmark export. Only a person with manage rights
+         *     on the episode's company decides (an enterprise admin for an episode without a company);
+         *     agents and services get 403. `granted: false` withdraws an earlier consent; packages
+         *     already exported are not recalled. Every decision is audited. Consent never extends
+         *     reuse past the episode's retention date.
+         */
+        post: {
+            parameters: {
+                query?: never;
+                header?: {
+                    /** @description Required for cookie-authenticated, state-changing requests. */
+                    "X-CSRF-Token"?: components["parameters"]["CsrfHeader"];
+                };
+                path: {
+                    /** @description core-api record id of the episode */
+                    id: string;
+                };
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": {
+                        granted: boolean;
+                        /** @description Ownership */
+                        basis: string;
+                    };
+                };
+            };
+            responses: {
+                /** @description Decision recorded */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            data: components["schemas"]["ExperienceEpisodeRecord"];
+                        };
+                    };
+                };
+                401: components["responses"]["Unauthorized"];
+                403: components["responses"]["Forbidden"];
+                404: components["responses"]["NotFound"];
+                422: components["responses"]["UnprocessableContent"];
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/experience/lessons": {
         parameters: {
             query?: never;
@@ -4983,12 +5110,24 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** List distilled experience lessons (each with its current version and digest) */
+        /**
+         * List distilled experience lessons (each with its current version and digest)
+         * @description With `for_work_order`, only lessons that Work Order may receive (ADR-0040): lessons whose
+         *     source episodes are classified above the Work Order's `data_classification`, and lessons
+         *     whose evidence relies only on episodes past their retention date, are left out. An
+         *     unknown or invisible Work Order is 404. Status, company and review-date screening stay
+         *     with the caller (ADR-0019, ADR-0031).
+         */
         get: {
             parameters: {
                 query?: {
                     status?: components["schemas"]["LessonStatus"];
                     distillation_level?: components["schemas"]["DistillationLevel"];
+                    /**
+                     * @description Key of the requesting Work Order
+                     * @example WO-0001
+                     */
+                    for_work_order?: string;
                 };
                 header?: never;
                 path?: never;
@@ -5009,12 +5148,13 @@ export interface paths {
                 };
                 401: components["responses"]["Unauthorized"];
                 403: components["responses"]["Forbidden"];
+                404: components["responses"]["NotFound"];
             };
         };
         put?: never;
         /**
          * Create a candidate lesson (L0 or L1) distilled from recorded episodes
-         * @description The lesson starts as `candidate` at version 1. Source episodes must be recorded episodes of the same enterprise (and the lesson's company), all production or all research. Submitted evaluation evidence is rejected: evaluation is recorded only by a held-out evaluation of recorded episodes (ADR-0020).
+         * @description The lesson starts as `candidate` at version 1. Source episodes must be recorded episodes of the same enterprise (and the lesson's company), all production or all research, none past its retention date (ADR-0040). Submitted evaluation evidence is rejected: evaluation is recorded only by a held-out evaluation of recorded episodes (ADR-0020).
          */
         post: {
             parameters: {
@@ -6911,9 +7051,21 @@ export interface components {
             approval_policy?: {
                 [key: string]: unknown;
             };
+            data_classification?: components["schemas"]["DataClassification"] | null;
             /** Format: date-time */
             deadline_at?: string | null;
             idempotency_key?: string | null;
+        };
+        /**
+         * @description Highest sensitivity of the data a Work Order's execution may handle, lowest first (ADR-0040).
+         *     Same vocabulary as an AI connection's `max_data_classification` and an episode's
+         *     `access.classification`.
+         * @enum {string}
+         */
+        DataClassification: "internal" | "confidential" | "restricted";
+        WorkOrderDataClassificationRequest: {
+            data_classification: components["schemas"]["DataClassification"];
+            reason: string;
         };
         WorkOrderTransitionRequest: {
             event: string;
@@ -6941,6 +7093,7 @@ export interface components {
             responsible_agent: components["schemas"]["AgentRef"] | null;
             required_capabilities: string[];
             risk_classification: components["schemas"]["RiskLevel"];
+            data_classification: components["schemas"]["DataClassification"];
             retries_used: number;
             rework_cycles_used: number;
             delegation_depth: number;
@@ -7540,6 +7693,8 @@ export interface components {
             impact_predictions: components["schemas"]["ImpactPredictionRecord"][];
         };
         WorkOrderDetail: components["schemas"]["WorkOrderSummary"] & {
+            /** @description True once the Work Order left draft, clarifying or ready, or a before_execution approval was granted (ADR-0040). */
+            data_classification_locked: boolean;
             requirements: {
                 [key: string]: unknown;
             }[];
@@ -8178,9 +8333,39 @@ export interface components {
             digest: string;
             /** Format: date-time */
             recorded_at: string;
+            data_rights: components["schemas"]["EpisodeDataRights"];
             payload: {
                 [key: string]: unknown;
             };
+        };
+        /**
+         * @description ADR-0040. Retention is read from the sealed payload and evaluated at read (UTC dates): an
+         *     episode past `retain_until` is never reused (lesson retrieval, Academy briefs, capability
+         *     package export, benchmark export), whether or not the sweep recorded it. Production
+         *     episodes also need a person's reuse consent before they feed an export.
+         */
+        EpisodeDataRights: {
+            /**
+             * Format: date
+             * @description null: retained indefinitely (legal hold or approved policy)
+             */
+            retain_until: string | null;
+            /** @description A legal hold keeps the record; it never extends reuse past retain_until */
+            legal_hold: boolean;
+            retention_expired: boolean;
+            /**
+             * Format: date-time
+             * @description When the retention sweep recorded the expiry
+             */
+            retention_expiry_recorded_at: string | null;
+            /** @description False only for research episodes (AEOS-owned benchmark datasets, ADR-0027) */
+            reuse_consent_required: boolean;
+            reuse_consent: boolean;
+            consent_basis: string | null;
+            /** Format: uuid */
+            consent_decided_by_principal_id: string | null;
+            /** Format: date-time */
+            consent_decided_at: string | null;
         };
         LessonCreateRequest: {
             company_key?: string | null;
@@ -8327,6 +8512,15 @@ export interface components {
             review_by: string | null;
             /** @description Evaluated at read: status stale, or a verified/monitored lesson not carried by the registry whose review date passed or is missing. Stale lessons are never supplied to agents. */
             stale: boolean;
+            /** @description Highest access.classification of the source episodes (internal without sources); a Work Order classified lower never receives the lesson (ADR-0040). */
+            source_classification: components["schemas"]["DataClassification"];
+            /**
+             * Format: date
+             * @description Latest retention date of the source episodes; null without sources or when one is retained indefinitely.
+             */
+            evidence_retain_until: string | null;
+            /** @description Every source episode is past its retention date: the lesson is never reused (ADR-0040). */
+            evidence_expired: boolean;
             open_contradiction_count: number;
             /** Format: date-time */
             created_at: string;
