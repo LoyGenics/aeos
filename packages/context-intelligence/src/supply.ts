@@ -1,6 +1,6 @@
 import { digestOf, sha256Hex } from '@aeos/contracts';
 import { loadRegistry, type Standard } from '@aeos/standards';
-import { standardContextDigest, workOrderContextDigest, type WorkOrderContextInput } from './assemble.ts';
+import { computeCacheHint, standardContextDigest, workOrderContextDigest, type WorkOrderContextInput } from './assemble.ts';
 import { assertValidContextPacket, ContextAssemblyError } from './schema.ts';
 import type { ContextItem, ContextPacket, ExperienceRef, MemoryMode } from './types.ts';
 
@@ -77,6 +77,25 @@ export interface RenderedContext {
   memory_mode: MemoryMode;
   skip_experience: boolean;
   experience_refs: ExperienceRef[];
+  /**
+   * The leading part of `text` that depends only on the packet's stable items (policies,
+   * rules, skills: the packet's `cache_hint`), so providers with explicit prompt caching can
+   * cache it across calls that share the same governance selection (ADR-0013 §5, ADR-0033).
+   * Null when the packet has no stable prefix or its cache hint does not match its items.
+   */
+  stable_prefix: { length: number; digest: string; cache_hint_digest: string } | null;
+}
+
+const STABLE_LAYERS: ReadonlySet<ContextItem['layer']> = new Set(['policy', 'rule', 'skill']);
+
+/** True when the packet's recorded cache hint is its items' hint and every stable item lies inside the stable prefix. */
+function trustedStablePrefixDigest(packet: ContextPacket): string | null {
+  const hint = computeCacheHint(packet.items);
+  if (hint.stable_prefix_digest === null || hint.stable_prefix_digest !== packet.cache_hint.stable_prefix_digest) return null;
+  if (hint.dynamic_boundary_item_id !== packet.cache_hint.dynamic_boundary_item_id) return null;
+  const boundary = hint.dynamic_boundary_item_id === null ? packet.items.length : packet.items.findIndex((item) => item.id === hint.dynamic_boundary_item_id);
+  if (packet.items.slice(boundary).some((item) => STABLE_LAYERS.has(item.layer))) return null;
+  return hint.stable_prefix_digest;
 }
 
 const standardItemId = (standard: Standard) => `ctx-${standard.kind}-${standard.id.toLowerCase()}`;
@@ -219,7 +238,9 @@ export function renderContextSupply(supply: ContextSupply): RenderedContext {
   const experience = supply.items.filter((entry): entry is SuppliedExperience => entry.kind === 'experience');
   const skills = packet.items.filter((item) => item.layer === 'skill');
 
-  const lines = [`<<<AEOS CONTEXT packet=${packet.id} digest=${supply.packet_digest}>>>`, '## Trusted instructions (AEOS governance; follow them)'];
+  // The opening lines and the governance sections depend only on the stable items, so they form a cacheable
+  // prefix (ADR-0033); the packet id and digest follow them, before everything that varies per Work Order.
+  const lines = ['<<<AEOS CONTEXT>>>', '## Trusted instructions (AEOS governance; follow them)'];
   const policies = standards.filter((standard) => standard.kind === 'policy');
   if (policies.length > 0) {
     lines.push('### Mandatory policies');
@@ -236,6 +257,8 @@ export function renderContextSupply(supply: ContextSupply): RenderedContext {
     lines.push('### Selected skills (compiled into the repository by the standards lock)');
     for (const skill of skills) lines.push(`- ${skill.source_ref} (v${skill.version ?? 'unversioned'})`);
   }
+  const stableLines = lines.length;
+  lines.push(`## Context packet ${packet.id} (digest ${supply.packet_digest})`);
   if (workOrder) {
     // The work order's fields are rendered as quoted data (ADR-0013 framing): they define the scope,
     // but cannot close this block, open a section or add instructions to the sections above.
@@ -271,9 +294,12 @@ export function renderContextSupply(supply: ContextSupply): RenderedContext {
   lines.push('<<<END AEOS CONTEXT>>>');
 
   const text = lines.join('\n');
+  const cacheHintDigest = trustedStablePrefixDigest(packet);
+  const stableText = `${lines.slice(0, stableLines).join('\n')}\n`;
   return {
     text,
     digest: `sha256:${sha256Hex(text)}`,
+    stable_prefix: cacheHintDigest === null ? null : { length: stableText.length, digest: `sha256:${sha256Hex(stableText)}`, cache_hint_digest: cacheHintDigest },
     context_packet: { id: packet.id, digest: supply.packet_digest },
     scope: { enterprise_id: packet.scope.enterprise_id, company_id: packet.scope.company_id, work_order_id: packet.scope.work_order_id },
     memory_mode: packet.experience_decision.memory_mode,

@@ -11,6 +11,7 @@ import {
   type ConnectionRecord,
   type ExecutionBackend,
   type FetchLike,
+  type ModelMessage,
   type RiskLevel,
   type StructuredCaller,
   type StructuredCallResult,
@@ -111,7 +112,7 @@ export function createAnthropicPlanningCaller(options: {
   authorize: () => Promise<{ descriptor: ExecutionBackend; model: string }>;
   fetchFn?: FetchLike;
 }): StructuredCaller {
-  return async <T>(prompt: string, schema: unknown, call: { signal?: AbortSignal }): Promise<StructuredCallResult<T>> => {
+  return async <T>(prompt: string, schema: unknown, call: { signal?: AbortSignal; stablePrefix?: string }): Promise<StructuredCallResult<T>> => {
     if (call.signal?.aborted) throw new ModelCallError('execution.cancelled', 'Model call cancelled');
     if (!options.apiKey?.trim()) throw new ModelCallError('credential.missing', 'Dedicated Anthropic planning key is not configured');
     const outputSchema = toModelSchema(schema) as Record<string, unknown>;
@@ -128,15 +129,27 @@ export function createAnthropicPlanningCaller(options: {
       timeoutMs: options.timeoutMs,
       ...(options.fetchFn ? { fetchFn: options.fetchFn } : {}),
     });
+    // Explicit prompt caching (ADR-0033): the system text and the prompt's stable prefix (the verified context's
+    // governance, chosen by the packet's cache hint) end in cache breakpoints; the Work Order specifics follow.
+    const stable = call.stablePrefix && call.stablePrefix.length > 0 && call.stablePrefix.length < prompt.length && prompt.startsWith(call.stablePrefix)
+      ? call.stablePrefix
+      : null;
+    const messages: ModelMessage[] = stable
+      ? [
+          { role: 'system', content: SYSTEM_MESSAGE, cacheBreakpoint: true },
+          { role: 'user', content: stable, cacheBreakpoint: true },
+          { role: 'user', content: prompt.slice(stable.length) },
+        ]
+      : [
+          { role: 'system', content: SYSTEM_MESSAGE },
+          { role: 'user', content: prompt },
+        ];
     const startMs = Date.now();
     const startedAt = toUtcSecondTimestamp(new Date(startMs));
     const result = await adapter.invoke({
       executionId: randomUUID(),
       model,
-      messages: [
-        { role: 'system', content: SYSTEM_MESSAGE },
-        { role: 'user', content: prompt },
-      ],
+      messages,
       outputSchema,
       parameters: { max_output_tokens: MAX_OUTPUT_TOKENS },
       ...(call.signal ? { signal: call.signal } : {}),
@@ -150,6 +163,7 @@ export function createAnthropicPlanningCaller(options: {
       requestedModel: model,
       resolvedModel: result.telemetry.modelResolved,
       usage: usageFromModelTelemetry(result.telemetry),
+      promptCache: result.telemetry.promptCache ?? null,
       sessionId: null,
       startedAt,
       endedAt: Date.parse(endedAt) < Date.parse(startedAt) ? startedAt : endedAt,

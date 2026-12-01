@@ -1,4 +1,4 @@
-import type { ModelExecutionAdapter, ModelExecutionRequest, ModelExecutionResponse, ModelMessage, ModelProviderTelemetry, ModelStopReason } from './adapters.ts';
+import type { ModelExecutionAdapter, ModelExecutionRequest, ModelExecutionResponse, ModelMessage, ModelProviderTelemetry, ModelStopReason, PromptCacheUsage } from './adapters.ts';
 import { extractJsonDocument } from './cliProcess.ts';
 import { redactSecrets } from './redactor.ts';
 import { assertExecutionBackend } from './schemas.ts';
@@ -143,11 +143,61 @@ export function usageFromModelTelemetry(telemetry: ModelProviderTelemetry): Usag
 
 export const ANTHROPIC_API_VERSION = '2026-10-21';
 
+/** Explicit cache breakpoints the Messages API accepts per request. */
+export const ANTHROPIC_MAX_CACHE_BREAKPOINTS = 4;
+
+type AnthropicTextBlock = { type: 'text'; text: string; cache_control?: { type: 'ephemeral' } };
+
+function anthropicTextBlock(message: ModelMessage): AnthropicTextBlock {
+  return { type: 'text', text: message.content, ...(message.cacheBreakpoint ? { cache_control: { type: 'ephemeral' as const } } : {}) };
+}
+
+/**
+ * Request content with explicit prompt caching (ADR-0033): the system prompt as text
+ * blocks and consecutive same-role messages as one turn of text blocks, with
+ * `cache_control: {type: "ephemeral"}` (5-minute TTL) on every block a message marked as
+ * the end of a stable prefix. The cache is a prefix match over tools, system and messages.
+ */
+function anthropicCachedContent(messages: ReadonlyArray<ModelMessage>): { system: AnthropicTextBlock[]; messages: Array<{ role: 'user' | 'assistant'; content: AnthropicTextBlock[] }> } {
+  const breakpoints = messages.filter((m) => m.cacheBreakpoint).length;
+  if (breakpoints > ANTHROPIC_MAX_CACHE_BREAKPOINTS) {
+    throw new ModelCallError('input.invalid', `At most ${ANTHROPIC_MAX_CACHE_BREAKPOINTS} cache breakpoints are allowed per request, got ${breakpoints}`);
+  }
+  const system = messages.filter((m) => m.role === 'system').map(anthropicTextBlock);
+  const turns: Array<{ role: 'user' | 'assistant'; content: AnthropicTextBlock[] }> = [];
+  for (const message of messages) {
+    if (message.role === 'system') continue;
+    const last = turns.at(-1);
+    if (last && last.role === message.role) last.content.push(anthropicTextBlock(message));
+    else turns.push({ role: message.role, content: [anthropicTextBlock(message)] });
+  }
+  return { system, messages: turns };
+}
+
+/**
+ * Prompt-cache usage from an Anthropic `usage` block, or null when the response does not
+ * report both cache fields. Writes whose TTL split is missing or inconsistent are
+ * attributed to the 1-hour TTL, the higher price (never under-charged).
+ */
+function anthropicPromptCache(usage: Record<string, unknown>): PromptCacheUsage | null {
+  const writes = num(usage['cache_creation_input_tokens']);
+  const reads = num(usage['cache_read_input_tokens']);
+  if (writes === null || reads === null) return null;
+  const split = (usage['cache_creation'] ?? null) as Record<string, unknown> | null;
+  const fiveMinutes = split ? num(split['ephemeral_5m_input_tokens']) : null;
+  const oneHour = split ? num(split['ephemeral_1h_input_tokens']) : null;
+  if (fiveMinutes !== null && oneHour !== null && fiveMinutes + oneHour === writes) {
+    return { pricing: 'anthropic', writeTokens5m: fiveMinutes, writeTokens1h: oneHour, readTokens: reads };
+  }
+  return { pricing: 'anthropic', writeTokens5m: 0, writeTokens1h: writes, readTokens: reads };
+}
+
 /**
  * `POST /v1/messages` with `x-api-key` and `anthropic-version: 2026-10-21`.
  * Structured output uses `output_config.format` (`json_schema`); effort maps to
  * `output_config.effort`. Sampling parameters are never sent (the 2026-10-21
- * API version rejects them).
+ * API version rejects them). Messages marked `cacheBreakpoint` get explicit
+ * `cache_control` blocks; cache writes and reads are reported in the telemetry.
  */
 export class AnthropicMessagesAdapter extends HttpModelAdapter {
   async invoke(request: ModelExecutionRequest): Promise<ModelExecutionResponse> {
@@ -156,11 +206,12 @@ export class AnthropicMessagesAdapter extends HttpModelAdapter {
     if (request.outputSchema) outputConfig['format'] = { type: 'json_schema', schema: request.outputSchema };
     const effort = request.parameters?.effort;
     if (typeof effort === 'string') outputConfig['effort'] = effort;
-    const system = systemText(request.messages);
+    const cached = request.messages.some((m) => m.cacheBreakpoint) ? anthropicCachedContent(request.messages) : null;
+    const system = cached ? (cached.system.length > 0 ? cached.system : null) : systemText(request.messages);
     const body: Record<string, unknown> = {
       model: request.model,
       max_tokens: request.parameters?.max_tokens ?? request.parameters?.max_output_tokens ?? 16_000,
-      messages: request.messages.filter((m) => m.role !== 'system').map((m) => ({ role: m.role, content: m.content })),
+      messages: cached ? cached.messages : request.messages.filter((m) => m.role !== 'system').map((m) => ({ role: m.role, content: m.content })),
       ...(system ? { system } : {}),
       ...(Object.keys(outputConfig).length > 0 ? { output_config: outputConfig } : {}),
       ...(request.parameters?.stop ? { stop_sequences: [request.parameters.stop] } : {}),
@@ -186,11 +237,12 @@ export class AnthropicMessagesAdapter extends HttpModelAdapter {
         modelRequested: request.model,
         modelResolved: typeof json['model'] === 'string' ? json['model'] : null,
         pinned: false,
-        // Cache writes are billed input; cache reads are reported separately.
+        // Cache writes are billed input (at a premium, see promptCache); cache reads are reported separately.
         inputTokens: input === null ? null : input + (cacheWrite ?? 0),
         outputTokens: num(usage['output_tokens']),
         cachedInputTokens: num(usage['cache_read_input_tokens']),
         providerCost: null,
+        promptCache: anthropicPromptCache(usage),
       },
     };
   }

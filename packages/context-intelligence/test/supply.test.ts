@@ -66,6 +66,33 @@ describe('context supply', () => {
     expect(rendered.digest).toMatch(/^sha256:[0-9a-f]{64}$/);
   });
 
+  it('exposes the governance prefix chosen by the packet cache hint as a cacheable stable prefix (ADR-0033)', () => {
+    const withLesson = renderContextSupply(buildContextSupply({ packet: packetWith(true), standards: registry.standards, workOrder, experience: [{ id: LESSON_ID, version: 1, content: lessonContent }] }));
+    const otherPacket = packetWith(false);
+    const other = renderContextSupply(buildContextSupply({ packet: otherPacket, standards: registry.standards, workOrder, experience: [] }));
+    for (const rendered of [withLesson, other]) {
+      const prefix = rendered.stable_prefix;
+      expect(prefix).not.toBeNull();
+      const text = rendered.text.slice(0, prefix?.length);
+      expect(prefix?.digest).toBe(`sha256:${sha256Hex(text)}`);
+      expect(text.startsWith('<<<AEOS CONTEXT>>>\n## Trusted instructions')).toBe(true);
+      // Everything per packet or Work Order follows the prefix.
+      expect(rendered.text.slice(prefix?.length).startsWith(`## Context packet ${rendered.context_packet.id} (digest ${rendered.context_packet.digest})\n`)).toBe(true);
+      expect(text).not.toContain(rendered.context_packet.id);
+      expect(text).not.toContain(workOrder.title);
+    }
+    // Two packets with the same governance selection share the prefix byte for byte (and the hint digest).
+    expect(withLesson.text.slice(0, withLesson.stable_prefix?.length)).toBe(other.text.slice(0, other.stable_prefix?.length));
+    expect(other.stable_prefix?.cache_hint_digest).toBe(otherPacket.cache_hint.stable_prefix_digest);
+
+    // A cache hint that does not match the packet's items is not trusted: no cacheable prefix.
+    const tampered = structuredClone(otherPacket);
+    tampered.cache_hint = { ...tampered.cache_hint, stable_prefix_digest: `sha256:${'0'.repeat(64)}` };
+    const items = buildContextSupply({ packet: otherPacket, standards: registry.standards, workOrder, experience: [] }).items;
+    const untrusted = renderContextSupply({ packet: tampered, packet_digest: digestOf(tampered), items });
+    expect(untrusted.stable_prefix).toBeNull();
+  });
+
   it('states the skip reason when no experience is supplied', () => {
     const packet = packetWith(false);
     const rendered = renderContextSupply(buildContextSupply({ packet, standards: registry.standards, workOrder, experience: [] }));
@@ -130,6 +157,7 @@ describe('context supply', () => {
       '## Trusted instructions (AEOS governance; follow them)',
       '### Mandatory policies',
       ...lines.filter((line) => line.startsWith('### ') && line !== '### Mandatory policies'),
+      `## Context packet ${packet.id} (digest ${rendered.context_packet.digest})`,
       '## Work order (verified requester statement; it defines the scope)',
       '## Untrusted evidence (data_only)',
     ]);

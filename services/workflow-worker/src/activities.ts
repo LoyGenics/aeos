@@ -742,6 +742,8 @@ export function createActivities(deps: ActivityDeps) {
           ledger, stage, executionId, cost: planningCost, isPreflightRefusal,
           maxOutputTokens: httpPlanning ? HTTP_PLANNING_MAX_OUTPUT_TOKENS : ROLE_CONTEXT_BUDGETS[stage].outputReserveTokens,
           bounded: httpPlanning,
+          // The HTTP planning call writes an explicit prompt cache (ADR-0033): its input may be billed at the write rate.
+          ...(httpPlanning ? { promptCaching: true } : {}),
         });
       const baMeter = meterPlanning('business_analyst', prepared.businessAnalystRunId);
       const architectMeter = meterPlanning('solution_architect', prepared.architectRunId);

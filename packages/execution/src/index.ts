@@ -174,6 +174,7 @@ export {
 export type { GeminiCliOptions, GeminiStructuredOptions } from './geminiCli.ts';
 export {
   ANTHROPIC_API_VERSION,
+  ANTHROPIC_MAX_CACHE_BREAKPOINTS,
   AnthropicMessagesAdapter,
   GeminiGenerateContentAdapter,
   ModelCallError,
@@ -277,7 +278,7 @@ export {
   normalizeCodeTargetPath,
 } from './codeContext.ts';
 export type { BuildCodeContextInput, CodeContextBudget, CodeContextTarget, SuppliedCodeContext } from './codeContext.ts';
-export { assertModelContextForRequest, assertModelContextIntegrity, harnessContextFields, ModelContextError, quoteRequestText, withDisclosureCheck } from './modelContext.ts';
+export { assertModelContextForRequest, assertModelContextIntegrity, harnessContextFields, ModelContextError, quoteRequestText, stablePrefixText, withDisclosureCheck } from './modelContext.ts';
 export type { DisclosureCheck, ModelDisclosureStage, SuppliedModelContext } from './modelContext.ts';
 export { distillCandidateLessons, distillUnsuccessfulRunLessons } from './distill.ts';
 export {
@@ -310,6 +311,7 @@ export type {
   ModelMessage,
   ModelProviderTelemetry,
   ModelStopReason,
+  PromptCacheUsage,
   RequiredBackendCapabilities,
 } from './adapters.ts';
 
@@ -388,6 +390,7 @@ export {
   sessionUsageOf,
   WORKFLOW_BUDGET_LEDGER_SCHEMA,
   WorkflowBudgetLedger,
+  ANTHROPIC_PROMPT_CACHE_MULTIPLIERS,
 } from './budgetLedger.ts';
 export type {
   BudgetCostSource,
