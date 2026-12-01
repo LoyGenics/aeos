@@ -90,6 +90,8 @@
 .textarea {
   height: auto;
   padding: var(--space-2) var(--space-3);
+}
+
 .origin {
   display: inline-flex;
   flex-wrap: wrap;
