@@ -22,9 +22,21 @@ describe('QA2 skill evaluation findings', () => {
     const [record] = loadSkillOutputEvaluator()('requirements_analysis', analysis);
     expect(record?.verdict).toBe('fail');
     const finding = record?.findings[0] ?? '';
-    expect(finding.length).toBe(300);
+    // Truncated to exactly 300 characters, counted as Unicode code points like the schema's `maxLength`
+    // (JSON Schema counts code points; UTF-16 `.length` counts the astral character twice: 301 here).
+    expect(Array.from(finding).length).toBe(300);
+    // The astral character before the cut is kept whole, then the ellipsis.
+    expect(finding.endsWith('c\u{1F600}…')).toBe(true);
     // A lone surrogate is not valid Unicode: JSON.stringify emits "\ud83d", which PostgreSQL jsonb and
     // UTF-8 encoders reject or replace, so the run's metadata cannot round-trip through core-api.
     expect(finding.isWellFormed()).toBe(true);
+  });
+
+  it('keeps short findings with astral characters whole and repairs lone surrogates already in the model output', () => {
+    const evaluate = loadSkillOutputEvaluator();
+    const whole = evaluate('requirements_analysis', { ...fixture(), open_questions: [{ question: 'Which \u{1F4B6} rounding applies?', blocking: true, answer: null }] })[0]?.findings[0] ?? '';
+    expect(whole).toContain('Which \u{1F4B6} rounding applies?');
+    const broken = evaluate('requirements_analysis', { ...fixture(), open_questions: [{ question: `Which \uD83D rounding ${'x'.repeat(400)}`, blocking: true, answer: null }] })[0]?.findings[0] ?? '';
+    expect({ wellFormed: broken.isWellFormed(), codePoints: Array.from(broken).length, endsWithEllipsis: broken.endsWith('…') }).toEqual({ wellFormed: true, codePoints: 300, endsWithEllipsis: true });
   });
 });

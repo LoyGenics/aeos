@@ -781,7 +781,28 @@ export class LocalRunner {
             });
           }
 
-          if (lease.isDirty()) {
+          // Committed or staged edits of the standards files count as tampering too (ADR-0030 amendment).
+          const predictionCommittedPinTamper = lease.committedStandardsPinProblem();
+          if (predictionCommittedPinTamper) {
+            return finalize({
+              status: 'failed',
+              failure: standardsTamperedFailure(predictionCommittedPinTamper),
+              verifiedSummary: `Execution failed: ${predictionCommittedPinTamper} while preparing the pre-action impact prediction.`.slice(0, 2000),
+              decisions: [],
+              unresolvedQuestions: [],
+              worktreeOutcome: null,
+              predictionReceipt: null,
+              actionStartedAt: null,
+              standardsPin: lease.standardsPin,
+              baseRevision: lease.baseRevision,
+              model: defaultModel,
+              toolCalls: 0,
+              validationMs: 0,
+            });
+          }
+
+          // A commit made while predicting is a mutation too, although it leaves the working tree clean.
+          if (lease.isDirty() || lease.getHeadRevision() !== lease.baseRevision) {
             predictionProblems.push({
               code: 'prediction.late',
               message: 'Workspace was modified during preparePrediction before impact-prediction receipt.',
@@ -1201,6 +1222,33 @@ export class LocalRunner {
             validationMs,
           });
         }
+
+        // ADR-0030 amendment (QA2-R1): an agent with git can commit an edited standards file and put the compiled
+        // bytes back in the working tree; every commit since the base and the index are checked as well.
+        const committedPinTamper = lease.committedStandardsPinProblem();
+        if (committedPinTamper) {
+          return finalize({
+            status: 'failed',
+            failure: standardsTamperedFailure(committedPinTamper),
+            verifiedSummary: `Execution failed: ${committedPinTamper} during the agent session; no revision or patch was recorded. ${adapterOutcome.verifiedSummary}`.slice(0, 2000),
+            decisions: adapterOutcome.decisions,
+            unresolvedQuestions: adapterOutcome.unresolvedQuestions,
+            worktreeOutcome: null,
+            predictionReceipt,
+            actionStartedAt,
+            standardsPin: lease.standardsPin,
+            baseRevision: lease.baseRevision,
+            model: adapterOutcome.model,
+            toolCalls: adapterOutcome.toolCalls,
+            adapterUsage: adapterOutcome.usage,
+            adapterEnforcement: adapterOutcome.enforcement ?? plannedEnforcement,
+            validationMs,
+          });
+        }
+
+        // The compiled standards files are never the agent's work product: commits that carry them (e.g. after
+        // `git add -A`) are rebuilt with their base-revision content, so the revision under review is base + the change.
+        lease.excludeStandardsFromRevision(options.gitAuthor);
 
         // Commit changes into detached worktree if requested so head_revision is a distinct git commit.
         if (

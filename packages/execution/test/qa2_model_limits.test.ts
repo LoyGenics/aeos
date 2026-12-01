@@ -28,4 +28,15 @@ describe('QA2 model context limits for model names that are not in the table', (
     expect(modelContextLimits('codex-cli', 'claude-opus-5-5').basis).toBe('unknown_model');
     expect(modelContextLimits('gemini-cli', null).contextWindow).toBe(UNKNOWN_MODEL_CONTEXT_WINDOW);
   });
+
+  it('treats every other Object.prototype member as an unknown model on every Claude backend', () => {
+    for (const model of Object.getOwnPropertyNames(Object.prototype)) {
+      for (const backend of ['anthropic-messages-api', 'claude-code-cli']) {
+        const limits = modelContextLimits(backend, model);
+        expect({ model, backend, basis: limits.basis, contextWindow: limits.contextWindow, maxOutputTokens: limits.maxOutputTokens }).toEqual({
+          model, backend, basis: 'unknown_model', contextWindow: UNKNOWN_MODEL_CONTEXT_WINDOW, maxOutputTokens: null,
+        });
+      }
+    }
+  });
 });

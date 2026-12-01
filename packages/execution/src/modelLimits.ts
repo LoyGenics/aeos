@@ -28,7 +28,9 @@ export interface ModelContextLimits {
  * claude-api reference, cached 2026-11-03): context window and maximum output.
  */
 const CLAUDE_MODEL_TABLE_SOURCE = 'Anthropic model table (claude-api reference, cached 2026-11-03)';
-const CLAUDE_MODELS: Readonly<Record<string, { contextWindow: number; maxOutputTokens: number }>> = {
+// A Map, not an object literal: a model name such as `constructor`, `__proto__` or `toString` must never
+// resolve to an inherited object property (QA2-R2).
+const CLAUDE_MODELS: ReadonlyMap<string, { contextWindow: number; maxOutputTokens: number }> = new Map(Object.entries({
   'claude-fable-5-2': { contextWindow: 1_000_000, maxOutputTokens: 128_000 },
   'claude-mythos-5-2': { contextWindow: 1_000_000, maxOutputTokens: 128_000 },
   'claude-fable-5-1': { contextWindow: 1_000_000, maxOutputTokens: 128_000 },
@@ -46,7 +48,7 @@ const CLAUDE_MODELS: Readonly<Record<string, { contextWindow: number; maxOutputT
   'claude-haiku-5-5': { contextWindow: 1_000_000, maxOutputTokens: 128_000 },
   'claude-haiku-4-5': { contextWindow: 200_000, maxOutputTokens: 64_000 },
   'claude-haiku-4-5-20251001': { contextWindow: 200_000, maxOutputTokens: 64_000 },
-};
+}));
 
 /**
  * Claude Code may run a model with a smaller window than the API offers, and its
@@ -63,7 +65,7 @@ const CLAUDE_CODE_ALIASES = new Set(['sonnet', 'opus', 'haiku', 'fable', 'defaul
 
 function claudeModel(model: string): { contextWindow: number; maxOutputTokens: number } | undefined {
   // `[1m]`-style suffixes select a long-context variant; the base id decides the table row.
-  return CLAUDE_MODELS[model.replace(/\[[^\]]*\]$/, '')];
+  return CLAUDE_MODELS.get(model.replace(/\[[^\]]*\]$/, ''));
 }
 
 function unknown(backendKey: string, model: string | null, why: string): ModelContextLimits {
