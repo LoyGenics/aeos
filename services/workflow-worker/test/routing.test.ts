@@ -143,6 +143,8 @@ describe('supervised Anthropic Messages planning', () => {
       auth_method: 'api_key_env',
       billing_mode: 'metered_api',
       credential_ref: options.connectionRef ?? `env:${ANTHROPIC_PLANNING_KEY_ENV}`,
+      // Metered pricing lets the workflow ledger enforce the USD budget (ADR-0030).
+      pricing: { input_per_mtok_usd: '3', output_per_mtok_usd: '15' },
       execution_backend_key: ANTHROPIC_PLANNING_BACKEND,
       capabilities: ['structured_text'],
       model_defaults: { structured_text: 'claude-test-model' },

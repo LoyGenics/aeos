@@ -2,7 +2,7 @@ import { execFileSync } from 'node:child_process';
 import { existsSync, statSync } from 'node:fs';
 import { isAbsolute } from 'node:path';
 import { Context } from '@temporalio/activity';
-import { ApplicationFailure } from '@temporalio/common';
+import { ApplicationFailure, CancelledFailure } from '@temporalio/common';
 import {
   assembleContextPacket,
   buildContextSupply,
@@ -14,20 +14,34 @@ import {
 } from '@aeos/context-intelligence';
 import { digestOf } from '@aeos/contracts';
 import {
+  BudgetExhaustedError,
   buildStructuredCallMetadata,
   CLAUDE_CODE_BACKEND_KEY,
   ClaudeBusinessAnalyst,
   ClaudeSolutionArchitect,
   DETERMINISTIC_LOCAL_RUNNER_DESCRIPTOR,
+  estimateTokenCount,
+  loadSkillOutputEvaluator,
+  MeteredSessionAdapter,
+  meterStructuredCaller,
   ModelCallError,
   PipelineStageError,
+  redactSecrets,
+  runClaudeStructured,
   runSoftwareCompanyVerticalSlice,
+  runtimeLimit,
+  standardsRegistryDigest,
+  WorkflowBudgetLedger,
   type ClaudeStructuredCallOptions,
   type CommandSandbox,
   type ExecutionBackend,
   type ExperienceEpisode,
   type FetchLike,
+  type SkillEvaluationRecord,
+  type SkillOutputEvaluator,
+  type StructuredCaller,
   type SuppliedModelContext,
+  type WorkflowBudgetState,
 } from '@aeos/execution';
 import { DEFAULT_COMMAND_ISOLATION, type ClaudeRunnerConfig, type CliRunnerConfig, type CommandIsolationConfig } from './config.ts';
 import {
@@ -52,20 +66,74 @@ import {
 import { candidateLessonBodies, recordCandidateLessons, reportLessonOutcomes, type CandidateRecordResult } from './lessonRecorder.ts';
 import { decideMemory, lessonAvailabilityProblem, screenLessons, type MemoryPolicyInput } from './memoryPolicy.ts';
 import { startRunHeartbeat } from './runHeartbeat.ts';
+import { DeterministicPlanArchitect, ORCHESTRATION_STRATEGIES, selectOrchestrationStrategy, type OrchestrationDecision } from './orchestration.ts';
 import type {
   AgentIdentityRef,
   PlanningCallRecord,
   PreparedWorkOrder,
+  SliceControl,
   SliceOutcome,
+  SlicePartial,
   SoftwareWorkOrderInput,
   SoftwareWorkOrderResult,
 } from './types.ts';
+import {
+  assertBudgetEnforceable,
+  costSourceFor,
+  DEADLINE_ABORT_GRACE_MS,
+  DEFAULT_WORKFLOW_WALL_CLOCK_MINUTES,
+  HTTP_PLANNING_MAX_OUTPUT_TOKENS,
+  modelForBackend,
+  openWorkflowLedger,
+  PLANNING_TIMEOUT_MINUTES,
+  planningCallEnforcement,
+  ROLE_CONTEXT_BUDGETS,
+  suppliedContextBudget,
+  workflowLimits,
+} from './workflowBudget.ts';
 
 const TERMINAL = new Set(['completed', 'failed', 'cancelled', 'timed_out', 'blocked']);
 const HEARTBEAT_MS = 15_000;
 const DEFAULT_MAX_TURNS = 30;
 const PLANNING_MAX_TURNS = 12;
-const PLANNING_TIMEOUT_MS = 15 * 60_000;
+const PLANNING_TIMEOUT_MS = PLANNING_TIMEOUT_MINUTES * 60_000;
+
+/** Errors a model call raises before contacting the provider (nothing was spent). */
+function isPreflightRefusal(error: unknown): boolean {
+  if (error instanceof ApplicationFailure) return true;
+  return error instanceof ModelCallError && ['credential.missing', 'input.limit_exceeded'].includes(error.code);
+}
+
+/** Packet ids of the policies, rules and skills a registered context packet pinned (what the worktree must compile). */
+function packetSelection(packet: ContextPacket): { standards: Array<{ id: string; version: string }>; skills: Array<{ key: string; version: string }> } {
+  const standards: Array<{ id: string; version: string }> = [];
+  const skills: Array<{ key: string; version: string }> = [];
+  for (const item of packet.items) {
+    if (item.layer === 'policy' || item.layer === 'rule') {
+      const id = /^governance\/standards\/(.+)\.yaml$/.exec(item.source_ref)?.[1];
+      if (id && item.version) standards.push({ id, version: item.version });
+    } else if (item.layer === 'skill') {
+      const key = /^skills\/([^/]+)\//.exec(item.source_ref)?.[1];
+      if (key && item.version) skills.push({ key, version: item.version });
+    }
+  }
+  return { standards, skills };
+}
+
+/** Runs skill evaluators; an evaluator error is logged and yields no record (evaluations are advisory, ADR-0030). */
+function safeEvaluate(evaluate: SkillOutputEvaluator, subject: SkillEvaluationRecord['subject'], output: unknown): SkillEvaluationRecord[] {
+  try {
+    return evaluate(subject, output);
+  } catch (error) {
+    warn('Skill evaluation failed to run', { subject, error: error instanceof Error ? error.name : 'unknown' });
+    return [];
+  }
+}
+
+/** A non-retryable failure carrying what the slice had spent, for the workflow to record (ADR-0030). */
+function sliceFailure(message: string, type: string, partial: SlicePartial): ApplicationFailure {
+  return ApplicationFailure.nonRetryable(redactSecrets(message).slice(0, 2000), type, partial);
+}
 
 export interface ActivityDeps {
   coreApi: CoreApiClient;
@@ -83,6 +151,11 @@ export interface ActivityDeps {
   spawnFn?: ClaudeStructuredCallOptions['spawnFn'];
   /** Interval of run heartbeats to core-api while the slice executes (default 30 s; see runHeartbeat.ts). */
   runHeartbeatMs?: number;
+  /**
+   * Interval of Temporal activity heartbeats during the slice (default 15 s). Cancellation reaches the activity
+   * through heartbeat responses, so this (with the worker's heartbeat throttle) bounds cancellation latency.
+   */
+  activityHeartbeatMs?: number;
 }
 
 /** Isolation gate (ADR-0021): resolve where commands run, failing closed with a non-retryable error. */
@@ -128,6 +201,9 @@ function validateInput(input: SoftwareWorkOrderInput): void {
   const runIds = [input.businessAnalystRunId, input.architectRunId, input.engineerRunId, input.qaRunId];
   if (runIds.some((id) => typeof id !== 'string' || id.length === 0) || new Set(runIds).size !== runIds.length) {
     throw permanent('Four distinct run ids are required (business analyst, architect, engineer, QA)', 'InvalidInput');
+  }
+  if (input.orchestrationStrategy != null && !ORCHESTRATION_STRATEGIES.includes(input.orchestrationStrategy)) {
+    throw permanent(`Unknown orchestration strategy "${String(input.orchestrationStrategy)}" (expected ${ORCHESTRATION_STRATEGIES.join(' or ')})`, 'InvalidInput');
   }
   const handles = [input.businessAnalystHandle, input.architectHandle, input.engineerHandle, input.qaHandle];
   if (input.qaHandle === input.engineerHandle) {
@@ -190,6 +266,63 @@ export function createActivities(deps: ActivityDeps) {
       throw error;
     }
     return renderContextSupply(prepared.contextSupply);
+  }
+
+  /**
+   * Completes the planning runs whose calls produced a result (real provider usage, the
+   * workflow ledger and advisory skill evaluations) and cancels the others. Idempotent:
+   * terminal runs are skipped, so a retried activity records nothing twice.
+   */
+  async function completePlanningRuns(
+    prepared: PreparedWorkOrder,
+    calls: ReadonlyArray<PlanningCallRecord>,
+    suppliedContext: SuppliedModelContext,
+    budgetLedger: WorkflowBudgetState | null,
+    cancelReason?: string,
+  ): Promise<void> {
+    const planningKey = prepared.planningBackend?.key ?? CLAUDE_CODE_BACKEND_KEY;
+    const descriptor = (await coreApi.listExecutionBackends()).find((b) => b.key === planningKey)?.descriptor;
+    const harnessName = harnessNameFor(planningKey);
+    const limits = workflowLimits(prepared.budgets);
+    for (const [stage, runId, agent] of [
+      ['business_analyst', prepared.businessAnalystRunId, prepared.agents.businessAnalyst],
+      ['solution_architect', prepared.architectRunId, prepared.agents.architect],
+    ] as const) {
+      const run = await coreApi.findAgentRun(runId);
+      if (!run || TERMINAL.has(run.status)) continue;
+      const call = calls.find((c) => c.stage === stage);
+      if (!call || !descriptor) {
+        await coreApi.cancelAgentRun(runId, (cancelReason ?? `Planning call for ${stage} did not produce a result.`).slice(0, 500));
+        continue;
+      }
+      await coreApi.completeAgentRun(runId, {
+        status: 'completed',
+        execution_metadata: buildStructuredCallMetadata({
+          executionId: runId,
+          call,
+          descriptor,
+          scope: { enterpriseId: prepared.enterpriseId, companyId: prepared.company.id, companyKey: prepared.company.key, workOrderId: prepared.workOrder.id },
+          agent: { handle: agent.handle, agentId: agent.agentId },
+          standardsLockDigest: prepared.standardsLockDigest,
+          repository: { ref: prepared.repositoryRef, revision: prepared.baseRevision },
+          dataOrigin: prepared.dataOrigin,
+          ...(harnessName ? { harnessName } : {}),
+          suppliedContext,
+          ...(budgetLedger
+            ? {
+                budgets: { token_limit: limits.token_limit, cost_limit: limits.cost_limit, currency: limits.currency, max_wall_clock_minutes: PLANNING_TIMEOUT_MINUTES, max_retries: 0 },
+                enforcement: planningCallEnforcement({
+                  backendKey: planningKey,
+                  maxTurns: planningKey === CLAUDE_CODE_BACKEND_KEY ? PLANNING_MAX_TURNS : null,
+                  costCap: call.costCap ?? null,
+                  ledger: budgetLedger,
+                }),
+              }
+            : {}),
+          ...(call.skillEvaluations ? { skillEvaluations: call.skillEvaluations } : {}),
+        }),
+      });
+    }
   }
 
   return {
@@ -266,6 +399,24 @@ export function createActivities(deps: ActivityDeps) {
         anthropicPlanningKeyConfigured: Boolean(deps.anthropicPlanningKey?.trim()),
       });
       assertRoutedBackendIsolation(routing, deps);
+      // Workflow budget (ADR-0030): the ledger must be able to enforce the Work Order budget on every routed backend.
+      const runBudgets = runBudgetsFromWorkOrder(workOrder.budget);
+      const limits = workflowLimits(runBudgets);
+      assertBudgetEnforceable(limits, routing);
+      // The worktree compiles instructions from the local registry: it must be the one core-api imported (ADR-0030).
+      const localRegistryDigest = standardsRegistryDigest(deps.registryRoot);
+      if (localRegistryDigest !== registry.digest) {
+        throw permanent(
+          `The worker's standards registry (${localRegistryDigest}) is not the snapshot core-api imported (${registry.digest}); run bin/rails aeos:standards:import or update the worker checkout.`,
+          'StandardsLockMismatch',
+        );
+      }
+      const contextLimits = suppliedContextBudget(routing, input.claude?.model ?? null);
+      const orchestration = selectOrchestrationStrategy({
+        requested: input.orchestrationStrategy ?? null,
+        risk: governingRisk,
+        acceptanceCriteria: workOrder.acceptance_criteria.length,
+      });
       // Before any run is registered or the Work Order moves.
       const commandIsolation = await commandIsolationFor(deps.isolation ?? DEFAULT_COMMAND_ISOLATION, input);
 
@@ -325,24 +476,33 @@ export function createActivities(deps: ActivityDeps) {
         sourceRef: `core-api:work_orders/${workOrder.key}`,
       };
 
-      const packet = assembleContextPacket({
-        dataOrigin: input.dataOrigin,
-        scope: {
-          enterprise_id: enterprise.id,
-          company_id: company.id,
-          company_key: company.key,
-          work_order_id: workOrder.id,
-          execution_id: input.engineerRunId,
-        },
-        taskProfile: { task_type: 'implementation', risk_level: governingRisk, complexity: 'standard', role: identityOf(engineer).roleKey },
-        standards: { registryRoot: deps.registryRoot, lockDigest: registry.digest },
-        workOrder: workOrderContext,
-        repoDir: input.repoDir,
-        memoryMode: memory.memoryMode,
-        ...(memory.memoryMode === 'none' ? { memorySkipReason: memory.reason } : {}),
-        experienceCandidates: memory.candidates,
-        budget: { modelContextWindow: 200_000, outputReserveTokens: 16_000 },
-      });
+      let packet: ContextPacket;
+      try {
+        packet = assembleContextPacket({
+          dataOrigin: input.dataOrigin,
+          scope: {
+            enterprise_id: enterprise.id,
+            company_id: company.id,
+            company_key: company.key,
+            work_order_id: workOrder.id,
+            execution_id: input.engineerRunId,
+          },
+          taskProfile: { task_type: 'implementation', risk_level: governingRisk, complexity: 'standard', role: identityOf(engineer).roleKey },
+          standards: { registryRoot: deps.registryRoot, lockDigest: registry.digest },
+          workOrder: workOrderContext,
+          repoDir: input.repoDir,
+          memoryMode: memory.memoryMode,
+          ...(memory.memoryMode === 'none' ? { memorySkipReason: memory.reason } : {}),
+          experienceCandidates: memory.candidates,
+          // Sized for the tightest routed role and model (ADR-0030); mandatory layers that do not fit fail closed (ADR-0013 §4).
+          budget: { ...contextLimits.packet, onProtectedOverflow: 'fail' },
+        });
+      } catch (error) {
+        if (error instanceof ContextAssemblyError) {
+          throw permanent(`The context packet does not fit the routed models' context budget: ${error.message}`, 'ContextBudgetExceeded');
+        }
+        throw error;
+      }
 
       const engineerRun = await ensureRun(input.engineerRunId, {
         id: input.engineerRunId,
@@ -430,9 +590,13 @@ export function createActivities(deps: ActivityDeps) {
         repositoryRef: input.repositoryRef,
         dataOrigin: input.dataOrigin,
         commandIsolation,
-        budgets: runBudgetsFromWorkOrder(workOrder.budget),
+        budgets: runBudgets,
         contextSupply,
         memory: { mode: storedPacket.experience_decision.memory_mode, reason: storedPacket.experience_decision.skip_reason ?? memory.reason },
+        workflowBudget: openWorkflowLedger(workflowRef, limits),
+        wallClockMinutes: runBudgets.max_wall_clock_minutes ?? DEFAULT_WORKFLOW_WALL_CLOCK_MINUTES,
+        contextLimits,
+        orchestration,
       };
     },
 
@@ -440,11 +604,44 @@ export function createActivities(deps: ActivityDeps) {
      * Runs BA → Architect → Engineer → before/after regression check → Independent
      * QA on the local repository. Not retried: an agent session is not idempotent.
      */
-    async executeVerticalSlice(input: SoftwareWorkOrderInput, prepared: PreparedWorkOrder): Promise<SliceOutcome> {
+    async executeVerticalSlice(input: SoftwareWorkOrderInput, prepared: PreparedWorkOrder, control?: SliceControl): Promise<SliceOutcome> {
       const context = Context.current();
+      const engineerKey = prepared.engineerBackend.key;
+      const planningBackend = prepared.planningBackend;
+      const planningKey = planningBackend?.key ?? CLAUDE_CODE_BACKEND_KEY;
+      // Workflow budget (ADR-0030): one ledger for every model call, carried in Temporal history.
+      const limits = workflowLimits(prepared.budgets);
+      const ledger = prepared.workflowBudget
+        ? WorkflowBudgetLedger.restore(prepared.workflowBudget)
+        : WorkflowBudgetLedger.open({ workflowRef: `workflow software-work-order-${prepared.engineerRunId}`, tokenLimit: limits.token_limit, costLimit: limits.cost_limit, currency: limits.currency });
+      // Planning calls completed so far (set once the planning agents exist).
+      let completedCalls: () => PlanningCallRecord[] = () => [];
+      const partial = (): SlicePartial => ({ kind: 'aeos.slice-partial/v1', planningCalls: completedCalls(), budgetLedger: ledger.snapshot() });
+
+      // The slice spends model budget and changes a workspace: an attempt after the first never repeats it.
+      // It reports what the previous attempt recorded in its heartbeats so the workflow can record that spend.
+      if (context.info.attempt > 1) {
+        const recovered = (context.info.heartbeatDetails as { partial?: SlicePartial } | undefined)?.partial;
+        throw ApplicationFailure.nonRetryable(
+          'The vertical slice is never retried: a previous attempt may already have spent budget or changed the workspace.',
+          'SliceNotRetryable',
+          recovered ?? partial(),
+        );
+      }
+
+      // Whole-workflow wall clock (ADR-0030): the engineer run and QA end at the deadline; any call still running is aborted shortly after.
+      const deadlineAt = control?.deadlineAt ?? Date.now() + (prepared.wallClockMinutes ?? DEFAULT_WORKFLOW_WALL_CLOCK_MINUTES) * 60_000;
+      const deadlineController = new AbortController();
+      const deadlineTimer = setTimeout(
+        () => deadlineController.abort(new Error('Workflow wall clock exceeded')),
+        Math.max(0, deadlineAt + DEADLINE_ABORT_GRACE_MS - Date.now()),
+      );
+      const signal = AbortSignal.any([context.cancellationSignal, deadlineController.signal]);
+
       let phase = 'starting';
-      const heartbeat = setInterval(() => context.heartbeat({ phase }), HEARTBEAT_MS);
-      context.heartbeat({ phase });
+      const beat = () => context.heartbeat({ phase, partial: partial() });
+      const heartbeat = setInterval(beat, deps.activityHeartbeatMs ?? HEARTBEAT_MS);
+      beat();
       // Liveness for core-api, so the Living World shows these runs live until heartbeats stop.
       const runHeartbeat = startRunHeartbeat({
         coreApi,
@@ -452,17 +649,32 @@ export function createActivities(deps: ActivityDeps) {
         ...(deps.runHeartbeatMs ? { intervalMs: deps.runHeartbeatMs } : {}),
         log: (message) => context.log.warn(message),
       });
+      const stopTimers = () => {
+        clearInterval(heartbeat);
+        clearTimeout(deadlineTimer);
+        runHeartbeat.stop();
+      };
 
-      const engineerKey = prepared.engineerBackend.key;
-      const planningKey = prepared.planningBackend?.key ?? CLAUDE_CODE_BACKEND_KEY;
       // Validate the packet digest, scope and every supplied content digest before any model sees it.
       let suppliedContext: SuppliedModelContext;
       let descriptor: ExecutionBackend | undefined;
+      let registeredLockDigest: string;
       try {
         suppliedContext = suppliedContextFor(prepared);
         const backends = await coreApi.listExecutionBackends().catch(rethrowCoreApi);
         descriptor = backends.find((b) => b.key === engineerKey)?.descriptor as ExecutionBackend | undefined;
         if (!descriptor) throw permanent(`Execution backend "${engineerKey}" disappeared`, 'BackendNotRegistered');
+        // ADR-0030: the instructions compiled into the worktree come from the registry core-api registered for this run.
+        const engineerRecord = await coreApi.findAgentRun(prepared.engineerRunId).catch(rethrowCoreApi);
+        if (!engineerRecord) throw permanent(`Engineer run ${prepared.engineerRunId} is not registered in core-api`, 'RunConflict');
+        registeredLockDigest = engineerRecord.standards_lock_digest;
+        const localDigest = standardsRegistryDigest(deps.registryRoot);
+        if (registeredLockDigest !== localDigest || registeredLockDigest !== prepared.standardsLockDigest) {
+          throw permanent(
+            `The standards lock registered for run ${prepared.engineerRunId} (${registeredLockDigest}) does not match the worker's registry (${localDigest}); no instructions are compiled from a different registry.`,
+            'StandardsLockMismatch',
+          );
+        }
         const pins = suppliedContext.experience_refs.filter((ref) => ref.kind === 'lesson');
         if (pins.length > 0) {
           const lessons = new Map((await coreApi.listLessons().catch(rethrowCoreApi)).map((lesson) => [lesson.id, lesson]));
@@ -475,18 +687,27 @@ export function createActivities(deps: ActivityDeps) {
           }
         }
       } catch (error) {
-        clearInterval(heartbeat);
-        runHeartbeat.stop();
+        stopTimers();
         throw error;
       }
 
       // An explicit model request names a Claude model; other backends use their connection's default.
-      const modelFor = (key: string, routed: string | null | undefined) =>
-        (key === CLAUDE_CODE_BACKEND_KEY ? (input.claude?.model ?? routed) : routed) ?? undefined;
-      const model = modelFor(planningKey, prepared.planningBackend?.model);
-      const engineerModel = modelFor(engineerKey, prepared.engineerBackend.model);
+      const model = modelForBackend(planningBackend ?? { key: planningKey, model: null }, input.claude?.model) ?? undefined;
+      const engineerModel = modelForBackend(prepared.engineerBackend as { key: string; model: string | null }, input.claude?.model) ?? undefined;
       const runnerDeps = { claude: deps.claude, ...(deps.codex ? { codex: deps.codex } : {}), ...(deps.gemini ? { gemini: deps.gemini } : {}), ...(deps.spawnFn ? { spawnFn: deps.spawnFn } : {}) };
-      const planningCaller = planningKey === ANTHROPIC_PLANNING_BACKEND
+      const callOptions: ClaudeStructuredCallOptions = {
+        cwd: input.repoDir,
+        binary: deps.claude.binary,
+        env: deps.claude.env,
+        bare: deps.claude.bare,
+        maxTurns: PLANNING_MAX_TURNS,
+        timeoutMs: PLANNING_TIMEOUT_MS,
+        signal,
+        ...(model ? { model } : {}),
+        ...(deps.spawnFn ? { spawnFn: deps.spawnFn } : {}),
+      };
+      const httpPlanning = planningKey === ANTHROPIC_PLANNING_BACKEND;
+      const planningCaller: StructuredCaller = httpPlanning
         ? createAnthropicPlanningCaller({
             apiKey: deps.anthropicPlanningKey,
             timeoutMs: PLANNING_TIMEOUT_MS,
@@ -512,23 +733,25 @@ export function createActivities(deps: ActivityDeps) {
             ...(deps.planningFetchFn ? { fetchFn: deps.planningFetchFn } : {}),
           })
         : planningKey !== CLAUDE_CODE_BACKEND_KEY
-          ? structuredCallerFor(planningKey, runnerDeps, { ...(model ? { model } : {}), maxTurns: PLANNING_MAX_TURNS, timeoutMs: PLANNING_TIMEOUT_MS, signal: context.cancellationSignal })
-          : undefined;
-      const callOptions: ClaudeStructuredCallOptions = {
-        cwd: input.repoDir,
-        binary: deps.claude.binary,
-        env: deps.claude.env,
-        bare: deps.claude.bare,
-        maxTurns: PLANNING_MAX_TURNS,
-        timeoutMs: PLANNING_TIMEOUT_MS,
-        signal: context.cancellationSignal,
-        ...(model ? { model } : {}),
-        ...(deps.spawnFn ? { spawnFn: deps.spawnFn } : {}),
-      };
+          ? structuredCallerFor(planningKey, runnerDeps, { ...(model ? { model } : {}), maxTurns: PLANNING_MAX_TURNS, timeoutMs: PLANNING_TIMEOUT_MS, signal })
+          : (prompt, schema, o) => runClaudeStructured(prompt, schema, { ...callOptions, cwd: o.cwd, ...(o.signal ? { signal: o.signal } : {}), ...(o.maxBudgetUsd !== undefined ? { maxBudgetUsd: o.maxBudgetUsd } : {}) });
+      // Every model call reserves from the ledger first and is reconciled with its reported usage (ADR-0030).
+      const planningCost = costSourceFor(planningBackend ?? { key: planningKey, connectionKey: null });
+      const meterPlanning = (stage: 'business_analyst' | 'solution_architect', executionId: string) =>
+        meterStructuredCaller(planningCaller, {
+          ledger, stage, executionId, cost: planningCost, isPreflightRefusal,
+          maxOutputTokens: httpPlanning ? HTTP_PLANNING_MAX_OUTPUT_TOKENS : ROLE_CONTEXT_BUDGETS[stage].outputReserveTokens,
+          bounded: httpPlanning,
+        });
+      const baMeter = meterPlanning('business_analyst', prepared.businessAnalystRunId);
+      const architectMeter = meterPlanning('solution_architect', prepared.architectRunId);
       const brief = prepared.workOrder;
-      const planningOptions = { modelContext: suppliedContext, ...(planningCaller ? { caller: planningCaller } : {}) };
-      const ba = new ClaudeBusinessAnalyst(prepared.agents.businessAnalyst, brief, callOptions, planningOptions);
-      const architect = new ClaudeSolutionArchitect(prepared.agents.architect, input.verificationCommands, callOptions, planningOptions);
+      const ba = new ClaudeBusinessAnalyst(prepared.agents.businessAnalyst, brief, callOptions, { modelContext: suppliedContext, caller: baMeter.caller });
+      // ADR-0030: the compact strategy replaces only the architect call; every gate runs as in full.
+      const architect = prepared.orchestration?.ran === 'compact'
+        ? new DeterministicPlanArchitect(prepared.agents.architect, input.verificationCommands)
+        : new ClaudeSolutionArchitect(prepared.agents.architect, input.verificationCommands, callOptions, { modelContext: suppliedContext, caller: architectMeter.caller });
+      const architectCalls = () => (architect instanceof ClaudeSolutionArchitect ? architect.calls : []);
       const isolationConfig = deps.isolation ?? DEFAULT_COMMAND_ISOLATION;
       let commandSandbox: CommandSandbox;
       try {
@@ -538,13 +761,14 @@ export function createActivities(deps: ActivityDeps) {
           prepared.commandIsolation ?? (await commandIsolationFor(isolationConfig, input)),
         );
       } catch (error) {
-        clearInterval(heartbeat);
-        runHeartbeat.stop();
+        stopTimers();
         throw error;
       }
+      const engineerCost = costSourceFor(prepared.engineerBackend as Parameters<typeof costSourceFor>[0]);
+      let predictionMeter: ReturnType<typeof meterStructuredCaller> | null = null;
       // Read-only prediction inside the engineer's worktree, before any change, on the engineer's backend (same context).
       // The routed adapter keeps ADR-0021's session boundary (Claude native Bash sandbox, Codex OS sandbox, Gemini without shell).
-      const engineerAdapter = engineerAdapterFor(engineerKey, descriptor, runnerDeps, {
+      const routedAdapter = engineerAdapterFor(engineerKey, descriptor, runnerDeps, {
         ...(engineerModel ? { model: engineerModel } : {}),
         maxTurns: input.claude?.maxTurns ?? DEFAULT_MAX_TURNS,
         prediction: { ...(engineerModel ? { model: engineerModel } : {}), maxTurns: PLANNING_MAX_TURNS, timeoutMs: PLANNING_TIMEOUT_MS },
@@ -552,21 +776,50 @@ export function createActivities(deps: ActivityDeps) {
         onPredicting: () => {
           phase = 'impact_prediction';
         },
+        wrapPredictionCaller: (caller) => {
+          predictionMeter = meterStructuredCaller(caller, {
+            ledger, stage: 'impact_prediction', executionId: prepared.engineerRunId, cost: engineerCost, isPreflightRefusal,
+            maxOutputTokens: ROLE_CONTEXT_BUDGETS.impact_prediction.outputReserveTokens, bounded: false,
+          });
+          return predictionMeter.caller;
+        },
       });
-      const record = (stage: PlanningCallRecord['stage'], handle: string) => (c: (typeof ba.calls)[number] | (typeof architect.calls)[number]): PlanningCallRecord => ({
-        stage,
-        handle,
-        resolvedModel: c.resolvedModel,
-        requestedModel: c.requestedModel,
-        usage: c.usage,
-        startedAt: c.startedAt,
-        endedAt: c.endedAt,
-        durationMs: c.durationMs,
+      const engineerAdapter = new MeteredSessionAdapter(routedAdapter, {
+        ledger,
+        executionId: prepared.engineerRunId,
+        cost: engineerCost,
+        inputTokens: estimateTokenCount(suppliedContext.text) + 2_000,
+        outputReserveTokens: ROLE_CONTEXT_BUDGETS.engineer_session.outputReserveTokens,
+        predictionUsage: () => (predictionMeter as ReturnType<typeof meterStructuredCaller> | null)?.lastUsage() ?? null,
       });
+      // Skill evaluators on the real outputs (ADR-0030): advisory evidence recorded with each run.
+      const evaluateSkills = loadSkillOutputEvaluator(deps.registryRoot);
+      // Each BA output is evaluated once (heartbeats rebuild the call records every interval).
+      const baEvaluations = new Map<unknown, SkillEvaluationRecord[]>();
+      const evaluateBa = (output: unknown) => {
+        if (!baEvaluations.has(output)) baEvaluations.set(output, safeEvaluate(evaluateSkills, 'requirements_analysis', redactSecrets(output)));
+        return baEvaluations.get(output) as SkillEvaluationRecord[];
+      };
+      const record = (stage: PlanningCallRecord['stage'], handle: string) => (c: (typeof ba.calls)[number] | ReturnType<typeof architectCalls>[number], index: number): PlanningCallRecord => {
+        const entry = ledger.entry(`${stage}:${stage === 'business_analyst' ? prepared.businessAnalystRunId : prepared.architectRunId}:${index + 1}`);
+        return {
+          stage,
+          handle,
+          resolvedModel: c.resolvedModel,
+          requestedModel: c.requestedModel,
+          usage: c.usage,
+          startedAt: c.startedAt,
+          endedAt: c.endedAt,
+          durationMs: c.durationMs,
+          costCap: entry?.cost_cap ?? null,
+          ...(stage === 'business_analyst' ? { skillEvaluations: evaluateBa(c.output) } : {}),
+        };
+      };
       const planningCalls = (): PlanningCallRecord[] => [
         ...ba.calls.map(record('business_analyst', ba.identity.handle)),
-        ...architect.calls.map(record('solution_architect', architect.identity.handle)),
+        ...architectCalls().map(record('solution_architect', architect.identity.handle)),
       ];
+      completedCalls = planningCalls;
 
       try {
         const result = await runSoftwareCompanyVerticalSlice({
@@ -584,7 +837,7 @@ export function createActivities(deps: ActivityDeps) {
           governingRisk: prepared.governingRisk,
           problemStatement: input.problemStatement ?? prepared.workOrder.description ?? prepared.workOrder.title,
           constraints: input.constraints ?? [],
-          standardsLockDigest: prepared.standardsLockDigest,
+          standardsLockDigest: registeredLockDigest,
           contextPacketRef: prepared.contextPacketRef,
           businessAnalyst: ba,
           solutionArchitect: architect,
@@ -593,8 +846,25 @@ export function createActivities(deps: ActivityDeps) {
           qa: { identity: prepared.agents.qa },
           commandSandbox,
           ...(prepared.budgets ? { budgets: prepared.budgets } : {}),
-          ...(deps.worktreeParentDir ? { worktreeOptions: { worktreeParentDir: deps.worktreeParentDir } } : {}),
-          signal: context.cancellationSignal,
+          // ADR-0030: the standards lock and AGENTS.md compiled from the registered registry, matching the packet.
+          worktreeOptions: {
+            ...(deps.worktreeParentDir ? { worktreeParentDir: deps.worktreeParentDir } : {}),
+            pinStandards: {
+              registryRoot: deps.registryRoot,
+              role: prepared.contextSupply.packet.task_profile.role,
+              riskLevel: prepared.governingRisk,
+              taskTypes: [prepared.contextSupply.packet.task_profile.task_type],
+              expectedRegistryDigest: registeredLockDigest,
+              expectedSelection: packetSelection(prepared.contextSupply.packet),
+            },
+          },
+          signal,
+          deadlineAt,
+          skillEvaluator: (subject, output) => safeEvaluate(evaluateSkills, subject, output),
+          workflowBudget: () => ledger.record(),
+          engineerLimitOverrides: [
+            runtimeLimit('max_retries', String(limits.max_retries), 'aeos workflow worker: the engineer session runs once per workflow (Temporal maximumAttempts 1; no model call is retried)'),
+          ],
           onEvent: (event) => {
             phase = event.type;
           },
@@ -611,6 +881,7 @@ export function createActivities(deps: ActivityDeps) {
           regressionsDetected: result.regressionReport.regressionsDetected,
           episode: result.episode,
           planningCalls: planningCalls(),
+          budgetLedger: ledger.snapshot(),
         };
       } catch (error) {
         if (error instanceof PipelineStageError && error.engineerRun) {
@@ -624,52 +895,37 @@ export function createActivities(deps: ActivityDeps) {
             planningCalls: planningCalls(),
             episode: recorded?.episode ?? null,
             episodeProblems: recorded ? recorded.problems : ['The pipeline sealed no episode for this run.'],
+            budgetLedger: ledger.snapshot(),
           };
         }
-        if (context.cancellationSignal.aborted || error instanceof ApplicationFailure) throw error;
         const message = error instanceof Error ? error.message : String(error);
+        if (context.cancellationSignal.aborted) {
+          // Reported as a cancellation, with what was spent, so the workflow records accurate runs (ADR-0030).
+          throw new CancelledFailure(`Vertical slice cancelled: ${redactSecrets(message).slice(0, 500)}`, [partial()]);
+        }
+        if (error instanceof BudgetExhaustedError) throw sliceFailure(error.message, 'BudgetExhausted', partial());
+        if (deadlineController.signal.aborted) {
+          throw sliceFailure(`The workflow's wall clock (${prepared.wallClockMinutes ?? DEFAULT_WORKFLOW_WALL_CLOCK_MINUTES} minutes) ended before the vertical slice: ${message}`, 'WorkflowWallClockExceeded', partial());
+        }
+        if (error instanceof ApplicationFailure) throw sliceFailure(error.message, error.type ?? 'VerticalSliceError', partial());
         const type = error instanceof ModelCallError ? error.code : error instanceof Error ? error.name : 'VerticalSliceError';
-        throw permanent(message, type);
+        throw sliceFailure(message, type, partial());
       } finally {
-        clearInterval(heartbeat);
-        runHeartbeat.stop();
+        stopTimers();
       }
     },
 
     /** Reports the real outcome to core-api: run completions and the experience episode. */
     async recordSliceOutcome(prepared: PreparedWorkOrder, outcome: SliceOutcome): Promise<SoftwareWorkOrderResult> {
       try {
-        // Planning calls: one agent run each, completed with real provider token usage.
-        const planningKey = prepared.planningBackend?.key ?? CLAUDE_CODE_BACKEND_KEY;
-        const descriptor = (await coreApi.listExecutionBackends()).find((b) => b.key === planningKey)?.descriptor;
-        const harnessName = harnessNameFor(planningKey);
-        for (const [stage, runId, agent] of [
-          ['business_analyst', prepared.businessAnalystRunId, prepared.agents.businessAnalyst],
-          ['solution_architect', prepared.architectRunId, prepared.agents.architect],
-        ] as const) {
-          const run = await coreApi.findAgentRun(runId);
-          if (!run || TERMINAL.has(run.status)) continue;
-          const call = outcome.planningCalls.find((c) => c.stage === stage);
-          if (!call || !descriptor) {
-            await coreApi.cancelAgentRun(runId, `Planning call for ${stage} did not produce a result.`);
-            continue;
-          }
-          await coreApi.completeAgentRun(runId, {
-            status: 'completed',
-            execution_metadata: buildStructuredCallMetadata({
-              executionId: runId,
-              call,
-              descriptor,
-              scope: { enterpriseId: prepared.enterpriseId, companyId: prepared.company.id, companyKey: prepared.company.key, workOrderId: prepared.workOrder.id },
-              agent: { handle: agent.handle, agentId: agent.agentId },
-              standardsLockDigest: prepared.standardsLockDigest,
-              repository: { ref: prepared.repositoryRef, revision: prepared.baseRevision },
-              dataOrigin: prepared.dataOrigin,
-              ...(harnessName ? { harnessName } : {}),
-              suppliedContext: outcome.suppliedContext,
-            }),
-          });
-        }
+        // Planning calls: one agent run each, completed with real provider token usage and the workflow ledger.
+        await completePlanningRuns(
+          prepared,
+          outcome.planningCalls,
+          outcome.suppliedContext,
+          outcome.budgetLedger ?? null,
+          prepared.orchestration?.ran === 'compact' ? `Solution architect not called: compact orchestration strategy. ${prepared.orchestration.reason}` : undefined,
+        );
 
         const engineerRun = await coreApi.findAgentRun(prepared.engineerRunId);
         if (engineerRun && !TERMINAL.has(engineerRun.status)) {
@@ -757,19 +1013,32 @@ export function createActivities(deps: ActivityDeps) {
         }
 
         const recordedEpisode = episode as SoftwareWorkOrderResult['episode'];
+        // Advisory skill evaluations (ADR-0030): surfaced to the reviewer, never a gate.
+        const skillEvaluations = [
+          ...outcome.planningCalls.flatMap((call) => (call.skillEvaluations ?? []).map((e) => ({ runId: call.stage === 'business_analyst' ? prepared.businessAnalystRunId : prepared.architectRunId, e }))),
+          ...(outcome.engineer.metadata.skill_evaluations ?? []).map((e) => ({ runId: prepared.engineerRunId, e })),
+          ...(outcome.kind === 'completed' ? (outcome.qaMetadata.skill_evaluations ?? []) : []).map((e) => ({ runId: prepared.qaRunId, e })),
+        ].map(({ runId, e }) => ({ runId, skillKey: e.skill_key, subject: e.subject, verdict: e.verdict }));
+        const failedSkills = [...new Set(skillEvaluations.filter((e) => e.verdict === 'fail').map((e) => e.skillKey))];
+        for (const skillKey of failedSkills) warn('Advisory skill evaluation failed', { skillKey, engineerRunId: prepared.engineerRunId });
+        const orchestration: OrchestrationDecision = prepared.orchestration ?? { requested: 'full', ran: 'full', reason: 'Default strategy.' };
+        const orchestrationNote = orchestration.ran === 'compact' ? ' Orchestration: compact (architect call skipped by policy; prediction, regression check and independent QA ran).' : '';
+        const skillNote = failedSkills.length > 0 ? ` Advisory skill evaluations failed: ${failedSkills.join(', ')} (see run metadata).` : '';
+        const ledger = outcome.budgetLedger ? WorkflowBudgetLedger.restore(outcome.budgetLedger) : null;
+        const budgetNote = ledger?.exhausted ? ` Budget: ${ledger.refusal ?? 'exhausted'}` : '';
         const current = await coreApi.getWorkOrder(prepared.workOrder.key);
         if (current.state === 'running') {
           if (outcome.kind === 'completed') {
             await coreApi.transitionWorkOrder(
               prepared.workOrder.key,
               'submit_for_review',
-              `Independent QA verdict "${outcome.verdict}" (${outcome.regressionsDetected} regressions detected); experience episode ${recordedEpisode?.episodeId ?? 'not recorded'}. Acceptance needs an independent reviewer.`,
+              `Independent QA verdict "${outcome.verdict}" (${outcome.regressionsDetected} regressions detected); experience episode ${recordedEpisode?.episodeId ?? 'not recorded'}. Acceptance needs an independent reviewer.${orchestrationNote}${skillNote}`.slice(0, 1000),
             );
           } else {
             await coreApi.transitionWorkOrder(
               prepared.workOrder.key,
               'fail',
-              `Engineer run ${prepared.engineerRunId} ended ${outcome.engineer.status}; experience episode ${recordedEpisode?.episodeId ?? 'not recorded'}.`,
+              `Engineer run ${prepared.engineerRunId} ended ${outcome.engineer.status}; experience episode ${recordedEpisode?.episodeId ?? 'not recorded'}.${budgetNote}`.slice(0, 1000),
             );
           }
         }
@@ -791,6 +1060,9 @@ export function createActivities(deps: ActivityDeps) {
           refusedCandidateLessons: candidates.refused,
           lessonOutcomes,
           episodeNotRecordedReason,
+          orchestration,
+          budget: ledger ? { state: ledger.exhausted ? 'exhausted' : 'open', refusal: ledger.refusal, totals: ledger.snapshot().totals } : null,
+          skillEvaluations,
         };
       } catch (error) {
         rethrowCoreApi(error);
@@ -798,7 +1070,17 @@ export function createActivities(deps: ActivityDeps) {
     },
 
     /** Cancels runs left active when the slice could not finish (never deletes them). */
-    async abandonRuns(prepared: PreparedWorkOrder, reason: string): Promise<void> {
+    async abandonRuns(prepared: PreparedWorkOrder, reason: string, partial?: SlicePartial | null): Promise<void> {
+      // Planning calls that completed before the slice stopped spent real tokens: record them (ADR-0030).
+      if (partial && partial.planningCalls.length > 0) {
+        let suppliedContext: SuppliedModelContext | null;
+        try {
+          suppliedContext = renderContextSupply(prepared.contextSupply);
+        } catch {
+          suppliedContext = null;
+        }
+        if (suppliedContext) await completePlanningRuns(prepared, partial.planningCalls, suppliedContext, partial.budgetLedger, reason).catch(rethrowCoreApi);
+      }
       for (const id of [prepared.businessAnalystRunId, prepared.architectRunId, prepared.engineerRunId, prepared.qaRunId]) {
         const run = await coreApi.findAgentRun(id);
         if (run && !TERMINAL.has(run.status)) {

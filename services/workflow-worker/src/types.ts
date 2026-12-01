@@ -1,5 +1,19 @@
 import type { ContextSupply } from '@aeos/context-intelligence';
-import type { AgentRunRequest, AgentRunResult, ExecutionMetadata, ExperienceEpisode, RunFailure, RunStatus, SuppliedModelContext, UsageItem } from '@aeos/execution';
+import type {
+  AgentRunRequest,
+  AgentRunResult,
+  BillingMode,
+  ExecutionMetadata,
+  ExperienceEpisode,
+  RunFailure,
+  RunStatus,
+  SkillEvaluationRecord,
+  SuppliedModelContext,
+  UsageItem,
+  WorkflowBudgetState,
+} from '@aeos/execution';
+import type { SuppliedContextBudget } from './workflowBudget.ts';
+import type { OrchestrationDecision, OrchestrationStrategy } from './orchestration.ts';
 import type { CandidateRecordResult, LessonOutcomeReport } from './lessonRecorder.ts';
 import type { ExperienceArm } from './memoryPolicy.ts';
 
@@ -39,6 +53,8 @@ export interface SoftwareWorkOrderInput {
   skipExperience?: boolean;
   /** Controlled research arm; research runs receive experience only with "with_experience". */
   experienceArm?: ExperienceArm | null;
+  /** Orchestration strategy (ADR-0030); `full` unless a starter explicitly asks for `compact`. */
+  orchestrationStrategy?: OrchestrationStrategy | null;
 }
 
 /** A router decision for one capability (ADR-0022). */
@@ -52,6 +68,10 @@ export interface RoutedBackend {
   rationale: string[];
   /** Ranked alternatives that also qualified (not used within a run: each run is registered against one backend). */
   fallbacks: string[];
+  /** Billing of the routed connection (`unknown` without one); decides how the ledger learns each call's cost (ADR-0030). */
+  billing?: BillingMode;
+  /** Configured metered prices of the routed connection (USD per million tokens). */
+  price?: { inputPerMTokUsd: number | null; outputPerMTokUsd: number | null } | null;
 }
 
 /** Per-repository container policy from the operator registry (never from the web request). */
@@ -120,6 +140,30 @@ export interface PreparedWorkOrder {
   commandIsolation?: ResolvedCommandIsolation;
   /** Engineer run budgets from the Work Order budget. */
   budgets?: Partial<AgentRunRequest['budgets']>;
+  /** Opening state of the workflow budget ledger (ADR-0030); absent in workflows prepared before it. */
+  workflowBudget?: WorkflowBudgetState;
+  /** Wall clock of the whole workflow in minutes (Work Order budget; ADR-0030). */
+  wallClockMinutes?: number;
+  /** Context budgets derived from the routed backends and models (ADR-0030). */
+  contextLimits?: SuppliedContextBudget;
+  /** Which orchestration strategy runs and why (ADR-0030); absent means `full`. */
+  orchestration?: OrchestrationDecision;
+}
+
+/** Deadline the workflow passes to the vertical slice (ADR-0030). */
+export interface SliceControl {
+  /** Epoch milliseconds by which the whole workflow must end. */
+  deadlineAt: number;
+}
+
+/**
+ * What a slice that did not finish had already spent (ADR-0030), carried in failure
+ * details, cancellation details and heartbeat details so the workflow can record it.
+ */
+export interface SlicePartial {
+  kind: 'aeos.slice-partial/v1';
+  planningCalls: PlanningCallRecord[];
+  budgetLedger: WorkflowBudgetState | null;
 }
 
 export interface PlanningCallRecord {
@@ -131,6 +175,10 @@ export interface PlanningCallRecord {
   startedAt: string;
   endedAt: string;
   durationMs: number;
+  /** USD cap the call ran under (the workflow budget that remained), when it had one. */
+  costCap?: string | null;
+  /** Skill evaluations of the call's structured output (ADR-0030); advisory. */
+  skillEvaluations?: SkillEvaluationRecord[];
 }
 
 export interface EngineerOutcome {
@@ -150,6 +198,8 @@ export type SliceOutcome =
       planningCalls: PlanningCallRecord[];
       /** Context block placed in every model input of this run (BA, architect, predictor, engineer). */
       suppliedContext: SuppliedModelContext;
+      /** Workflow budget ledger after the last model call (ADR-0030). */
+      budgetLedger?: WorkflowBudgetState;
     }
   | {
       kind: 'engineer_unsuccessful';
@@ -161,6 +211,8 @@ export type SliceOutcome =
       episode: ExperienceEpisode | null;
       /** Why no episode could be sealed (schema or invariant problems); empty when one was. */
       episodeProblems: string[];
+      /** Workflow budget ledger after the last model call (ADR-0030). */
+      budgetLedger?: WorkflowBudgetState;
     };
 
 export interface SoftwareWorkOrderResult {
@@ -185,4 +237,10 @@ export interface SoftwareWorkOrderResult {
   lessonOutcomes: LessonOutcomeReport[];
   /** Why no episode was recorded for an unsuccessful engineer run (contract problems or a core-api refusal); null otherwise. */
   episodeNotRecordedReason: string | null;
+  /** Workflow budget at the end (ADR-0030). */
+  budget?: { state: 'open' | 'exhausted'; refusal: string | null; totals: WorkflowBudgetState['totals'] } | null;
+  /** Orchestration strategy that ran (ADR-0030). */
+  orchestration?: OrchestrationDecision;
+  /** Advisory skill evaluations of the run's structured outputs (ADR-0030). */
+  skillEvaluations?: Array<{ runId: string; skillKey: string; subject: SkillEvaluationRecord['subject']; verdict: 'pass' | 'fail' }>;
 }

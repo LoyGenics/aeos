@@ -226,3 +226,15 @@ separator stay quoted in the context block and the session and prediction prompt
 11 Docker negative tests still pass. Not proven: the Claude `Edit(…/.git)` deny rules
 against a real session; `GIT_ALLOW_PROTOCOL` (no host git command here uses a remote);
 Codex itself (still not runnable on this host).
+
+## Amendment 2 (2026-12-01): budgets are workflow-wide ([ADR-0030](0030-workflow-budgets-standards-pinning-and-context-limits.md))
+
+Decision 4 and the consequence "planning and prediction calls … are turn-capped but not
+cost-capped" no longer hold. One workflow budget ledger reserves before every model call (BA,
+architect, impact prediction, engineer session) and reconciles with reported usage; the next call
+is refused (`BudgetExhausted`) once the Work Order limit would be exceeded, and calls without
+reported usage are charged what they could have spent. Claude Code calls, planning and prediction
+included, get `--max-budget-usd` equal to the USD that remains — the engineer session no longer
+receives the whole Work Order limit. The ledger is recorded in `enforcement.workflow_budget`; the
+whole workflow is bounded by the Work Order wall clock. The "per-run cost apportionment" revisit
+condition is addressed by the ledger, not by fixed shares.

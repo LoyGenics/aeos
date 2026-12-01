@@ -61,7 +61,7 @@ describe('workflow-worker activities', () => {
     expect(supervised.api.transitions).toEqual([]);
   });
 
-  it('records supervised host execution honestly and passes the sandbox, budgets and limits to the engineer', async () => {
+  it('records supervised host execution honestly and passes the sandbox, the remaining workflow budget and limits to the engineer', async () => {
     const { repo, api, activities, claude, env } = setup({
       budget: { currency: 'USD', limit: '12.50', token_limit: null, max_retries: 2, max_rework_cycles: 3, max_delegation_depth: 3, max_wall_clock_minutes: 45 },
     });
@@ -77,12 +77,28 @@ describe('workflow-worker activities', () => {
     const enforcement = outcome.engineer.metadata.enforcement;
     expect(enforcement?.commands).toMatchObject({ isolation: 'host', image: null, resources: null });
     expect(enforcement?.agent_session).toMatchObject({ shell: 'sandboxed', network_egress: 'denied', network_enforced: true });
+    // ADR-0030: the session is capped at what the BA, architect and prediction calls left (0.001 USD each in the fake CLI).
     expect(enforcement?.limits).toEqual(
       expect.arrayContaining([
-        expect.objectContaining({ name: 'cost_limit', value: '12.5', enforcement: 'runtime' }),
-        expect.objectContaining({ name: 'max_wall_clock_minutes', value: '45', enforcement: 'runtime' }),
+        expect.objectContaining({ name: 'cost_limit', value: '12.497', enforcement: 'runtime' }),
+        expect.objectContaining({ name: 'max_wall_clock_minutes', enforcement: 'runtime' }),
+        expect.objectContaining({ name: 'max_retries', value: '2', enforcement: 'runtime' }),
       ]),
     );
+    const wallClock = Number(enforcement?.limits.find((l) => l.name === 'max_wall_clock_minutes')?.value);
+    expect(wallClock).toBeGreaterThan(44);
+    expect(wallClock).toBeLessThanOrEqual(45);
+    expect(enforcement?.workflow_budget).toMatchObject({
+      limits: { token_limit: null, cost_limit: '12.5', currency: 'USD' },
+      state: 'open',
+      totals: { charged_cost: '0.005', cost_by_measurement: { estimated: '0.005', unknown: '0' }, unknown_cost_calls: 0 },
+    });
+    expect(enforcement?.workflow_budget?.entries.map((e) => [e.stage, e.status, e.cost_cap])).toEqual([
+      ['business_analyst', 'reconciled', '12.5'],
+      ['solution_architect', 'reconciled', '12.499'],
+      ['impact_prediction', 'reconciled', '12.498'],
+      ['engineer_session', 'reconciled', '12.497'],
+    ]);
     expect(outcome.qaMetadata.enforcement?.commands).toMatchObject({ isolation: 'host', workspace_mount: 'read_write' });
 
     const invocations = claude.takeInvocations();
@@ -96,7 +112,8 @@ describe('workflow-worker activities', () => {
     }
     const argv = invocations.find((i) => i.kind === 'engineer_session')?.argv ?? [];
     expect(argv).toContain('--restricted');
-    expect(argv[argv.indexOf('--max-budget-usd') + 1]).toBe('12.5');
+    expect(argv[argv.indexOf('--max-budget-usd') + 1]).toBe('12.497');
+    expect(planning.map((call) => call.argv[call.argv.indexOf('--max-budget-usd') + 1])).toEqual(['12.5', '12.499']);
     const settings = JSON.parse(argv[argv.indexOf('--settings') + 1] as string) as { sandbox: { failIfUnavailable: boolean; credentials: { files: Array<{ path: string }> } } };
     expect(settings.sandbox.failIfUnavailable).toBe(true);
     expect(settings.sandbox.credentials.files.map((f) => f.path)).toContain('/srv/aeos/services/workflow-worker/.env.local');

@@ -100,7 +100,7 @@ export function routeAnthropicPlanning(
     backend: {
       key: candidate.backendKey, connectionKey: candidate.connectionKey, model: candidate.model,
       availabilityStatus: candidate.availability, unattendedUse: candidate.unattendedUse,
-      rationale, fallbacks: [],
+      rationale, fallbacks: [], billing: candidate.billing, price: candidate.price,
     },
   };
 }

@@ -146,3 +146,15 @@ Claude Code or Codex change instruction/skill discovery; AGENTS.md grows past
 ~200 lines for common stacks (split into nested files or path-scoped rules);
 a second consumer needs the resolver outside Node; registry size makes a single
 snapshot file unwieldy.
+
+## Amendment (2026-12-01): compiled into agent worktrees, evaluated on real outputs ([ADR-0030](0030-workflow-budgets-standards-pinning-and-context-limits.md))
+
+- The workflow worker compiles the standards lock, the `AGENTS.md` block, `CLAUDE.md` (when
+  absent) and selected registry skills into every engineer worktree, only after the local
+  registry matched the digest core-api registered for the run and the selection matched the run's
+  context packet. Stale-skill removal is not applied there (pinning never deletes repository
+  files). Pinned files are excluded from the agent's diff; any change to them fails the run
+  (`standards.pin_tampered`). The digests are recorded in `harness.standards_pin`.
+- The deterministic evaluators now also grade the real BA analysis, sealed impact prediction and
+  QA report of each run (`skill_evaluations`, advisory). These records are evidence for
+  promotion; `evidence` in `skill.yaml` is still added by people through review.

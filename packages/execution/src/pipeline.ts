@@ -54,12 +54,15 @@ import {
   type ExecutionMetadata,
   type ExperienceEpisode,
   type ImpactPrediction,
+  type LimitEnforcement,
   type PredictionTarget,
   type RequirementsAnalysis,
   type RiskLevel,
   type VerificationReport,
+  type WorkflowBudgetRecord,
 } from './types.ts';
 import { createIsolatedWorktree, type CreateWorktreeOptions } from './workspace.ts';
+import type { SkillOutputEvaluator } from './skillEvidence.ts';
 
 // ------------------------------------------------------------------ Errors
 
@@ -239,6 +242,14 @@ export interface VerticalSliceInput {
    * Recorded in the engineer metadata and as the episode's `applied_experience`.
    */
   suppliedContext?: SuppliedModelContext | null;
+  /** Wall-clock deadline of the whole workflow (epoch ms, ADR-0030): bounds the engineer session and QA. */
+  deadlineAt?: number;
+  /** Deterministic skill evaluators run on the prediction and the QA report (ADR-0030); advisory. */
+  skillEvaluator?: SkillOutputEvaluator;
+  /** Workflow budget ledger, recorded in the engineer and QA metadata (ADR-0030). */
+  workflowBudget?: () => WorkflowBudgetRecord | null;
+  /** Limits the caller enforces around the engineer run, merged into its enforcement record. */
+  engineerLimitOverrides?: LimitEnforcement[];
 }
 
 export interface VerticalSliceResult {
@@ -797,6 +808,13 @@ export async function runSoftwareCompanyVerticalSlice(
     onEvent: input.onEvent,
     research: input.research,
     suppliedContext: input.suppliedContext ?? null,
+    // The workflow wall clock bounds the session too (ADR-0030): whichever ends first.
+    ...(input.deadlineAt !== undefined
+      ? { timeoutMs: Math.max(1, Math.min(engineerBudgets.max_wall_clock_minutes * 60_000, input.deadlineAt - Date.now())) }
+      : {}),
+    ...(input.skillEvaluator ? { evaluatePrediction: (prediction: ImpactPrediction) => input.skillEvaluator?.('impact_prediction', prediction) ?? [] } : {}),
+    ...(input.workflowBudget ? { workflowBudget: input.workflowBudget } : {}),
+    ...(input.engineerLimitOverrides ? { limitOverrides: input.engineerLimitOverrides } : {}),
   });
 
   if (engineerRun.result.status !== 'completed' || !engineerRun.worktreeOutcome || !engineerRun.actionStartedAt) {
@@ -850,7 +868,7 @@ export async function runSoftwareCompanyVerticalSlice(
 
   // QA wall clock: each command's timeout is capped by what remains of the QA budget.
   const qaWallClockMinutes = engineerBudgets.max_wall_clock_minutes;
-  const qaDeadlineMs = qaStartWallMs + qaWallClockMinutes * 60_000;
+  const qaDeadlineMs = Math.min(qaStartWallMs + qaWallClockMinutes * 60_000, input.deadlineAt ?? Number.POSITIVE_INFINITY);
   const sandboxTimeoutMs = input.commandSandbox.commandTimeoutMs;
   let qaDeadlineReached = false;
 
@@ -909,6 +927,79 @@ export async function runSoftwareCompanyVerticalSlice(
           track: null,
           seed: null,
         });
+
+  const findings: VerificationReport['findings'] = [];
+  const reportCriteria: VerificationReport['criteria'] = requirementsAnalysis.acceptance_criteria.map((ac) => {
+    const runs = qaCommandResults.get(ac.id) ?? [];
+    if (runs.length === 0) {
+      findings.push({
+        ac_id: ac.id,
+        severity: 'blocker',
+        description: `Acceptance criterion ${ac.id} had no executed QA verification command.`,
+        suggested_fix: `Add an automated verification command covering ${ac.id}.`,
+      });
+      return {
+        ac_id: ac.id,
+        status: 'not_verified',
+        evidence: [],
+      };
+    }
+
+    const allPassed = runs.every((run) => run.passed);
+    if (!allPassed) {
+      const failingRun = runs.find((run) => !run.passed);
+      findings.push({
+        ac_id: ac.id,
+        severity: 'blocker',
+        description: `QA verification command failed for ${ac.id} with exit code ${String(failingRun?.exitCode ?? 1)}.`,
+        suggested_fix: `Fix the failure reported by "${failingRun?.command ?? 'verification command'}" and re-run QA.`,
+      });
+    }
+
+    return {
+      ac_id: ac.id,
+      status: allPassed ? 'pass' : 'fail',
+      evidence: runs.map((run) => ({
+        kind: 'command' as const,
+        description: `Independent QA executed "${run.command}" (exit ${run.exitCode}).`,
+        command: run.command,
+        exit_code: run.exitCode,
+        output_sha256: stripSha256Prefix(run.outputDigest),
+      })),
+    };
+  });
+
+  const firstAcId = requirementsAnalysis.acceptance_criteria[0]?.id ?? 'AC-1';
+  for (const comparison of regressionReport.comparisons) {
+    if (comparison.regressionDetected) {
+      findings.push({
+        ac_id: firstAcId,
+        severity: 'blocker',
+        description: `Before/after regression detected for "${comparison.command}": passed on base (${baseRevision.slice(0, 7)}) and failed on head (${headRevision.slice(0, 7)}).`,
+        suggested_fix: 'Investigate the regression introduced between base and head revisions before acceptance.',
+      });
+    }
+  }
+
+  const allCriteriaPassed = reportCriteria.every((c) => c.status === 'pass');
+  const verdict: VerificationReport['verdict'] =
+    allCriteriaPassed && regressionReport.regressionsDetected === 0 ? 'accepted' : 'rejected';
+
+  const rawVerificationReport: VerificationReport = {
+    schema: 'aeos.verification-report/v1',
+    work_order_ref: input.scope.workOrderId,
+    author: input.engineer.identity.handle,
+    reviewer: input.qa.identity.handle,
+    verdict,
+    criteria: reportCriteria,
+    findings,
+  };
+  const verificationReport = redactSecrets(rawVerificationReport);
+  assertVerificationReport(verificationReport);
+
+  // Skill evaluators on the real report (ADR-0030): evidence only, never a change to the verdict.
+  const qaSkillEvaluations = input.skillEvaluator?.('verification_report', verificationReport) ?? [];
+  const workflowBudgetRecord = input.workflowBudget?.() ?? null;
 
   const rawQaMetadata: ExecutionMetadata = {
     schema: 'aeos.execution-metadata/v1',
@@ -1008,14 +1099,17 @@ export async function runSoftwareCompanyVerticalSlice(
           advisoryLimit('cost_limit', engineerBudgets.cost_limit),
           runtimeLimit(
             'max_wall_clock_minutes',
-            String(qaWallClockMinutes),
+            // The QA budget, or less when the workflow deadline came first (ADR-0030).
+            formatNormalizedDecimal(Math.max(1, qaDeadlineMs - qaStartWallMs) / 60_000, 4),
             'aeos independent QA: each command timeout is capped by the remaining QA wall clock',
           ),
           advisoryLimit('max_retries', 0),
         ],
         allQaCommandRuns.length > 0 ? [commandTimeoutLimit(input.commandSandbox)] : [],
       ),
+      ...(workflowBudgetRecord ? { workflow_budget: workflowBudgetRecord } : {}),
     },
+    ...(qaSkillEvaluations.length > 0 ? { skill_evaluations: qaSkillEvaluations } : {}),
   };
 
   const qaMetadata = redactSecrets(rawQaMetadata);
@@ -1028,75 +1122,6 @@ export async function runSoftwareCompanyVerticalSlice(
     );
   }
   const qaMetadataDigest = digestOf(qaMetadata);
-
-  const findings: VerificationReport['findings'] = [];
-  const reportCriteria: VerificationReport['criteria'] = requirementsAnalysis.acceptance_criteria.map((ac) => {
-    const runs = qaCommandResults.get(ac.id) ?? [];
-    if (runs.length === 0) {
-      findings.push({
-        ac_id: ac.id,
-        severity: 'blocker',
-        description: `Acceptance criterion ${ac.id} had no executed QA verification command.`,
-        suggested_fix: `Add an automated verification command covering ${ac.id}.`,
-      });
-      return {
-        ac_id: ac.id,
-        status: 'not_verified',
-        evidence: [],
-      };
-    }
-
-    const allPassed = runs.every((run) => run.passed);
-    if (!allPassed) {
-      const failingRun = runs.find((run) => !run.passed);
-      findings.push({
-        ac_id: ac.id,
-        severity: 'blocker',
-        description: `QA verification command failed for ${ac.id} with exit code ${String(failingRun?.exitCode ?? 1)}.`,
-        suggested_fix: `Fix the failure reported by "${failingRun?.command ?? 'verification command'}" and re-run QA.`,
-      });
-    }
-
-    return {
-      ac_id: ac.id,
-      status: allPassed ? 'pass' : 'fail',
-      evidence: runs.map((run) => ({
-        kind: 'command' as const,
-        description: `Independent QA executed "${run.command}" (exit ${run.exitCode}).`,
-        command: run.command,
-        exit_code: run.exitCode,
-        output_sha256: stripSha256Prefix(run.outputDigest),
-      })),
-    };
-  });
-
-  const firstAcId = requirementsAnalysis.acceptance_criteria[0]?.id ?? 'AC-1';
-  for (const comparison of regressionReport.comparisons) {
-    if (comparison.regressionDetected) {
-      findings.push({
-        ac_id: firstAcId,
-        severity: 'blocker',
-        description: `Before/after regression detected for "${comparison.command}": passed on base (${baseRevision.slice(0, 7)}) and failed on head (${headRevision.slice(0, 7)}).`,
-        suggested_fix: 'Investigate the regression introduced between base and head revisions before acceptance.',
-      });
-    }
-  }
-
-  const allCriteriaPassed = reportCriteria.every((c) => c.status === 'pass');
-  const verdict: VerificationReport['verdict'] =
-    allCriteriaPassed && regressionReport.regressionsDetected === 0 ? 'accepted' : 'rejected';
-
-  const rawVerificationReport: VerificationReport = {
-    schema: 'aeos.verification-report/v1',
-    work_order_ref: input.scope.workOrderId,
-    author: input.engineer.identity.handle,
-    reviewer: input.qa.identity.handle,
-    verdict,
-    criteria: reportCriteria,
-    findings,
-  };
-  const verificationReport = redactSecrets(rawVerificationReport);
-  assertVerificationReport(verificationReport);
 
   // ---------------------------------------------------------------- Stage 6: Episode Builder
   const evidence: EpisodeEvidenceItem[] = [];

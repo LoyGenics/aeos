@@ -47,6 +47,13 @@ export type {
   UsagePhase,
   UsageSource,
   VerificationReport,
+  BudgetCostMeasurement,
+  SkillEvaluationRecord,
+  SkillEvaluationSubject,
+  StandardsPinRecord,
+  WorkflowBudgetEntry,
+  WorkflowBudgetRecord,
+  WorkflowBudgetStage,
 } from './types.ts';
 
 export {
@@ -279,6 +286,7 @@ export {
   hostGitEnvironment,
   REVISION_REF_PREFIX,
   revisionRefFor,
+  StandardsPinError,
   WorktreeIntegrityError,
   WorktreeLease,
 } from './workspace.ts';
@@ -335,3 +343,35 @@ export type {
   VerticalSliceResult,
   VerticalSliceScope,
 } from './pipeline.ts';
+
+export {
+  BudgetExhaustedError,
+  decimalToMicros,
+  estimateTokenCount,
+  MeteredSessionAdapter,
+  meterStructuredCaller,
+  microsToDecimal,
+  sessionUsageOf,
+  WORKFLOW_BUDGET_LEDGER_SCHEMA,
+  WorkflowBudgetLedger,
+} from './budgetLedger.ts';
+export type {
+  BudgetCostSource,
+  BudgetReservationRequest,
+  MeteredCallOptions,
+  MeteredStructuredCaller,
+  WorkflowBudgetState,
+} from './budgetLedger.ts';
+export {
+  CLAUDE_CODE_CLI_CONTEXT_CAP,
+  modelContextLimits,
+  UNKNOWN_MODEL_CONTEXT_WINDOW,
+} from './modelLimits.ts';
+export type { ContextLimitBasis, ModelContextLimits } from './modelLimits.ts';
+export {
+  createSkillOutputEvaluator,
+  EVALUATOR_FOR_SUBJECT,
+  loadSkillOutputEvaluator,
+  standardsRegistryDigest,
+} from './skillEvidence.ts';
+export type { SkillOutputEvaluator } from './skillEvidence.ts';

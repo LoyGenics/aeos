@@ -299,6 +299,53 @@
           ],
           "pattern": "^sha256:[0-9a-f]{64}$",
           "description": "Registry digest of the compiled standards the agent received"
+        },
+        "standards_pin": {
+          "description": "Optional (ADR-0030). The standards lock and instruction files compiled from the registry into the agent's worktree: compiled only after the local registry matched the digest the control plane registered for the run, and verified byte for byte after the session.",
+          "type": "object",
+          "required": [
+            "registry_digest",
+            "lock_digest",
+            "instructions_digest",
+            "files"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "registry_digest": {
+              "$ref": "#/$defs/digest"
+            },
+            "lock_digest": {
+              "$ref": "#/$defs/digest",
+              "description": "Canonical digest of the compiled .aeos/standards.lock.json document"
+            },
+            "instructions_digest": {
+              "$ref": "#/$defs/digest",
+              "description": "sha256 of the generated AGENTS.md standards block"
+            },
+            "files": {
+              "type": "array",
+              "maxItems": 64,
+              "items": {
+                "type": "object",
+                "required": [
+                  "path",
+                  "sha256"
+                ],
+                "additionalProperties": false,
+                "properties": {
+                  "path": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 300
+                  },
+                  "sha256": {
+                    "type": "string",
+                    "pattern": "^[0-9a-f]{64}$"
+                  }
+                }
+              }
+            }
+          }
         }
       },
       "allOf": [
@@ -868,7 +915,18 @@
           "items": {
             "$ref": "#/$defs/limitEnforcement"
           }
+        },
+        "workflow_budget": {
+          "$ref": "#/$defs/workflowBudget"
         }
+      }
+    },
+    "skill_evaluations": {
+      "description": "Optional (ADR-0030). Deterministic skill evaluators (@aeos/standards) run on the structured output this execution produced. Evidence for the skill lifecycle; advisory: a failing evaluation never changes the run status or the QA verdict.",
+      "type": "array",
+      "maxItems": 8,
+      "items": {
+        "$ref": "#/$defs/skillEvaluation"
       }
     }
   },
@@ -1240,6 +1298,422 @@
           }
         }
       ]
-    }
+    },
+      "workflowBudget": {
+        "description": "Workflow-wide budget ledger (ADR-0030) as of this record: every model call of the workflow reserves before it starts and is reconciled with its reported usage afterwards; once a Work Order limit would be exceeded the next call is refused. Charged amounts are conservative: a call that reports no usage is charged what it could have spent.",
+        "type": "object",
+        "required": [
+          "workflow_ref",
+          "limits",
+          "entries",
+          "totals",
+          "state",
+          "refusal"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "workflow_ref": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200
+          },
+          "limits": {
+            "type": "object",
+            "required": [
+              "token_limit",
+              "cost_limit",
+              "currency"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "token_limit": {
+                "type": [
+                  "integer",
+                  "null"
+                ],
+                "minimum": 0,
+                "maximum": 9007199254740991
+              },
+              "cost_limit": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "pattern": "^(0|[1-9][0-9]*)(\\.[0-9]*[1-9])?$"
+              },
+              "currency": {
+                "type": "string",
+                "pattern": "^[A-Z]{3}$"
+              }
+            }
+          },
+          "entries": {
+            "type": "array",
+            "maxItems": 32,
+            "items": {
+              "$ref": "#/$defs/budgetEntry"
+            }
+          },
+          "totals": {
+            "type": "object",
+            "required": [
+              "charged_tokens",
+              "charged_cost",
+              "cost_by_measurement",
+              "unknown_token_calls",
+              "unknown_cost_calls"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "charged_tokens": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 9007199254740991
+              },
+              "charged_cost": {
+                "$ref": "#/$defs/decimal"
+              },
+              "cost_by_measurement": {
+                "type": "object",
+                "required": [
+                  "actual",
+                  "estimated",
+                  "allocated_subscription",
+                  "unknown"
+                ],
+                "additionalProperties": false,
+                "properties": {
+                  "actual": {
+                    "$ref": "#/$defs/decimal"
+                  },
+                  "estimated": {
+                    "$ref": "#/$defs/decimal"
+                  },
+                  "allocated_subscription": {
+                    "$ref": "#/$defs/decimal"
+                  },
+                  "unknown": {
+                    "$ref": "#/$defs/decimal",
+                    "description": "Conservative charges for calls whose cost was not reported or derivable"
+                  }
+                }
+              },
+              "unknown_token_calls": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 9007199254740991
+              },
+              "unknown_cost_calls": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 9007199254740991
+              }
+            }
+          },
+          "state": {
+            "enum": [
+              "open",
+              "exhausted"
+            ]
+          },
+          "refusal": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "maxLength": 500
+          }
+        },
+        "allOf": [
+          {
+            "if": {
+              "properties": {
+                "state": {
+                  "const": "exhausted"
+                }
+              },
+              "required": [
+                "state"
+              ]
+            },
+            "then": {
+              "properties": {
+                "refusal": {
+                  "type": "string",
+                  "minLength": 1
+                }
+              }
+            }
+          }
+        ]
+      },
+      "budgetEntry": {
+        "type": "object",
+        "required": [
+          "key",
+          "stage",
+          "execution_id",
+          "status",
+          "reserved_tokens",
+          "token_cap",
+          "reserved_cost",
+          "cost_cap",
+          "charged_tokens",
+          "charged_cost",
+          "token_measurement",
+          "cost_measurement",
+          "basis"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "key": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200
+          },
+          "stage": {
+            "enum": [
+              "business_analyst",
+              "solution_architect",
+              "impact_prediction",
+              "engineer_session"
+            ]
+          },
+          "execution_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          },
+          "status": {
+            "enum": [
+              "reserved",
+              "reconciled",
+              "released",
+              "refused"
+            ],
+            "description": "reserved: in flight when recorded; released: failed before reaching the provider; refused: not started because the budget would be exceeded"
+          },
+          "reserved_tokens": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          },
+          "token_cap": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "minimum": 0,
+            "maximum": 9007199254740991,
+            "description": "Tokens left under the limit when the call started (null without a token limit)"
+          },
+          "reserved_cost": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "pattern": "^(0|[1-9][0-9]*)(\\.[0-9]*[1-9])?$"
+          },
+          "cost_cap": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "pattern": "^(0|[1-9][0-9]*)(\\.[0-9]*[1-9])?$",
+            "description": "USD left under the limit when the call started, passed to the backend as its own cap where it has one (null without a cost limit)"
+          },
+          "charged_tokens": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "minimum": 0,
+            "maximum": 9007199254740991
+          },
+          "charged_cost": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "pattern": "^(0|[1-9][0-9]*)(\\.[0-9]*[1-9])?$"
+          },
+          "token_measurement": {
+            "enum": [
+              "actual",
+              "estimated",
+              "unknown",
+              null
+            ]
+          },
+          "cost_measurement": {
+            "enum": [
+              "actual",
+              "estimated",
+              "allocated_subscription",
+              "unknown",
+              null
+            ]
+          },
+          "basis": {
+            "enum": [
+              "reported",
+              "rate_card",
+              "subscription",
+              "reservation",
+              "remaining_budget",
+              "not_charged",
+              null
+            ],
+            "description": "Where the charged amounts come from"
+          }
+        },
+        "allOf": [
+          {
+            "if": {
+              "properties": {
+                "status": {
+                  "const": "reconciled"
+                }
+              },
+              "required": [
+                "status"
+              ]
+            },
+            "then": {
+              "properties": {
+                "charged_tokens": {
+                  "type": "integer"
+                },
+                "token_measurement": {
+                  "type": "string"
+                },
+                "cost_measurement": {
+                  "type": "string"
+                },
+                "basis": {
+                  "type": "string"
+                }
+              }
+            }
+          }
+        ]
+      },
+      "skillEvaluation": {
+        "type": "object",
+        "required": [
+          "skill_key",
+          "skill_version",
+          "skill_digest",
+          "skill_status",
+          "evaluator",
+          "subject",
+          "subject_digest",
+          "verdict",
+          "findings",
+          "effect"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "skill_key": {
+            "type": "string",
+            "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$",
+            "maxLength": 64
+          },
+          "skill_version": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 50
+          },
+          "skill_digest": {
+            "$ref": "#/$defs/digest"
+          },
+          "skill_status": {
+            "enum": [
+              "candidate",
+              "verified",
+              "deprecated"
+            ]
+          },
+          "evaluator": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 100
+          },
+          "subject": {
+            "enum": [
+              "requirements_analysis",
+              "impact_prediction",
+              "verification_report"
+            ]
+          },
+          "subject_digest": {
+            "$ref": "#/$defs/digest",
+            "description": "Canonical digest of the evaluated output"
+          },
+          "verdict": {
+            "enum": [
+              "pass",
+              "fail"
+            ]
+          },
+          "findings": {
+            "type": "array",
+            "maxItems": 20,
+            "items": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 300
+            }
+          },
+          "effect": {
+            "const": "advisory",
+            "description": "Evaluations are evidence; they never block, retry or change a verdict (ADR-0030)"
+          }
+        },
+        "allOf": [
+          {
+            "if": {
+              "properties": {
+                "verdict": {
+                  "const": "pass"
+                }
+              },
+              "required": [
+                "verdict"
+              ]
+            },
+            "then": {
+              "properties": {
+                "findings": {
+                  "type": "array",
+                  "maxItems": 0
+                }
+              }
+            }
+          },
+          {
+            "if": {
+              "properties": {
+                "verdict": {
+                  "const": "fail"
+                }
+              },
+              "required": [
+                "verdict"
+              ]
+            },
+            "then": {
+              "properties": {
+                "findings": {
+                  "type": "array",
+                  "minItems": 1
+                }
+              }
+            }
+          }
+        ]
+      }
   }
 }
