@@ -8,6 +8,7 @@ import { CoreApiClient } from './coreApi.ts';
 import { createDispatcher, loadRepositoryRegistry } from './dispatcher.ts';
 import { SOFTWARE_WORK_ORDER_WORKFLOW } from './names.ts';
 import { createRadarScanner } from './radar/scan.ts';
+import { HTTP_PLANNING_KEY_ENVS } from './httpPlanning.ts';
 import { createScheduler } from './scheduler.ts';
 import type { TelemetryHandle } from './telemetrySdk.ts';
 
@@ -29,6 +30,7 @@ export async function runWorker(): Promise<void> {
   delete process.env['ANTHROPIC_API_KEY'];
   delete process.env['CODEX_API_KEY'];
   delete process.env['GEMINI_API_KEY'];
+  for (const name of HTTP_PLANNING_KEY_ENVS) Reflect.deleteProperty(process.env, name);
   // OpenTelemetry (ADR-0038): the SDK is loaded only when an OTEL_*_EXPORTER variable turns a signal on.
   const sdk = config.telemetry.traces || config.telemetry.metrics ? await import('./telemetrySdk.ts') : null;
   const telemetry: TelemetryHandle | null = sdk ? sdk.startTelemetry(config.telemetry) : null;
@@ -96,7 +98,7 @@ export async function runWorker(): Promise<void> {
         claude: config.claude,
         ...(config.codex ? { codex: config.codex } : {}),
         ...(config.gemini ? { gemini: config.gemini } : {}),
-        ...(config.anthropicPlanningKey ? { anthropicPlanningKey: config.anthropicPlanningKey } : {}),
+        httpPlanningKeys: config.httpPlanningKeys,
         registryRoot: config.registryRoot,
         isolation: config.isolation,
         ...(config.worktreeParentDir ? { worktreeParentDir: config.worktreeParentDir } : {}),

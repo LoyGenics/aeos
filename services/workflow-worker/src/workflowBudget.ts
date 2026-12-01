@@ -14,7 +14,7 @@ import {
   type ModelContextLimits,
   type WorkflowBudgetState,
 } from '@aeos/execution';
-import { ANTHROPIC_PLANNING_BACKEND } from './httpPlanning.ts';
+import { HTTP_PLANNING_MAX_OUTPUT_TOKENS, isHttpPlanningBackend } from './httpPlanning.ts';
 import type { RoutedBackend } from './types.ts';
 
 /**
@@ -29,8 +29,8 @@ export const DEFAULT_WORKFLOW_WALL_CLOCK_MINUTES = 240;
 export const DEADLINE_ABORT_GRACE_MS = 30_000;
 /** Planning calls' own timeout (also their recorded wall-clock limit). */
 export const PLANNING_TIMEOUT_MINUTES = 15;
-/** Output cap of the HTTP planning call (httpPlanning.ts MAX_OUTPUT_TOKENS). */
-export const HTTP_PLANNING_MAX_OUTPUT_TOKENS = 4096;
+/** Output cap of an HTTP planning call (defined in httpPlanning.ts). */
+export { HTTP_PLANNING_MAX_OUTPUT_TOKENS };
 
 export type ModelRole = 'business_analyst' | 'solution_architect' | 'impact_prediction' | 'engineer_session';
 
@@ -89,7 +89,7 @@ export function suppliedContextBudget(
     const policy = ROLE_CONTEXT_BUDGETS[role];
     const outputReserveTokens = Math.min(policy.outputReserveTokens, Math.floor(limits.contextWindow / 4));
     let suppliedContextTokens = Math.min(Math.floor(limits.contextWindow * policy.suppliedContextShare), limits.contextWindow - outputReserveTokens);
-    if (backend.key === ANTHROPIC_PLANNING_BACKEND) suppliedContextTokens = Math.min(suppliedContextTokens, HTTP_PLANNING_CONTEXT_TOKENS);
+    if (isHttpPlanningBackend(backend.key)) suppliedContextTokens = Math.min(suppliedContextTokens, HTTP_PLANNING_CONTEXT_TOKENS);
     return { role, limits, outputReserveTokens, suppliedContextTokens };
   });
   const modelContextWindow = Math.min(...roles.map((r) => r.limits.contextWindow));

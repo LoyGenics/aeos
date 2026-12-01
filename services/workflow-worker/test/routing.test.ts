@@ -158,7 +158,7 @@ describe('supervised Anthropic Messages planning', () => {
       registryRoot: new URL('../../..', import.meta.url).pathname,
       spawnFn: claude.spawnFn,
       isolation: { ...DEFAULT_COMMAND_ISOLATION, dockerBinary: '/nonexistent/aeos-docker', allowSupervisedHost: true },
-      ...(options.keyConfigured === false ? {} : { anthropicPlanningKey: 'test-only-planning-credential' }),
+      ...(options.keyConfigured === false ? {} : { httpPlanningKeys: { [ANTHROPIC_PLANNING_BACKEND]: 'test-only-planning-credential' } }),
       planningFetchFn: async (url, init) => {
         const body = JSON.parse(init.body as string) as Record<string, unknown>;
         requests.push({ url, init, body });

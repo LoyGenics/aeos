@@ -569,6 +569,13 @@ export interface MeteredCallOptions {
   bounded: boolean;
   /** Failures known to happen before the provider is contacted (nothing spent): the reservation is released. */
   isPreflightRefusal?: (error: unknown) => boolean;
+  /**
+   * Charge the reservation as soon as the call is aborted (default true: a killed CLI process
+   * reports no usage and the run is recorded without waiting for it). False for calls that settle
+   * promptly on abort and know whether they reached the provider (one HTTP request): the
+   * settled outcome then decides, so an abort before the request is sent charges nothing.
+   */
+  chargeOnAbort?: boolean;
 }
 
 export interface MeteredStructuredCaller {
@@ -604,7 +611,7 @@ export function meterStructuredCaller(caller: StructuredCaller, options: Metered
     // An aborted call is charged at once (as an aborted session is): the run is recorded without waiting for
     // the killed process, which reports no usage. The reconcile after it settles is then a no-op.
     const onAbort = () => options.ledger.reconcile(key, []);
-    signal?.addEventListener('abort', onAbort, { once: true });
+    if (options.chargeOnAbort !== false) signal?.addEventListener('abort', onAbort, { once: true });
     let result: StructuredCallResult<T>;
     try {
       result = await caller<T>(prompt, schema, { ...callOptions, ...(entry.cost_cap !== null ? { maxBudgetUsd: entry.cost_cap } : {}) });

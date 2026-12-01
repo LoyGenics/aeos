@@ -1,6 +1,6 @@
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { ANTHROPIC_PLANNING_KEY_ENV } from './httpPlanning.ts';
+import { httpPlanningKeysFromEnv } from './httpPlanning.ts';
 import { DEFAULT_RUN_HEARTBEAT_MS, MAX_RUN_HEARTBEAT_MS, MIN_RUN_HEARTBEAT_MS } from './runHeartbeat.ts';
 import { telemetryConfigFromEnv, TelemetryConfigError, type TelemetryConfig } from './telemetry.ts';
 
@@ -112,8 +112,8 @@ export interface WorkerConfig {
   claude: ClaudeRunnerConfig;
   codex?: CliRunnerConfig;
   gemini?: CliRunnerConfig;
-  /** Dedicated key for an explicitly requested supervised HTTP planning call. */
-  anthropicPlanningKey?: string;
+  /** Dedicated worker-only keys for explicitly requested supervised HTTP planning, by backend key (ADR-0038). */
+  httpPlanningKeys: Record<string, string>;
   /** Command isolation (ADR-0021). */
   isolation: CommandIsolationConfig;
   /** Operator-local registry of repositories the manager UI may target (ADR-0017). */
@@ -150,7 +150,6 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): WorkerConfig {
     );
   }
   const anthropicKey = env['ANTHROPIC_API_KEY']?.trim();
-  const anthropicPlanningKey = env[ANTHROPIC_PLANNING_KEY_ENV]?.trim();
   const codexKey = env['CODEX_API_KEY']?.trim();
   const geminiKey = env['GEMINI_API_KEY']?.trim();
   const bashSandbox = env['AEOS_CLAUDE_BASH_SANDBOX'] ?? 'native';
@@ -172,7 +171,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): WorkerConfig {
       ...(env['AEOS_CODEX_ALLOW_UNCONFINED_READS'] === '1' ? { allowUnconfinedReads: true } : {}),
     },
     gemini: { binary: env['AEOS_GEMINI_BINARY'] ?? 'gemini', env: geminiKey ? { GEMINI_API_KEY: geminiKey } : {} },
-    ...(anthropicPlanningKey ? { anthropicPlanningKey } : {}),
+    httpPlanningKeys: httpPlanningKeysFromEnv(env),
     coreApiUrl: (env['AEOS_CORE_API_URL'] ?? 'http://127.0.0.1:3000').replace(/\/+$/, ''),
     apiToken,
     temporalAddress: env['TEMPORAL_ADDRESS'] ?? '127.0.0.1:7233',
