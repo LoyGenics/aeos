@@ -73,6 +73,14 @@ module WorkManagement
       (risk || {})["classification"].presence || "low"
     end
 
+    # Work that is done (accepted or delivered) or closed (rejected, cancelled)
+    # can no longer miss its deadline (ADR-0037).
+    DEADLINE_SETTLED_STATES = %w[accepted delivered rejected cancelled].freeze
+
+    def deadline_overdue?(now = Time.current)
+      deadline_at.present? && deadline_at < now && !DEADLINE_SETTLED_STATES.include?(state)
+    end
+
     def max_retries
       Integer((budget || {}).fetch("max_retries", DEFAULT_BUDGET["max_retries"]))
     end

@@ -1254,6 +1254,12 @@ paths:
     post:
       tags: [Execution]
       summary: Ask for an approved Work Order to be executed by AI agents (people only; ADR-0017)
+      description: |
+        Accepting the request reserves the Work Order's USD budget limit against its company's monthly
+        budget (ADR-0037). It is refused with 422 `urn:aeos:problem:company-budget-exceeded` when the
+        company's month-to-date recorded cost (UTC month; unmeasured costs charged at their Work Order's
+        limit) plus the limits of executions in flight plus this Work Order's limit would exceed the budget,
+        when the Work Order has no USD limit while a budget applies, or when the month's spending cannot be bounded.
       parameters:
         - $ref: "#/components/parameters/CsrfHeader"
         - { name: key, in: path, required: true, schema: { type: string } }
@@ -2985,6 +2991,92 @@ paths:
                   data: { $ref: "#/components/schemas/FinopsSummary" }
         "401": { $ref: "#/components/responses/Unauthorized" }
         "403": { $ref: "#/components/responses/Forbidden" }
+  /api/v1/finops/company_budgets:
+    get:
+      tags: [FinOps]
+      summary: Monthly budgets and month-to-date position of the visible companies (ADR-0037)
+      parameters:
+        - { name: company, in: query, schema: { type: string } }
+      responses:
+        "200":
+          description: Company budget statuses
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data:
+                    type: array
+                    items: { $ref: "#/components/schemas/CompanyBudgetStatus" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+  /api/v1/finops/company_budgets/{company_key}:
+    parameters:
+      - { name: company_key, in: path, required: true, schema: { type: string } }
+    get:
+      tags: [FinOps]
+      summary: A visible company's budget, month-to-date position and budget history
+      responses:
+        "200":
+          description: Company budget detail
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data: { $ref: "#/components/schemas/CompanyBudgetDetail" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "404": { $ref: "#/components/responses/NotFound" }
+    post:
+      tags: [FinOps]
+      summary: Set a new version of a company's monthly budget (human enterprise admins only)
+      description: |
+        Appends a budget version; earlier versions are kept. Agents, services and company managers are
+        refused with 403. A company the principal cannot see is 404.
+      parameters:
+        - $ref: "#/components/parameters/CsrfHeader"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/CompanyBudgetSetRequest" }
+      responses:
+        "201":
+          description: Budget version recorded
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data: { $ref: "#/components/schemas/CompanyBudgetDetail" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "422": { $ref: "#/components/responses/UnprocessableContent" }
+  /api/v1/finops/budget_alerts:
+    get:
+      tags: [FinOps]
+      summary: Budget alerts of the visible companies, newest first (ADR-0037)
+      parameters:
+        - { name: company, in: query, schema: { type: string } }
+        - { name: kind, in: query, schema: { type: string, enum: [company_budget_threshold, run_budget_exceeded, schedule_budget_exceeded, schedule_budget_exhausted] } }
+      responses:
+        "200":
+          description: Budget alerts (at most 200)
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data:
+                    type: array
+                    items: { $ref: "#/components/schemas/BudgetAlert" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
   /api/v1/experience/episodes:
     get:
       tags: [Experience]
@@ -3524,6 +3616,28 @@ paths:
                       agent_runs_scanned: { type: integer }
                       episodes_scanned: { type: integer }
                       thresholds: { type: object, additionalProperties: { type: integer } }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+  /api/v1/evolution/sprawl_report:
+    get:
+      tags: [Evolution]
+      summary: Anti-sprawl report over the visible companies' organization (read-only; ADR-0037)
+      description: |
+        Port of @aeos/intelligence detectSprawl run on a snapshot of the organization tables of the
+        companies the principal can see. Findings are measurements; acting on one is an Organization
+        Change Proposal. `inputs` states how every input was derived.
+      parameters:
+        - { name: company, in: query, schema: { type: string } }
+      responses:
+        "200":
+          description: Sprawl report
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data: { $ref: "#/components/schemas/SprawlReport" }
         "401": { $ref: "#/components/responses/Unauthorized" }
         "403": { $ref: "#/components/responses/Forbidden" }
   /api/v1/evolution/performance:
@@ -4576,6 +4690,14 @@ components:
             open blocking clarification question, and the Work Order then unblocks only to clarifying.
           type: [string, "null"]
           enum: [clarification_required, null]
+        idempotency_key:
+          type: [string, "null"]
+          pattern: "^[\\x21-\\x7e]{1,128}$"
+          description: |
+            Optional (ADR-0037). The first successful request with a key stores it on its transition; a replay
+            by the same principal with the same body returns that transition (the work_order block shows the
+            Work Order as it is now) and changes nothing. Reusing the key on this Work Order with a different
+            body or by another principal is refused with 422 `urn:aeos:problem:idempotency-key-conflict`.
     WorkOrderClarificationActor:
       type: object
       required: [principal_id, display_name]
@@ -4654,7 +4776,7 @@ components:
             analysis_digest: { type: string, pattern: "^sha256:[0-9a-f]{64}$" }
     WorkOrderSummary:
       type: object
-      required: [id, key, title, description, state, parent_work_order_id, company, requesting_company, requester_principal_id, responsible_org_unit, responsible_agent, required_capabilities, risk_classification, retries_used, rework_cycles_used, delegation_depth, deadline_at, created_at, updated_at]
+      required: [id, key, title, description, state, parent_work_order_id, company, requesting_company, requester_principal_id, responsible_org_unit, responsible_agent, required_capabilities, risk_classification, retries_used, rework_cycles_used, delegation_depth, deadline_at, deadline_overdue, created_at, updated_at]
       properties:
         id: { type: string, format: uuid }
         key: { type: string }
@@ -4682,6 +4804,9 @@ components:
         rework_cycles_used: { type: integer }
         delegation_depth: { type: integer }
         deadline_at: { type: [string, "null"], format: date-time }
+        deadline_overdue:
+          type: boolean
+          description: The deadline has passed and the Work Order is not accepted, delivered, rejected or cancelled (ADR-0037).
         created_at: { type: string, format: date-time }
         updated_at: { type: string, format: date-time }
     WorkOrderTransition:
@@ -5850,20 +5975,54 @@ components:
         currency: { type: [string, "null"] }
         event_count: { type: integer }
         total: { type: [string, "null"] }
+    FinopsMeasurementBuckets:
+      type: object
+      required: [actual, estimated, allocated_subscription, unknown]
+      properties:
+        actual: { type: array, items: { $ref: "#/components/schemas/FinopsBucket" } }
+        estimated: { type: array, items: { $ref: "#/components/schemas/FinopsBucket" } }
+        allocated_subscription: { type: array, items: { $ref: "#/components/schemas/FinopsBucket" } }
+        unknown: { type: array, items: { $ref: "#/components/schemas/FinopsBucket" } }
+    FinopsAttribution:
+      type: string
+      enum: [attributed, not_visible, unattributed]
+      description: |
+        attributed: the department or agent is visible to the principal; not_visible: cost recorded in a
+        visible company by a department or agent the principal may not see (grouped, never named);
+        unattributed: the usage event names no department or agent.
+    FinopsOrgUnitBreakdown:
+      type: object
+      required: [attribution, org_unit, company, event_count, by_measurement]
+      properties:
+        attribution: { $ref: "#/components/schemas/FinopsAttribution" }
+        org_unit:
+          oneOf:
+            - $ref: "#/components/schemas/OrgUnitRef"
+            - type: "null"
+        company:
+          oneOf:
+            - $ref: "#/components/schemas/CompanyRef"
+            - type: "null"
+        event_count: { type: integer }
+        by_measurement: { $ref: "#/components/schemas/FinopsMeasurementBuckets" }
+    FinopsAgentBreakdown:
+      type: object
+      required: [attribution, agent, event_count, by_measurement]
+      properties:
+        attribution: { $ref: "#/components/schemas/FinopsAttribution" }
+        agent:
+          oneOf:
+            - $ref: "#/components/schemas/AgentRef"
+            - type: "null"
+        event_count: { type: integer }
+        by_measurement: { $ref: "#/components/schemas/FinopsMeasurementBuckets" }
     FinopsSummary:
       type: object
-      required: [event_count, internal_chargeback_excluded_count, by_measurement, by_phase]
+      required: [event_count, internal_chargeback_excluded_count, by_measurement, by_phase, by_org_unit, by_agent]
       properties:
         event_count: { type: integer }
         internal_chargeback_excluded_count: { type: integer }
-        by_measurement:
-          type: object
-          required: [actual, estimated, allocated_subscription, unknown]
-          properties:
-            actual: { type: array, items: { $ref: "#/components/schemas/FinopsBucket" } }
-            estimated: { type: array, items: { $ref: "#/components/schemas/FinopsBucket" } }
-            allocated_subscription: { type: array, items: { $ref: "#/components/schemas/FinopsBucket" } }
-            unknown: { type: array, items: { $ref: "#/components/schemas/FinopsBucket" } }
+        by_measurement: { $ref: "#/components/schemas/FinopsMeasurementBuckets" }
         by_phase:
           type: object
           additionalProperties:
@@ -5871,6 +6030,121 @@ components:
             additionalProperties:
               type: array
               items: { $ref: "#/components/schemas/FinopsBucket" }
+        by_org_unit:
+          type: array
+          description: Cost by department (the org unit recorded on each usage event, C-20.3-02).
+          items: { $ref: "#/components/schemas/FinopsOrgUnitBreakdown" }
+        by_agent:
+          type: array
+          description: Cost by agent (C-20.3-02).
+          items: { $ref: "#/components/schemas/FinopsAgentBreakdown" }
+    UsdAmount:
+      type: string
+      pattern: "^-?(0|[1-9][0-9]*)(\\.[0-9]*[1-9])?$"
+      description: Decimal amount in USD.
+    CompanyBudgetVersion:
+      type: object
+      required: [id, monthly_limit_usd, reason, set_by_principal_id, set_by_display_name, created_at]
+      properties:
+        id: { type: string, format: uuid }
+        monthly_limit_usd:
+          description: Null clears the budget from this version on.
+          oneOf:
+            - $ref: "#/components/schemas/UsdAmount"
+            - type: "null"
+        reason: { type: string }
+        set_by_principal_id: { type: string, format: uuid }
+        set_by_display_name: { type: string }
+        created_at: { type: string, format: date-time }
+    CompanyBudgetStatus:
+      type: object
+      description: |
+        A company's monthly budget and month-to-date position (ADR-0037). Months are UTC calendar months.
+        recorded_usd = recorded_known_usd (USD cost events: actual, estimated, allocated_subscription) +
+        unknown_cost_charge_usd (each run whose cost was not measured is charged its Work Order's USD limit).
+        exposure_usd = recorded_usd + committed_usd (USD limits of execution requests in flight). Amounts
+        that cannot be bounded are null and unbounded_reason says why; percent_used is recorded_usd / limit.
+      required: [company, budget, month_start, monthly_limit_usd, recorded_known_usd, unknown_cost_run_count, unknown_cost_charge_usd, recorded_usd, committed_usd, open_request_count, exposure_usd, available_usd, percent_used, unbounded_reason]
+      properties:
+        company: { $ref: "#/components/schemas/CompanyRef" }
+        budget:
+          oneOf:
+            - $ref: "#/components/schemas/CompanyBudgetVersion"
+            - type: "null"
+        month_start: { type: string, format: date-time }
+        monthly_limit_usd:
+          oneOf:
+            - $ref: "#/components/schemas/UsdAmount"
+            - type: "null"
+        recorded_known_usd: { $ref: "#/components/schemas/UsdAmount" }
+        unknown_cost_run_count: { type: integer, minimum: 0 }
+        unknown_cost_charge_usd:
+          oneOf:
+            - $ref: "#/components/schemas/UsdAmount"
+            - type: "null"
+        recorded_usd:
+          oneOf:
+            - $ref: "#/components/schemas/UsdAmount"
+            - type: "null"
+        committed_usd:
+          oneOf:
+            - $ref: "#/components/schemas/UsdAmount"
+            - type: "null"
+        open_request_count: { type: integer, minimum: 0 }
+        exposure_usd:
+          oneOf:
+            - $ref: "#/components/schemas/UsdAmount"
+            - type: "null"
+        available_usd:
+          oneOf:
+            - $ref: "#/components/schemas/UsdAmount"
+            - type: "null"
+        percent_used:
+          oneOf:
+            - $ref: "#/components/schemas/UsdAmount"
+            - type: "null"
+        unbounded_reason: { type: [string, "null"] }
+    CompanyBudgetDetail:
+      allOf:
+        - $ref: "#/components/schemas/CompanyBudgetStatus"
+        - type: object
+          required: [history]
+          properties:
+            history:
+              type: array
+              description: Budget versions, newest first (append-only).
+              items: { $ref: "#/components/schemas/CompanyBudgetVersion" }
+    CompanyBudgetSetRequest:
+      type: object
+      required: [monthly_limit_usd, reason]
+      properties:
+        monthly_limit_usd:
+          type: [string, "null"]
+          description: Monthly limit in USD with at most two decimals; null clears the budget.
+        reason: { type: string, minLength: 1, maxLength: 2000 }
+    BudgetAlert:
+      type: object
+      required: [id, kind, company, threshold_percent, period_start, limit_usd, observed_usd, work_order_key, agent_run_id, schedule, message, raised_at]
+      properties:
+        id: { type: string, format: uuid }
+        kind: { type: string, enum: [company_budget_threshold, run_budget_exceeded, schedule_budget_exceeded, schedule_budget_exhausted] }
+        company: { $ref: "#/components/schemas/CompanyRef" }
+        threshold_percent: { type: [integer, "null"], enum: [80, 100, null] }
+        period_start: { type: [string, "null"], format: date-time }
+        limit_usd: { $ref: "#/components/schemas/UsdAmount" }
+        observed_usd: { $ref: "#/components/schemas/UsdAmount" }
+        work_order_key: { type: [string, "null"] }
+        agent_run_id: { type: [string, "null"], format: uuid }
+        schedule:
+          oneOf:
+            - type: object
+              required: [id, name]
+              properties:
+                id: { type: string, format: uuid }
+                name: { type: string }
+            - type: "null"
+        message: { type: string }
+        raised_at: { type: string, format: date-time }
     ExperienceEpisodeRecord:
       type: object
       required: [id, episode_id, version, company_id, work_order_id, data_origin, governing_risk, outcome_status, visibility, classification, digest, recorded_at, payload]
@@ -6229,6 +6503,50 @@ components:
           required: [key, name]
           properties: { key: { type: string }, name: { type: string } }
         active_runs: { type: integer }
+    SprawlFindingType:
+      type: string
+      enum: [duplicate_capability, overlapping_role, underutilized_agent, expired_temporary_team, excessive_management_layers]
+    SprawlFinding:
+      type: object
+      required: [type, severity, company, affected_ids, detail, recommended_action, metrics]
+      properties:
+        type: { $ref: "#/components/schemas/SprawlFindingType" }
+        severity: { type: string, enum: [low, medium, high] }
+        company: { $ref: "#/components/schemas/CompanyRef" }
+        affected_ids: { type: array, items: { type: string, format: uuid } }
+        detail: { type: string }
+        recommended_action: { type: string, enum: [merge, reassign, retire, flatten_hierarchy, dissolve_team] }
+        metrics:
+          type: object
+          additionalProperties: { type: [number, string] }
+    SprawlReport:
+      type: object
+      required: [enterprise_id, captured_at, findings, summary, thresholds, window_days, inputs]
+      properties:
+        enterprise_id: { type: string, format: uuid }
+        captured_at: { type: string, format: date-time }
+        findings: { type: array, items: { $ref: "#/components/schemas/SprawlFinding" } }
+        summary:
+          type: object
+          required: [total_findings, counts_by_type, active_agent_count, average_utilization]
+          properties:
+            total_findings: { type: integer }
+            counts_by_type:
+              type: object
+              required: [duplicate_capability, overlapping_role, underutilized_agent, expired_temporary_team, excessive_management_layers]
+              additionalProperties: { type: integer }
+            active_agent_count: { type: integer }
+            average_utilization: { type: [number, "null"] }
+        thresholds:
+          type: object
+          required: [underutilization_threshold, role_overlap_threshold, max_management_layers, duplicate_capability_utilization_cap]
+          properties:
+            underutilization_threshold: { type: number }
+            role_overlap_threshold: { type: number }
+            max_management_layers: { type: integer }
+            duplicate_capability_utilization_cap: { type: number }
+        window_days: { type: integer }
+        inputs: { type: object, additionalProperties: { type: string } }
     CapabilityGap:
       type: object
       required: [id, capability, company, kinds, signals, owning_units, evidence, ladder, recommendation]

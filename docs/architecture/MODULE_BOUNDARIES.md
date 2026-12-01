@@ -12,11 +12,11 @@
 | Work Management | work_orders, work_order_transitions, work_order_dependencies | `app/models/work_management/`, `app/policies/work_management/` | Organizations, Workforce, Governance; reads Capabilities, Execution (allocation workload) |
 | Customer Intake | customer_requests, customer_request_plans, customer_request_events | `app/models/customer_intake/`, `app/policies/customer_intake/` | Organizations, Identity, Capabilities, Work Management (via `CustomerIntake::Planning` / `Delivery`), Governance; reads Execution for blockers ([ADR-0025](../adr/0025-enterprise-operations-lifecycle.md)) |
 | Execution | execution_backends, agent_runs, agent_interactions, execution_requests, ai_connections (ADR-0022) | `app/models/execution/`, `app/policies/execution/` | Work Management, Organizations, Workforce, Capabilities, Experience, Finance, Governance |
-| Finance | usage_events | `app/models/finance/`, `app/policies/finance/` | Organizations, Workforce, Work Management, Execution |
+| Finance | usage_events, company_budgets, budget_alerts (ADR-0037) | `app/models/finance/`, `app/policies/finance/` | Organizations, Workforce, Work Management, Execution, Scheduling (schedule budgets for alerts), Governance |
 | Experience | impact_predictions, experience_episodes, experience_lessons, experience_lesson_versions, experience_lesson_sources, experience_lesson_evaluations, experience_lesson_evaluation_cases, experience_lesson_events, experience_lesson_outcomes, experience_lesson_contradictions | `app/models/experience/`, `app/policies/experience/`, `lib/aeos/experience_invariants.rb`, `lib/aeos/lesson_gates.rb` | Organizations, Work Management, Execution, Finance (learning cost), Standards (registry refs), Governance (audit log) |
 | Evolution | organization_change_proposals, organization_change_applications | `app/models/evolution/`, `app/policies/evolution/` | Organizations, Workforce, Capabilities, Work Management (via `InterventionApplier`), Governance; reads Execution and Experience for gap detection |
 | Research | research_experiments (manifest and write-once, validated result) | `app/models/research/`, `app/policies/research/` | Organizations, Governance |
-| Scheduling | schedules, schedule_occurrences | `app/models/scheduling/`, `app/policies/scheduling/` | Organizations, Identity (owner re-authorization), Work Management (via `Dispatcher`), Technology Radar (scan link), Governance (reads the outbox for event triggers) |
+| Scheduling | schedules, schedule_occurrences | `app/models/scheduling/`, `app/policies/scheduling/` | Organizations, Identity (owner re-authorization), Work Management (via `Dispatcher`), Technology Radar (scan link), Finance (company budget check, schedule budget alerts; ADR-0037), Governance (reads the outbox for event triggers) |
 | Technology Radar | radar_sources, radar_scans, radar_entries, radar_advisories (ADR-0028) | `app/models/technology_radar/`, `app/policies/technology_radar/` | Organizations, Scheduling (completes the occurrence of a scheduled scan), Governance; reads Standards (governance relevance); triggers an Academy rebuild after a recorded scan |
 | Academy | academy_briefs, academy_practice_assignments (ADR-0028) | `app/models/academy/`, `app/policies/academy/` | Governance; reads Technology Radar, Experience (lessons at verified or above), Standards, Workforce, Capabilities and Evolution (capability gaps for study queues); creates practice drafts through Work Management |
 | World | — (read-only projection over Organizations, Workforce, Execution, Work Management) | `app/models/world/`, `app/policies/world_policy.rb` | Organizations, Workforce, Execution, Work Management |
@@ -85,6 +85,17 @@ Rules
      skill, records the finding). It runs in the transaction that records outcome evidence
      (`SkillManager`) or a lesson outcome (the lesson outcome endpoint calls it after
      `Experience::LessonManager.record_outcome!`; Experience itself never calls Capabilities).
+   - `Finance::CompanyBudgets` writes company budget versions (append-only) and, called
+     by `Execution::ExecutionRequests.request!` inside its transaction, locks the
+     company row (`FOR NO KEY UPDATE`) to reserve a Work Order's USD limit against the
+     monthly budget; the commitment is stored on the execution request by Execution.
+     `Finance::BudgetAlerts` writes only budget_alerts (plus their outbox event); it is
+     called after a run's usage commits (`Execution::RunOrchestrator`) and when the
+     scheduler skips an occurrence for its schedule budget (`Scheduling::Dispatcher`),
+     and reads runs, Work Orders and schedule occurrences as facts (ADR-0037).
+   - `Evolution::SprawlReport` / `SprawlDetector` are read-only over Organizations,
+     Workforce, Capabilities (agent skills) and Execution (runs); port of
+     `@aeos/intelligence` `detectSprawl` (ADR-0037).
 2. Controllers never contain business rules; they authorize, call models/
    services, and serialize.
 3. Serializers only read preloaded associations; N+1 risks are handled in controllers.

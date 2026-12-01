@@ -24,6 +24,7 @@ module Api
           rework_cycles_used: wo.rework_cycles_used,
           delegation_depth: wo.delegation_depth,
           deadline_at: wo.deadline_at&.utc&.iso8601,
+          deadline_overdue: wo.deadline_overdue?,
           created_at: wo.created_at.utc.iso8601,
           updated_at: wo.updated_at.utc.iso8601
         }

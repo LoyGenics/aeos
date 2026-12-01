@@ -33,6 +33,7 @@ function detail(overrides: Partial<WorkOrderDetail> = {}): WorkOrderDetail {
     rework_cycles_used: 0,
     delegation_depth: 0,
     deadline_at: null,
+    deadline_overdue: false,
     created_at: T0,
     updated_at: T0,
     requirements: [],

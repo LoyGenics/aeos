@@ -167,7 +167,7 @@ answer → clarifying → ready → approve again → run.
 
 ## Consequences
 
-- Migration `20261202100001` (table, `reason_code` column). Contracts: two event schemas, an
+- Migration `20261201400001` (table, `reason_code` column). Contracts: two event schemas, an
   optional `reason_code` on `work_order.state_changed` / `work_order.blocked`, OpenAPI paths
   `…/clarifications`, `…/clarifications/{id}/answer`, `WorkOrderClarification`,
   `WorkOrderTransitionRequest.reason_code`, `WorkOrderTransition.reason_code`,

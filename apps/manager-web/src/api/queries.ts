@@ -14,6 +14,7 @@ import type {
   AgentRunCreateRequest,
   AiConnection,
   AiConnectionCreateRequest,
+  CompanyBudgetSetRequest,
   OperationsGraph,
   CustomerRequestCreateRequest,
   CustomerRequestPlanSubmission,
@@ -70,12 +71,15 @@ export const queryKeys = {
   agentRuns: (params: AgentRunsParams) => ['agent-runs', 'list', params] as const,
   agentRun: (id: string) => ['agent-runs', 'detail', id] as const,
   finops: (params: FinopsParams) => ['finops', params] as const,
+  companyBudgets: (params: CompanyBudgetsParams) => ['finops', 'company-budgets', params] as const,
+  budgetAlerts: (params: BudgetAlertsParams) => ['finops', 'budget-alerts', params] as const,
   episodes: (params: EpisodesParams) => ['experience', 'episodes', params] as const,
   lessons: (params: LessonsParams) => ['experience', 'lessons', params] as const,
   /** Under the lessons prefix, so every lesson mutation refreshes lists and details alike. */
   lesson: (id: string) => ['experience', 'lessons', 'detail', id] as const,
   proposals: (params: ProposalsParams) => ['evolution', 'proposals', params] as const,
   capabilityGaps: (params: CapabilityGapsParams) => ['evolution', 'capability-gaps', params] as const,
+  sprawlReport: (params: SprawlReportParams) => ['evolution', 'sprawl-report', params] as const,
   performance: (params: PerformanceParams) => ['evolution', 'performance', params] as const,
   agentPerformance: (handle: string) => ['agents', 'performance', handle] as const,
   agentCapabilityProfile: (handle: string) => ['agents', 'capability-profile', handle] as const,
@@ -100,10 +104,13 @@ export type CustomerRequestsParams = QueryParams<'/api/v1/customer_requests'>;
 export type ApprovalsParams = QueryParams<'/api/v1/approvals'>;
 export type AgentRunsParams = QueryParams<'/api/v1/agent_runs'>;
 export type FinopsParams = QueryParams<'/api/v1/finops/summary'>;
+export type CompanyBudgetsParams = QueryParams<'/api/v1/finops/company_budgets'>;
+export type BudgetAlertsParams = QueryParams<'/api/v1/finops/budget_alerts'>;
 export type EpisodesParams = QueryParams<'/api/v1/experience/episodes'>;
 export type LessonsParams = QueryParams<'/api/v1/experience/lessons'>;
 export type ProposalsParams = QueryParams<'/api/v1/evolution/proposals'>;
 export type CapabilityGapsParams = QueryParams<'/api/v1/evolution/capability_gaps'>;
+export type SprawlReportParams = QueryParams<'/api/v1/evolution/sprawl_report'>;
 export type PerformanceParams = QueryParams<'/api/v1/evolution/performance'>;
 export type ExperimentsParams = QueryParams<'/api/v1/research/experiments'>;
 export type WorldSceneParams = QueryParams<'/api/v1/world/scene'>;
@@ -683,6 +690,33 @@ export function useFinopsSummary(params: FinopsParams = {}) {
   });
 }
 
+/** Monthly budgets and month-to-date position of the visible companies (ADR-0037). */
+export function useCompanyBudgets(params: CompanyBudgetsParams = {}) {
+  return useQuery({
+    queryKey: queryKeys.companyBudgets(params),
+    queryFn: ({ signal }) => api.get('/api/v1/finops/company_budgets', { query: params, signal }).then((r) => r.data),
+  });
+}
+
+/** Appends a company budget version; the server allows human enterprise admins only. */
+export function useSetCompanyBudget() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: ({ companyKey, ...body }: { companyKey: string } & CompanyBudgetSetRequest) =>
+      api.post('/api/v1/finops/company_budgets/{company_key}', { path: { company_key: companyKey }, body }).then((r) => r.data),
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: ['finops'] });
+    },
+  });
+}
+
+export function useBudgetAlerts(params: BudgetAlertsParams = {}) {
+  return useQuery({
+    queryKey: queryKeys.budgetAlerts(params),
+    queryFn: ({ signal }) => api.get('/api/v1/finops/budget_alerts', { query: params, signal }).then((r) => r.data),
+  });
+}
+
 export function useExperienceEpisodes(params: EpisodesParams = {}) {
   return useQuery({
     queryKey: queryKeys.episodes(params),
@@ -835,6 +869,14 @@ export function useCapabilityGaps(params: CapabilityGapsParams = {}) {
   return useQuery({
     queryKey: queryKeys.capabilityGaps(params),
     queryFn: ({ signal }) => api.get('/api/v1/evolution/capability_gaps', { query: params, signal }),
+  });
+}
+
+/** Read-only anti-sprawl report over the visible organization (ADR-0037). */
+export function useSprawlReport(params: SprawlReportParams = {}) {
+  return useQuery({
+    queryKey: queryKeys.sprawlReport(params),
+    queryFn: ({ signal }) => api.get('/api/v1/evolution/sprawl_report', { query: params, signal }).then((r) => r.data),
   });
 }
 

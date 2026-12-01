@@ -137,7 +137,7 @@ recognized, unquarantined transfer:
 
 ### 4. Contracts and UI
 
-Migration `20261202200001`: `capability_transfers.compatibility_class` (CHECK, nullable for older
+Migration `20261201400002`: `capability_transfers.compatibility_class` (CHECK, nullable for older
 rows), `negative_transfer_detected_at` / `negative_transfer_finding` (CHECK: both or neither),
 `capability_assessments.acceptance_rule` (CHECK, plus the cross-technology pass CHECK),
 `agent_skill_events` type `transfer_regression_detected`. OpenAPI: the dry-run path; compatibility

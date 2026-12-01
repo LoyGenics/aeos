@@ -149,6 +149,11 @@ Rails.application.routes.draw do
 
       # FinOps (Milestone 6)
       get "finops/summary", to: "finops#summary"
+      # Company monthly budgets and budget alerts (ADR-0037)
+      get "finops/company_budgets", to: "finops#company_budgets"
+      get "finops/company_budgets/:company_key", to: "finops#company_budget", format: false, constraints: { company_key: %r{[^/]+} }
+      post "finops/company_budgets/:company_key", to: "finops#set_company_budget", format: false, constraints: { company_key: %r{[^/]+} }
+      get "finops/budget_alerts", to: "finops#budget_alerts"
 
       # Experience & Continuous Improvement (Milestone 7)
       namespace :experience do
@@ -175,6 +180,7 @@ Rails.application.routes.draw do
           end
         end
         get "capability_gaps", to: "capability_gaps#index"
+        get "sprawl_report", to: "sprawl_reports#show"
         get "performance", to: "performance#index"
       end
 
