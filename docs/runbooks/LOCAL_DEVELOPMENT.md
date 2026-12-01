@@ -58,6 +58,10 @@ Changing a standard, skill or golden path: edit the YAML/Markdown, **bump its
 on a stale snapshot; core-api rejects content changes without a version bump.
 
 ## Workflow worker, Temporal and Claude Code (ADR-0016)
+For a deployed stack instead (production Temporal, worker as a service on a runner host,
+backups, upgrades, recovery) see [OPERATIONS.md](OPERATIONS.md) and
+[WORKFLOW_WORKER_HOST.md](WORKFLOW_WORKER_HOST.md) (ADR-0039).
+
 One-time setup (core-api running on :3000, development database seeded):
 ```bash
 docker compose --profile temporal up -d temporal        # gRPC :7233, UI http://127.0.0.1:8233
@@ -67,8 +71,10 @@ pnpm --filter @aeos/workflow-worker cli probe-backends --out ../core-api/tmp/bac
 (cd services/core-api && bin/rails "aeos:execution_backends:register[tmp/backends.json]")
 ```
 `provision` creates the `AEOS Workflow Worker` service principal (company_manager
-only) and writes `services/workflow-worker/.env.local` (git-ignored, 0600). Re-run
-it to rotate the token. The probe never marks a CLI `available` on its own.
+only) and writes `services/workflow-worker/.env.local` (git-ignored, 0600), or the path
+in `ENV_FILE=…`. Re-run it to rotate the token. The probe never marks a CLI `available`
+on its own. `bin/rails aeos:tokens:revoke PREFIX=…` (or `EMAIL=… [NAME=…]`) revokes API
+tokens with an audit event.
 
 Run a Work Order (it must be **low risk and approved by a person** in the
 Approvals page; the worker enqueues and starts it, and stops at `review`):

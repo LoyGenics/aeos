@@ -9,8 +9,13 @@
 # staffing, standards registry). Create the first administrator afterwards from
 # the core-api terminal:  bin/rails aeos:principals:create_admin EMAIL=you@example.com
 #
-# Not included yet: Temporal and services/workflow-worker (agent runs need a
-# runner with provider credentials; see ADR-0016).
+# Temporal (ADR-0009, ADR-0039) runs here with its own PostgreSQL and no public
+# route: the frontend is published on the server's loopback only, for a workflow
+# worker on this host or an SSH tunnel from the worker host. It has no
+# authorizer, so never publish it on another interface. The workflow worker
+# itself is not in this file: it runs on an operator host with the provider CLI
+# logins and a Docker daemon (docs/runbooks/WORKFLOW_WORKER_HOST.md).
+# Operations, upgrades, backups and recovery: docs/runbooks/OPERATIONS.md.
 
 services:
   postgres:
@@ -68,5 +73,102 @@ services:
       timeout: 3s
       retries: 10
 
+  # PostgreSQL for Temporal only (databases `temporal` and `temporal_visibility`),
+  # separate from the system of record so Temporal load, upgrades and restores
+  # never touch aeos_core_production.
+  temporal-postgres:
+    image: postgres:18
+    environment:
+      - POSTGRES_USER=${SERVICE_USER_TEMPORALDB}
+      - POSTGRES_PASSWORD=${SERVICE_PASSWORD_TEMPORALDB}
+      - POSTGRES_DB=temporal
+    volumes:
+      - temporal-postgres-data:/var/lib/postgresql
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d temporal"]
+      interval: 5s
+      timeout: 3s
+      retries: 30
+
+  # Applies the Temporal schema (idempotent, forward-only) before the server
+  # starts, registers the `default` namespace once the server answers, then stays
+  # up as the operator shell for `temporal` and `temporal-sql-tool` commands.
+  # Keep this tag equal to the server tag.
+  temporal-admin-tools:
+    image: temporalio/admin-tools:1.32.2
+    environment:
+      - SQL_PLUGIN=postgres12
+      - SQL_HOST=temporal-postgres
+      - SQL_PORT=5432
+      - SQL_USER=${SERVICE_USER_TEMPORALDB}
+      - SQL_PASSWORD=${SERVICE_PASSWORD_TEMPORALDB}
+      - TEMPORAL_ADDRESS=temporal:7233
+      # Closed workflow histories are execution evidence, not the business record
+      # (core-api keeps runs, outcomes and episodes). Applied when the namespace is created.
+      - TEMPORAL_NAMESPACE_RETENTION=${TEMPORAL_NAMESPACE_RETENTION:-720h}
+    entrypoint: ["/bin/sh", "-c"]
+    command:
+      - |
+        set -eu
+        schema=/etc/temporal/schema/postgresql/v12
+        for db in temporal temporal_visibility; do
+          temporal-sql-tool --db "$$db" create-database
+        done
+        temporal-sql-tool --db temporal setup-schema -v 0.0
+        temporal-sql-tool --db temporal update-schema -d "$$schema/temporal/versioned"
+        temporal-sql-tool --db temporal_visibility setup-schema -v 0.0
+        temporal-sql-tool --db temporal_visibility update-schema -d "$$schema/visibility/versioned"
+        touch /tmp/schema-ready
+        echo "temporal-admin-tools: schema up to date; waiting for the server"
+        until temporal operator cluster health >/dev/null 2>&1; do sleep 2; done
+        temporal operator namespace describe --namespace default >/dev/null 2>&1 ||
+          temporal operator namespace create --namespace default --retention "$$TEMPORAL_NAMESPACE_RETENTION"
+        touch /tmp/namespace-ready
+        echo "temporal-admin-tools: namespace default ready"
+        trap 'exit 0' INT TERM HUP
+        sleep infinity & wait
+    depends_on:
+      temporal-postgres:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "test", "-f", "/tmp/schema-ready"]
+      interval: 5s
+      timeout: 3s
+      retries: 60
+      start_period: 30s
+
+  temporal:
+    image: temporalio/server:1.32.2
+    # The image ships no dynamic config file and the server refuses to start
+    # without one: start from an empty file (every dynamic setting at its default).
+    entrypoint: ["/bin/sh", "-c", ": > /tmp/dynamicconfig.yaml && exec /etc/temporal/entrypoint.sh"]
+    environment:
+      - DYNAMIC_CONFIG_FILE_PATH=/tmp/dynamicconfig.yaml
+      - DB=postgres12
+      - DB_PORT=5432
+      - POSTGRES_SEEDS=temporal-postgres
+      - POSTGRES_USER=${SERVICE_USER_TEMPORALDB}
+      - POSTGRES_PWD=${SERVICE_PASSWORD_TEMPORALDB}
+      - BIND_ON_IP=0.0.0.0
+      # Fixed when the cluster is first created; it cannot be changed afterwards.
+      - NUM_HISTORY_SHARDS=4
+      - LOG_LEVEL=${TEMPORAL_LOG_LEVEL:-warn}
+      # Explicit: no authorizer. Only this host's loopback and the stack network reach it.
+      - TEMPORAL_ALLOW_NO_AUTH=true
+    ports:
+      - "127.0.0.1:${TEMPORAL_HOST_PORT:-7233}:7233"
+    depends_on:
+      temporal-postgres:
+        condition: service_healthy
+      temporal-admin-tools:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "nc", "-z", "-w", "3", "127.0.0.1", "7233"]
+      interval: 10s
+      timeout: 5s
+      retries: 30
+      start_period: 30s
+
 volumes:
   postgres-data:
+  temporal-postgres-data:
