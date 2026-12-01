@@ -6,6 +6,7 @@ import { ApplicationFailure, CancelledFailure } from '@temporalio/common';
 import {
   assembleContextPacket,
   buildContextSupply,
+  compactContextPacket,
   ContextAssemblyError,
   renderContextSupply,
   verifyContextSupply,
@@ -55,6 +56,8 @@ import {
 import { assertRoutedBackendIsolation, engineerAdapterFor, harnessNameFor, routeWorkOrderBackends, structuredCallerFor } from './routing.ts';
 import { ANTHROPIC_PLANNING_BACKEND, assertAnthropicPlanningBudget, createAnthropicPlanningCaller, routeAnthropicPlanning } from './httpPlanning.ts';
 import { reportSliceInteractions } from './interactions.ts';
+import { derivedUuid } from './dispatcher.ts';
+import { checkpointContent, checkpointEpisodeId, priorAttemptCheckpoint, priorAttemptEpisode } from './reworkCheckpoint.ts';
 import { CoreApiReceiptStore } from './receiptStore.ts';
 import {
   CoreApiError,
@@ -507,6 +510,24 @@ export function createActivities(deps: ActivityDeps) {
         throw error;
       }
 
+      // Rework and re-runs (ADR-0033, C-9.6-01): the newest episode of an earlier attempt on this Work Order becomes
+      // one compact checkpoint (recorded facts and digests, never a transcript) through the existing compaction.
+      const priorEpisodes = await coreApi.listWorkOrderEpisodes(workOrder.id).catch(rethrowCoreApi);
+      const prior = priorAttemptEpisode(priorEpisodes, { workOrderId: workOrder.id, companyId: company.id, dataOrigin: input.dataOrigin, engineerRunId: input.engineerRunId });
+      if (prior) {
+        const checkpoint = priorAttemptCheckpoint(prior);
+        const compacted = compactContextPacket(packet, {
+          checkpointId: derivedUuid(`${input.engineerRunId}:checkpoint:${prior.id}`),
+          compactedAt: packet.assembled_at,
+          packetId: packet.id,
+          summary: checkpoint.summary,
+          preservedEvidenceRefs: checkpoint.preservedEvidenceRefs,
+        });
+        const packetTokens = compacted.items.reduce((sum, item) => sum + (item.token_count ?? 0), 0);
+        if (packetTokens <= contextLimits.packet.maxInputTokens) packet = compacted;
+        else warn('Prior-attempt checkpoint not supplied: it does not fit the context budget', { workOrderKey: workOrder.key, episodeId: prior.id });
+      }
+
       const engineerRun = await ensureRun(input.engineerRunId, {
         id: input.engineerRunId,
         work_order_key: workOrder.key,
@@ -561,6 +582,9 @@ export function createActivities(deps: ActivityDeps) {
         const document = await versionDocument(ref.id, ref.version);
         if (document) experience.push({ id: ref.id, version: ref.version, content: document });
       }
+      // The checkpoint content is rebuilt from the same (append-only) episode and checked against the stored digest.
+      const checkpointRecord = storedPacket.compaction ? priorEpisodes.find((record) => record.id === checkpointEpisodeId(storedPacket)) : undefined;
+      const checkpoint = checkpointRecord ? checkpointContent(storedPacket, priorAttemptCheckpoint(checkpointRecord).summary) : null;
       let contextSupply;
       try {
         contextSupply = buildContextSupply({
@@ -568,6 +592,7 @@ export function createActivities(deps: ActivityDeps) {
           registryRoot: deps.registryRoot,
           workOrder: workOrderContext,
           experience,
+          checkpoint,
         });
       } catch (error) {
         if (error instanceof ContextAssemblyError) {

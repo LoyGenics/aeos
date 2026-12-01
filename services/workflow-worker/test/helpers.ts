@@ -480,7 +480,12 @@ export function fakeCoreApi(
       return json(200, { data: run });
     }
     if (pathname === '/api/v1/experience/episodes') {
-      if (method === 'GET') return json(200, { data: episodes });
+      // Like EpisodesController#index: newest first, optionally one Work Order's episodes.
+      const workOrderFilter = new URL(url).searchParams.get('work_order_id');
+      if (method === 'GET') {
+        const listed = workOrderFilter ? episodes.filter((e) => e.payload.scope.work_order_id === workOrderFilter) : episodes;
+        return json(200, { data: [...listed].reverse().map((e) => ({ ...e, work_order_id: e.payload.scope.work_order_id, recorded_at: e.payload.recorded_at })) });
+      }
       // Like Experience::EpisodeRecorder: schema, then the invariants against the stored metadata and receipted predictions.
       const errors = validateExperienceEpisode(body.episode);
       if (errors.length > 0) {
