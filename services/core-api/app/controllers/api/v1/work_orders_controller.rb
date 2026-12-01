@@ -9,6 +9,10 @@ module Api
       rescue_from WorkManagement::Lifecycle::IdempotencyConflict do |error|
         render_problem(:unprocessable_content, "idempotency-key-conflict", "Idempotency key already used", detail: error.message)
       end
+      rescue_from WorkManagement::Lifecycle::ClarificationRequired do |error|
+        render_problem(:unprocessable_content, "work-order-clarification-required", "Business analyst questions need answers",
+                       detail: error.message, errors: { clarifications: error.open_questions })
+      end
 
       def index
         authorize WorkManagement::WorkOrder
@@ -136,7 +140,8 @@ module Api
           reason: body["reason"],
           approval_id: body["approval_id"],
           blocking_approval_id: body["blocking_approval_id"],
-          reviewer_principal: current_principal
+          reviewer_principal: current_principal,
+          reason_code: body["reason_code"].is_a?(String) ? body["reason_code"] : nil
         )
 
         render json: {

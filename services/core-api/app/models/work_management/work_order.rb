@@ -52,6 +52,7 @@ module WorkManagement
     has_many :approvals, class_name: "Governance::Approval", inverse_of: :work_order
     has_many :agent_runs, class_name: "Execution::AgentRun", inverse_of: :work_order
     has_many :usage_events, class_name: "Finance::UsageEvent", inverse_of: :work_order
+    has_many :clarifications, class_name: "WorkManagement::Clarification", inverse_of: :work_order
 
     before_validation :apply_defaults, on: :create
 

@@ -50,6 +50,10 @@ Rails.application.routes.draw do
         post :transitions, on: :member
         resources :execution_requests, only: :create
         resources :dependencies, only: %i[index create], controller: "work_order_dependencies"
+        # Business Analyst questions and the requester's answers (ADR-0032)
+        resources :clarifications, only: %i[index create], controller: "work_order_clarifications" do
+          post :answer, on: :member
+        end
         resource :assignment, only: :create, controller: "work_order_assignments"
       end
       resources :execution_requests, only: :index do

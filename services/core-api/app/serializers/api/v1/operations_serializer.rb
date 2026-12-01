@@ -38,6 +38,7 @@ module Api
           budget: wo.budget,
           risk: wo.risk,
           approval_policy: wo.approval_policy,
+          blocked_reason_code: blocked_reason_code(wo, transitions),
           transitions: transitions.map { work_order_transition(_1) },
           approvals: approvals.map { approval(_1) },
           agent_runs: agent_runs.map { agent_run_summary(_1) }
@@ -52,6 +53,13 @@ module Api
         detail
       end
 
+      # Reason code of the current block (ADR-0032), from the preloaded transition ledger.
+      def blocked_reason_code(wo, transitions)
+        return nil unless wo.state == "blocked"
+
+        transitions.select { _1.to_state == "blocked" }.max_by { [ _1.occurred_at, _1.id ] }&.reason_code
+      end
+
       def work_order_transition(t)
         {
           id: t.id,
@@ -59,6 +67,7 @@ module Api
           to_state: t.to_state,
           event: t.event,
           reason: t.reason,
+          reason_code: t.reason_code,
           actor_principal_id: t.actor_principal_id,
           actor_display: t.actor_display,
           correlation_id: t.correlation_id,

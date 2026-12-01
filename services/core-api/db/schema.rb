@@ -10,7 +10,7 @@
 #
 # It's strongly recommended that you check this file into your version control system.
 
-ActiveRecord::Schema[8.1].define(version: 2026_12_01_300001) do
+ActiveRecord::Schema[8.1].define(version: 2026_12_02_100001) do
   # These are extensions that must be enabled in order to support this database
   enable_extension "pg_catalog.plpgsql"
 
@@ -1446,6 +1446,33 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_01_300001) do
     t.check_constraint "measurement::text = ANY (ARRAY['actual'::character varying, 'estimated'::character varying, 'allocated_subscription'::character varying, 'unknown'::character varying]::text[])", name: "usage_events_measurement_check"
   end
 
+  create_table "work_order_clarifications", id: :uuid, default: -> { "uuidv7()" }, force: :cascade do |t|
+    t.uuid "enterprise_id", null: false
+    t.uuid "work_order_id", null: false
+    t.integer "sequence", null: false
+    t.integer "revision", null: false
+    t.uuid "supersedes_clarification_id"
+    t.text "question", null: false
+    t.boolean "blocking", null: false
+    t.uuid "asked_by_agent_run_id", null: false
+    t.string "analysis_digest", limit: 71, null: false
+    t.datetime "asked_at", null: false
+    t.text "answer"
+    t.uuid "answered_by_principal_id"
+    t.datetime "answered_at"
+    t.datetime "created_at", null: false
+    t.index ["asked_by_agent_run_id"], name: "index_work_order_clarifications_on_asked_by_agent_run_id"
+    t.index ["id", "enterprise_id"], name: "index_work_order_clarifications_on_id_and_enterprise_id", unique: true
+    t.index ["supersedes_clarification_id"], name: "index_work_order_clarifications_superseded_once", unique: true, where: "(supersedes_clarification_id IS NOT NULL)"
+    t.index ["work_order_id", "sequence", "revision"], name: "index_work_order_clarifications_on_revision", unique: true
+    t.check_constraint "(answer IS NULL) = (answered_by_principal_id IS NULL) AND (answer IS NULL) = (answered_at IS NULL)", name: "work_order_clarifications_answer_complete"
+    t.check_constraint "analysis_digest::text ~ '^sha256:[0-9a-f]{64}$'::text", name: "work_order_clarifications_analysis_digest_format"
+    t.check_constraint "answer IS NULL OR char_length(answer) >= 1 AND char_length(answer) <= 4000", name: "work_order_clarifications_answer_length"
+    t.check_constraint "char_length(question) >= 5 AND char_length(question) <= 1000", name: "work_order_clarifications_question_length"
+    t.check_constraint "revision = 1 AND supersedes_clarification_id IS NULL AND answer IS NULL OR revision > 1 AND supersedes_clarification_id IS NOT NULL AND answer IS NOT NULL", name: "work_order_clarifications_revision_shape"
+    t.check_constraint "sequence >= 1", name: "work_order_clarifications_sequence_positive"
+  end
+
   create_table "work_order_dependencies", id: :uuid, default: -> { "uuidv7()" }, force: :cascade do |t|
     t.uuid "enterprise_id", null: false
     t.uuid "work_order_id", null: false
@@ -1479,9 +1506,12 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_01_300001) do
     t.string "correlation_id"
     t.datetime "occurred_at", null: false
     t.datetime "created_at", null: false
+    t.string "reason_code"
     t.index ["enterprise_id", "occurred_at"], name: "index_work_order_transitions_on_enterprise_id_and_occurred_at"
     t.index ["work_order_id", "occurred_at"], name: "index_work_order_transitions_on_work_order_id_and_occurred_at"
     t.check_constraint "from_state::text = ANY (ARRAY['draft'::character varying, 'clarifying'::character varying, 'ready'::character varying, 'approved'::character varying, 'queued'::character varying, 'running'::character varying, 'review'::character varying, 'rework_required'::character varying, 'accepted'::character varying, 'delivered'::character varying, 'blocked'::character varying, 'failed'::character varying, 'rejected'::character varying, 'cancelled'::character varying]::text[])", name: "work_order_transitions_from_state_check"
+    t.check_constraint "reason_code IS NULL OR event::text = 'block'::text", name: "work_order_transitions_reason_code_only_on_block"
+    t.check_constraint "reason_code IS NULL OR reason_code::text = 'clarification_required'::text", name: "work_order_transitions_reason_code_check"
     t.check_constraint "to_state::text = ANY (ARRAY['draft'::character varying, 'clarifying'::character varying, 'ready'::character varying, 'approved'::character varying, 'queued'::character varying, 'running'::character varying, 'review'::character varying, 'rework_required'::character varying, 'accepted'::character varying, 'delivered'::character varying, 'blocked'::character varying, 'failed'::character varying, 'rejected'::character varying, 'cancelled'::character varying]::text[])", name: "work_order_transitions_to_state_check"
   end
 
@@ -1742,6 +1772,11 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_01_300001) do
   add_foreign_key "usage_events", "enterprises"
   add_foreign_key "usage_events", "org_units", column: ["org_unit_id", "enterprise_id"], primary_key: ["id", "enterprise_id"]
   add_foreign_key "usage_events", "work_orders", column: ["work_order_id", "enterprise_id"], primary_key: ["id", "enterprise_id"]
+  add_foreign_key "work_order_clarifications", "agent_runs", column: ["asked_by_agent_run_id", "enterprise_id"], primary_key: ["id", "enterprise_id"]
+  add_foreign_key "work_order_clarifications", "enterprises"
+  add_foreign_key "work_order_clarifications", "principals", column: ["answered_by_principal_id", "enterprise_id"], primary_key: ["id", "enterprise_id"]
+  add_foreign_key "work_order_clarifications", "work_order_clarifications", column: ["supersedes_clarification_id", "enterprise_id"], primary_key: ["id", "enterprise_id"]
+  add_foreign_key "work_order_clarifications", "work_orders", column: ["work_order_id", "enterprise_id"], primary_key: ["id", "enterprise_id"]
   add_foreign_key "work_order_dependencies", "enterprises"
   add_foreign_key "work_order_dependencies", "principals", column: ["created_by_principal_id", "enterprise_id"], primary_key: ["id", "enterprise_id"]
   add_foreign_key "work_order_dependencies", "work_orders", column: ["depends_on_work_order_id", "enterprise_id"], primary_key: ["id", "enterprise_id"]
