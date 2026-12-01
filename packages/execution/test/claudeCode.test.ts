@@ -8,8 +8,10 @@ import {
   buildClaudeCodeArgs,
   buildClaudeCodePrompt,
   buildStructuredCallMetadata,
+  claudeReadDenyRules,
   claudeSessionEnforcement,
   claudeToolRules,
+  planClaudeReadConfinement,
   planClaudeSession,
   ClaudeCodeSessionAdapter,
   ClaudeStructuredCallError,
@@ -355,6 +357,60 @@ describe('Claude read-only structured agents', () => {
     expect(argv[argv.indexOf('--allowedTools') + 1]).toBe('Read,Glob,Grep');
     expect(argv[argv.indexOf('--disallowedTools') + 1]).toContain('mcp__*');
     expect(argv[argv.indexOf('--disallowedTools') + 1]).toContain('Bash');
+  });
+
+  it('confines a call inside a worktree with the engineer sandbox settings and Read deny rules (GAP E6)', async () => {
+    const payload = { type: 'result', subtype: 'success', is_error: false, structured_output: { x: 1 }, total_cost_usd: 0.001 };
+    const worktree = mkdtempSync(join(tmpdir(), 'aeos-confined-worktree-'));
+    dirs.push(worktree);
+    const cli = fakeJsonCli(payload);
+    await runClaudeStructured('p', { type: 'object' }, {
+      cwd: worktree, spawnFn: cli.spawnFn, maxBudgetUsd: '0.25',
+      readConfinement: { workspaceDir: worktree, denyReadPaths: ['/srv/aeos/services/workflow-worker/.env.local', '/srv/aeos/services/core-api/tmp/'] },
+    });
+    const argv = cli.argv();
+    expect(argv).toContain('--restricted');
+    expect(argv[argv.indexOf('--tools') + 1]).toBe('Read,Glob,Grep');
+    expect(argv[argv.indexOf('--max-budget-usd') + 1]).toBe('0.25');
+    const disallowed = (argv[argv.indexOf('--disallowedTools') + 1] ?? '').split(',');
+    expect(disallowed).toEqual(expect.arrayContaining([
+      'Edit', 'Write', 'Bash', 'WebFetch', 'mcp__*',
+      'Read(~/.ssh)', 'Read(~/.ssh/**)', 'Read(~/.aws/**)', 'Read(~/.claude.json)', 'Read(~/Library/Keychains/**)',
+      'Read(//srv/aeos/services/workflow-worker/.env.local)', 'Read(//srv/aeos/services/workflow-worker/.env.local/**)',
+      'Read(//srv/aeos/services/core-api/tmp)', 'Read(//srv/aeos/services/core-api/tmp/**)',
+    ]));
+    const settings = JSON.parse(argv[argv.indexOf('--settings') + 1] as string) as {
+      sandbox: { enabled: boolean; failIfUnavailable: boolean; allowUnsandboxedCommands: boolean; network: { allowedDomains: string[]; strictAllowlist: boolean };
+        filesystem: { allowWrite: string[]; denyWrite: string[] }; credentials: { files: Array<{ path: string; mode: string }> } };
+    };
+    expect(settings.sandbox).toMatchObject({
+      enabled: true, failIfUnavailable: true, allowUnsandboxedCommands: false,
+      network: { allowedDomains: [], strictAllowlist: true },
+      filesystem: { allowWrite: [], denyWrite: [worktree] },
+    });
+    expect(settings.sandbox.credentials.files).toEqual(expect.arrayContaining([
+      { path: '~/.ssh', mode: 'deny' },
+      { path: '/srv/aeos/services/workflow-worker/.env.local', mode: 'deny' },
+    ]));
+
+    // Hosts without the native sandbox keep the Read rules but get no sandbox settings (the CLI would refuse to start).
+    const noSandbox = fakeJsonCli(payload);
+    await runClaudeStructured('p', { type: 'object' }, { cwd: worktree, spawnFn: noSandbox.spawnFn, readConfinement: { workspaceDir: worktree, bashSandbox: 'remove' } });
+    expect(noSandbox.argv()).not.toContain('--settings');
+    expect(noSandbox.argv()[noSandbox.argv().indexOf('--disallowedTools') + 1]).toContain('Read(~/.ssh/**)');
+
+    // A confined call never runs outside its worktree.
+    const elsewhere = fakeJsonCli(payload);
+    await expect(runClaudeStructured('p', {}, { cwd: tmpdir(), spawnFn: elsewhere.spawnFn, readConfinement: { workspaceDir: worktree } }))
+      .rejects.toThrow(/own worktree/);
+    expect(() => elsewhere.argv()).toThrow();
+  });
+
+  it('builds Read deny rules for home-relative and absolute paths only', () => {
+    expect(claudeReadDenyRules(['~/.ssh/', '/var/secrets', 'relative/path', '~', '/'])).toEqual([
+      'Read(~/.ssh)', 'Read(~/.ssh/**)', 'Read(//var/secrets)', 'Read(//var/secrets/**)',
+    ]);
+    expect(planClaudeReadConfinement({ workspaceDir: '/tmp/w' }).disallowed).toContain('Read(~/.gnupg/**)');
   });
 
   it('rejects results without structured output', async () => {

@@ -126,6 +126,11 @@ export interface CallLimits {
   maxTurns: number;
   timeoutMs: number;
   signal?: AbortSignal;
+  /**
+   * Claude only: the call runs inside the engineer's worktree (impact prediction), so its reads are
+   * confined there with the engineer's sandbox settings and Read deny rules (GAP E6, ADR-0038).
+   */
+  confineReadsToWorkspace?: boolean;
 }
 
 /** Read-only structured caller on the routed backend (planning and impact prediction). */
@@ -158,6 +163,15 @@ export function structuredCallerFor(key: string, deps: RunnerDeps, limits: CallL
         ...signalOf(o.signal), ...model, ...spawn,
         // The workflow budget that remains (ADR-0030), enforced by the CLI.
         ...(o.maxBudgetUsd !== undefined ? { maxBudgetUsd: o.maxBudgetUsd } : {}),
+        ...(limits.confineReadsToWorkspace
+          ? {
+              readConfinement: {
+                workspaceDir: o.cwd,
+                ...(deps.claude.sandboxDenyReadPaths ? { denyReadPaths: deps.claude.sandboxDenyReadPaths } : {}),
+                ...(deps.claude.bashSandbox ? { bashSandbox: deps.claude.bashSandbox } : {}),
+              },
+            }
+          : {}),
       });
   }
   throw ApplicationFailure.nonRetryable(`This worker has no structured-call adapter for "${key}"`, 'BackendNotSupported');
@@ -203,7 +217,9 @@ export function engineerAdapterFor(
       ...(deps.claude.sandboxDenyReadPaths ? { sandboxDenyReadPaths: deps.claude.sandboxDenyReadPaths } : {}),
       predictor: async (input) => {
         options.onPredicting();
-        const { prediction, call } = await predictImpact(input, wrap(structuredCallerFor(CLAUDE_CODE_BACKEND_KEY, deps, options.prediction)));
+        // The prediction reads the worktree only: same sandbox settings and credential denies as the session.
+        const caller = structuredCallerFor(CLAUDE_CODE_BACKEND_KEY, deps, { ...options.prediction, confineReadsToWorkspace: true });
+        const { prediction, call } = await predictImpact(input, wrap(caller));
         return { prediction, usage: call.usage };
       },
     });

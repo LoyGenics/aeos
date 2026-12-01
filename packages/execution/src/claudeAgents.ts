@@ -1,3 +1,4 @@
+import { resolve } from 'node:path';
 import type { ChildProcess, SpawnOptions } from 'node:child_process';
 import type {
   AgentIdentity,
@@ -22,7 +23,7 @@ import {
   type RequirementsAnalysis,
   type UsageItem,
 } from './types.ts';
-import { usageFromResult } from './claudeCode.ts';
+import { planClaudeReadConfinement, usageFromResult, type ClaudeReadConfinement } from './claudeCode.ts';
 import { assertModelContextIntegrity, harnessContextFields, quoteRequestText, type DisclosureCheck, type SuppliedModelContext } from './modelContext.ts';
 
 /**
@@ -54,6 +55,12 @@ export interface ClaudeStructuredCallOptions {
   signal?: AbortSignal;
   /** USD cap for this call (`--max-budget-usd`): the workflow budget that remains (ADR-0030). */
   maxBudgetUsd?: string;
+  /**
+   * Confines a call that runs inside an agent worktree (the impact prediction): Read deny rules
+   * for credential paths and the worker's secrets, and the engineer's native sandbox settings
+   * (ADR-0021, ADR-0038). `cwd` must be the confined worktree.
+   */
+  readConfinement?: ClaudeReadConfinement;
   spawnFn?: (command: string, args: ReadonlyArray<string>, options: SpawnOptions) => ChildProcess;
 }
 
@@ -113,6 +120,13 @@ export async function runClaudeStructured<T>(
   options: ClaudeStructuredCallOptions,
 ): Promise<ClaudeStructuredResult<T>> {
   if (options.signal?.aborted) throw new ClaudeStructuredCallError('Claude structured call cancelled');
+  let confinement: ReturnType<typeof planClaudeReadConfinement> | null = null;
+  if (options.readConfinement) {
+    if (resolve(options.cwd) !== resolve(options.readConfinement.workspaceDir)) {
+      throw new ClaudeStructuredCallError('A read-confined structured call must run in its own worktree');
+    }
+    confinement = planClaudeReadConfinement(options.readConfinement);
+  }
 
   const args = [
     '-p',
@@ -133,11 +147,12 @@ export async function runClaudeStructured<T>(
     '--allowedTools',
     READ_ONLY_TOOLS.join(','),
     '--disallowedTools',
-    DENIED_TOOLS.join(','),
+    [...DENIED_TOOLS, ...(confinement?.disallowed ?? [])].join(','),
     '--no-session-persistence',
     '--strict-mcp-config',
     '--no-chrome',
     '--disable-slash-commands',
+    ...(confinement?.settings ? ['--settings', JSON.stringify(confinement.settings)] : []),
     ...(options.bare ? ['--bare'] : []),
     ...(options.model ? ['--model', options.model] : []),
     ...(options.maxTurns !== undefined ? ['--max-turns', String(options.maxTurns)] : []),
