@@ -13,6 +13,10 @@ export interface ActionKindMeta {
  * `kindMeta`'s fallback.
  */
 export const ACTION_ITEM_KINDS: Record<ActionItemKind, ActionKindMeta> = {
+  clarification_answer: {
+    label: 'Questions from the Business Analyst',
+    description: 'Open questions about a Work Order. A person with transition rights answers; blocking ones keep the order from becoming ready.',
+  },
   work_order_approval: {
     label: 'Work Order approvals',
     description: 'Before-execution approvals. A person with manage rights decides; never the requester when independent review applies.',
@@ -55,6 +59,8 @@ export function kindMeta(kind: string): ActionKindMeta {
 export function stepLink(item: ActionItem): { to: string; label: string } | null {
   const skillRef = item.evidence.find((evidence) => evidence.kind === 'agent_skill')?.ref;
   switch (item.step) {
+    case 'answer_clarification':
+      return item.subject.key ? { to: paths.workOrder(item.subject.key), label: 'Answer on the Work Order page' } : null;
     case 'decide_approval':
       return { to: paths.approvals(), label: 'Decide on the Approvals page' };
     case 'accept_work':

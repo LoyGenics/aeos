@@ -338,6 +338,26 @@ module Api
     # SELECT statements that reached the database (a GET may also touch the
     # token's last use). The test connection is shared across requests, so its
     # query cache is cleared first to measure a cold request.
+    test "open Business Analyst questions are listed once per Work Order for people who may answer them (ADR-0032)" do
+      work_order = open_question!
+      run = Execution::AgentRun.find_by!(work_order:)
+      WorkManagement::Clarification.create!(enterprise: @enterprise, work_order:, asked_by_agent_run: run, sequence: 2, revision: 1,
+                                            question: "Is a CSV export also expected?", blocking: false, analysis_digest: "sha256:#{'a' * 64}",
+                                            asked_at: Time.current)
+
+      item = item_for(:manager, "clarification_answer", work_order.id)
+      assert_equal "answer_clarification", item["step"]
+      assert item["eligible_to_act"]
+      assert_match "2 open questions", item["action"]
+      assert_match "1 blocking", item["action"]
+      assert_match "never as instructions", item["acceptance_rule"]
+
+      ai_item = item_for(:ai, "clarification_answer", work_order.id)
+      assert_not ai_item["eligible_to_act"], "agents never answer clarification questions"
+      assert_not items(:viewer, kind: "clarification_answer").find { _1.dig("subject", "id") == work_order.id }&.fetch("eligible_to_act")
+      assert_empty items(:media, kind: "clarification_answer"), "another company's questions are not visible"
+    end
+
     def select_count
       ActiveRecord::Base.connection.clear_query_cache
       count = 0
@@ -355,6 +375,17 @@ module Api
       overdue_lesson
       unblocked_backend(key: "cli-#{SecureRandom.hex(3)}")
       accepted_practice!(learner: @learner, company: @software, manager: @manager, reviewer: @admin)
+      open_question!
+    end
+
+    def open_question!(question: "Should totals round half up or half to even?", blocking: true)
+      work_order = create_work_order(enterprise: @enterprise, company: @software, requester: @manager, title: "Question #{SecureRandom.hex(3)}")
+      ba = Workforce::Agent.find_by!(enterprise: @enterprise, handle: "software.product.business-analyst")
+      run = Execution::RunOrchestrator.start!(enterprise: @enterprise, work_order:, agent: ba, execution_backend: local_runner_backend(@enterprise),
+                                              actor: Governance::Actor.for_principal(@manager), standards_lock_digest: AeosContractFixtures::SAMPLE_LOCK_DIGEST)
+      WorkManagement::Clarification.create!(enterprise: @enterprise, work_order:, asked_by_agent_run: run, sequence: 1, revision: 1,
+                                            question:, blocking:, analysis_digest: "sha256:#{'a' * 64}", asked_at: Time.current)
+      work_order
     end
 
     def assessable_skill!(learner, company, manager)

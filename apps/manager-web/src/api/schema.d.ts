@@ -10027,7 +10027,7 @@ export interface components {
          *     kinds they do not know yet.
          * @enum {string}
          */
-        ActionItemKind: "work_order_approval" | "work_order_acceptance" | "lesson_verification" | "lesson_review" | "skill_assessment" | "transfer_assessment" | "practice_decision" | "backend_unblock";
+        ActionItemKind: "clarification_answer" | "work_order_approval" | "work_order_acceptance" | "lesson_verification" | "lesson_review" | "skill_assessment" | "transfer_assessment" | "practice_decision" | "backend_unblock";
         ActionItemEvidence: {
             /**
              * @description Which record the reference names; `external_reference` is operator-recorded text (a URL or command), shown as data.
@@ -10048,7 +10048,7 @@ export interface components {
              * @description The next human step, so a client can link to the page that performs it (extended with new kinds).
              * @enum {string}
              */
-            step: "decide_approval" | "accept_work" | "evaluate_lesson" | "verify_lesson" | "review_lesson" | "assess_skill" | "assess_transfer" | "mark_practice_ready" | "open_skill" | "unblock_backend";
+            step: "answer_clarification" | "decide_approval" | "accept_work" | "evaluate_lesson" | "verify_lesson" | "review_lesson" | "assess_skill" | "assess_transfer" | "mark_practice_ready" | "open_skill" | "unblock_backend";
             subject: {
                 /** @enum {string} */
                 type: "approval" | "work_order" | "lesson" | "agent_skill" | "capability_transfer" | "practice_assignment" | "execution_backend";

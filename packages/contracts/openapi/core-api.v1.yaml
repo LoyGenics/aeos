@@ -7414,6 +7414,7 @@ components:
         (`src/features/needs-you/actionItemKinds.ts`). Clients must tolerate
         kinds they do not know yet.
       enum:
+        - clarification_answer
         - work_order_approval
         - work_order_acceptance
         - lesson_verification
@@ -7443,7 +7444,7 @@ components:
         step:
           type: string
           description: The next human step, so a client can link to the page that performs it (extended with new kinds).
-          enum: [decide_approval, accept_work, evaluate_lesson, verify_lesson, review_lesson, assess_skill, assess_transfer,
+          enum: [answer_clarification, decide_approval, accept_work, evaluate_lesson, verify_lesson, review_lesson, assess_skill, assess_transfer,
                  mark_practice_ready, open_skill, unblock_backend]
         subject:
           type: object

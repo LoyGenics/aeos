@@ -18,6 +18,7 @@ module ActionItems
   # (src/features/needs-you/actionItemKinds.ts).
   module Catalog
     PROVIDERS = [
+      ClarificationAnswers,
       WorkOrderApprovals,
       WorkOrderAcceptances,
       LessonVerifications,
