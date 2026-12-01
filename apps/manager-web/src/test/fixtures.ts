@@ -16,6 +16,9 @@ import type {
   AuditEvent,
   BlueprintImport,
   Capability,
+  CapabilityCompatibilityDryRun,
+  CapabilityCompatibilityReason,
+  CapabilityImportResult,
   CompanyDetail,
   CompanyRef,
   CompanySummary,
@@ -516,6 +519,8 @@ export function emptyCapabilityProfile(): AgentCapabilityProfile {
   return { agent: agents.businessAnalyst, current_version: null, skills: [], versions: [] };
 }
 
+const TRANSFER_ID = uuid();
+
 const skillBase = {
   agent: agents.businessAnalyst,
   company: companyRefs.software,
@@ -524,6 +529,7 @@ const skillBase = {
   known_weaknesses: [],
   practice_work_order_key: 'WO-0007',
   transfer_id: null,
+  transfer: null,
   verified_at: null,
   created_at: T0,
   updated_at: T0,
@@ -569,10 +575,84 @@ export const verifiedCapabilityProfile: AgentCapabilityProfile = {
       evidence_count: 0,
       assessment_count: 0,
       practice_work_order_key: null,
+      transfer_id: TRANSFER_ID,
+      transfer: {
+        id: TRANSFER_ID,
+        status: 'pending_assessment',
+        compatibility_class: 'cross_technology',
+        quarantine_recommended: false,
+        negative_transfer_detected_at: null,
+      },
     },
   ],
   versions: [],
 };
+
+/** The import of a stored package into the business analyst as a candidate. */
+export function importResult(klass: 'same_technology' | 'cross_technology'): CapabilityImportResult {
+  const dryRun = compatibilityDryRun(klass);
+  const packageId = uuid();
+  return {
+    package: {
+      id: packageId, package_id: dryRun.package.package_id, digest: dryRun.package.digest, origin: 'exported', scope: 'enterprise',
+      skill_key: 'impact-analysis', source_skill_id: uuid(), created_by_principal_id: uuid(), created_at: T0, document: {},
+      lesson_count: 0, case_count: 1,
+    },
+    transfers: [
+      {
+        id: uuid(), status: 'pending_assessment',
+        package: { id: packageId, digest: dryRun.package.digest, origin: 'exported', scope: 'enterprise', skill_key: 'impact-analysis' },
+        recipient_agent: agents.businessAnalyst, recipient_company: companyRefs.software, recipient_skill_id: uuid(),
+        recipient_skill_status: 'candidate', source_kind: 'same_enterprise', source_company: companyRefs.media, scope: 'enterprise',
+        compatibility: dryRun.evaluations[0]!.compatibility!, compatibility_class: klass, negative_transfer: false,
+        negative_transfer_detected_at: null, negative_transfer_finding: null, quarantine_recommended: false,
+        cost: { source_practice: 'unknown', recipient_assessment: 'unknown' }, imported_by_principal_id: uuid(), decided_at: null,
+        regressed_at: null, quarantined: false, quarantined_at: null, quarantine_reason: null, rolled_back_at: null, created_at: T0,
+      },
+    ],
+    skipped: [],
+  };
+}
+
+/** Dry run of an import into the business analyst (ADR-0034); nothing is recorded. */
+export function compatibilityDryRun(
+  klass: 'same_technology' | 'cross_technology' | 'incompatible',
+): CapabilityCompatibilityDryRun {
+  const reasons: CapabilityCompatibilityReason[] =
+    klass === 'same_technology'
+      ? [{ code: 'domain.differs', effect: 'informational', subject: null, message: 'the skill was verified in another domain', package_values: ['media'], recipient_values: ['software'] }]
+      : klass === 'cross_technology'
+        ? [{ code: 'technology.not_used_by_recipient', effect: 'cross', subject: null, message: 'the package was verified on python, which the recipient’s recent work does not use', package_values: ['python'], recipient_values: ['ruby'] }]
+        : [{ code: 'tools.none_available', effect: 'incompatible', subject: null, message: 'none of the tools the skill was verified with appears in the recipient’s recent runs', package_values: ['shell'], recipient_values: ['web_search'] }];
+  return {
+    package: { package_id: uuid(), digest: `sha256:${'ef'.repeat(32)}`, skill_key: 'impact-analysis', scope: 'enterprise', source_kind: 'same_enterprise' },
+    recipient_company: companyRefs.software,
+    evaluations: [
+      {
+        recipient_agent: agents.businessAnalyst,
+        outcome: klass === 'incompatible' ? 'refused' : klass === 'cross_technology' ? 'import_as_cross_technology_candidate' : 'import_as_candidate',
+        skip_reason: klass === 'incompatible' ? 'incompatible' : null,
+        compatibility: {
+          compatible: false,
+          recipient_environment: null,
+          differences: [],
+          class: klass,
+          rules_version: 1,
+          package_technologies: klass === 'cross_technology' ? ['python'] : ['ruby'],
+          recipient_technologies: ['ruby'],
+          recipient_run_ids: [uuid()],
+          reasons,
+          withheld: klass === 'cross_technology'
+            ? [
+                { pointer: '/dependencies/runtimes/0', kind: 'runtime', reason: 'source technology python' },
+                { pointer: '/lessons/0', kind: 'lesson', reason: 'applies only to python', lesson_key: 'django-signals' },
+              ]
+            : [],
+        },
+      },
+    ],
+  };
+}
 
 export const verifiedPerformance: AgentPerformance = {
   ...emptyPerformance(),

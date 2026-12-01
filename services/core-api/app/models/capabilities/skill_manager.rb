@@ -11,11 +11,20 @@ module Capabilities
   # event and an outbox event in the same transaction.
   module SkillManager
     class Error < StandardError
-      attr_reader :problems
+      attr_reader :problems, :details
 
-      def initialize(message, problems: [])
+      # details: further machine-readable lists for the problem document's
+      # `errors` (e.g. "compatibility_reasons" => [codes]).
+      def initialize(message, problems: [], details: {})
         @problems = problems
+        @details = details
         super(message)
+      end
+
+      def errors
+        return nil if problems.empty? && details.empty?
+
+        { "problems" => problems }.merge(details)
       end
     end
 
@@ -147,7 +156,9 @@ module Capabilities
         changed!(skill, from:, to: "suspended", reason:, actor:, principal:, now:, audit_action: "capabilities.skill_suspended",
                         audit_data: { evidence_id: evidence.id, transfer_id: transfer&.id })
       end
-      [ evidence, skill ]
+      # Outcomes of a transferred skill are also compared with the recipient's pre-transfer baseline (ADR-0034).
+      TransferMonitor.observe!(skill.transfer, now:) if skill.origin_transfer? && skill.transfer
+      [ evidence, skill.reload ]
     end
 
     def record_lesson_version!(skill, principal, actor, now, lesson_id, lesson_version)
@@ -217,6 +228,7 @@ module Capabilities
           "skill_id" => skill.id, "agent_id" => skill.agent_id, "skill_key" => skill.skill_key, "assessor_principal_id" => principal.id,
           "transfer_id" => pending_transfer&.id, "passed" => result["passed"], "case_count" => result["case_count"],
           "passed_case_count" => result["passed_case_count"], "regression_count" => result["regression_count"],
+          "acceptance_rule" => result["acceptance_rule"],
           "outcome_problems" => outcome_codes, "cases" => result["cases"], "environment_fingerprints" => fingerprints,
           "cost" => cost, "assessed_at" => now.iso8601
         }
@@ -224,7 +236,7 @@ module Capabilities
           enterprise_id: skill.enterprise_id, agent_skill: skill, capability_transfer: pending_transfer, assessor_principal: principal,
           passed: result["passed"], case_count: result["case_count"], passed_case_count: result["passed_case_count"],
           regression_count: result["regression_count"], outcome_problems: outcome_codes, environment_fingerprints: fingerprints,
-          cost:, digest: Aeos::CanonicalJson.digest(report), assessed_at: now, created_at: now
+          acceptance_rule: result["acceptance_rule"], cost:, digest: Aeos::CanonicalJson.digest(report), assessed_at: now, created_at: now
         )
         result["cases"].each do |kase|
           AssessmentCase.create!(enterprise_id: skill.enterprise_id, assessment:, work_order_id: kase["work_order_id"], result: kase["result"],
@@ -243,7 +255,8 @@ module Capabilities
         skill.update!(updates)
         SkillEvent.record!(skill:, event_type: "assessed", actor:, occurred_at: now, from_status: from, to_status: to, reason:,
                            data: { "assessment_id" => assessment.id, "passed" => assessment.passed, "case_count" => assessment.case_count,
-                                   "passed_case_count" => assessment.passed_case_count, "regression_count" => assessment.regression_count })
+                                   "passed_case_count" => assessment.passed_case_count, "regression_count" => assessment.regression_count,
+                                   "acceptance_rule" => assessment.acceptance_rule })
         Governance::Events.publish!(
           event_type: "capability_assessment.recorded", enterprise: skill.enterprise, subject: assessment, actor:, company_id: skill.company_id,
           data: { assessment_id: assessment.id, skill_id: skill.id, agent_id: skill.agent_id, skill_key: skill.skill_key, passed: assessment.passed,

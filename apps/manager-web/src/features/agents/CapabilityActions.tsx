@@ -18,6 +18,7 @@ import fieldStyles from '../../components/Field.module.css';
 import { personManageReason } from '../../lib/access';
 import { formatProblemError } from '../work/workFormat';
 import styles from './SkillsPanel.module.css';
+import { TransferImport } from './TransferImport';
 
 /** Independence rules, worded as the Core API enforces them (ADR-0029). */
 export const INDEPENDENCE = {
@@ -59,6 +60,7 @@ export function CapabilityActions({
   profile: AgentCapabilityProfile;
 }) {
   const [searchParams] = useSearchParams();
+  const session = useSession().data;
   const actionItems = useActionItems();
   const items = (actionItems.data?.data ?? []).filter((item) => item.agent?.handle === handle);
   const requested = searchParams.get('skill');
@@ -90,7 +92,15 @@ export function CapabilityActions({
         </div>
       ) : null}
       <OpenSkillForm handle={handle} company={company} items={items} initialPractice={searchParams.get('practice') ?? ''} />
-      <ImportForm handle={handle} company={company} />
+      {personManageReason(session, company) === null ? (
+        <section className={styles.stepForm} aria-label="Import a capability package into this agent">
+          <span className={styles.stepTitle}>Import a capability package into this agent</span>
+          <p className={styles.hint}>{INDEPENDENCE.import}</p>
+          <TransferImport handle={handle} />
+        </section>
+      ) : (
+        <ImportForm handle={handle} company={company} />
+      )}
     </section>
   );
 }

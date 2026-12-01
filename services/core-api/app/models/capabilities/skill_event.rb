@@ -6,7 +6,8 @@ module Capabilities
 
     include EnterpriseScoped
 
-    TYPES = %w[opened evidence_recorded assessed transitioned transfer_imported transfer_decided transfer_quarantined transfer_rolled_back].freeze
+    TYPES = %w[opened evidence_recorded assessed transitioned transfer_imported transfer_decided transfer_quarantined transfer_rolled_back
+               transfer_regression_detected].freeze
 
     belongs_to :agent_skill, class_name: "Capabilities::AgentSkill", inverse_of: :events
     belongs_to :actor_principal, class_name: "Identity::Principal", optional: true

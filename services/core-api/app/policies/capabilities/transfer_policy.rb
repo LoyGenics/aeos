@@ -12,6 +12,10 @@ module Capabilities
         (record.source_company_id.nil? || can_manage_company?(record.source_company_id))
     end
 
+    # The compatibility dry run (ADR-0034) reveals the recipients' recent run
+    # environments, so it needs the authority of the import it previews.
+    alias evaluate? create?
+
     def quarantine?
       same_enterprise? && can_manage_company?(record.recipient_company_id)
     end

@@ -168,6 +168,7 @@ module Api
     test "the same path with a failing recipient: the transfer is rejected, a negative transfer recorded and the candidate revoked" do
       skill = verified_skill_via_api!
       export!(skill)
+      recipient_held_out # earlier production work: the recipient's technology is known on import (ADR-0034)
       import!({ package_record_id: json.dig("data", "id"), recipient: { agent_handle: @recipient.handle } })
       transfer = json.dig("data", "transfers", 0)
 
@@ -188,6 +189,7 @@ module Api
       skill = verified_skill!
       export!(skill)
       package_id = json.dig("data", "id")
+      recipient_held_out # earlier production work: the recipient's technology is known on import (ADR-0034)
       import!({ package_record_id: package_id, recipient: { agent_handle: @recipient.handle } })
       transfer = json.dig("data", "transfers", 0)
       recipient_skill = Capabilities::AgentSkill.find(transfer["recipient_skill_id"])
@@ -341,6 +343,9 @@ module Api
       second = json.dig("data", "id")
       refute_equal first, second
       ceo = Workforce::Agent.find_by!(enterprise: @enterprise, handle: "media.company-ceo")
+      # Earlier production work of both recipients: their technology is known on import (ADR-0034).
+      recipient_held_out
+      held_out_work!(agent: ceo, company: @media, manager: @media_manager, reviewer: @admin, qa_handle: @recipient.handle)
 
       import!({ package_record_id: first, recipient: { agent_handle: @recipient.handle } })
       quarantined = json.dig("data", "transfers", 0, "id")

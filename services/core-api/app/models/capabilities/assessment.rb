@@ -15,6 +15,7 @@ module Capabilities
     validates :case_count, numericality: { only_integer: true, greater_than_or_equal_to: 1 }
     validates :passed_case_count, :regression_count, numericality: { only_integer: true, greater_than_or_equal_to: 0 }
     validates :passed, inclusion: { in: [ true, false ] }
+    validates :acceptance_rule, inclusion: { in: Aeos::CapabilityGates::ACCEPTANCE_RULES }
     validates :digest, format: { with: Aeos::LessonGates::DIGEST_FORMAT }
     validates :assessed_at, presence: true
     validate { validate_same_enterprise(:agent_skill, :capability_transfer, :assessor_principal) }

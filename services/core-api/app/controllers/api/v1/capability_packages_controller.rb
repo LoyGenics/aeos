@@ -7,7 +7,7 @@ module Api
 
       rescue_from ::Capabilities::SkillManager::Error do |error|
         render_problem(:unprocessable_content, "capability-rejected", "Capability operation rejected",
-                       detail: error.message, errors: error.problems.any? ? { "problems" => error.problems } : nil)
+                       detail: error.message, errors: error.errors)
       end
 
       def show
@@ -28,14 +28,7 @@ module Api
       def import
         authorize ::Capabilities::Package, :import?
         body = json_body
-        enterprise = current_principal.enterprise
-        stored = body["package_record_id"].present? ? policy_scope(::Capabilities::Package).find(body["package_record_id"].to_s) : nil
-        source = ::Capabilities::Transfers.resolve_source!(enterprise:, document: body["package"], package: stored)
-        # A package from a company the caller cannot see is not found (existence is not revealed).
-        raise ActiveRecord::RecordNotFound if source.same_enterprise? && !visibility.company?(source.company)
-
-        company, recipients = recipients_for(body["recipient"])
-        authorize ::Capabilities::Transfer.new(enterprise:, recipient_company: company, source_company: source.company), :create?
+        source, company, recipients = import_request(body, :create?)
 
         package, transfers, skipped = ::Capabilities::Transfers.import!(source:, recipients:, recipient_company: company,
                                                                         principal: current_principal, reason: body["reason"])
@@ -44,7 +37,30 @@ module Api
                                skipped: } }, status: :created
       end
 
+      # Dry run of an import (ADR-0034): the same request, checks and authority
+      # as an import; returns each recipient's compatibility and writes nothing.
+      def compatibility
+        authorize ::Capabilities::Package, :import?
+        source, company, recipients = import_request(json_body, :evaluate?)
+        evaluations = ::Capabilities::Transfers.dry_run(source:, recipients:, recipient_company: company)
+        render json: { data: CapabilitiesSerializer.compatibility_dry_run(source, company, evaluations) }
+      end
+
       private
+
+      # The package source and recipients of an import or dry-run request,
+      # authorized for the caller.
+      def import_request(body, permission)
+        enterprise = current_principal.enterprise
+        stored = body["package_record_id"].present? ? policy_scope(::Capabilities::Package).find(body["package_record_id"].to_s) : nil
+        source = ::Capabilities::Transfers.resolve_source!(enterprise:, document: body["package"], package: stored)
+        # A package from a company the caller cannot see is not found (existence is not revealed).
+        raise ActiveRecord::RecordNotFound if source.same_enterprise? && !visibility.company?(source.company)
+
+        company, recipients = recipients_for(body["recipient"])
+        authorize ::Capabilities::Transfer.new(enterprise:, recipient_company: company, source_company: source.company), permission
+        [ source, company, recipients ]
+      end
 
       # Exactly one of agent_handle, org_unit_key or company_key; recipients
       # are active agents with a current position in the recipient company.

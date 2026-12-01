@@ -96,9 +96,14 @@ module Api
         def record_outcome
           lesson = find_lesson(:record_outcome?)
           body = json_body
-          updated, outcome, decision = ::Experience::LessonManager.record_outcome!(
-            lesson:, agent_run_id: body["agent_run_id"], episode_id: body["episode_id"], principal: current_principal
-          )
+          updated, outcome, decision = ApplicationRecord.transaction do
+            recorded = ::Experience::LessonManager.record_outcome!(
+              lesson:, agent_run_id: body["agent_run_id"], episode_id: body["episode_id"], principal: current_principal
+            )
+            # An outcome of a lesson a capability transfer delivered also counts for that transfer (ADR-0034).
+            ::Capabilities::TransferMonitor.observe_lesson_outcome!(recorded[1])
+            recorded
+          end
           render json: { data: { outcome: IntelligenceSerializer.lesson_outcome(outcome), decision:, lesson: serialize(updated) } }, status: :created
         end
 

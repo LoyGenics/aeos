@@ -1006,7 +1006,7 @@ export interface paths {
         put?: never;
         /**
          * Import a capability package into recipient agents as candidate skills (people only)
-         * @description Send `package_record_id` (a package stored here) or `package` (a document, e.g. from another AEOS environment). core-api checks the schema, the digest, the content screen, the origin (a package naming this enterprise must have been exported here; a package naming another environment is refused with `package.origin_mismatch` when this enterprise already holds its package_id, lesson content or provenance records), the scope (agent: never; department: agents of the source department; company: the source company; enterprise: any company here; portable: also other environments), quarantine (by digest, package_id or shared lesson content), and authority: manage rights on the recipient company and, across companies, on the source company too. A package from a company the caller cannot see is not found. The recipient is one agent, all agents of an org unit, or all agents of a company; each gets a `candidate` skill (origin `transfer`) and a transfer `pending_assessment`, with the compatibility differences between the package environments and the recipient's own. Import never verifies a skill.
+         * @description Send `package_record_id` (a package stored here) or `package` (a document, e.g. from another AEOS environment). core-api checks the schema, the digest, the content screen, the origin (a package naming this enterprise must have been exported here; a package naming another environment is refused with `package.origin_mismatch` when this enterprise already holds its package_id, lesson content or provenance records), the scope (agent: never; department: agents of the source department; company: the source company; enterprise: any company here; portable: also other environments), quarantine (by digest, package_id or shared lesson content), and authority: manage rights on the recipient company and, across companies, on the source company too. A package from a company the caller cannot see is not found. The recipient is one agent, all agents of an org unit, or all agents of a company; each gets a `candidate` skill (origin `transfer`) and a transfer `pending_assessment`, with the compatibility differences between the package environments and the recipient's own. Each recipient's compatibility is evaluated first (ADR-0034, see `POST /capability_packages/compatibility`): incompatible recipients are skipped, and when no evaluated recipient is compatible the import is refused (`compatibility.incompatible`, reason codes in `errors.compatibility_reasons`). A cross-technology transfer withholds the package's technology-specific content from the recipient and is recognized only under the stricter cross-technology acceptance. Import never verifies a skill.
          */
         post: {
             parameters: {
@@ -1051,9 +1051,75 @@ export interface paths {
                                 skipped: {
                                     agent_handle: string;
                                     /** @enum {string} */
-                                    reason: "agent_inactive" | "source_agent" | "already_holds_skill";
+                                    reason: "agent_inactive" | "source_agent" | "already_holds_skill" | "incompatible";
+                                    /** @description For `incompatible`, the codes of the reasons with effect `incompatible` (ADR-0034). */
+                                    compatibility_reasons?: string[];
                                 }[];
                             };
+                        };
+                    };
+                };
+                401: components["responses"]["Unauthorized"];
+                403: components["responses"]["Forbidden"];
+                404: components["responses"]["NotFound"];
+                422: components["responses"]["UnprocessableContent"];
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/capability_packages/compatibility": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Dry run of an import — each recipient's compatibility with the package; nothing is written (people only)
+         * @description Same request body, checks and authority as `POST /capability_packages/import` (schema, digest, content screen, origin, scope, quarantine; manage rights on the recipient company and, across companies, on the source company), but nothing is recorded. For each recipient it returns the deterministic compatibility evaluation (ADR-0034): `same_technology`, `adjacent_technology`, `cross_technology` or `incompatible`, with machine-readable reasons, the technology families on both sides and, for a cross-technology recipient, the package content that would be withheld from its context. An import refuses incompatible recipients (`compatibility.incompatible`).
+         */
+        post: {
+            parameters: {
+                query?: never;
+                header?: {
+                    /** @description Required for cookie-authenticated, state-changing requests. */
+                    "X-CSRF-Token"?: components["parameters"]["CsrfHeader"];
+                };
+                path?: never;
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": {
+                        /** Format: uuid */
+                        package_record_id?: string;
+                        /** @description An aeos.capability-package/v1 document. */
+                        package?: {
+                            [key: string]: unknown;
+                        };
+                        recipient: {
+                            agent_handle?: string;
+                            org_unit_key?: string;
+                            company_key?: string;
+                        };
+                    };
+                };
+            };
+            responses: {
+                /** @description Compatibility of each recipient */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            data: components["schemas"]["CapabilityCompatibilityDryRun"];
                         };
                     };
                 };
@@ -1076,7 +1142,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Capability transfer with its package lessons (data_only), evaluation-suite descriptors and recipient assessments */
+        /** Capability transfer with the package content its recipient receives (data_only; a cross-technology transfer withholds technology-specific content), evaluation-suite descriptors, recipient assessments and the negative-transfer finding */
         get: {
             parameters: {
                 query?: never;
@@ -9815,6 +9881,8 @@ export interface components {
             practice_work_order_key: string | null;
             /** Format: uuid */
             transfer_id: string | null;
+            /** @description The transfer the skill was imported by (compatibility class, quarantine recommendation), or null. */
+            transfer: components["schemas"]["CapabilityTransferSummary"] | null;
             /** Format: date-time */
             verified_at: string | null;
             /** Format: date-time */
@@ -9826,7 +9894,7 @@ export interface components {
             /** Format: uuid */
             id: string;
             /** @enum {string} */
-            event_type: "opened" | "evidence_recorded" | "assessed" | "transitioned" | "transfer_imported" | "transfer_decided" | "transfer_quarantined" | "transfer_rolled_back";
+            event_type: "opened" | "evidence_recorded" | "assessed" | "transitioned" | "transfer_imported" | "transfer_decided" | "transfer_quarantined" | "transfer_rolled_back" | "transfer_regression_detected";
             from_status: components["schemas"]["AgentSkillStatus"] | null;
             to_status: components["schemas"]["AgentSkillStatus"] | null;
             /** @enum {string} */
@@ -9884,6 +9952,11 @@ export interface components {
             regression_count: number;
             outcome_problems: string[];
             environment_fingerprints: components["schemas"]["EnvironmentFingerprint"][];
+            /**
+             * @description standard (at least 4/5 passing, no regression) or cross_technology (ADR-0034: at least 5 cases on the recipient's own technology, at least 9/10 passing, no regression).
+             * @enum {string}
+             */
+            acceptance_rule: "standard" | "cross_technology";
             cost: components["schemas"]["CapabilityCost"];
             digest: string;
             /** Format: date-time */
@@ -9952,6 +10025,7 @@ export interface components {
             lesson_count: number;
             case_count: number;
         };
+        /** @description Environment differences against the recipient's most recent production run (ADR-0029) and, for evaluations since ADR-0034, the deterministic compatibility class with its reasons. Transfers imported before ADR-0034 carry only the first three members. */
         CapabilityCompatibility: {
             compatible: boolean;
             recipient_environment: components["schemas"]["EnvironmentFingerprint"] | null;
@@ -9962,6 +10036,72 @@ export interface components {
                 recipient_value: unknown;
                 note?: string;
             }[];
+            class?: components["schemas"]["CapabilityCompatibilityClass"];
+            rules_version?: number;
+            /** @description Technology families of the runtimes the package was verified on. */
+            package_technologies?: string[];
+            /** @description Technology families of the runtimes in the recipient's recent production runs in the company. */
+            recipient_technologies?: string[];
+            recipient_run_ids?: string[];
+            /** @description Strongest effect first; the class is the strongest effect (informational → same_technology). */
+            reasons?: components["schemas"]["CapabilityCompatibilityReason"][];
+            /** @description Package content withheld from a cross-technology recipient's context (JSON pointers into the package). */
+            withheld?: components["schemas"]["CapabilityWithheldContent"][];
+        };
+        /** @enum {string} */
+        CapabilityCompatibilityClass: "same_technology" | "adjacent_technology" | "cross_technology" | "incompatible";
+        CapabilityCompatibilityReason: {
+            /** @enum {string} */
+            code: "package.technology_unknown" | "recipient.no_production_runs" | "recipient.technology_unknown" | "technology.not_used_by_recipient" | "runtime.major_version_differs" | "runtime.version_differs" | "tools.none_available" | "tools.missing" | "backend.differs" | "model.differs" | "domain.differs" | "standards_lock.unknown" | "standards_lock.differs" | "required_standard.unknown_here" | "required_standard.retired_here" | "required_standard.deprecated_here" | "required_standard.other_technology" | "required_standard.version_differs" | "skill.registry_version_differs";
+            /** @enum {string} */
+            effect: "informational" | "adjacent" | "cross" | "incompatible";
+            subject: string | null;
+            message: string;
+            package_values: string[];
+            recipient_values: string[];
+        };
+        CapabilityWithheldContent: {
+            /** @description JSON pointer into the package document. */
+            pointer: string;
+            /** @enum {string} */
+            kind: "standards_lock" | "registry_ref" | "runtime" | "lesson";
+            reason: string;
+            lesson_key?: string;
+        };
+        CapabilityCompatibilityDryRun: {
+            package: {
+                /** Format: uuid */
+                package_id: string;
+                digest: string;
+                skill_key: string;
+                /** @enum {string} */
+                scope: "agent" | "department" | "company" | "enterprise" | "portable";
+                /** @enum {string} */
+                source_kind: "same_enterprise" | "external";
+            };
+            recipient_company: components["schemas"]["CompanyRef"];
+            evaluations: {
+                recipient_agent: components["schemas"]["AgentRef"];
+                /** @enum {string} */
+                outcome: "import_as_candidate" | "import_as_cross_technology_candidate" | "refused" | "skipped";
+                /** @enum {string|null} */
+                skip_reason: "agent_inactive" | "source_agent" | "already_holds_skill" | "incompatible" | null;
+                compatibility: components["schemas"]["CapabilityCompatibility"] | null;
+            }[];
+        };
+        CapabilityTransferSummary: {
+            /** Format: uuid */
+            id: string;
+            /** @enum {string} */
+            status: "pending_assessment" | "recognized" | "rejected" | "rolled_back";
+            /**
+             * @description Null only for transfers imported before ADR-0034 (assessed under the cross-technology acceptance).
+             * @enum {string|null}
+             */
+            compatibility_class: "same_technology" | "adjacent_technology" | "cross_technology" | null;
+            quarantine_recommended: boolean;
+            /** Format: date-time */
+            negative_transfer_detected_at: string | null;
         };
         CapabilityTransfer: {
             /** Format: uuid */
@@ -9989,7 +10129,23 @@ export interface components {
             /** @enum {string} */
             scope: "department" | "company" | "enterprise" | "portable";
             compatibility: components["schemas"]["CapabilityCompatibility"];
+            /**
+             * @description Recorded at import (ADR-0034); null only for transfers imported before it, which are assessed under the cross-technology acceptance.
+             * @enum {string|null}
+             */
+            compatibility_class: "same_technology" | "adjacent_technology" | "cross_technology" | null;
             negative_transfer: boolean;
+            /**
+             * Format: date-time
+             * @description When the negative-transfer monitor last flagged regressions after recognition (ADR-0034).
+             */
+            negative_transfer_detected_at: string | null;
+            /** @description The monitor's latest finding: attributed outcomes after recognition (count, regressed, run ids), the recipient's pre-transfer baseline, the thresholds and `causal: false`. */
+            negative_transfer_finding: {
+                [key: string]: unknown;
+            } | null;
+            /** @description The monitor flagged this transfer and no person has quarantined, rolled back or re-verified it since. */
+            quarantine_recommended: boolean;
             cost: {
                 source_practice: components["schemas"]["CapabilityCost"];
                 recipient_assessment: components["schemas"]["CapabilityCost"];
@@ -10010,10 +10166,22 @@ export interface components {
             created_at: string;
         };
         CapabilityTransferDetail: components["schemas"]["CapabilityTransfer"] & {
-            /** @description Package lesson content, data_only (never instructions). */
+            /** @description Package lesson content the recipient may receive, data_only (never instructions); lessons a cross-technology transfer withholds are left out. */
             lessons: {
                 [key: string]: unknown;
             }[];
+            /** @description The rest of the package as the recipient receives it (ADR-0034) and what was withheld. */
+            recipient_context: {
+                /** @enum {string} */
+                authority: "data_only";
+                required_standards: {
+                    [key: string]: unknown;
+                };
+                dependencies: {
+                    [key: string]: unknown;
+                };
+                withheld: components["schemas"]["CapabilityWithheldContent"][];
+            };
             evaluation_suite: {
                 [key: string]: unknown;
             };

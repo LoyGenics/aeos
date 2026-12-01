@@ -35,6 +35,10 @@ const transfer: CapabilityTransferDetail = {
   scope: 'enterprise',
   compatibility: { compatible: true, recipient_environment: null, differences: [] },
   negative_transfer: false,
+  compatibility_class: 'same_technology',
+  negative_transfer_detected_at: null,
+  negative_transfer_finding: null,
+  quarantine_recommended: false,
   cost: { source_practice: 'unknown', recipient_assessment: 'unknown' },
   imported_by_principal_id: '00000000-0000-4000-8000-0000000f0003',
   decided_at: null,
@@ -45,6 +49,7 @@ const transfer: CapabilityTransferDetail = {
   rolled_back_at: null,
   created_at: '2026-11-20T09:30:00Z',
   lessons: [],
+  recipient_context: { authority: 'data_only', required_standards: {}, dependencies: {}, withheld: [] },
   evaluation_suite: {},
   assessments: [],
 };
@@ -176,9 +181,11 @@ describe('capability steps on the agent page', () => {
     await waitFor(() => expect(api.calls('/api/v1/capability_packages', 'POST')).toHaveLength(1));
     expect(api.calls('/api/v1/capability_packages', 'POST')[0]!.body).toEqual({ skill_id: verifiedSkill.id, scope: 'enterprise' });
 
-    const importer = screen.getByRole('form', { name: 'Import a capability package into this agent' });
+    // An eligible person imports through the compatibility check (ADR-0034): import stays disabled until it ran.
+    const importer = screen.getByRole('region', { name: 'Import a capability package into this agent' });
     expect(within(importer).getByText(INDEPENDENCE.import)).toBeInTheDocument();
-    expect(within(importer).getByRole('button', { name: 'Import package' })).toBeDisabled();
+    expect(within(importer).getByRole('button', { name: 'Check compatibility' })).toBeEnabled();
+    expect(within(importer).getByRole('button', { name: 'Import as candidate' })).toBeDisabled();
   });
 
   it('disables every capability step for a viewer, who has no manage rights', async () => {

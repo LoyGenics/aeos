@@ -12,6 +12,11 @@ module Capabilities
       "max_regressions" => Aeos::CapabilityGates::MAX_REGRESSIONS,
       "assessor" => "independent_human"
     }.freeze
+    # A skill verified under the cross-technology acceptance (ADR-0034) says so.
+    CROSS_TECHNOLOGY_ACCEPTANCE = ACCEPTANCE.merge(
+      "min_held_out_cases" => Aeos::CapabilityGates::CROSS_TECHNOLOGY_MIN_CASES,
+      "min_pass_rate" => Aeos::CapabilityGates::CROSS_TECHNOLOGY_MIN_PASS_RATE.to_s
+    ).freeze
 
     module_function
 
@@ -62,7 +67,7 @@ module Capabilities
           "registry_refs" => lesson_entries.filter_map(&:last).uniq.sort_by { [ _1["item_type"], _1["key"], _1["version"] ] }
         },
         "evaluation_suite" => {
-          "acceptance" => ACCEPTANCE,
+          "acceptance" => passed.acceptance_rule == "cross_technology" ? CROSS_TECHNOLOGY_ACCEPTANCE : ACCEPTANCE,
           "cases" => passed.cases.includes(:work_order).map do |kase|
             { "case_id" => kase.id, "acceptance_criteria" => SkillFacts.acceptance_criteria(kase.work_order) }
           end

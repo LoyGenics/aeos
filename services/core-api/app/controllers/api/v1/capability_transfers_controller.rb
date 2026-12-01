@@ -6,7 +6,7 @@ module Api
     class CapabilityTransfersController < BaseController
       rescue_from ::Capabilities::SkillManager::Error do |error|
         render_problem(:unprocessable_content, "capability-rejected", "Capability operation rejected",
-                       detail: error.message, errors: error.problems.any? ? { "problems" => error.problems } : nil)
+                       detail: error.message, errors: error.errors)
       end
 
       def show

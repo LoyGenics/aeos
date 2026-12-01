@@ -27,12 +27,39 @@ module Capabilities
     validates :scope, inclusion: { in: Aeos::CapabilityGates::SCOPES - %w[agent] }
     validates :package_digest, format: { with: Aeos::LessonGates::DIGEST_FORMAT }
     validates :compatibility, :cost, presence: true
+    # Recorded at import (ADR-0034); nil only for transfers imported before it.
+    validates :compatibility_class, inclusion: { in: Aeos::CapabilityGates::IMPORTABLE_CLASSES }, on: :create
     validate do
       validate_same_enterprise(:package, :recipient_agent, :recipient_company, :recipient_skill, :source_company,
                                :imported_by_principal, :quarantined_by_principal, :rolled_back_by_principal)
     end
+    # The compatibility evaluated at import is what the recipient's assessment is
+    # held to; it never changes afterwards.
+    validate(on: :update) do
+      errors.add(:compatibility, "is recorded at import and cannot change") if will_save_change_to_compatibility? || will_save_change_to_compatibility_class?
+    end
 
     def quarantined? = quarantined_at.present?
+
+    def rolled_back? = status_rolled_back?
+
+    # The negative-transfer monitor found regressions after recognition, and no
+    # person has quarantined, rolled back or re-verified the skill since.
+    def quarantine_recommended?
+      negative_transfer_detected_at.present? && !quarantined? && !rolled_back? && flagged_since_latest_verification?
+    end
+
+    # Whether the latest finding was made after the skill's latest passing
+    # assessment (a person's re-verification starts a new monitoring window).
+    def flagged_since_latest_verification?
+      return false unless negative_transfer_finding.is_a?(Hash)
+
+      negative_transfer_finding["verification_assessment_id"] == latest_passed_assessment_id
+    end
+
+    def latest_passed_assessment_id
+      Assessment.where(enterprise_id:, agent_skill_id: recipient_skill_id, passed: true).order(assessed_at: :desc, id: :desc).pick(:id)
+    end
 
     # Whether the package is quarantined for the company: by its digest, or —
     # given its document — by any package sharing its identity

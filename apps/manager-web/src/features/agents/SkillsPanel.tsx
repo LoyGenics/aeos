@@ -7,6 +7,7 @@ import tableStyles from '../../components/Table.module.css';
 import { formatNumber, shortHash } from '../../lib/format';
 import { CapabilityActions } from './CapabilityActions';
 import styles from './SkillsPanel.module.css';
+import { compatibilityTone, transferClassLabel } from './TransferImport';
 
 export const SKILLS_NOTE =
   'Evidence-backed skills of this agent. Proficiency comes only from an independent person’s held-out assessment; a skill name alone proves nothing.';
@@ -31,6 +32,25 @@ export function proficiencyLabel(skill: AgentSkill): string {
   const { level, held_out_cases: cases, passed_cases: passed } = skill.proficiency;
   if (level === 'unassessed') return 'Unassessed';
   return `${level === 'proficient' ? 'Proficient' : 'Demonstrated'} (${passed}/${cases} held-out)`;
+}
+
+/** Origin, and for a transferred skill its compatibility class and any quarantine recommendation. */
+function OriginCell({ skill }: { skill: AgentSkill }) {
+  const transfer = skill.transfer;
+  if (skill.origin !== 'transfer' || !transfer) return <>{originLabel[skill.origin]}</>;
+  return (
+    <span className={styles.origin}>
+      {originLabel[skill.origin]}
+      <Badge tone={transfer.compatibility_class ? compatibilityTone[transfer.compatibility_class] : 'outline'} size="sm">
+        {transferClassLabel(transfer.compatibility_class)}
+      </Badge>
+      {transfer.quarantine_recommended ? (
+        <Badge tone="danger" size="sm">
+          Quarantine recommended
+        </Badge>
+      ) : null}
+    </span>
+  );
 }
 
 export function AgentSkillsPanel({ handle, company }: { handle: string; company?: CompanyRef | null }) {
@@ -97,7 +117,9 @@ function SkillsTable({ profile }: { profile: AgentCapabilityProfile }) {
               <td data-label="Evidence">
                 {formatNumber(skill.evidence_count)} record(s), {formatNumber(skill.assessment_count)} assessment(s)
               </td>
-              <td data-label="Origin">{originLabel[skill.origin]}</td>
+              <td data-label="Origin">
+                <OriginCell skill={skill} />
+              </td>
             </tr>
           ))}
         </tbody>

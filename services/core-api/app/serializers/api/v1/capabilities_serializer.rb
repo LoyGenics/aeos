@@ -28,6 +28,7 @@ module Api
           known_weaknesses: skill.known_weaknesses,
           practice_work_order_key: skill.practice_assignment&.work_order&.key,
           transfer_id: skill.transfer&.id,
+          transfer: skill.transfer && transfer_summary(skill.transfer),
           verified_at: time(skill.verified_at),
           created_at: time(skill.created_at),
           updated_at: time(skill.updated_at)
@@ -65,7 +66,7 @@ module Api
           assessor_principal_id: assessment.assessor_principal_id, passed: assessment.passed, case_count: assessment.case_count,
           passed_case_count: assessment.passed_case_count, pass_rate: assessment.pass_rate, regression_count: assessment.regression_count,
           outcome_problems: assessment.outcome_problems, environment_fingerprints: assessment.environment_fingerprints,
-          cost: assessment.cost, digest: assessment.digest, assessed_at: time(assessment.assessed_at),
+          acceptance_rule: assessment.acceptance_rule, cost: assessment.cost, digest: assessment.digest, assessed_at: time(assessment.assessed_at),
           cases: assessment.cases.map do |kase|
             { work_order_id: kase.work_order_id, result: kase.result, failure_codes: kase.failure_codes, regression_count: kase.regression_count,
               agent_run_ids: kase.agent_run_ids, episode_ids: kase.episode_ids }
@@ -119,7 +120,11 @@ module Api
           source_company: transfer.source_company && OrganizationSerializer.company_ref(transfer.source_company),
           scope: transfer.scope,
           compatibility: transfer.compatibility,
+          compatibility_class: transfer.compatibility_class,
           negative_transfer: transfer.negative_transfer,
+          negative_transfer_detected_at: time(transfer.negative_transfer_detected_at),
+          negative_transfer_finding: transfer.negative_transfer_finding,
+          quarantine_recommended: transfer.quarantine_recommended?,
           cost: transfer.cost,
           imported_by_principal_id: transfer.imported_by_principal_id,
           decided_at: time(transfer.decided_at),
@@ -132,12 +137,37 @@ module Api
         }
       end
 
+      # Lessons are the recipient's context: content a cross-technology transfer
+      # withholds (ADR-0034) is left out and listed under recipient_context.withheld.
       def transfer_detail(transfer)
+        context = ::Capabilities::Transfers.recipient_context(transfer)
         transfer(transfer).merge(
-          lessons: Array(transfer.package.document["lessons"]),
+          lessons: context["lessons"],
+          recipient_context: context.slice("authority", "required_standards", "dependencies", "withheld"),
           evaluation_suite: transfer.package.document["evaluation_suite"],
           assessments: transfer.assessments.includes(:cases).order(:assessed_at, :id).map { assessment(_1) }
         )
+      end
+
+      def transfer_summary(transfer)
+        {
+          id: transfer.id, status: transfer.status, compatibility_class: transfer.compatibility_class,
+          quarantine_recommended: transfer.quarantine_recommended?, negative_transfer_detected_at: time(transfer.negative_transfer_detected_at)
+        }
+      end
+
+      # Result of POST /capability_packages/compatibility (a dry run).
+      def compatibility_dry_run(source, company, evaluations)
+        document = source.document
+        {
+          package: { package_id: document["package_id"], digest: document["digest"], skill_key: document.dig("skill", "key"), scope: document["scope"],
+                     source_kind: source.kind },
+          recipient_company: OrganizationSerializer.company_ref(company),
+          evaluations: evaluations.map do |entry|
+            { recipient_agent: OrganizationSerializer.agent_ref(entry["agent"]), outcome: entry["outcome"], skip_reason: entry["skip_reason"],
+              compatibility: entry["compatibility"] }
+          end
+        }
       end
 
       def time(value) = value&.utc&.iso8601

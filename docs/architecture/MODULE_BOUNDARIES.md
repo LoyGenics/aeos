@@ -80,6 +80,11 @@ Rules
      they read practice assignments, Work Orders, runs, episodes, lesson versions,
      usage and registry versions as facts (`Capabilities::SkillFacts`) and never change
      them (ADR-0029). Org-unit capabilities and ownerships are untouched.
+   - `Capabilities::TransferMonitor` (ADR-0034) reads capability evidence, Experience lesson
+     outcomes and episodes as facts and writes only capability tables (suspends a recipient
+     skill, records the finding). It runs in the transaction that records outcome evidence
+     (`SkillManager`) or a lesson outcome (the lesson outcome endpoint calls it after
+     `Experience::LessonManager.record_outcome!`; Experience itself never calls Capabilities).
 2. Controllers never contain business rules; they authorize, call models/
    services, and serialize.
 3. Serializers only read preloaded associations; N+1 risks are handled in controllers.

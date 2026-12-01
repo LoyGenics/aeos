@@ -25,7 +25,11 @@ Rails.application.routes.draw do
         end
       end
       resources :capability_packages, only: %i[show create] do
-        post :import, on: :collection
+        collection do
+          post :import
+          # Dry run of an import: compatibility per recipient, nothing written (ADR-0034)
+          post :compatibility
+        end
       end
       resources :capability_transfers, only: :show do
         member do

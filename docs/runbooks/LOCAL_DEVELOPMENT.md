@@ -274,6 +274,30 @@ Record each step's Work Order keys, assessment ids, package digest and transfer 
 [execution ledger](../EXECUTION_LEDGER.md). Steps 1 to 6 have been exercised only by
 automated tests, never with real agents or people.
 
+### Compatibility and negative transfer (ADR-0034)
+
+- **Before importing**, check the package against the recipient:
+  `POST /api/v1/capability_packages/compatibility` with the same body as the import
+  (manager UI: agent page → Verified skills → "Check compatibility"). Nothing is recorded.
+  The class is `same_technology`, `adjacent_technology`, `cross_technology` or
+  `incompatible`, with reason codes. An import refuses incompatible recipients
+  (`compatibility.incompatible`); the rake import prints the class and reasons.
+- Give a recipient production work in the company before importing: without recorded runs
+  its technology is unknown and the transfer is `cross_technology`.
+- **Cross-technology recipients** do not receive the package's source standards locks,
+  registry refs, runtimes or technology-specific lessons (`GET /api/v1/capability_transfers/{id}`
+  → `recipient_context.withheld`). Assess them on at least 5 Work Orders the recipient
+  authored after the import in its own technology (the runs must record their runtimes);
+  at least 9 of 10 must pass.
+- **After recognition**, the monitor compares outcomes attributed to the transfer (outcome
+  evidence on the skill; lesson outcomes of runs that pinned a lesson the transfer delivered)
+  with the recipient's own pre-transfer baseline. When it flags a transfer it suspends the
+  skill and the transfer shows `quarantine_recommended: true` (manager UI: "Quarantine
+  recommended"). A person decides: quarantine or roll back the transfer, or re-verify the
+  skill with a new held-out assessment. The monitor never verifies or quarantines.
+- Note: the worker records its own Node runtime for every run, so real runs all look like
+  `node` until it records repository technologies (ADR-0034, What is NOT claimed).
+
 ## Regenerating the v0.3 blueprint
 ```bash
 ruby organization/blueprints/tools/extract_v0_3_from_demo.rb /path/to/demo_data.json \

@@ -53,7 +53,7 @@ outbox with a created-at cursor and are idempotent on the occurrence key
 | `agent_skill.status_changed` | 1 | `Capabilities::SkillManager` | skill_id, agent_id, agent_handle, skill_key, origin, from_status, to_status, reason, profile_version, profile_digest | Every skill status change writes a new capability profile version (ADR-0029) |
 | `capability_assessment.recorded` | 1 | `Capabilities::SkillManager` | assessment_id, skill_id, agent_id, skill_key, passed, case_count, passed_case_count, regression_count, transfer_id, digest | Recorded for passing and failing held-out assessments; counts only (ADR-0029) |
 | `capability_package.exported` | 1 | `Capabilities::PackageBuilder` | package_record_id, package_id, digest, skill_id, skill_key, scope | Digest of the canonical package; never the package content (ADR-0029) |
-| `capability_transfer.state_changed` | 1 | `Capabilities::Transfers` | transfer_id, package_digest, recipient_agent_id, recipient_skill_id, from_status, to_status, action, negative_transfer, quarantined | Import, recognition, rejection with negative transfer, quarantine and rollback (ADR-0029) |
+| `capability_transfer.state_changed` | 1 | `Capabilities::Transfers`, `Capabilities::TransferMonitor` | transfer_id, package_digest, recipient_agent_id, recipient_skill_id, from_status, to_status, action, negative_transfer, quarantined; optional compatibility_class, quarantine_recommended (ADR-0034) | Import, recognition, rejection with negative transfer, quarantine and rollback (ADR-0029); `negative_transfer_detected` when the monitor flags regressions after recognition (status unchanged, ADR-0034) |
 
 ## Audit actions (Governance::AuditEvent, not integration events)
 
