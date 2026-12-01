@@ -21,10 +21,11 @@ module Experience
 
     before_destroy { raise ActiveRecord::ReadOnlyRecord, "episode data rights are kept with the episode" }
 
+    # The episode's rights row, created on first use. create_or_find_by! inserts inside a
+    # savepoint, so a concurrent insert never aborts the caller's transaction.
     def self.for!(episode)
-      find_or_create_by!(enterprise_id: episode.enterprise_id, episode_id: episode.id)
-    rescue ActiveRecord::RecordNotUnique
-      find_by!(enterprise_id: episode.enterprise_id, episode_id: episode.id)
+      attributes = { enterprise_id: episode.enterprise_id, episode_id: episode.id }
+      find_by(attributes) || create_or_find_by!(attributes)
     end
   end
 end
