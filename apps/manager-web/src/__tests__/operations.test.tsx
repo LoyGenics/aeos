@@ -754,6 +754,32 @@ describe('AI execution requests on the Work Order detail', () => {
     expect(screen.getByRole('list', { name: 'Execution requests' })).toHaveTextContent('without prior experience');
   });
 
+  it('uses the Academy learner as the engineer even when their assigned role differs', async () => {
+    const api = installMockApi();
+    const learner = fx.agents.productManager;
+    const order = approvedDetail('approved');
+    order.academy_practice = { assignment_id: '88888888-8888-4888-8888-888888888801', learner, learner_eligible: true };
+    api
+      .on('get', '/api/v1/csrf', { csrf_token: 'csrf-exec' })
+      .on('get', '/api/v1/work_orders/{key}', { data: order })
+      .on('get', '/api/v1/execution_backends', { data: [] })
+      .on('get', '/api/v1/agents', ({ query }) =>
+        fx.agentsPage([{ ...(fx.agentSummaries[0] as AgentSummary), handle: handlesByRole[query.get('role') ?? ''] ?? 'unknown' }]),
+      )
+      .on('get', '/api/v1/execution_requests', { data: [] })
+      .on('post', '/api/v1/work_orders/{key}/execution_requests', problem(422, 'Execution request rejected', { detail: 'Sandbox repository not found.' }));
+
+    const { user } = renderOperations('/work-orders/WO-0003');
+    const form = await screen.findByRole('form', { name: 'Request AI execution' });
+    expect(within(form).getByText(/Engineer for this practice run is Product Manager Agent/)).toBeInTheDocument();
+    expect(within(form).queryByLabelText('Engineer')).not.toBeInTheDocument();
+    await waitFor(() => expect(within(form).getByLabelText('Independent QA')).toHaveValue(handlesByRole['qa-engineer']));
+    await user.type(within(form).getByLabelText('Repository key'), 'practice-invoices');
+    await user.click(within(form).getByRole('button', { name: /Request AI execution/ }));
+    expect(await within(form).findByRole('alert')).toHaveTextContent('Sandbox repository not found.');
+    expect(api.calls('/api/v1/work_orders/{key}/execution_requests', 'POST')[0]?.body).toMatchObject({ agents: { engineer: learner.handle } });
+  });
+
   it('explains that execution needs a human approval first', async () => {
     const api = installMockApi();
     api

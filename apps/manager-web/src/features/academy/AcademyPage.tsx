@@ -2,7 +2,7 @@ import { CircleAlert, ExternalLink, GraduationCap, RefreshCw } from 'lucide-reac
 import { useState } from 'react';
 import { Link, useSearchParams } from 'react-router';
 import { useAcademyBrief, useAcademyBriefs, useBuildBriefs, useStudyQueues } from '../../api/academy';
-import { useCompanies } from '../../api/queries';
+import { useCompanies, useSession } from '../../api/queries';
 import type { AcademyBrief, AcademyBriefKind, AcademyStudyItem, AcademyStudyQueue, AcademyStudyQueueMeta } from '../../api/types';
 import { Badge, type BadgeTone } from '../../components/Badge';
 import { Button } from '../../components/Button';
@@ -15,8 +15,10 @@ import { formatDate, formatDateTime } from '../../lib/format';
 import { paths } from '../../lib/routes';
 import { useDocumentTitle } from '../../lib/useDocumentTitle';
 import { useSearchParamSetter } from '../../lib/useSearchParamState';
+import fieldStyles from '../../components/Field.module.css';
 import { formatProblemError } from '../work/workFormat';
 import styles from './AcademyPage.module.css';
+import { PracticeAssignments } from './PracticeAssignments';
 
 const KIND_LABEL: Record<AcademyBriefKind, string> = {
   security_advisory: 'Security advisory',
@@ -52,8 +54,12 @@ export function AcademyPage() {
   const setParams = useSearchParamSetter();
   const companyFilter = searchParams.get('company') ?? '';
   const kindFilter = (searchParams.get('kind') ?? '') as AcademyBriefKind | '';
+  const includeRetired = searchParams.get('include_retired') === 'true';
   const companies = useCompanies();
-  const briefs = useAcademyBriefs({ company: companyFilter || undefined, kind: kindFilter || undefined });
+  const session = useSession().data;
+  const briefs = useAcademyBriefs({
+    company: companyFilter || undefined, kind: kindFilter || undefined, include_retired: includeRetired || undefined,
+  });
   const queues = useStudyQueues({ company: companyFilter || undefined });
 
   return (
@@ -86,6 +92,14 @@ export function AcademyPage() {
               </option>
             ))}
           </SelectField>
+          <label className={fieldStyles.checkbox}>
+            <input
+              type="checkbox"
+              checked={includeRetired}
+              onChange={(e) => setParams({ include_retired: e.target.checked ? 'true' : null })}
+            />
+            Include retired versions
+          </label>
           <BuildControl companyKey={companyFilter} />
         </div>
 
@@ -111,7 +125,13 @@ export function AcademyPage() {
           ) : (
             <ul role="list" className={styles.briefs} aria-label="Learning briefs">
               {(briefs.data ?? []).map((brief) => (
-                <BriefCard key={brief.id} brief={brief} />
+                <BriefCard
+                  key={brief.id}
+                  brief={brief}
+                  canAssign={session?.principal.kind === 'human' && session.grants.some(
+                    (grant) => grant.role === 'enterprise_admin' || (grant.role === 'company_manager' && grant.scope_key === brief.company.key),
+                  )}
+                />
               ))}
             </ul>
           )}
@@ -166,8 +186,9 @@ function BuildControl({ companyKey }: { companyKey: string }) {
   );
 }
 
-function BriefCard({ brief }: { brief: AcademyBrief }) {
+function BriefCard({ brief, canAssign }: { brief: AcademyBrief; canAssign: boolean }) {
   const [open, setOpen] = useState(false);
+  const [practiceOpen, setPracticeOpen] = useState(false);
   const detail = useAcademyBrief(open ? brief.id : undefined);
   return (
     <li className={styles.brief} aria-label={brief.title}>
@@ -230,9 +251,14 @@ function BriefCard({ brief }: { brief: AcademyBrief }) {
         </div>
       </div>
       <div>
-        <Button size="sm" variant="ghost" aria-expanded={open} onClick={() => setOpen((value) => !value)}>
-          {open ? 'Hide brief' : 'Read brief'}
-        </Button>
+        <div className={styles.badges}>
+          <Button size="sm" variant="ghost" aria-expanded={open} onClick={() => setOpen((value) => !value)}>
+            {open ? 'Hide brief' : 'Read brief'}
+          </Button>
+          <Button size="sm" variant="ghost" aria-expanded={practiceOpen} onClick={() => setPracticeOpen((value) => !value)}>
+            Practice assignments
+          </Button>
+        </div>
         {open ? (
           detail.isPending ? (
             <LoadingState label="Loading brief" rows={2} />
@@ -245,6 +271,7 @@ function BriefCard({ brief }: { brief: AcademyBrief }) {
           )
         ) : null}
       </div>
+      {practiceOpen ? <PracticeAssignments brief={brief} canAssign={canAssign && brief.freshness === 'fresh'} /> : null}
     </li>
   );
 }
