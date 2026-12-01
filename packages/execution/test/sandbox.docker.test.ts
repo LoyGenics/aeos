@@ -343,4 +343,76 @@ describe.skipIf(!enabled)('DockerCommandSandbox against a real Docker daemon', (
     expect(validateExperienceEpisode(slice.episode)).toEqual([]);
     expect(checkEpisode(slice.episode, slice.episodeContext)).toEqual([]);
   }, 120_000);
+
+  // ADR-0031: the single-file patch reversal that supports a downstream effect runs through the same container sandbox.
+  it('isolates a downstream regression by reverting one changed file, with every check in a container', async () => {
+    const repo = createTempGitRepo({
+      'package.json': JSON.stringify({ name: 'ledger', type: 'module' }),
+      'src/money.mjs': 'export function formatAmount(cents) {\n  return `$${(cents / 100).toFixed(2)}`;\n}\n',
+      'src/invoice.mjs': "import { formatAmount } from './money.mjs';\nexport const invoiceTotal = (lines) => formatAmount(lines.reduce((s, l) => s + l.cents, 0));\n",
+      'src/report.mjs': "import { invoiceTotal } from './invoice.mjs';\nexport function dailyRevenueCents(invoices) {\n  return invoices.reduce((sum, lines) => {\n    const m = /^\\$(\\d+)\\.(\\d{2})$/.exec(invoiceTotal(lines));\n    if (!m) throw new TypeError('unreadable total');\n    return sum + Number(m[1]) * 100 + Number(m[2]);\n  }, 0);\n}\n",
+      'test/money.test.mjs': "import test from 'node:test';\nimport assert from 'node:assert/strict';\nimport { formatAmount } from '../src/money.mjs';\ntest('cents', () => assert.equal(formatAmount(1230), '$12.30'));\n",
+      'test/report.test.mjs': "import test from 'node:test';\nimport assert from 'node:assert/strict';\nimport { dailyRevenueCents } from '../src/report.mjs';\ntest('revenue', () => assert.equal(dailyRevenueCents([[{ cents: 123456 }]]), 123456));\n",
+    });
+    repos.push(repo);
+    const clock = createAdvancingClock('2026-12-01T10:00:00Z', 3);
+    const moneyCheck = ['node', '--test', 'test/money.test.mjs'];
+    const reportCheck = ['node', '--test', 'test/report.test.mjs'];
+    const ba: BusinessAnalystAgent = {
+      identity: { handle: 'software.product.business-analyst', agentId: randomUUID(), roleKey: 'business-analyst' },
+      analyze: () => ({
+        schema: 'aeos.requirements-analysis/v1', request_summary: 'Group thousands in formatAmount.', scope: 'src/money.mjs.',
+        requirements: [{ id: 'REQ-1', statement: 'formatAmount groups thousands.', priority: 'must', source: 'requester' }],
+        acceptance_criteria: [
+          { id: 'AC-1', statement: 'money test passes.', requirement_ids: ['REQ-1'], verification: { method: 'automated_test', evidence: 'money test exits 0' } },
+          { id: 'AC-2', statement: 'report test passes.', requirement_ids: ['REQ-1'], verification: { method: 'automated_test', evidence: 'report test exits 0' } },
+        ],
+        assumptions: [], constraints: [], out_of_scope: [], open_questions: [],
+      }),
+    };
+    const architect: SolutionArchitectAgent = {
+      identity: { handle: 'software.architecture.solution-architect', agentId: randomUUID(), roleKey: 'solution-architect' },
+      design: () => ({
+        summary: 'Group thousands.', targets: [{ kind: 'file', ref: 'src/money.mjs' }], constraints: [], invariantsAtRisk: [],
+        engineerVerificationCommands: [moneyCheck],
+        qaVerificationCommands: [
+          { acIds: ['AC-1'], command: moneyCheck, description: 'money' },
+          { acIds: ['AC-2'], command: reportCheck, description: 'report' },
+        ],
+      }),
+    };
+    const adapter: AgentSessionAdapter = {
+      contract: 'agent_session',
+      descriptor: DETERMINISTIC_LOCAL_RUNNER_DESCRIPTOR,
+      execute: ({ workspaceDir }) => {
+        writeFileSync(join(workspaceDir, 'src/money.mjs'), "export function formatAmount(cents) {\n  const [w, f] = (cents / 100).toFixed(2).split('.');\n  return `$${w.replace(/\\B(?=(\\d{3})+(?!\\d))/g, ',')}.${f}`;\n}\n");
+        return Promise.resolve({
+          status: 'completed', verifiedSummary: 'Grouped thousands.', decisions: [], unresolvedQuestions: [], failure: null,
+          model: { provider: 'aeos', requested: 'deterministic', resolved: 'deterministic@0.1.0', pinned: true }, toolCalls: 1, commitMessage: 'Group thousands',
+        });
+      },
+    };
+    const slice = await runSoftwareCompanyVerticalSlice({
+      scope: { enterpriseId: randomUUID(), companyId: randomUUID(), companyKey: 'software', projectKey: 'ledger', workOrderId: randomUUID(), repositoryRef: 'github.com/aeos-test/ledger', repoDir: repo.dir },
+      dataOrigin: 'production',
+      governingRisk: 'low',
+      problemStatement: 'Group thousands in formatAmount.',
+      standardsLockDigest: 'sha256:' + '4'.repeat(64),
+      businessAnalyst: ba,
+      solutionArchitect: architect,
+      engineer: { identity: { handle: 'software.engineering.backend-engineer', agentId: randomUUID(), roleKey: 'backend-engineer' }, adapter },
+      qa: { identity: { handle: 'software.quality.qa-engineer', agentId: randomUUID(), roleKey: 'qa-engineer' } },
+      commandSandbox: sandbox,
+      clock,
+    });
+
+    expect(slice.regressionReport.regressionsDetected).toBe(1);
+    for (const comparison of slice.regressionReport.comparisons) expect(comparison.headRun.isolation).toMatchObject({ mode: 'container', access: 'read_only' });
+    const effect = slice.episode.consequence_chains?.[0]?.links.find((link) => link.kind === 'effect' && link.to === 'src/report.mjs');
+    expect(effect).toMatchObject({ effect: 'regressed', consequence: 'indirect', epistemic_status: 'experimentally_supported' });
+    const reversal = slice.episode.evidence.find((item) => item.kind === 'patch_reversal');
+    expect(reversal?.paired_runs?.map((run) => run.exit_code === 0)).toEqual([false, true]);
+    expect(validateExperienceEpisode(slice.episode)).toEqual([]);
+    expect(checkEpisode(slice.episode, slice.episodeContext)).toEqual([]);
+  }, 180_000);
 });

@@ -7,9 +7,12 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { checkConsequenceChains, checkEpisode, type ConsequenceClaim } from '@aeos/contracts';
 import {
   analyzeStaticDependencies,
+  buildConsequenceChain,
   ClaudeBusinessAnalyst,
+  consequenceClaims,
   DETERMINISTIC_LOCAL_RUNNER_DESCRIPTOR,
   dependencyPath,
+  distillCandidateLessons,
   HostCommandSandbox,
   runSoftwareCompanyVerticalSlice,
   sealImpactPrediction,
@@ -78,7 +81,7 @@ const REPORT_TEST = [
   '',
 ].join('\n');
 
-export function ledgerRepoFiles(): Record<string, string> {
+function ledgerRepoFiles(): Record<string, string> {
   return {
     'package.json': JSON.stringify({ name: 'ledger-fixture', type: 'module' }),
     'src/money.mjs': MONEY,
@@ -311,6 +314,47 @@ describe('consequence chain in the vertical slice (A changed, C broke through B)
     expect(episode.candidate_lessons.filter((lesson) => lesson.statement.includes('was followed by') && !lesson.consequence_chain)).toEqual([]);
     expect(execFileSync('git', ['for-each-ref', '--format=%(refname)', 'refs/aeos/runs/'], { cwd: repo.dir, encoding: 'utf8' })).toMatch(/refs\/aeos\/runs\/reversal-/);
   }, 60_000);
+});
+
+describe('chain building without a regression', () => {
+  it('records an unaffected indirect dependent as an observed effect and distils a claim without a recommendation', () => {
+    const analysis = {
+      revision: 'b'.repeat(40), files: 5, truncated: false, exports: { 'src/money.mjs': ['formatAmount'] }, digest: `sha256:${'d'.repeat(64)}`,
+      edges: [
+        { dependent: 'src/invoice.mjs', dependency: 'src/money.mjs' },
+        { dependent: 'src/report.mjs', dependency: 'src/invoice.mjs' },
+        { dependent: 'test/report.test.mjs', dependency: 'src/report.mjs' },
+      ],
+    };
+    const check = 'node --test test/report.test.mjs';
+    const chain = buildConsequenceChain({
+      chainId: 'CC-1', repositoryRef: 'github.com/aeos-test/ledger', baseRevision: 'a'.repeat(40), headRevision: 'b'.repeat(40), actionStepId: 'S-1', diffEvidenceId: 'EV-1',
+      changedFiles: ['src/money.mjs'],
+      comparisons: [{ command: check, argv: ['node', '--test', 'test/report.test.mjs'], outcome: 'stable_pass', basePassed: true, headPassed: true, evidenceIds: ['EV-2'] }],
+      analysis, analysisEvidenceId: 'EV-3', reversals: [], predictedEffects: [], environmentalAssumptions: ['Node.js'],
+    });
+    const evidence = [
+      { id: 'EV-1', kind: 'diff', digest: `sha256:${'1'.repeat(64)}`, produced_by: { type: 'tool', execution_id: null, tool: 'git diff' } },
+      { id: 'EV-2', kind: 'test_run', digest: `sha256:${'2'.repeat(64)}`, produced_by: { type: 'tool', execution_id: null, tool: 'node' } },
+      { id: 'EV-3', kind: 'dependency_analysis', digest: analysis.digest, produced_by: { type: 'tool', execution_id: null, tool: 'aeos-dependency-scanner' } },
+    ];
+    const claims = consequenceClaims(chain, 'github.com/aeos-test/ledger');
+    expect(claims).toEqual([
+      expect.objectContaining({ effect: 'unaffected', epistemic_status: 'observed', affected_components: ['src/report.mjs'], via_components: ['src/invoice.mjs'], action_components: ['src/money.mjs'] }),
+    ]);
+    expect(chain.links.find((link) => link.kind === 'effect')).toMatchObject({ effect: 'unaffected', consequence: 'indirect', epistemic_status: 'observed' });
+    expect(chain.links.some((link) => link.kind === 'mechanism')).toBe(false); // nothing propagated: no mechanism is inferred
+    const [candidate] = distillCandidateLessons({
+      repositoryRef: 'github.com/aeos-test/ledger', baseRevision: 'a'.repeat(40), headRevision: 'b'.repeat(40), problemStatement: 'Change formatAmount.', technologies: [],
+      governingRisk: 'low', verdict: 'accepted', changedFiles: ['src/money.mjs'], criteria: [{ acId: 'AC-1', status: 'pass' }],
+      comparisons: [{ command: check, outcome: 'stable_pass', baseExitCode: 0, headExitCode: 0, evidenceIds: ['EV-2'], relationIds: [] }],
+      qaEvidence: [], diffEvidenceId: 'EV-1', prediction: null, consequence: { chain, claims },
+    });
+    expect(candidate).toMatchObject({ consequence_chain: { effect: 'unaffected' }, evidence_level: 'hypothesis' });
+    expect(candidate?.recommendation).toBeUndefined();
+    const steps = [{ id: 'S-1', kind: 'action' }];
+    expect(checkConsequenceChains({ chains: [chain], evidence, steps, candidateLessons: candidate ? [candidate] : [] })).toEqual([]);
+  });
 });
 
 describe('disclosure checks before model calls (ADR-0031)', () => {
