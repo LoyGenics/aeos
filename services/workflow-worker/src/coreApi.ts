@@ -63,6 +63,34 @@ export interface WorkOrderDetail {
   };
   /** work-order.v1 budget (currency, limit, max_wall_clock_minutes, ...). */
   budget?: Record<string, unknown>;
+  /** Reason code of the current block (`clarification_required`, ADR-0032). */
+  blocked_reason_code?: string | null;
+}
+
+/** `WorkOrderClarification` (ADR-0032): the current revision of a Business Analyst question. */
+export interface WorkOrderClarificationRecord {
+  id: string;
+  work_order_key: string;
+  sequence: number;
+  label: string;
+  revision: number;
+  supersedes_clarification_id: string | null;
+  status: 'open' | 'answered';
+  question: string;
+  blocking: boolean;
+  asked_by: { agent_run_id: string; agent: { id: string; handle: string; display_name: string; status: string } };
+  analysis_digest: string;
+  asked_at: string;
+  answer: string | null;
+  answered_by: { principal_id: string; display_name: string } | null;
+  answered_at: string | null;
+  history: unknown[];
+}
+
+/** Body of POST /api/v1/work_orders/{key}/clarifications: the analysis the run recorded. */
+export interface RecordClarificationsBody {
+  agent_run_id: string;
+  requirements_analysis: unknown;
 }
 
 export interface AgentDetail {
@@ -499,8 +527,27 @@ export class CoreApiClient {
     return this.request('POST', `/api/v1/agent_runs/${encodeURIComponent(id)}/heartbeat`, {});
   }
 
-  transitionWorkOrder(key: string, event: string, reason: string): Promise<{ work_order: { key: string; state: string } }> {
-    return this.request('POST', `/api/v1/work_orders/${encodeURIComponent(key)}/transitions`, { event, reason });
+  /** `reasonCode` (ADR-0032): `clarification_required` with event `block` only. */
+  transitionWorkOrder(key: string, event: string, reason: string, reasonCode?: 'clarification_required'): Promise<{ work_order: { key: string; state: string } }> {
+    return this.request('POST', `/api/v1/work_orders/${encodeURIComponent(key)}/transitions`, { event, reason, ...(reasonCode ? { reason_code: reasonCode } : {}) });
+  }
+
+  /** Current Business Analyst questions and answers of a Work Order (ADR-0032); a control plane without the endpoint has none. */
+  async listClarifications(key: string): Promise<WorkOrderClarificationRecord[]> {
+    try {
+      return await this.request<WorkOrderClarificationRecord[]>('GET', `/api/v1/work_orders/${encodeURIComponent(key)}/clarifications`);
+    } catch (error) {
+      if (error instanceof CoreApiError && error.status === 404) return [];
+      throw error;
+    }
+  }
+
+  /**
+   * Records the unanswered open questions of the analysis a completed run recorded (ADR-0032);
+   * core-api binds them to the run by the analysis digest. Replays return the recorded questions.
+   */
+  recordClarifications(key: string, body: RecordClarificationsBody): Promise<WorkOrderClarificationRecord[]> {
+    return this.request('POST', `/api/v1/work_orders/${encodeURIComponent(key)}/clarifications`, body);
   }
 
   listExecutionRequests(status: ExecutionRequestRecord['status']): Promise<ExecutionRequestRecord[]> {

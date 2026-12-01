@@ -57,6 +57,7 @@ describe('QA2 runtime governance through the worker activities', () => {
     const input = startInput(repo.dir);
     const prepared = await env.run(activities.prepareSoftwareWorkOrder, input);
     const outcome = await env.run(activities.executeVerticalSlice, input, prepared);
+    if (outcome.kind === 'clarification_required') throw new Error('the fixture analyst asks no blocking question');
     expect(outcome.engineer.result.status).toBe('completed');
     const workspace = outcome.engineer.result.workspace_outcome;
     const head = workspace?.head_revision as string;

@@ -16,6 +16,7 @@ import { digestOf } from '@aeos/contracts';
 import {
   BudgetExhaustedError,
   buildStructuredCallMetadata,
+  ClarificationRequiredError,
   CLAUDE_CODE_BACKEND_KEY,
   ClaudeBusinessAnalyst,
   ClaudeSolutionArchitect,
@@ -54,6 +55,7 @@ import {
 import { assertRoutedBackendIsolation, engineerAdapterFor, harnessNameFor, routeWorkOrderBackends, structuredCallerFor } from './routing.ts';
 import { ANTHROPIC_PLANNING_BACKEND, assertAnthropicPlanningBudget, createAnthropicPlanningCaller, routeAnthropicPlanning } from './httpPlanning.ts';
 import { reportSliceInteractions } from './interactions.ts';
+import { analystOutputWithQuestions, answeredClarifications, postAnalystQuestions } from './clarifications.ts';
 import { CoreApiReceiptStore } from './receiptStore.ts';
 import {
   CoreApiError,
@@ -71,6 +73,7 @@ import { startRunHeartbeat } from './runHeartbeat.ts';
 import { DeterministicPlanArchitect, ORCHESTRATION_STRATEGIES, selectOrchestrationStrategy, type OrchestrationDecision } from './orchestration.ts';
 import type {
   AgentIdentityRef,
+  ClarificationReport,
   PlanningCallRecord,
   PreparedWorkOrder,
   SliceControl,
@@ -327,6 +330,79 @@ export function createActivities(deps: ActivityDeps) {
     }
   }
 
+  /**
+   * ADR-0032: the analyst asked a blocking question nobody has answered. Records the BA run
+   * with its real usage and the ledger, cancels the runs that never ran, records the
+   * questions bound to the BA run and blocks the Work Order for clarification. Every step
+   * is idempotent (terminal runs are skipped, core-api replays recorded questions, the
+   * transition happens only from `running`), so a retried activity records nothing twice.
+   */
+  async function recordClarificationStop(
+    prepared: PreparedWorkOrder,
+    outcome: Extract<SliceOutcome, { kind: 'clarification_required' }>,
+  ): Promise<SoftwareWorkOrderResult> {
+    const blocking = outcome.questions.filter((q) => q.blocking).length;
+    const notExecuted =
+      `Not executed: the business analyst asked ${blocking} blocking question(s) the requester has not answered (clarification_required). ` +
+      'The Work Order waits for the answers, then passes ready and approval again.';
+    await completePlanningRuns(prepared, outcome.planningCalls, outcome.suppliedContext, outcome.budgetLedger ?? null, notExecuted);
+    for (const id of [prepared.engineerRunId, prepared.qaRunId]) {
+      const run = await coreApi.findAgentRun(id);
+      if (run && !TERMINAL.has(run.status)) await coreApi.cancelAgentRun(id, notExecuted.slice(0, 500));
+    }
+
+    const posted = await postAnalystQuestions(coreApi, prepared, outcome.analyst);
+    let status: ClarificationReport['status'] = posted.refusal ? 'refused' : 'blocked';
+    const current = await coreApi.getWorkOrder(prepared.workOrder.key);
+    if (current.state === 'running') {
+      if (!posted.refusal) {
+        const labels = posted.recorded.filter((r) => r.blocking && r.status === 'open').map((r) => r.label).join(', ');
+        await coreApi.transitionWorkOrder(
+          prepared.workOrder.key,
+          'block',
+          `Business analyst run ${prepared.businessAnalystRunId} asked ${blocking} blocking question(s)${labels ? ` (${labels})` : ''}. ` +
+            'Next step: a person answers them on the Work Order, moves it to clarifying, then ready; it needs approval again before another run.',
+          'clarification_required',
+        );
+      } else {
+        // Fail closed: never block for clarification without recorded questions a person can answer.
+        await coreApi.transitionWorkOrder(
+          prepared.workOrder.key,
+          'fail',
+          `The business analyst asked ${blocking} blocking question(s), but core-api refused to record them: ${posted.refusal}`.slice(0, 1000),
+        );
+        status = 'failed_work_order';
+      }
+    }
+    if (posted.refusal) warn('Analyst questions not recorded', { businessAnalystRunId: prepared.businessAnalystRunId, refusal: posted.refusal });
+
+    const ledger = outcome.budgetLedger ? WorkflowBudgetLedger.restore(outcome.budgetLedger) : null;
+    return {
+      workOrderKey: prepared.workOrder.key,
+      clarification: { status, questions: outcome.questions.length, blocking, recorded: posted.recorded.map((r) => r.id), refusal: posted.refusal },
+      engineerRunId: prepared.engineerRunId,
+      engineerStatus: 'cancelled',
+      qaRunId: prepared.qaRunId,
+      qaStatus: 'cancelled',
+      verdict: null,
+      regressionsDetected: null,
+      episode: null,
+      failure: null,
+      planningCalls: outcome.planningCalls,
+      suppliedContextDigest: outcome.suppliedContext.digest,
+      appliedExperience: outcome.suppliedContext.experience_refs,
+      candidateLessons: [],
+      refusedCandidateLessons: [],
+      lessonOutcomes: [],
+      episodeNotRecordedReason: 'The slice stopped after the business analyst asked a blocking question: no engineer run, so no episode.',
+      orchestration: prepared.orchestration ?? { requested: 'full', ran: 'full', reason: 'Default strategy.' },
+      budget: ledger ? { state: ledger.exhausted ? 'exhausted' : 'open', refusal: ledger.refusal, totals: ledger.snapshot().totals } : null,
+      skillEvaluations: outcome.planningCalls.flatMap((call) =>
+        (call.skillEvaluations ?? []).map((e) => ({ runId: prepared.businessAnalystRunId, skillKey: e.skill_key, subject: e.subject, verdict: e.verdict })),
+      ),
+    };
+  }
+
   return {
     /**
      * Validates the request, resolves the work order, agents and backends from
@@ -426,6 +502,8 @@ export function createActivities(deps: ActivityDeps) {
       const requirements = workOrder.requirements.map(statementOf);
       const acceptanceCriteria = workOrder.acceptance_criteria.map(statementOf);
       const requiredCapabilities = workOrder.required_capabilities ?? [];
+      // ADR-0032: the requester's answers to earlier analyst questions, supplied as quoted requester data.
+      const clarifications = answeredClarifications(await coreApi.listClarifications(workOrder.key).catch(rethrowCoreApi));
 
       // Memory policy (ADR-0019): lessons are read only when the run may receive experience.
       const experienceArm = input.experienceArm ?? null;
@@ -475,6 +553,7 @@ export function createActivities(deps: ActivityDeps) {
         requirements: requirements.map((r) => ({ id: r.id, text: r.statement })),
         acceptanceCriteria: acceptanceCriteria.map((a) => ({ id: a.id, text: a.statement })),
         constraints: input.constraints ?? [],
+        ...(clarifications.length > 0 ? { clarifications } : {}),
         sourceRef: `core-api:work_orders/${workOrder.key}`,
       };
 
@@ -577,7 +656,10 @@ export function createActivities(deps: ActivityDeps) {
       return {
         enterpriseId: enterprise.id,
         company: { id: company.id, key: company.key },
-        workOrder: { id: workOrder.id, key: workOrder.key, title: workOrder.title, description: workOrder.description, requirements, acceptanceCriteria, requiredCapabilities },
+        workOrder: {
+          id: workOrder.id, key: workOrder.key, title: workOrder.title, description: workOrder.description, requirements, acceptanceCriteria, requiredCapabilities,
+          ...(clarifications.length > 0 ? { clarifications } : {}),
+        },
         governingRisk,
         standardsLockDigest: engineerRun.standardsLockDigest,
         baseRevision,
@@ -876,8 +958,10 @@ export function createActivities(deps: ActivityDeps) {
           qaExecutionId: prepared.qaRunId,
           suppliedContext,
         });
+        const analyst = analystOutputWithQuestions(ba.calls.at(-1)?.output);
         return {
           kind: 'completed',
+          ...(analyst ? { analyst } : {}),
           suppliedContext,
           engineer: { status: result.engineerRun.result.status, metadata: result.engineerRun.metadata, result: result.engineerRun.result },
           qaMetadata: result.qaMetadata,
@@ -888,11 +972,24 @@ export function createActivities(deps: ActivityDeps) {
           budgetLedger: ledger.snapshot(),
         };
       } catch (error) {
+        // ADR-0032: the analyst asked a blocking question; nothing after it ran or was charged.
+        if (error instanceof ClarificationRequiredError) {
+          return {
+            kind: 'clarification_required',
+            suppliedContext,
+            planningCalls: planningCalls(),
+            budgetLedger: ledger.snapshot(),
+            analyst: { requirementsAnalysis: error.requirementsAnalysis, digest: error.requirementsDigest },
+            questions: error.questions,
+          };
+        }
         if (error instanceof PipelineStageError && error.engineerRun) {
           const run = error.engineerRun;
           const recorded = error.unsuccessfulEpisode;
+          const analyst = analystOutputWithQuestions(ba.calls.at(-1)?.output);
           return {
             kind: 'engineer_unsuccessful',
+            ...(analyst ? { analyst } : {}),
             suppliedContext,
             engineer: { status: run.result.status, metadata: run.metadata, result: run.result },
             message: error.message,
@@ -922,6 +1019,8 @@ export function createActivities(deps: ActivityDeps) {
     /** Reports the real outcome to core-api: run completions and the experience episode. */
     async recordSliceOutcome(prepared: PreparedWorkOrder, outcome: SliceOutcome): Promise<SoftwareWorkOrderResult> {
       try {
+        if (outcome.kind === 'clarification_required') return await recordClarificationStop(prepared, outcome);
+
         // Planning calls: one agent run each, completed with real provider token usage and the workflow ledger.
         await completePlanningRuns(
           prepared,
@@ -930,6 +1029,21 @@ export function createActivities(deps: ActivityDeps) {
           outcome.budgetLedger ?? null,
           prepared.orchestration?.ran === 'compact' ? `Solution architect not called: compact orchestration strategy. ${prepared.orchestration.reason}` : undefined,
         );
+
+        // ADR-0032: non-blocking questions are recorded for the requester; a refusal never fails the run.
+        let clarification: ClarificationReport | undefined;
+        if (outcome.analyst) {
+          const posted = await postAnalystQuestions(coreApi, prepared, outcome.analyst);
+          if (posted.refusal) warn('Analyst questions not recorded', { businessAnalystRunId: prepared.businessAnalystRunId, refusal: posted.refusal });
+          const questions = outcome.analyst.requirementsAnalysis.open_questions.filter((q) => (q.answer ?? '').trim().length === 0);
+          clarification = {
+            status: posted.refusal ? 'refused' : 'recorded',
+            questions: questions.length,
+            blocking: questions.filter((q) => q.blocking).length,
+            recorded: posted.recorded.map((r) => r.id),
+            refusal: posted.refusal,
+          };
+        }
 
         const engineerRun = await coreApi.findAgentRun(prepared.engineerRunId);
         if (engineerRun && !TERMINAL.has(engineerRun.status)) {
@@ -1049,6 +1163,7 @@ export function createActivities(deps: ActivityDeps) {
 
         return {
           workOrderKey: prepared.workOrder.key,
+          ...(clarification ? { clarification } : {}),
           engineerRunId: prepared.engineerRunId,
           engineerStatus: outcome.engineer.status,
           qaRunId: prepared.qaRunId,
