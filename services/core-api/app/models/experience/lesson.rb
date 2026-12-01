@@ -101,10 +101,24 @@ module Experience
       versions.find_by(version:)
     end
 
+    HISTORY_COLUMNS = %i[version change_kind created_by_principal_id rolled_back_to_version].freeze
+
     # Revisions can inherit content. A rollback resumes the restored version's lineage.
     def content_author_principal_ids(at_version: version)
-      history = versions.pluck(:version, :change_kind, :created_by_principal_id, :rolled_back_to_version)
-                        .index_by(&:first)
+      history = versions.pluck(*HISTORY_COLUMNS).index_by(&:first)
+      self.class.content_authors_from(history, author_principal_id, at_version)
+    end
+
+    # Bulk form for lists (one query): { lesson_id => content author principal ids at the current version }.
+    def self.content_author_principal_ids_for(lessons)
+      return {} if lessons.empty?
+
+      histories = LessonVersion.where(lesson_id: lessons.map(&:id)).pluck(:lesson_id, *HISTORY_COLUMNS)
+                               .group_by(&:first).transform_values { |rows| rows.map { _1.drop(1) }.index_by(&:first) }
+      lessons.to_h { [ _1.id, content_authors_from(histories.fetch(_1.id, {}), _1.author_principal_id, _1.version) ] }
+    end
+
+    def self.content_authors_from(history, author_principal_id, at_version)
       authors = [ author_principal_id ]
       while (entry = history[at_version])
         _, kind, principal_id, restored_version = entry

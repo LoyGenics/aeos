@@ -535,6 +535,59 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/agents/{handle}/latest_run": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Latest recorded run of one AI employee (Agent Inspector)
+         * @description The agent's newest agent run in a company the caller can see, with its
+         *     execution backend, the model and tools from its finalized execution
+         *     metadata, recorded usage by measurement class (FinOps usage events) and
+         *     the lessons pinned into its context (`harness.experience_refs`). A run
+         *     still in progress has no execution metadata: model and tools are null
+         *     (not reported), never invented. Without any visible run,
+         *     `activity_state` is `no_activity_recorded` and `run` is null (ADR-0014:
+         *     the inspector never fabricates activity). A served lesson in a company
+         *     the caller cannot see is listed by its pinned digest only.
+         */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    handle: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Latest run, or no_activity_recorded */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            data: components["schemas"]["AgentLatestRun"];
+                        };
+                    };
+                };
+                401: components["responses"]["Unauthorized"];
+                404: components["responses"]["NotFound"];
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/agents/{agent_handle}/skills": {
         parameters: {
             query?: never;
@@ -2250,6 +2303,75 @@ export interface paths {
                 422: components["responses"]["UnprocessableContent"];
             };
         };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/action_items": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Pending human actions for the signed-in principal (read-only)
+         * @description Aggregates the human-only steps waiting in the companies the caller can
+         *     see: Work Order approvals, Work Orders in review awaiting acceptance,
+         *     candidate/evaluated lessons awaiting held-out evaluation and independent
+         *     verification, stale or overdue lessons awaiting re-evaluation, candidate
+         *     skills awaiting a held-out assessment, transfers `pending_assessment`,
+         *     Academy practice awaiting a decision, and execution backends recorded as
+         *     unavailable or unverified with the owner's unblock step. Each item gives
+         *     what to do, the acceptance rule the performing endpoint enforces, typed
+         *     evidence references, and `eligible_to_act` / `ineligibility_reason` for
+         *     this principal (answered by the same policies and gates; the performing
+         *     endpoint checks them again). `blocker` names an item-level obstacle
+         *     nobody can act past yet. Nothing is performed here, and agents and
+         *     services are never eligible for a person-only step.
+         *
+         *     Items are grouped by kind (the order of `ActionItemKind`) and oldest
+         *     first within a kind; at most `meta.limit_per_kind` items are returned
+         *     per kind, while `meta.kinds[].total` counts all of them. New kinds are
+         *     added to `ActionItemKind` together with a provider in
+         *     `ActionItems::Catalog` (core-api).
+         */
+        get: {
+            parameters: {
+                query?: {
+                    /**
+                     * @description Comma-separated `ActionItemKind` values to return (default all)
+                     * @example lesson_verification,lesson_review
+                     */
+                    kind?: string;
+                };
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Pending human actions */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            data: components["schemas"]["ActionItem"][];
+                            meta: components["schemas"]["ActionItemsMeta"];
+                        };
+                    };
+                };
+                401: components["responses"]["Unauthorized"];
+                403: components["responses"]["Forbidden"];
+                422: components["responses"]["UnprocessableContent"];
+            };
+        };
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -9660,6 +9782,138 @@ export interface components {
                 [key: string]: unknown;
             };
             assessments: components["schemas"]["CapabilityAssessment"][];
+        };
+        /**
+         * @description Kinds of pending human actions, in display order. Extension point: a new
+         *     kind is added here together with its provider in core-api
+         *     `ActionItems::Catalog::PROVIDERS` and its label in manager-web
+         *     (`src/features/needs-you/actionItemKinds.ts`). Clients must tolerate
+         *     kinds they do not know yet.
+         * @enum {string}
+         */
+        ActionItemKind: "work_order_approval" | "work_order_acceptance" | "lesson_verification" | "lesson_review" | "skill_assessment" | "transfer_assessment" | "practice_decision" | "backend_unblock";
+        ActionItemEvidence: {
+            /**
+             * @description Which record the reference names; `external_reference` is operator-recorded text (a URL or command), shown as data.
+             * @enum {string}
+             */
+            kind: "work_order" | "approval" | "work_order_trace" | "agent_runs" | "episode" | "lesson" | "lesson_evaluation" | "agent" | "agent_skill" | "capability_transfer" | "capability_package" | "academy_brief" | "execution_backend" | "document" | "external_reference";
+            label: string;
+            /** @description Key */
+            ref: string;
+            /** @description Core API resource returning the record */
+            api_path: string | null;
+        };
+        ActionItem: {
+            /** @description `<kind>:<subject id>`, stable while the item is pending */
+            id: string;
+            kind: components["schemas"]["ActionItemKind"];
+            /**
+             * @description The next human step, so a client can link to the page that performs it (extended with new kinds).
+             * @enum {string}
+             */
+            step: "decide_approval" | "accept_work" | "evaluate_lesson" | "verify_lesson" | "review_lesson" | "assess_skill" | "assess_transfer" | "mark_practice_ready" | "open_skill" | "unblock_backend";
+            subject: {
+                /** @enum {string} */
+                type: "approval" | "work_order" | "lesson" | "agent_skill" | "capability_transfer" | "practice_assignment" | "execution_backend";
+                /** Format: uuid */
+                id: string;
+                /** @description Work Order key */
+                key: string | null;
+            };
+            /** @description Title of the subject (requester or lesson text is data */
+            title: string;
+            company: components["schemas"]["CompanyRef"] | null;
+            agent: components["schemas"]["AgentRef"] | null;
+            /** @description What the person does and where */
+            action: string;
+            /** @description The rule the performing endpoint enforces (thresholds and independence) */
+            acceptance_rule: string;
+            evidence: components["schemas"]["ActionItemEvidence"][];
+            /** @description Whether this principal may perform the step (checked again when performed) */
+            eligible_to_act: boolean;
+            /** @description Why not */
+            ineligibility_reason: string | null;
+            /** @description An item-level obstacle nobody can act past until it is resolved */
+            blocker: string | null;
+            /** Format: date-time */
+            waiting_since: string | null;
+        };
+        ActionItemsMeta: {
+            /** @description All pending items of the requested kinds */
+            total: number;
+            returned: number;
+            /** @description Returned items this principal may act on */
+            eligible: number;
+            limit_per_kind: number;
+            kinds: {
+                kind: components["schemas"]["ActionItemKind"];
+                total: number;
+                returned: number;
+                eligible: number;
+            }[];
+        };
+        AgentRunUsageTotal: {
+            /** @description usage kind (input_tokens, output_tokens, cached_input_tokens, tool_calls, cost, …) */
+            kind: string;
+            unit: string;
+            /** @enum {string} */
+            measurement: "actual" | "estimated" | "allocated_subscription" | "unknown";
+            /** @description Decimal sum; null when the measurement is unknown (never a fake zero) */
+            amount: string | null;
+            entries: number;
+        };
+        AgentLatestRun: {
+            agent: components["schemas"]["AgentRef"];
+            /** @enum {string} */
+            activity_state: "recorded" | "no_activity_recorded";
+            run: null | {
+                /** Format: uuid */
+                id: string;
+                status: components["schemas"]["AgentRunStatus"];
+                work_order_key: string;
+                company: components["schemas"]["CompanyRef"];
+                /** Format: date-time */
+                created_at: string;
+                /** Format: date-time */
+                started_at: string | null;
+                /** Format: date-time */
+                ended_at: string | null;
+                /** @description False while the run has no finalized execution metadata */
+                metadata_recorded: boolean;
+                backend: {
+                    key: string;
+                    /** @enum {string} */
+                    contract: "model_execution" | "agent_session";
+                    provider: string;
+                    client_version: string | null;
+                };
+                model: null | {
+                    provider: string;
+                    requested: string;
+                    resolved: string | null;
+                    pinned: boolean;
+                };
+                tools: string[] | null;
+                memory_mode: string | null;
+                skip_experience: boolean | null;
+                /** @enum {string|null} */
+                data_origin: "production" | "research" | "synthetic_fixture" | null;
+                usage: components["schemas"]["AgentRunUsageTotal"][];
+                served_lessons: {
+                    /** Format: uuid */
+                    id: string;
+                    version: number;
+                    digest: string;
+                    /** @enum {string} */
+                    disclosure_level: "insight" | "relations" | "evidence" | "trace";
+                    /** @description False when the lesson belongs to a company the caller cannot see */
+                    visible: boolean;
+                    key: string | null;
+                    title: string | null;
+                    status: components["schemas"]["LessonStatus"] | null;
+                }[];
+            };
         };
     };
     responses: {

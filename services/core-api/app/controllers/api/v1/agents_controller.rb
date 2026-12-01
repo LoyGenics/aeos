@@ -40,6 +40,21 @@ module Api
         render json: { data: report.merge(agent: OrganizationSerializer.agent_ref(agent), data_origin: "production") }
       end
 
+      # Agent Inspector (ADR-0014 §3): backend, model, tools, recorded usage and
+      # served lessons of the agent's newest run in a company the principal can
+      # see, read from agent_runs, usage_events and the run's execution metadata.
+      # Without a run the state is no_activity_recorded; nothing is inferred.
+      def latest_run
+        agent = policy_scope(Workforce::Agent).find_by!(handle: params[:handle])
+        authorize agent, :show?
+
+        run = policy_scope(Execution::AgentRun).where(agent_id: agent.id).includes(:execution_backend, :work_order, :company).newest_first.first
+        usage = run ? Finance::UsageEvent.where(enterprise_id: run.enterprise_id, agent_run_id: run.id).order(:occurred_at, :id).to_a : []
+        lesson_ids = run ? OperationsSerializer.served_lesson_refs(run).map { _1["id"] } : []
+        lessons = lesson_ids.any? ? policy_scope(::Experience::Lesson).where(id: lesson_ids).index_by(&:id) : {}
+        render json: { data: OperationsSerializer.agent_latest_run(agent, run, usage:, visible_lessons: lessons) }
+      end
+
       private
 
       def filtered(scope)
