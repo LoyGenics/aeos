@@ -111,6 +111,7 @@ Rails.application.routes.draw do
       namespace :academy do
         resources :briefs, only: %i[index show] do
           post :build, on: :collection
+          resources :practice_assignments, only: %i[index create]
         end
         resources :study_queues, only: :index
       end

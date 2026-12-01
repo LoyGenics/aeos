@@ -3962,6 +3962,103 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/academy/briefs/{brief_id}/practice_assignments": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                brief_id: string;
+            };
+            cookie?: never;
+        };
+        /** Practice Assignments for a specific brief version, including the current Work Order state */
+        get: {
+            parameters: {
+                query?: {
+                    page?: number;
+                    per_page?: number;
+                };
+                header?: never;
+                path: {
+                    brief_id: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Practice Assignments page */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            data: components["schemas"]["AcademyPracticeAssignment"][];
+                            meta: components["schemas"]["PageMeta"];
+                        };
+                    };
+                };
+                401: components["responses"]["Unauthorized"];
+                404: components["responses"]["NotFound"];
+            };
+        };
+        put?: never;
+        /**
+         * Assign a practice exercise to an active agent through a draft Work Order
+         * @description A person with company manage rights supplies the objective, acceptance criteria and budget. The brief must be fresh when the assignment is created. Its content is kept as data_only in Academy and is never copied into the Work Order. The Work Order follows its normal approval and review lifecycle. An identical request with the same key and brief version returns its existing assignment; changing the request requires a new key.
+         */
+        post: {
+            parameters: {
+                query?: never;
+                header?: {
+                    /** @description Required for cookie-authenticated, state-changing requests. */
+                    "X-CSRF-Token"?: components["parameters"]["CsrfHeader"];
+                };
+                path: {
+                    brief_id: string;
+                };
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["AcademyPracticeAssignmentRequest"];
+                };
+            };
+            responses: {
+                /** @description Previously assigned practice (identical replay) */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            data: components["schemas"]["AcademyPracticeAssignment"];
+                        };
+                    };
+                };
+                /** @description A new draft Work Order and its Practice Assignment */
+                201: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            data: components["schemas"]["AcademyPracticeAssignment"];
+                        };
+                    };
+                };
+                401: components["responses"]["Unauthorized"];
+                403: components["responses"]["Forbidden"];
+                404: components["responses"]["NotFound"];
+                422: components["responses"]["UnprocessableContent"];
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/academy/study_queues": {
         parameters: {
             query?: never;
@@ -7179,6 +7276,33 @@ export interface components {
                 /** Format: uuid */
                 brief_id: string;
             }[];
+        };
+        AcademyPracticeAssignmentRequest: {
+            agent_handle: string;
+            title: string;
+            objective: string;
+            acceptance_criteria: string[];
+            /** @description Work Order budget limits, subject to the execution backend's existing enforcement. */
+            budget: {
+                /** @description Cost limit in USD */
+                limit: string;
+                token_limit: number;
+                max_wall_clock_minutes: number;
+            };
+            idempotency_key: string;
+        };
+        AcademyPracticeAssignment: {
+            /** Format: uuid */
+            id: string;
+            /** Format: uuid */
+            brief_id: string;
+            brief_version: number;
+            brief_digest: string;
+            learner: components["schemas"]["AgentRef"];
+            /** @description Recorded work state. Acceptance does not verify a capability or grant proficiency. */
+            work_order: components["schemas"]["WorkOrderSummary"];
+            /** Format: date-time */
+            created_at: string;
         };
         AcademyStudyItem: {
             /** Format: uuid */

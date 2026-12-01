@@ -54,6 +54,18 @@ module Api
         )
       end
 
+      def practice_assignment(assignment)
+        {
+          id: assignment.id,
+          brief_id: assignment.brief_id,
+          brief_version: assignment.brief.version,
+          brief_digest: assignment.brief.digest,
+          learner: OrganizationSerializer.agent_ref(assignment.learner),
+          work_order: OperationsSerializer.work_order_summary(assignment.work_order),
+          created_at: time(assignment.created_at)
+        }
+      end
+
       def build_result(result)
         {
           company: OrganizationSerializer.company_ref(result.company),

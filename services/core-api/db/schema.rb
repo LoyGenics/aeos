@@ -10,7 +10,7 @@
 #
 # It's strongly recommended that you check this file into your version control system.
 
-ActiveRecord::Schema[8.1].define(version: 2026_11_29_151201) do
+ActiveRecord::Schema[8.1].define(version: 2026_12_01_000102) do
   # These are extensions that must be enabled in order to support this database
   enable_extension "pg_catalog.plpgsql"
 
@@ -47,6 +47,19 @@ ActiveRecord::Schema[8.1].define(version: 2026_11_29_151201) do
     t.check_constraint "kind::text = ANY (ARRAY['security_advisory'::character varying, 'major_upgrade'::character varying, 'deprecation'::character varying, 'unmaintained'::character varying, 'verified_lesson'::character varying]::text[])", name: "academy_briefs_kind_check"
     t.check_constraint "priority >= 0 AND priority <= 100", name: "academy_briefs_priority_range"
     t.check_constraint "retired_reason IS NULL OR (retired_reason::text = ANY (ARRAY['superseded'::character varying, 'source_retired'::character varying, 'stale'::character varying]::text[]))", name: "academy_briefs_retired_reason_check"
+  end
+
+  create_table "academy_practice_assignments", id: :uuid, default: -> { "uuidv7()" }, force: :cascade do |t|
+    t.uuid "enterprise_id", null: false
+    t.uuid "brief_id", null: false
+    t.uuid "work_order_id", null: false
+    t.uuid "learner_id", null: false
+    t.string "idempotency_key", limit: 128, null: false
+    t.string "request_digest", limit: 64, null: false
+    t.datetime "created_at", null: false
+    t.index ["enterprise_id", "brief_id", "idempotency_key"], name: "index_academy_practice_assignments_on_brief_request", unique: true
+    t.index ["work_order_id", "enterprise_id"], name: "idx_on_work_order_id_enterprise_id_146d5cb163", unique: true
+    t.check_constraint "request_digest::text ~ '^[a-f0-9]{64}$'::text", name: "academy_practice_assignments_request_digest"
   end
 
   create_table "access_grants", id: :uuid, default: -> { "uuidv7()" }, force: :cascade do |t|
@@ -1311,6 +1324,10 @@ ActiveRecord::Schema[8.1].define(version: 2026_11_29_151201) do
   add_foreign_key "academy_briefs", "companies", column: ["company_id", "enterprise_id"], primary_key: ["id", "enterprise_id"]
   add_foreign_key "academy_briefs", "enterprises"
   add_foreign_key "academy_briefs", "principals", column: ["generated_by_principal_id", "enterprise_id"], primary_key: ["id", "enterprise_id"]
+  add_foreign_key "academy_practice_assignments", "academy_briefs", column: ["brief_id", "enterprise_id"], primary_key: ["id", "enterprise_id"]
+  add_foreign_key "academy_practice_assignments", "agents", column: ["learner_id", "enterprise_id"], primary_key: ["id", "enterprise_id"]
+  add_foreign_key "academy_practice_assignments", "enterprises"
+  add_foreign_key "academy_practice_assignments", "work_orders", column: ["work_order_id", "enterprise_id"], primary_key: ["id", "enterprise_id"]
   add_foreign_key "access_grants", "companies", column: ["company_id", "enterprise_id"], primary_key: ["id", "enterprise_id"]
   add_foreign_key "access_grants", "principals", column: ["principal_id", "enterprise_id"], primary_key: ["id", "enterprise_id"]
   add_foreign_key "agent_interactions", "agents", column: ["source_agent_id", "enterprise_id"], primary_key: ["id", "enterprise_id"]
