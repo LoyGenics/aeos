@@ -27,6 +27,7 @@ live parts are marked.
 Not available: the Model Capability track (its manifest requires a pinned model and none is available), any Organizational-track
 condition, trajectory and graph memory baselines, ablations, a benchmark curation pipeline from real work, an export endpoint or UI,
 a literature review, a locked main protocol.
+Update 2026-12-01: a literature review with verified sources now exists, [LITERATURE_REVIEW.md](LITERATURE_REVIEW.md) (draft v1, mostly abstract-level, supports no novelty claim on its own).
 
 ## The pilot as an observation: CEB-PILOT-001
 
