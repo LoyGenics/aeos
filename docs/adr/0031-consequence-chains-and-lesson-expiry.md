@@ -216,3 +216,12 @@ All three now refuse stale lessons. Recording a stale lesson as skill evidence r
 `evidence.lesson_stale`. Export leaves it out of the package. The brief builder no longer
 turns it into a brief. Covered by `agent_capabilities_api_test.rb`,
 `capability_transfers_api_test.rb` and `radar_advisories_and_academy_api_test.rb`.
+
+## Amendment: QA3 review fixes (2026-12-01)
+
+An independent AI review (QA3, not a human verification) proved four defects with failing tests, now fixed:
+
+- **Patch reversal stayed inside its worktree only by luck (QA3-X1).** `runPatchReversals` now refuses any changed path that is absolute, contains `..`, or has an existing parent that is a symbolic link or not a directory, for both the base read and the head write. A symbolic link at the target is replaced, never written through (`writeFileSync` with `wx`).
+- **Promotion of a stale lesson (QA3-L1).** `promote!` refuses a lesson that is past its review date at read (`promotion.lesson_stale`), even when the sweep has not recorded `stale` yet; promotion would otherwise exempt it from review dates permanently.
+- **Rollback renewed review dates (QA3-L2).** A rollback that restores `verified` content now keeps the review date that version's verification set, and is refused (`rollback.review_overdue`) when that date has passed. Only a fresh held-out evaluation renews it.
+- **Claims that contradict their own chain (QA3-L3).** Ruby `Aeos::ConsequenceChains` and TypeScript `checkEpisodeConsequences` add `chain.claim_inconsistent`: a claim's effect must match every cited link that records one, its action components must be components the chain's action changed, its checks must be named by a cited link or the initial conditions, and its affected and via components must be link endpoints of the chain. Shared vectors cover both outcomes.

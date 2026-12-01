@@ -51,6 +51,13 @@ module Aeos
       problems
     end
 
+    # A member name that itself looks like a credential is never echoed in a JSON
+    # pointer (QA3-S1/S2): problem messages reach API responses and task output.
+    def pointer_segment(key)
+      key = key.to_s
+      SECRET_PATTERNS.any? { |_name, pattern| pattern.match?(key) } ? "(redacted member)" : key
+    end
+
     def seal_digest(document)
       body = document.reject { |key, _| key.to_s == "seal" }
       Aeos::CanonicalJson.digest(body)
@@ -174,11 +181,13 @@ module Aeos
         when Hash
           value.each do |key, member|
             key_str = key.to_s
-            visit_for_secrets(key_str, "#{pointer}/#{key_str}#key", label, problems)
-            visit_for_secrets(member, "#{pointer}/#{key_str}", label, problems)
+            segment = pointer_segment(key_str)
+            visit_for_secrets(key_str, "#{pointer}/#{segment}#key", label, problems)
+            visit_for_secrets(member, "#{pointer}/#{segment}", label, problems)
           end
         end
       end
+
 
       def normalize(value)
         case value

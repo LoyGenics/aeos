@@ -196,6 +196,12 @@ module Experience
     end
 
     def promote!(lesson, principal, actor, registry_ref, target_level, reason, now)
+      # Past its review date the lesson is stale at read (ADR-0031) even before the sweep
+      # records it; promotion would exempt it from review dates for good (QA3-L1).
+      if lesson.stale?(now:)
+        raise Error.new("lesson #{lesson.key} is past its review date; a person must re-evaluate and re-verify it before promotion",
+                        problems: [ "promotion.lesson_stale" ])
+      end
       ref = registry_ref.is_a?(Hash) ? registry_ref.deep_stringify_keys.slice("item_type", "key", "version", "digest") : nil
       resolved = LessonEvidence.registry_resolution(lesson.enterprise_id, ref)
       target = target_level.presence || Aeos::LessonGates.default_target_level(lesson.distillation_level)
@@ -279,8 +285,9 @@ module Experience
         end
 
         restored_status = target.registry_item_version_id ? "promoted" : "verified"
-        # A person restored verified content: it is reviewed again from today (ADR-0031).
-        lesson.review_by = review_date(now, nil) if restored_status == "verified"
+        # Restored verified content keeps the review date its verification set. A rollback
+        # never renews it: content past that date needs a fresh held-out evaluation (QA3-L2).
+        lesson.review_by = restored_review_by!(lesson, target, now) if restored_status == "verified"
         append_version!(lesson, change_kind: "rolled_back", status: restored_status,
                                 principal:, actor:, now:, level: target.distillation_level, registry_version: target.registry_item_version,
                                 content: content_from_document(target.document), rolled_back_to: target.version, reason:)
@@ -411,6 +418,20 @@ module Experience
     end
 
     # ---------------------------------------------------------------- helpers
+
+    def restored_review_by!(lesson, target, now)
+      event = lesson.events.where(lesson_version: target.version, to_status: "verified").order(:occurred_at, :id).last
+      raw = event&.data&.dig("review_by")
+      review_by = begin
+        Time.iso8601(raw) if raw.present?
+      rescue ArgumentError
+        nil
+      end
+      return review_by if review_by && review_by > now
+
+      raise Error.new("version #{target.version} of lesson #{lesson.key} is past its review date; it needs a fresh held-out evaluation, not a rollback",
+                      problems: [ "rollback.review_overdue" ])
+    end
 
     def ensure_transition!(lesson, target)
       return if Aeos::LessonGates.transition_allowed?(lesson.status, target)

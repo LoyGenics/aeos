@@ -29,12 +29,12 @@ module Experience
     # S-1 changed `targets`, the dashboard check was observed (tool test run EV-2) with
     # `effect`, and the effect on the widget is only observed (no causal claim).
     def evidence(effect: nil, targets: nil, pins: [], regression: false)
-      changes = effect ? { "consequence_chains" => [ chain(effect) ] } : {}
+      changes = effect ? { "consequence_chains" => [ chain(effect, components: targets || [ QUERY ]) ] } : {}
       record_lesson_evidence(enterprise: @enterprise, company: @software, principal: @worker, author_handle: "software.product.product-manager",
                              pins:, regression:, episode_changes: changes, action_targets: targets)
     end
 
-    def chain(effect)
+    def chain(effect, components: [ QUERY ])
       link = lambda do |id, kind, attrs|
         { "id" => id, "kind" => kind, "epistemic_status" => "observed", "evidence_refs" => [ "EV-2" ], "alternative_explanations" => [],
           "uncertainty" => "One run per revision.", "asserted_by" => { "type" => "tool", "id" => "aeos-regression-detector" } }.merge(attrs)
@@ -42,7 +42,7 @@ module Experience
       {
         "id" => "CC-1",
         "initial_conditions" => { "repository_ref" => REPO, "base_revision" => "4f9a1c2", "checks" => [ { "check" => CHECK, "result" => "pass", "evidence_refs" => [ "EV-2" ] } ] },
-        "action" => { "step_ref" => "S-1", "components" => [ QUERY ], "symbols" => [ "MonthlyActivityQuery" ], "head_revision" => "9b3e7d1", "evidence_refs" => [ "EV-1" ] },
+        "action" => { "step_ref" => "S-1", "components" => components, "symbols" => [ "MonthlyActivityQuery" ], "head_revision" => "9b3e7d1", "evidence_refs" => [ "EV-1" ] },
         "links" => [
           link.call("CL-1", "observation", "from" => CHECK, "to" => CHECK, "check" => CHECK, "before" => "pass", "after" => (effect == "regressed" ? "fail" : "pass"), "effect" => effect),
           link.call("CL-2", "effect", "from" => "action", "to" => WIDGET, "check" => CHECK, "effect" => effect, "consequence" => "unknown")

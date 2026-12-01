@@ -56,7 +56,8 @@ export type ChainCode =
   | 'chain.experimental_without_reversal'
   | 'chain.alternatives_missing'
   | 'chain.path_invalid'
-  | 'chain.claim_overstated';
+  | 'chain.claim_overstated'
+  | 'chain.claim_inconsistent';
 
 export interface ChainProblem {
   code: ChainCode;
@@ -175,8 +176,38 @@ export function checkConsequenceChains(input: { chains: Json[]; evidence: Json[]
     if (links.length > 0 && EPISTEMIC_RANK[claim.epistemic_status as EpistemicStatus] > weakest) {
       add('chain.claim_overstated', `${lesson.id} claims ${claim.epistemic_status} but the weakest cited link is weaker`);
     }
+    if (links.length > 0) checkClaimConsistency(lesson.id as string, claim, chain, links, add);
   }
   return problems;
+}
+
+/**
+ * A claim restates what its chain shows (QA3-L3): the effect every cited link records, the
+ * components the chain's action changed, checks a cited link or the initial conditions name,
+ * and downstream components that are link endpoints of the chain.
+ */
+function checkClaimConsistency(lessonId: string, claim: Json, chain: Json, links: Json[], add: (code: ChainCode, message: string) => void): void {
+  const ref = claim.chain_ref as string;
+  const strings = (value: unknown): string[] => (Array.isArray(value) ? value.filter((entry): entry is string => typeof entry === 'string') : []);
+  const effects = links.map((link) => link.effect).filter((effect): effect is string => typeof effect === 'string');
+  if (typeof claim.effect === 'string' && effects.some((effect) => effect !== claim.effect)) {
+    add('chain.claim_inconsistent', `${lessonId} claims effect ${claim.effect}, but a cited link of ${ref} records another effect`);
+  }
+  const changed = new Set(strings((chain.action as Json | undefined)?.components));
+  for (const component of strings(claim.action_components)) {
+    if (!changed.has(component)) add('chain.claim_inconsistent', `${lessonId} names action component ${component}, which ${ref} did not change`);
+  }
+  const checks = new Set([
+    ...links.map((link) => link.check).filter((check): check is string => typeof check === 'string'),
+    ...((((chain.initial_conditions as Json | undefined)?.checks as Json[] | undefined) ?? []).map((entry) => entry.check).filter((check): check is string => typeof check === 'string')),
+  ].map(normalizeCheck));
+  for (const check of strings(claim.checks)) {
+    if (!checks.has(normalizeCheck(check))) add('chain.claim_inconsistent', `${lessonId} names check ${check}, which no cited link or initial condition of ${ref} names`);
+  }
+  const endpoints = new Set((chain.links as Json[]).flatMap((link) => [link.from, link.to]).filter((node): node is string => typeof node === 'string'));
+  for (const component of [...strings(claim.affected_components), ...strings(claim.via_components)]) {
+    if (!endpoints.has(component)) add('chain.claim_inconsistent', `${lessonId} names component ${component}, which no link of ${ref} connects`);
+  }
 }
 
 // ------------------------------------------------------------------ lesson claims

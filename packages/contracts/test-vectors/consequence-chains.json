@@ -9700,6 +9700,612 @@
       "expected": [
         "chain.unknown_reference"
       ]
+    },
+    {
+      "name": "claim consistent with its cited link passes",
+      "evidence": [
+        {
+          "id": "EV-1",
+          "kind": "diff",
+          "digest": "sha256:1111111111111111111111111111111111111111111111111111111111111111",
+          "produced_by": {
+            "type": "tool",
+            "execution_id": null,
+            "tool": "git diff"
+          }
+        },
+        {
+          "id": "EV-2",
+          "kind": "test_run",
+          "digest": "sha256:2222222222222222222222222222222222222222222222222222222222222222",
+          "produced_by": {
+            "type": "tool",
+            "execution_id": null,
+            "tool": "node"
+          }
+        },
+        {
+          "id": "EV-3",
+          "kind": "before_after_test",
+          "digest": "sha256:3333333333333333333333333333333333333333333333333333333333333333",
+          "produced_by": {
+            "type": "tool",
+            "execution_id": null,
+            "tool": "aeos-regression-detector"
+          },
+          "paired_runs": [
+            {
+              "revision": "aaaaaaa",
+              "command": "node --test test/report.test.mjs",
+              "exit_code": 0,
+              "output_digest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+            },
+            {
+              "revision": "bbbbbbb",
+              "command": "node --test test/report.test.mjs",
+              "exit_code": 1,
+              "output_digest": "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+            }
+          ]
+        },
+        {
+          "id": "EV-4",
+          "kind": "dependency_analysis",
+          "digest": "sha256:4444444444444444444444444444444444444444444444444444444444444444",
+          "produced_by": {
+            "type": "tool",
+            "execution_id": null,
+            "tool": "aeos-dependency-scanner"
+          }
+        },
+        {
+          "id": "EV-5",
+          "kind": "patch_reversal",
+          "digest": "sha256:5555555555555555555555555555555555555555555555555555555555555555",
+          "produced_by": {
+            "type": "tool",
+            "execution_id": null,
+            "tool": "aeos-patch-reversal"
+          },
+          "paired_runs": [
+            {
+              "revision": "bbbbbbb",
+              "command": "node --test test/report.test.mjs",
+              "exit_code": 1,
+              "output_digest": "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+            },
+            {
+              "revision": "ccccccc",
+              "command": "node --test test/report.test.mjs",
+              "exit_code": 0,
+              "output_digest": "sha256:cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"
+            }
+          ]
+        },
+        {
+          "id": "EV-6",
+          "kind": "review",
+          "digest": null,
+          "produced_by": {
+            "type": "agent",
+            "execution_id": null,
+            "tool": null
+          }
+        },
+        {
+          "id": "EV-7",
+          "kind": "log_excerpt",
+          "digest": null,
+          "produced_by": {
+            "type": "external",
+            "execution_id": null,
+            "tool": null
+          }
+        },
+        {
+          "id": "EV-8",
+          "kind": "patch_reversal",
+          "digest": "sha256:8888888888888888888888888888888888888888888888888888888888888888",
+          "produced_by": {
+            "type": "tool",
+            "execution_id": null,
+            "tool": "aeos-patch-reversal"
+          },
+          "paired_runs": [
+            {
+              "revision": "bbbbbbb",
+              "command": "node --test test/report.test.mjs",
+              "exit_code": 1,
+              "output_digest": "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+            },
+            {
+              "revision": "ddddddd",
+              "command": "node --test test/report.test.mjs",
+              "exit_code": 1,
+              "output_digest": "sha256:dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd"
+            }
+          ]
+        }
+      ],
+      "steps": [
+        {
+          "id": "S-1",
+          "kind": "action"
+        },
+        {
+          "id": "S-2",
+          "kind": "observation"
+        }
+      ],
+      "chains": [
+        {
+          "id": "CC-1",
+          "initial_conditions": {
+            "repository_ref": "github.com/aeos-test/ledger",
+            "base_revision": "aaaaaaa",
+            "checks": [
+              {
+                "check": "node --test test/report.test.mjs",
+                "result": "pass",
+                "evidence_refs": [
+                  "EV-3"
+                ]
+              }
+            ]
+          },
+          "action": {
+            "step_ref": "S-1",
+            "components": [
+              "src/money.mjs"
+            ],
+            "symbols": [
+              "formatAmount"
+            ],
+            "head_revision": "bbbbbbb",
+            "evidence_refs": [
+              "EV-1"
+            ]
+          },
+          "links": [
+            {
+              "evidence_refs": [
+                "EV-4"
+              ],
+              "alternative_explanations": [],
+              "uncertainty": "Stated in the vector.",
+              "asserted_by": {
+                "type": "tool",
+                "id": "aeos-consequence-chain"
+              },
+              "id": "CL-1",
+              "kind": "dependency",
+              "from": "src/invoice.mjs",
+              "to": "src/money.mjs",
+              "epistemic_status": "observed"
+            },
+            {
+              "evidence_refs": [
+                "EV-4"
+              ],
+              "alternative_explanations": [],
+              "uncertainty": "Stated in the vector.",
+              "asserted_by": {
+                "type": "tool",
+                "id": "aeos-consequence-chain"
+              },
+              "id": "CL-2",
+              "kind": "dependency",
+              "from": "src/report.mjs",
+              "to": "src/invoice.mjs",
+              "epistemic_status": "observed"
+            },
+            {
+              "evidence_refs": [
+                "EV-3"
+              ],
+              "alternative_explanations": [],
+              "uncertainty": "Stated in the vector.",
+              "asserted_by": {
+                "type": "tool",
+                "id": "aeos-consequence-chain"
+              },
+              "id": "CL-3",
+              "kind": "observation",
+              "from": "node --test test/report.test.mjs",
+              "to": "node --test test/report.test.mjs",
+              "check": "node --test test/report.test.mjs",
+              "before": "pass",
+              "after": "fail",
+              "effect": "regressed",
+              "epistemic_status": "observed"
+            },
+            {
+              "evidence_refs": [
+                "EV-3"
+              ],
+              "alternative_explanations": [
+                "Another edit in the same patch may be responsible."
+              ],
+              "uncertainty": "Stated in the vector.",
+              "asserted_by": {
+                "type": "tool",
+                "id": "aeos-consequence-chain"
+              },
+              "id": "CL-4",
+              "kind": "effect",
+              "from": "action",
+              "to": "src/report.mjs",
+              "check": "node --test test/report.test.mjs",
+              "effect": "regressed",
+              "consequence": "indirect",
+              "via": [
+                "CL-1",
+                "CL-2"
+              ],
+              "epistemic_status": "correlated"
+            },
+            {
+              "evidence_refs": [
+                "EV-4"
+              ],
+              "alternative_explanations": [
+                "report.mjs may parse invoice totals for another reason."
+              ],
+              "uncertainty": "Stated in the vector.",
+              "asserted_by": {
+                "type": "tool",
+                "id": "aeos-consequence-chain"
+              },
+              "id": "CL-5",
+              "kind": "mechanism",
+              "from": "action",
+              "to": "src/report.mjs",
+              "consequence": "indirect",
+              "via": [
+                "CL-1",
+                "CL-2"
+              ],
+              "epistemic_status": "inferred_mechanism"
+            }
+          ],
+          "predicted_effects": [],
+          "corrective_action": null,
+          "environmental_assumptions": [
+            "Node.js 24"
+          ]
+        }
+      ],
+      "candidate_lessons": [
+        {
+          "id": "L-1",
+          "consequence_chain": {
+            "chain_ref": "CC-1",
+            "repository_ref": "github.com/aeos-test/ledger",
+            "action_components": [
+              "src/money.mjs"
+            ],
+            "affected_components": [
+              "src/report.mjs"
+            ],
+            "via_components": [
+              "src/invoice.mjs"
+            ],
+            "checks": [
+              "node --test test/report.test.mjs"
+            ],
+            "effect": "regressed",
+            "epistemic_status": "correlated",
+            "link_refs": [
+              "CL-4"
+            ]
+          }
+        }
+      ],
+      "expected": []
+    },
+    {
+      "name": "claim stating an effect, component or check its cited chain does not show is inconsistent",
+      "evidence": [
+        {
+          "id": "EV-1",
+          "kind": "diff",
+          "digest": "sha256:1111111111111111111111111111111111111111111111111111111111111111",
+          "produced_by": {
+            "type": "tool",
+            "execution_id": null,
+            "tool": "git diff"
+          }
+        },
+        {
+          "id": "EV-2",
+          "kind": "test_run",
+          "digest": "sha256:2222222222222222222222222222222222222222222222222222222222222222",
+          "produced_by": {
+            "type": "tool",
+            "execution_id": null,
+            "tool": "node"
+          }
+        },
+        {
+          "id": "EV-3",
+          "kind": "before_after_test",
+          "digest": "sha256:3333333333333333333333333333333333333333333333333333333333333333",
+          "produced_by": {
+            "type": "tool",
+            "execution_id": null,
+            "tool": "aeos-regression-detector"
+          },
+          "paired_runs": [
+            {
+              "revision": "aaaaaaa",
+              "command": "node --test test/report.test.mjs",
+              "exit_code": 0,
+              "output_digest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+            },
+            {
+              "revision": "bbbbbbb",
+              "command": "node --test test/report.test.mjs",
+              "exit_code": 1,
+              "output_digest": "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+            }
+          ]
+        },
+        {
+          "id": "EV-4",
+          "kind": "dependency_analysis",
+          "digest": "sha256:4444444444444444444444444444444444444444444444444444444444444444",
+          "produced_by": {
+            "type": "tool",
+            "execution_id": null,
+            "tool": "aeos-dependency-scanner"
+          }
+        },
+        {
+          "id": "EV-5",
+          "kind": "patch_reversal",
+          "digest": "sha256:5555555555555555555555555555555555555555555555555555555555555555",
+          "produced_by": {
+            "type": "tool",
+            "execution_id": null,
+            "tool": "aeos-patch-reversal"
+          },
+          "paired_runs": [
+            {
+              "revision": "bbbbbbb",
+              "command": "node --test test/report.test.mjs",
+              "exit_code": 1,
+              "output_digest": "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+            },
+            {
+              "revision": "ccccccc",
+              "command": "node --test test/report.test.mjs",
+              "exit_code": 0,
+              "output_digest": "sha256:cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"
+            }
+          ]
+        },
+        {
+          "id": "EV-6",
+          "kind": "review",
+          "digest": null,
+          "produced_by": {
+            "type": "agent",
+            "execution_id": null,
+            "tool": null
+          }
+        },
+        {
+          "id": "EV-7",
+          "kind": "log_excerpt",
+          "digest": null,
+          "produced_by": {
+            "type": "external",
+            "execution_id": null,
+            "tool": null
+          }
+        },
+        {
+          "id": "EV-8",
+          "kind": "patch_reversal",
+          "digest": "sha256:8888888888888888888888888888888888888888888888888888888888888888",
+          "produced_by": {
+            "type": "tool",
+            "execution_id": null,
+            "tool": "aeos-patch-reversal"
+          },
+          "paired_runs": [
+            {
+              "revision": "bbbbbbb",
+              "command": "node --test test/report.test.mjs",
+              "exit_code": 1,
+              "output_digest": "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+            },
+            {
+              "revision": "ddddddd",
+              "command": "node --test test/report.test.mjs",
+              "exit_code": 1,
+              "output_digest": "sha256:dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd"
+            }
+          ]
+        }
+      ],
+      "steps": [
+        {
+          "id": "S-1",
+          "kind": "action"
+        },
+        {
+          "id": "S-2",
+          "kind": "observation"
+        }
+      ],
+      "chains": [
+        {
+          "id": "CC-1",
+          "initial_conditions": {
+            "repository_ref": "github.com/aeos-test/ledger",
+            "base_revision": "aaaaaaa",
+            "checks": [
+              {
+                "check": "node --test test/report.test.mjs",
+                "result": "pass",
+                "evidence_refs": [
+                  "EV-3"
+                ]
+              }
+            ]
+          },
+          "action": {
+            "step_ref": "S-1",
+            "components": [
+              "src/money.mjs"
+            ],
+            "symbols": [
+              "formatAmount"
+            ],
+            "head_revision": "bbbbbbb",
+            "evidence_refs": [
+              "EV-1"
+            ]
+          },
+          "links": [
+            {
+              "evidence_refs": [
+                "EV-4"
+              ],
+              "alternative_explanations": [],
+              "uncertainty": "Stated in the vector.",
+              "asserted_by": {
+                "type": "tool",
+                "id": "aeos-consequence-chain"
+              },
+              "id": "CL-1",
+              "kind": "dependency",
+              "from": "src/invoice.mjs",
+              "to": "src/money.mjs",
+              "epistemic_status": "observed"
+            },
+            {
+              "evidence_refs": [
+                "EV-4"
+              ],
+              "alternative_explanations": [],
+              "uncertainty": "Stated in the vector.",
+              "asserted_by": {
+                "type": "tool",
+                "id": "aeos-consequence-chain"
+              },
+              "id": "CL-2",
+              "kind": "dependency",
+              "from": "src/report.mjs",
+              "to": "src/invoice.mjs",
+              "epistemic_status": "observed"
+            },
+            {
+              "evidence_refs": [
+                "EV-3"
+              ],
+              "alternative_explanations": [],
+              "uncertainty": "Stated in the vector.",
+              "asserted_by": {
+                "type": "tool",
+                "id": "aeos-consequence-chain"
+              },
+              "id": "CL-3",
+              "kind": "observation",
+              "from": "node --test test/report.test.mjs",
+              "to": "node --test test/report.test.mjs",
+              "check": "node --test test/report.test.mjs",
+              "before": "pass",
+              "after": "fail",
+              "effect": "regressed",
+              "epistemic_status": "observed"
+            },
+            {
+              "evidence_refs": [
+                "EV-3"
+              ],
+              "alternative_explanations": [
+                "Another edit in the same patch may be responsible."
+              ],
+              "uncertainty": "Stated in the vector.",
+              "asserted_by": {
+                "type": "tool",
+                "id": "aeos-consequence-chain"
+              },
+              "id": "CL-4",
+              "kind": "effect",
+              "from": "action",
+              "to": "src/report.mjs",
+              "check": "node --test test/report.test.mjs",
+              "effect": "regressed",
+              "consequence": "indirect",
+              "via": [
+                "CL-1",
+                "CL-2"
+              ],
+              "epistemic_status": "correlated"
+            },
+            {
+              "evidence_refs": [
+                "EV-4"
+              ],
+              "alternative_explanations": [
+                "report.mjs may parse invoice totals for another reason."
+              ],
+              "uncertainty": "Stated in the vector.",
+              "asserted_by": {
+                "type": "tool",
+                "id": "aeos-consequence-chain"
+              },
+              "id": "CL-5",
+              "kind": "mechanism",
+              "from": "action",
+              "to": "src/report.mjs",
+              "consequence": "indirect",
+              "via": [
+                "CL-1",
+                "CL-2"
+              ],
+              "epistemic_status": "inferred_mechanism"
+            }
+          ],
+          "predicted_effects": [],
+          "corrective_action": null,
+          "environmental_assumptions": [
+            "Node.js 24"
+          ]
+        }
+      ],
+      "candidate_lessons": [
+        {
+          "id": "L-1",
+          "consequence_chain": {
+            "chain_ref": "CC-1",
+            "repository_ref": "github.com/aeos-test/ledger",
+            "action_components": [
+              "src/unrelated.mjs"
+            ],
+            "affected_components": [
+              "src/report.mjs"
+            ],
+            "via_components": [
+              "src/invoice.mjs"
+            ],
+            "checks": [
+              "node --test test/report.test.mjs"
+            ],
+            "effect": "unaffected",
+            "epistemic_status": "correlated",
+            "link_refs": [
+              "CL-4"
+            ]
+          }
+        }
+      ],
+      "expected": [
+        "chain.claim_inconsistent"
+      ]
     }
   ],
   "conflicts": [

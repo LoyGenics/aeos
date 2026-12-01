@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { lstatSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
-import { dirname, join, posix } from 'node:path';
+import { dirname, isAbsolute, join, posix } from 'node:path';
 import { digestOf } from '@aeos/contracts';
 import { runCommandInWorkspace } from './runner.ts';
 import type { CommandSandbox, WorkspaceCommandResult } from './sandbox.ts';
@@ -219,7 +219,8 @@ export async function runPatchReversals(params: {
   const base = createIsolatedWorktree(params.repoDir, `reversal-base-${randomUUID()}`, params.baseRevision, { readOnly: true, ...options });
   try {
     for (const file of files) {
-      const path = join(base.worktreeDir, file);
+      const path = containedWritePath(base.worktreeDir, file);
+      if (path === null) continue; // never read through a symbolic link either
       let stat;
       try {
         stat = lstatSync(path);
@@ -237,12 +238,18 @@ export async function runPatchReversals(params: {
     if (!baseContent.has(file) || params.signal?.aborted) continue;
     const lease = createIsolatedWorktree(params.repoDir, `reversal-${randomUUID()}`, params.headRevision, options);
     try {
-      const target = join(lease.worktreeDir, file);
+      // The changed-file list can name paths under a directory the change replaced with a
+      // symbolic link; writing there would follow the link out of the scratch worktree (QA3-X1).
+      const target = containedWritePath(lease.worktreeDir, file);
+      if (target === null) continue;
       const content = baseContent.get(file) ?? null;
       if (content === null) rmSync(target, { force: true });
       else {
         mkdirSync(dirname(target), { recursive: true });
-        writeFileSync(target, content);
+        if (containedWritePath(lease.worktreeDir, file) === null) continue;
+        // A symbolic link at the target itself is replaced, never written through.
+        rmSync(target, { force: true });
+        writeFileSync(target, content, { flag: 'wx' });
       }
       const revertedRevision = lease.commitChanges(`aeos: revert ${file} to ${params.baseRevision.slice(0, 12)} (patch reversal)`, REVERSAL_AUTHOR);
       if (!revertedRevision) continue; // identical to the base content: nothing to reverse
@@ -260,6 +267,28 @@ export async function runPatchReversals(params: {
     }
   }
   return runs;
+}
+
+/**
+ * The absolute path of `file` inside `root`, or null when writing there could leave `root`:
+ * an absolute or `..` path, or any existing parent component that is a symbolic link or not
+ * a directory. Missing parents are fine (they are created as real directories).
+ */
+function containedWritePath(root: string, file: string): string | null {
+  const parts = file.split(/[\\/]+/);
+  if (file.length === 0 || isAbsolute(file) || parts.some((part) => part === '' || part === '.' || part === '..')) return null;
+  let current = root;
+  for (const part of parts.slice(0, -1)) {
+    current = join(current, part);
+    let stat;
+    try {
+      stat = lstatSync(current);
+    } catch {
+      break; // does not exist yet: everything below it is created fresh
+    }
+    if (stat.isSymbolicLink() || !stat.isDirectory()) return null;
+  }
+  return join(root, ...parts);
 }
 
 // ------------------------------------------------------------------ chain building

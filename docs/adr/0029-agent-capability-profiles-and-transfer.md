@@ -255,3 +255,12 @@ held-out work must verify. The screen remains heuristic and does not detect pers
 free text other than e-mail addresses. The existing held-out case of the end-to-end transfer
 test was created before the import; it was moved after the import, as the S3 rule requires
 (the earlier recipient run is kept for the compatibility comparison).
+
+## Amendment: QA3 review fixes (2026-12-01)
+
+An independent AI review (QA3, not a human verification) proved two screen defects, now fixed:
+
+- **Credentials echoed in 422 details (QA3-S1, QA3-S2).** JSON pointers in secret and private-data problems replace a member name that itself looks like a credential with `(redacted member)` (`Aeos::ExperienceInvariants.pointer_segment`), so neither the lesson API, the package import API nor the import rake task repeats it.
+- **Invisible characters split addresses (QA3-S3).** `ContentScreen.normalize` removes Unicode format characters (`\p{Cf}`, e.g. zero-width space, word joiner, soft hyphen) after NFKC, before e-mail matching.
+
+QA3-B1 (HTTP planning charged a reservation when authorization failed before the provider call) is fixed with the HTTP planning generalization.

@@ -62,8 +62,9 @@ module Capabilities
             visit(member, "#{pointer}/(redacted member)", label, found)
             next
           end
-          found << [ "private_data.detected", "#{label}#{pointer}/#{key} names personal or customer data" ] if private_member?(key)
-          visit(member, "#{pointer}/#{key}", label, found)
+          segment = Aeos::ExperienceInvariants.pointer_segment(key)
+          found << [ "private_data.detected", "#{label}#{pointer}/#{segment} names personal or customer data" ] if private_member?(key)
+          visit(member, "#{pointer}/#{segment}", label, found)
         end
       end
     end
@@ -92,7 +93,9 @@ module Capabilities
       text
     end
 
-    def normalize(text) = text.valid_encoding? ? text.unicode_normalize(:nfkc) : text
+    # Invisible format characters (zero-width space, word joiner, soft hyphen…) are
+    # removed after NFKC so they cannot split an address past the screen (QA3-S3).
+    def normalize(text) = text.valid_encoding? ? text.unicode_normalize(:nfkc).gsub(/\p{Cf}/, "") : text
 
     # Lower-case words of a member name, split on case boundaries and
     # non-alphanumerics; digits stay attached ("ipv4", "line1").

@@ -134,6 +134,34 @@ module Aeos
         if EPISTEMIC_RANK.fetch(claim["epistemic_status"], 0) > weakest
           add.call("chain.claim_overstated", "#{lesson['id']} claims #{claim['epistemic_status']} but the weakest cited link is weaker")
         end
+        check_claim_consistency(lesson["id"], claim, chain, links, add)
+      end
+    end
+
+    # A claim restates what its chain shows (QA3-L3): the effect every cited link records,
+    # the components the chain's action changed, checks a cited link or the initial
+    # conditions name, and downstream components that are link endpoints of the chain.
+    def check_claim_consistency(lesson_id, claim, chain, links, add)
+      ref = claim["chain_ref"]
+      strings = ->(value) { value.is_a?(Array) ? value.grep(String) : [] }
+      effects = links.map { _1["effect"] }.grep(String)
+      if claim["effect"].is_a?(String) && effects.any? { _1 != claim["effect"] }
+        add.call("chain.claim_inconsistent", "#{lesson_id} claims effect #{claim['effect']}, but a cited link of #{ref} records another effect")
+      end
+      changed = strings.call(chain.dig("action", "components")).to_set
+      strings.call(claim["action_components"]).each do |component|
+        add.call("chain.claim_inconsistent", "#{lesson_id} names action component #{component}, which #{ref} did not change") unless changed.include?(component)
+      end
+      initial = Array(chain.dig("initial_conditions", "checks")).map { _1.is_a?(Hash) ? _1["check"] : nil }
+      checks = (links.map { _1["check"] } + initial).grep(String).map { normalize_check(_1) }.to_set
+      strings.call(claim["checks"]).each do |check|
+        next if checks.include?(normalize_check(check))
+
+        add.call("chain.claim_inconsistent", "#{lesson_id} names check #{check}, which no cited link or initial condition of #{ref} names")
+      end
+      endpoints = Array(chain["links"]).flat_map { [ _1["from"], _1["to"] ] }.grep(String).to_set
+      (strings.call(claim["affected_components"]) + strings.call(claim["via_components"])).each do |component|
+        add.call("chain.claim_inconsistent", "#{lesson_id} names component #{component}, which no link of #{ref} connects") unless endpoints.include?(component)
       end
     end
 
