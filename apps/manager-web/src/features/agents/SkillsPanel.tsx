@@ -1,4 +1,4 @@
-import { useAgentCapabilityProfile } from '../../api/queries';
+import { useAgentCapabilityProfile, useSession } from '../../api/queries';
 import type { AgentCapabilityProfile, AgentSkill } from '../../api/types';
 import { Badge, type BadgeTone } from '../../components/Badge';
 import { Panel } from '../../components/Panel';
@@ -6,6 +6,7 @@ import { EmptyState, ErrorState, LoadingState } from '../../components/States';
 import tableStyles from '../../components/Table.module.css';
 import { formatNumber, shortHash } from '../../lib/format';
 import styles from './SkillsPanel.module.css';
+import { TransferImport, compatibilityTone, transferClassLabel } from './TransferImport';
 
 export const SKILLS_NOTE =
   'Evidence-backed skills of this agent. Proficiency comes only from an independent person’s held-out assessment; a skill name alone proves nothing.';
@@ -32,8 +33,34 @@ export function proficiencyLabel(skill: AgentSkill): string {
   return `${level === 'proficient' ? 'Proficient' : 'Demonstrated'} (${passed}/${cases} held-out)`;
 }
 
-export function AgentSkillsPanel({ handle }: { handle: string }) {
+/** Origin, and for a transferred skill its compatibility class and any quarantine recommendation. */
+function OriginCell({ skill }: { skill: AgentSkill }) {
+  const transfer = skill.transfer;
+  if (skill.origin !== 'transfer' || !transfer) return <>{originLabel[skill.origin]}</>;
+  return (
+    <span className={styles.origin}>
+      {originLabel[skill.origin]}
+      <Badge tone={transfer.compatibility_class ? compatibilityTone[transfer.compatibility_class] : 'outline'} size="sm">
+        {transferClassLabel(transfer.compatibility_class)}
+      </Badge>
+      {transfer.quarantine_recommended ? (
+        <Badge tone="danger" size="sm">
+          Quarantine recommended
+        </Badge>
+      ) : null}
+    </span>
+  );
+}
+
+/** companyKey: the agent's company; only a person who manages it may import into the agent. */
+export function AgentSkillsPanel({ handle, companyKey }: { handle: string; companyKey?: string | null }) {
   const profile = useAgentCapabilityProfile(handle);
+  const session = useSession().data;
+  const canImport = Boolean(
+    companyKey &&
+      session?.principal.kind === 'human' &&
+      session.grants.some((grant) => grant.role === 'enterprise_admin' || (grant.role === 'company_manager' && grant.scope_key === companyKey)),
+  );
 
   return (
     <Panel title="Verified skills" description={SKILLS_NOTE} flush>
@@ -44,6 +71,7 @@ export function AgentSkillsPanel({ handle }: { handle: string }) {
       ) : (
         <SkillsTable profile={profile.data} />
       )}
+      {canImport ? <TransferImport handle={handle} /> : null}
     </Panel>
   );
 }
@@ -91,7 +119,9 @@ function SkillsTable({ profile }: { profile: AgentCapabilityProfile }) {
               <td data-label="Evidence">
                 {formatNumber(skill.evidence_count)} record(s), {formatNumber(skill.assessment_count)} assessment(s)
               </td>
-              <td data-label="Origin">{originLabel[skill.origin]}</td>
+              <td data-label="Origin">
+                <OriginCell skill={skill} />
+              </td>
             </tr>
           ))}
         </tbody>

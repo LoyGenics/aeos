@@ -93,6 +93,13 @@ export type CapabilityGapCandidate = Schemas['CapabilityGapCandidate'];
 export type AgentPerformance = Schemas['AgentPerformance'];
 export type AgentCapabilityProfile = Schemas['AgentCapabilityProfile'];
 export type AgentSkill = Schemas['AgentSkill'];
+export type CapabilityCompatibility = Schemas['CapabilityCompatibility'];
+export type CapabilityCompatibilityClass = Schemas['CapabilityCompatibilityClass'];
+export type CapabilityCompatibilityReason = Schemas['CapabilityCompatibilityReason'];
+export type CapabilityCompatibilityDryRun = Schemas['CapabilityCompatibilityDryRun'];
+export type CapabilityTransferSummary = Schemas['CapabilityTransferSummary'];
+export type CapabilityImportResult =
+  paths['/api/v1/capability_packages/import']['post']['responses']['201']['content']['application/json']['data'];
 export type PerformanceListItem = paths['/api/v1/evolution/performance']['get']['responses']['200']['content']['application/json']['data'][number];
 export type ResearchExperimentRecord = Schemas['ResearchExperimentRecord'];
 export type ResearchExperimentResult = Schemas['ResearchExperimentResult'];
